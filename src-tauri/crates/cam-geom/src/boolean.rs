@@ -54,6 +54,18 @@ const PROBE_GROWTH: f64 = 16.0;
 /// How many probe distances are tried before the arrangement is declared unresolvable.
 const PROBE_TRIES: usize = 5;
 
+/// How far apart two boundaries may be and still be the same edge of the arrangement, in tolerances.
+///
+/// A cap contributed twice and two boundaries that meet at a shallow angle are within a couple of
+/// tolerances of each other by construction (the corpus' joined strokes land 0.24 to 1.1 epsilon
+/// apart), and at that scale the two curves are indistinguishable. Treating them as two boundaries
+/// leaves a strip no probe can resolve and vertices no walk can chain, so the band decides which
+/// piece owns the edge.
+const COINCIDENCE_BAND: f64 = 2.0;
+
+/// The fractions of a piece at which the coincidence test samples it.
+const COINCIDENCE_SAMPLES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
 /// A piece of a boundary, before it is classified.
 #[derive(Clone, Copy, Debug)]
 struct Cut {
@@ -1913,6 +1925,11 @@ fn combine_with_indexed(
   // inputs that share a boundary produce exactly that -- identical regions, or a hole touching the
   // outer edge along a segment -- so identical pieces are kept once.
   let survivors = dedup_pieces(survivors, tolerance);
+  // Two boundaries that run within the tolerance of each other are one edge in the arrangement.
+  // Keeping both leaves a strip thinner than any probe can resolve, whose ends become vertices the
+  // walk cannot pair; the edge is contributed once, as the input order already decides for identical
+  // pieces. See [`drop_doubled_edges`].
+  let survivors = drop_doubled_edges(survivors, tolerance);
   // A piece no longer than the welding distance has no representable length here: its two ends weld
   // to the same vertex. Neither keeping it (it collapses into a point) nor dropping it (it leaves the
   // junction degree three, which the walk then revisits) is right. The right operation is a
@@ -2687,6 +2704,86 @@ fn dedup_pieces(
     kept.push((piece, owner, far_flip));
   }
   kept
+}
+
+/// Drop the pieces that are a doubly contributed edge: their whole length lies within the
+/// coincidence band of a piece of the other region **and** on that piece's material side, so the
+/// other one already carries the edge.
+///
+/// The material side is what separates a doubled edge from a gap: two facing boundaries a band apart
+/// are traversed in opposite directions (each has the material between them on its own left), so
+/// neither lies on the other's material side and both stay. See [`on_material_side`].
+fn drop_doubled_edges(
+  pieces: Vec<(Segment, bool, bool)>,
+  tolerance: crate::TolerancePolicy,
+) -> Vec<(Segment, bool, bool)> {
+  let band = tolerance.epsilon * COINCIDENCE_BAND;
+  let indexed: Vec<IndexedSeg> = pieces
+    .iter()
+    .enumerate()
+    .map(|(index, (segment, owner, _))| IndexedSeg {
+      boundary: usize::from(*owner),
+      index,
+      segment: *segment,
+      bounds: segment.bounds(),
+    })
+    .collect();
+  let mut overall = Bounds::empty();
+  for seg in &indexed {
+    overall = overall.union(seg.bounds);
+  }
+  if overall.is_empty() {
+    return pieces;
+  }
+  let grid = SegmentGrid::build(&indexed, overall, band);
+  let covered = |outer: Segment, inner: Segment| {
+    COINCIDENCE_SAMPLES
+      .iter()
+      .all(|fraction| outer.distance_to_point(point_at(inner, *fraction)) <= band)
+  };
+  let mut keep = vec![true; pieces.len()];
+  for seg in &indexed {
+    let mut doubled = false;
+    grid.query_bounds(seg.bounds.expand(band), |id| {
+      if doubled || id == seg.index {
+        return;
+      }
+      let other = indexed[id];
+      if other.boundary == seg.boundary {
+        return;
+      }
+      if covered(other.segment, seg.segment)
+        && on_material_side(other.segment, point_at(seg.segment, 0.5))
+      {
+        doubled = true;
+      }
+    });
+    if doubled {
+      keep[seg.index] = false;
+    }
+  }
+  pieces
+    .into_iter()
+    .zip(keep)
+    .filter_map(|(piece, kept)| kept.then_some(piece))
+    .collect()
+}
+
+/// Whether `point` lies on the material side of `segment`, which survives with its material on its
+/// left: the left of a line's direction, the inside of a counter-clockwise arc, the outside of a
+/// clockwise one.
+fn on_material_side(segment: Segment, point: Point2) -> bool {
+  match segment {
+    Segment::Line(line) => (line.end - line.start).cross(point - line.start) > 0.0,
+    Segment::Arc(arc) => {
+      let radial = point.distance_to(arc.center());
+      if arc.sweep() >= 0.0 {
+        radial < arc.radius()
+      } else {
+        radial > arc.radius()
+      }
+    }
+  }
 }
 
 #[cfg(test)]

@@ -179,7 +179,15 @@ fn line_arc(line: LineSeg, arc: Arc, tolerance: crate::TolerancePolicy) -> Inter
   let distance = closest.distance_to(arc.center());
   let radius = arc.radius();
 
-  if (distance - radius).abs() <= tolerance.epsilon {
+  // Whether this is a tangency is a question about the two roots, not about the gap between the
+  // line and the circle: a large circle whose rim passes within the tolerance of the line still
+  // crosses it at two points far more than a tolerance apart, and collapsing those into one tangent
+  // point drops the piece between them.
+  if distance > radius + tolerance.epsilon {
+    return Intersections::None;
+  }
+  let half = (radius * radius - distance * distance).max(0.0).sqrt();
+  if half <= tolerance.epsilon {
     return if param_inside(along, length, tolerance) && arc_contains_angle(arc, closest, tolerance)
     {
       Intersections::Tangent(closest)
@@ -187,11 +195,7 @@ fn line_arc(line: LineSeg, arc: Arc, tolerance: crate::TolerancePolicy) -> Inter
       Intersections::None
     };
   }
-  if distance > radius {
-    return Intersections::None;
-  }
 
-  let half = (radius * radius - distance * distance).max(0.0).sqrt();
   let mut candidates: Vec<(f64, Point2)> = Vec::with_capacity(2);
   for offset in [-half, half] {
     let parameter = along + offset;
