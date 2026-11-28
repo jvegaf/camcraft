@@ -3,7 +3,8 @@
 //!
 //! # Invariants
 //!
-//! * All coordinates are **millimetres** (`f64`), per [`cam_units`].
+//! * All coordinates are **millimetres** (`f64`), the invariant the `cam-units` crate establishes for
+//!   the whole pipeline.
 //! * Arcs are **first-class**. Nothing in this crate pre-tessellates a contour: tessellation is an
 //!   explicit, tolerance-driven operation that only the renderer and the simulator ask for. This is
 //!   what lets an arc authored in a document reach the post-processor as a `G2`/`G3` move.
