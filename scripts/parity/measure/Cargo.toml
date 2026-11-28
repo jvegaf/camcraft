@@ -7,7 +7,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-cam-excellon = { path = "../../../crates/cam-excellon" }
-cam-geom = { path = "../../../crates/cam-geom" }
-cam-gerber = { path = "../../../crates/cam-gerber" }
+cam-excellon = { path = "../../../src-tauri/crates/cam-excellon" }
+cam-geom = { path = "../../../src-tauri/crates/cam-geom" }
+cam-gerber = { path = "../../../src-tauri/crates/cam-gerber" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
