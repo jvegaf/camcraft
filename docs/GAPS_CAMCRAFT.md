@@ -79,12 +79,12 @@ viejo afirmaba hoy son **«ya no aplica»**, cada una con su commit: **sí hay**
 (`src-tauri/crates/cam-geom/benches/kernel.rs`, `src-tauri/crates/cam-ops/benches/`, con baselines
 criterion commiteados; `cfb7feb`, 2026-11-13), **sí hay** CI (`.github/workflows/ci.yml`; `65d1499`,
 2026-11-13) y **sí hay** corpus de paridad (`fixtures/corpus/` con seis tableros, `parity.json` y
-provenance; `1e7cb07`, 2026-11-13, más el arnés `scripts/parity/run.sh`). Hallazgo del barrido, no
-corregido acá: ese arnés quedó apuntando a la ruta previa a la migración —
-`scripts/parity/measure/Cargo.toml:10-12` declara `path = "../../../crates/cam-*"` y no existe
-`crates/` en la raíz (los crates viven en `src-tauri/crates/`). El gate local sigue siendo
-`scripts/check.sh` (fmt + clippy + test), invocado desde `justfile:11-12`, y hoy se le suma el gate
-documental `scripts/check-docs.sh` (`justfile:14-15`).
+provenance; `1e7cb07`, 2026-11-13, más el arnés `scripts/parity/run.sh`). Hallazgo del barrido, ya
+corregido: ese arnés había quedado apuntando a la ruta previa a la migración, y
+`scripts/parity/measure/Cargo.toml:10-12` apunta hoy a los crates que existen
+(`path = "../../../src-tauri/crates/cam-*"`, `f1cbbdf`), así que `scripts/parity/run.sh` corre y pasa.
+El gate local sigue siendo `scripts/check.sh` (fmt + clippy + test), invocado desde `justfile:11-12`, y
+hoy se le suma el gate documental `scripts/check-docs.sh` (`justfile:14-15`).
 
 ---
 
@@ -171,12 +171,30 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   **las aperturas `O`** se construyen como flash y como trazo (`obround_region`/`obround_stroke`,
   `:534`, `:1167`), **las que nombran una macro** se expanden en el punto del flash o a lo largo del
   trazo (`macro_region`, `:926`, `:1156`), y **un `D02` dentro de `G36`/`G37`** cierra el contorno
-  dibujado y empieza otro de la misma región (`:264-270`). Lo que sigue faltando está medido: el trazo
-  de un `D01` **a lo largo de un arco** se rechaza (`:417`), un trazo con una plantilla que no sea `C`,
-  `O` ni una macro definida se rechaza por nombre (`:1150-1153`), y `RoundRect` no tiene constructor
-  (`grep -in 'roundrect' src-tauri/crates/cam-gerber/src/lib.rs` → cero coincidencias; cae en el
-  rechazo por nombre). Ninguna se aproxima a otra forma. Detalle de
-  [odd/tasks/036-gerber-geometry.md](../odd/tasks/036-gerber-geometry.md).
+  dibujado y empieza otro de la misma región (`src-tauri/crates/cam-gerber/src/lib.rs:266-274`).
+  `RoundRect` **sí** se construye cuando su definición viene en el archivo: KiCad emite
+  `%AMRoundRect` y el lector expande la macro como cualquier otra
+  (`src-tauri/crates/cam-gerber/tests/gerber.rs:15-31`), así que del hallazgo original sólo se rechaza
+  por nombre la plantilla que no nombra una macro definida. Lo que sigue faltando está
+  medido: el trazo de un `D01` **a lo largo de un arco** se rechaza (`:417`), y un trazo con una
+  plantilla que no sea `C`, `O` ni una macro definida se rechaza por nombre (`:1150-1153`). El arco se
+  construyó, se midió y quedó **parado**: el barrido exacto con tapas redondas está entregado
+  (`8ca9450`, `7e2ccde`), pero el lector volvió a rechazarlo (`b532cff`) porque componerlo en una capa
+  llega a un rechazo de clasificación del motor de conjuntos. Las dos capas del corpus que lo ejercitan
+  —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y `fixtures/corpus/substitute-altium/silk-top.gbr`—
+  llevan **116** trazos en arco (98 + 18), todos con apertura circular, radio del arco al menos **1,2**
+  veces el de la apertura y barridos de hasta **180°**, y siguen pineadas `"status": "skipped"`. El
+  alcance restante vive en [115](../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8): un desvío de
+  47 nm en `fixtures/corpus/substitute-eagle/outline.gbr:175-178` deja una lasca de tapa de 4,7e-6 mm
+  cuyas sondas caen todas en la banda de coincidencia y `decide_indexed` rechaza; la reproducción queda
+  como test ignorado en `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs`. Lo que el motor
+  sí ganó cambia lo que el corpus mide: `intersect::line_arc` ya no colapsa en un punto dos cruces de
+  una recta y un círculo cuando el hueco radial queda bajo la tolerancia —tiraba la pieza de entre
+  medio, defecto previo— y `drop_doubled_edges` hace contar una sola vez una frontera contribuida dos
+  veces (`5c2c72f`), con el corpus re-pinneado en `b4c1553`. Ninguna forma se aproxima a otra. Detalle
+  de [odd/tasks/036-gerber-geometry.md](../odd/tasks/036-gerber-geometry.md),
+  [114](../odd/tasks/114-gerber-arc-stroke.md) y
+  [115](../odd/tasks/115-kernel-tangent-composition.md).
 - **G1.2 — Parser Excellon. Estado: «ya no aplica».** El crate `cam-excellon` existe y lee el archivo
   que KiCad escribe (`a6e4d21`, 2026-11-11): tabla de herramientas (`Tool`,
   `src-tauri/crates/cam-excellon/src/lib.rs:36`), coordenadas —incluidas las relativas, `d26427b`—,
@@ -195,9 +213,10 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   arnés que los mide y falla al divergir (`0061226`, `scripts/parity/run.sh`). **Sí hay** además el
   oráculo externo que el hallazgo pedía: `scripts/parity/compare-flatcam.py` compara los goldens
   contra lo que FlatCAM midió (`fixtures/baseline/`, tarea 059) con el `status` exacto y el área a
-  tolerancia relativa, y `scripts/parity/README.md` documenta el contrato. La advertencia de T1 sigue
-  en pie y es de infraestructura, no del hallazgo: `scripts/parity/measure/Cargo.toml:10-12` declara
-  `path = "../../../crates/cam-*"` y esa raíz ya no existe.
+  tolerancia relativa, y `scripts/parity/README.md` documenta el contrato. El arnés mide hoy:
+  `scripts/parity/measure/Cargo.toml:10-12` apunta a los crates que existen
+  (`path = "../../../src-tauri/crates/cam-*"`, `f1cbbdf`), `scripts/parity/run.sh` pasa y un segundo
+  `--update` es un no-op.
 - **Activo reutilizable:** el patrón `ImportReport`/`Skipped { construct, reason, location }`
   (`src-tauri/crates/cam-import/src/report.rs:7`, `:22`) es exactamente el "informe de importación" que
   pide el plan para Gerber y Excellon, y hoy lo llenan los dos parsers. Se hereda el diseño, no el
@@ -722,7 +741,7 @@ la que el §3 sigue llamando «lo que sigue abierto del bloqueante».
 | G4.1 | Autolevelling: sin mapa de alturas en el stream ni código que lo intente                                          | **ALTO**       | La fase 4: `Segment` y `MoveStream` no tienen dónde guardarlo; el retrofit que falta es de segmentación                                                         |
 | G0.2 | Primitivas de conjunto: sin clipeo general contra ventana, y las coincidencias siguen siendo caso del arrangement | **MEDIO**      | Paint y panelize (G3.7); no bloquea isolation ni NCC                                                                                                            |
 | G0.3 | Índice espacial: hay grilla propia por operación, no hay índice compartido                                        | **MEDIO**      | Performance fuera de NCC: el hit-testing y el `nearest` de paint no pasan por la grilla                                                                         |
-| G1.1 | Lector Gerber: lector e imagen de capa cerrados, quedan formas que se rechazan por nombre                         | **MEDIO**      | Las placas con un `D01` en arco o una apertura `RoundRect`: se rechazan, no se aproximan                                                                        |
+| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el trazo de un `D01` en arco se rechaza, construido y parado     | **MEDIO**      | Las placas con un `D01` en arco: se rechazan, no se aproximan; el bloqueo medido es del motor ([115](../odd/tasks/115-kernel-tangent-composition.md))           |
 | G3.7 | Sin ejecutor de paint ni de panelize, y sin nester                                                                | **MEDIO**      | La fase 3 tardía: `Paint` y `Panelize` son parámetros sin ejecutor y no hay colocador                                                                           |
 | G6.4 | Empaquetado: andamiaje puesto, ningún release                                                                     | **MEDIO**      | La fase 6: no hay release ni artefacto publicado (`git tag` vacío, ningún job de release)                                                                       |
 | G2.5 | Tools DB: ángulo y punta de V-bit medidos y en uso; falta la relación diámetro/profundidad del drill              | **BAJO**       | Mapear la Tools DB de FlatCAM, que necesita esa decisión de modelo; no bloquea la fase 2                                                                        |
@@ -794,11 +813,14 @@ BAJO (G2.5, la relación diámetro/profundidad del drill) y G0.1 sin bloquear na
 - Sigue sin medirse lo que el arnés no mide: un Gerber real de placa, isolation en cobre denso, la
   simulación por heightfield, el undo por snapshot —del §5 riesgo 5 está medido el mecanismo, no el
   costo— y los offsets incrementales entre pasadas fuera de isolation (§3, G3.3; §4).
-- Tres cosas que el barrido encontró desfasadas quedan reportadas y sin corregir (S7):
-  `scripts/parity/measure/Cargo.toml:10-12` apunta a una raíz `crates/` que no existe desde la
-  migración a `src-tauri/`, la ruta `crates/cam-ops/benches/check_regression.sh` que documentan los
-  `README.md` de `benches/` tampoco existe, y el exit code `7` que el encabezado de `cam-cli` documenta
-  para un nesting incompleto no lo produce ningún camino de código.
+- El arnés de paridad dejó de estar desfasado y ya no figura entre lo pendiente:
+  `scripts/parity/measure/Cargo.toml:10-12` apunta a los crates que existen
+  (`src-tauri/crates/cam-*`, `f1cbbdf`), `scripts/parity/run.sh` pasa y un segundo `--update` es un
+  no-op.
+- Dos cosas que el barrido encontró desfasadas quedan reportadas y sin corregir (S7): la ruta
+  `crates/cam-ops/benches/check_regression.sh` que documentan los `README.md` de `benches/` no existe, y
+  el exit code `7` que el encabezado de `cam-cli` documenta para un nesting incompleto no lo produce
+  ningún camino de código.
 
 **El plan ejecutable** con fases, criterios de salida medibles y roadmap de hitos sigue en
 [ROADMAP_CAMCRAFT.md](ROADMAP_CAMCRAFT.md), que reordena las fases de `Plan de camcraft.md` para que el
