@@ -26,8 +26,8 @@ Cerrar la parte medida del hallazgo G1.1 de `docs/GAPS_CAMCRAFT.md`: el lector G
 
 | ID  | Tarea                                                                                                                                                                                                   | Specs      | Ruta   | Commit    |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | --------- |
-| T1  | Barrido de un arco por una apertura circular, exacto y con tapas redondas, junto a `capsule`/`swept_rectangle`, con sus tests de geometría incluidos los degenerados                                    | S3, S5     | worker | pendiente |
-| T2  | El lector deja de rechazar el `D01` en arco: construye el barrido para la plantilla soportada y sigue rechazando por nombre las demás; el test de skip se invierte y sobrevive uno para lo no soportado | S2, S3, S5 | worker | pendiente |
+| T1  | Barrido de un arco por una apertura circular, exacto y con tapas redondas, junto a `capsule`/`swept_rectangle`, con sus tests de geometría incluidos los degenerados                                    | S3, S5     | worker | `8ca9450` |
+| T2  | El lector deja de rechazar el `D01` en arco: construye el barrido para la plantilla soportada y sigue rechazando por nombre las demás; el test de skip se invierte y sobrevive uno para lo no soportado | S2, S3, S5 | worker | `7e2ccde` |
 | T3  | Paridad medida: des-pinear las dos capas con arcos, `scripts/parity/run.sh --update`, y verificar que los números nuevos son los que el lector construye                                                | S4, S7     | worker | pendiente |
 | T4  | Cierre documental: GAPS §3/§8/conteos con las tres correcciones de S6, INDEX, y el gate completo verde                                                                                                  | S6, S7     | worker | pendiente |
 

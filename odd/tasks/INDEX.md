@@ -112,3 +112,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 112 | [ncc-performance-regression](112-ncc-performance-regression.md)                     | delivered                | 2026-11-28 | `b428ea3`     |
 | 113 | [gaps-g52-generate-gcode](113-gaps-g52-generate-gcode.md)                           | delivered                | 2026-11-28 | `6321fa8`     |
 | 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | in progress              | 2026-11-28 | —             |
+| 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | in progress              | 2026-11-28 | —             |
