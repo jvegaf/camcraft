@@ -30,15 +30,15 @@
       "status": "parsed"
     },
     "silk-bottom": {
-      "contour_area_mm2": 12.38884017224019,
+      "contour_area_mm2": 12.38884017223915,
       "points": 164,
       "polygons": 6,
       "status": "parsed"
     },
     "silk-top": {
-      "contour_area_mm2": 5066.308824402197,
-      "points": 13742,
-      "polygons": 376,
+      "contour_area_mm2": 8020.472437187352,
+      "points": 13649,
+      "polygons": 373,
       "status": "parsed"
     },
     "top": {
