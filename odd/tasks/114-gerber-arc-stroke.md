@@ -1,0 +1,39 @@
+# 114 — G1.1: el trazo de un `D01` a lo largo de un arco
+
+Cerrar la parte medida del hallazgo G1.1 de `docs/GAPS_CAMCRAFT.md`: el lector Gerber rechaza por nombre el trazo de un `D01` a lo largo de un arco (`cam-gerber/src/lib.rs:410-421`), que es cómo KiCad dibuja pistas y contornos curvos. Este cambio lo construye como geometría exacta y des-pinea las dos capas del corpus que hoy están `skipped` para que la paridad mida lo construido.
+
+## Surfaces
+
+- `src-tauri/crates/cam-gerber/src/lib.rs`
+- `src-tauri/crates/cam-gerber/tests/gerber.rs`
+- `fixtures/corpus/*/parity.json`
+- `src-tauri/crates/cam-geom/tests/parity.rs`
+- `scripts/parity/`
+- `docs/GAPS_CAMCRAFT.md`
+- `odd/tasks/114-gerber-arc-stroke.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+- **S1 (owner, verbatim).** «arranca con g1.1»; y el alcance elegido: «R1 completo + des-pinear el corpus».
+- **S2 (hallazgo que se cierra, verbatim de `docs/GAPS_CAMCRAFT.md`).** «Lector Gerber: lector e imagen de capa cerrados, quedan formas que se rechazan por nombre»; «Las placas con un `D01` en arco o una apertura `RoundRect`: se rechazan, no se aproximan».
+- **S3 (exactitud, no aproximación).** El invariante del hallazgo se mantiene: ninguna forma se aproxima a otra. El arco se construye exacto —arco de barrido con tapas redondas— y lo que no se sepa construir se sigue rechazando **por nombre**, con su `Skipped`, nunca con un sustituto aproximado ni un aplanado silencioso.
+- **S4 (medido, no ciego).** Una capa pineada `"status": "skipped"` es un «no se mide ahora», y `scripts/parity/compare.py` no la mide. Las dos capas que ejercitan arcos —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y `fixtures/corpus/substitute-altium/silk-top.gbr`— dejan de estar pineadas en el mismo cambio, con `scripts/parity/run.sh --update` como único camino para mover los goldens, y los números nuevos tienen que ser los que el lector realmente construye.
+- **S5 (alcance de aperturas).** Se construye el barrido para las plantillas que el corpus y el dialecto medido usan en arcos; cualquier otra sigue rechazándose por nombre. Se decide con la evidencia del corpus, no por ambición.
+- **S6 (documentación).** El cierre corrige `docs/GAPS_CAMCRAFT.md` en las tres cosas que el mapa mostró viejas: la mitad «`RoundRect` no tiene constructor» ya es falsa (KiCad emite `%AMRoundRect` y el lector lo expande, `cam-gerber/tests/gerber.rs:19-30`); la cita `:264-270` ya no es el `D02` dentro de `G36`/`G37`; y el estado del hallazgo, su fila de §8 y los conteos de §8/§9 tienen que quedar coherentes. La ficha 036 (`odd/tasks/036-gerber-geometry.md`, delivered, `fc90dda`) se referencia como lo ya cerrado.
+- **S7 (no regresión).** Los 58 tests del lector siguen verdes, las capas no afectadas del corpus mantienen sus números, `cam-cli` no cambia su salida para lo que no tiene arcos, y `./scripts/check.sh` queda verde.
+
+## Tasks
+
+| ID  | Tarea                                                                                                                                                                                                   | Specs      | Ruta   | Commit    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | --------- |
+| T1  | Barrido de un arco por una apertura circular, exacto y con tapas redondas, junto a `capsule`/`swept_rectangle`, con sus tests de geometría incluidos los degenerados                                    | S3, S5     | worker | pendiente |
+| T2  | El lector deja de rechazar el `D01` en arco: construye el barrido para la plantilla soportada y sigue rechazando por nombre las demás; el test de skip se invierte y sobrevive uno para lo no soportado | S2, S3, S5 | worker | pendiente |
+| T3  | Paridad medida: des-pinear las dos capas con arcos, `scripts/parity/run.sh --update`, y verificar que los números nuevos son los que el lector construye                                                | S4, S7     | worker | pendiente |
+| T4  | Cierre documental: GAPS §3/§8/conteos con las tres correcciones de S6, INDEX, y el gate completo verde                                                                                                  | S6, S7     | worker | pendiente |
+
+## Log
+
+- **L1 (pedido del owner, verbatim).** «arranca con g1.1», ante la pregunta de alcance eligió «R1 completo + des-pinear el corpus».
+- **L2 (mapa de partida, 2026-11-28).** Rechazos del lector, por costo real: **R1** trazo de un `D01` en arco fuera de región (`cam-gerber/src/lib.rs:410-421`), tira el trazo del arco y avanza el punto, el resto de la capa importa; **R2/R3** trazo o flash con plantilla que no sea `C`/`R`/`O`/macro definida (`:1147-1154`, `:537-544`); **R4/R5** primitiva de macro que no sea 1/4/20/21 y primitiva rotada (`:1069-1073`, `:987-991`); **R6** trazo con apertura de macro con bordes curvos o agujeros (`:1394-1424`). El texto del GAPS está viejo en dos puntos: el `RoundRect` ya se expande como macro (solo falla sin macro definida) y la cita `:264-270` ya no corresponde al `D02` dentro de región. La ficha 036 está `delivered` (`fc90dda`) y nunca especificó el arco: G1.1 es trabajo nuevo salvo S6.
+- **L3 (la trampa del corpus).** Las dos capas que ejercitan arcos están pineadas `"status": "skipped"` (`fixtures/corpus/kicad-2l-simple/parity.json:7` y la de altium), y `scripts/parity/compare.py:6-11` no mide una capa pineada como skipped. Arreglar el arco sin des-pinear habría dejado la paridad verde sin haber probado nada; el owner eligió el cierre medido.
+- **L4 (decisiones).** (a) El barrido vive en `cam-gerber` junto a `capsule` (`lib.rs:1278`) y `swept_rectangle` (`:1229`), que es donde el lector ya construye formas barridas: el lector es el único consumidor y no se inventa un módulo nuevo. (b) `Risk: item 3` — el trazo en arco cambia lo que `cam-import`/`cam-cli import` y el preview reciben, y re-pinea dos capas del corpus que estaban declaradas «no medidas»; la ficha lleva verificador independiente. (c) La ficha 036 no se reabre: su trabajo está entregado y lo que queda es de esta.
