@@ -408,15 +408,30 @@ impl Gerber {
                   region_segments.push(Segment::Arc(arc));
                 }
               } else {
-                // An arc outside a region is a stroke, and this reader does not sweep arcs. What is
-                // lost is that arc's own geometry; the point it ends on is named by the file, so
-                // the position after it is not in doubt and the rest of the layer still means what
-                // it says.
-                skipped.push(Skipped {
-                  construct: "an arc".to_string(),
-                  reason: format!("command {index}: a stroke along an arc is not supported"),
-                  location: format!("command {index}"),
-                });
+                // Outside a region an arc is a stroke: the aperture dragged along the curve, which
+                // is material exactly as a straight stroke is.
+                let code = selected_aperture.ok_or(GerberError::NoApertureSelected { line: 0 })?;
+                let aperture = self.apertures.iter().find(|a| a.code == code).ok_or(
+                  GerberError::UnknownAperture {
+                    line: 0,
+                    aperture: code,
+                  },
+                )?;
+                match arc_stroke_of(arc, aperture, code, index) {
+                  Ok(stroke) => {
+                    if polarity == Polarity::Dark {
+                      pending_dark.push((index, stroke));
+                    } else {
+                      image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
+                      image = apply_region(&image, &stroke, Polarity::Clear, tolerance, index)?;
+                    }
+                  }
+                  Err(error) => skipped.push(Skipped {
+                    construct: "an arc".to_string(),
+                    reason: reason_of(&error),
+                    location: format!("command {index}"),
+                  }),
+                }
               }
             }
             Err(reason) => {
@@ -1403,6 +1418,40 @@ pub fn arc_stroke(arc: Arc, diameter: f64, index: usize) -> Result<Region, Gerbe
     line: 0,
     what: format!("command {index}: an arc stroke is not a valid region: {error}"),
   })
+}
+
+/// The stroke of a `D01` along `arc` with `aperture`.
+///
+/// Only a round aperture is swept along an arc: that is the only template the dialect measured for
+/// arc strokes, and a rectangular or obround aperture dragged along a curved path is a different
+/// shape, refused by name rather than swapped for a round one. The refusals `arc_stroke` makes about
+/// the sweep itself are its own and are passed through unwrapped.
+fn arc_stroke_of(
+  arc: Arc,
+  aperture: &Aperture,
+  code: u32,
+  index: usize,
+) -> Result<Region, GerberError> {
+  let template = aperture.template.as_str();
+  if template != "C" {
+    return Err(GerberError::Unsupported {
+      line: 0,
+      what: format!(
+        "command {index}: a stroke along an arc with aperture {code} template {template} is not supported: an arc stroke is only built for a round aperture"
+      ),
+    });
+  }
+  let diameter = aperture
+    .parameters
+    .first()
+    .copied()
+    .ok_or_else(|| GerberError::Unsupported {
+      line: 0,
+      what: format!(
+        "command {index}: a stroke along an arc with aperture {code} template C without a diameter"
+      ),
+    })?;
+  arc_stroke(arc, diameter, index)
 }
 
 /// A standard obround (`O`) aperture centred on `at`.
