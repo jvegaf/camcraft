@@ -118,3 +118,37 @@ Estado: `open`.
   invariante de que el número del llamador no se filtra a la resolución. `intersect.rs` `arc_arc` decide
   intersección por resolución e identidad por ε. Y el instrumento de paridad reporta el motivo del rechazo y
   el conteo de pliegues, sin que `folded` participe de la clasificación.
+- **L5 (T1: diagnóstico con nombre y apellido, medido por el writer y verificado por el padre).**
+  **Reproducción**: el corte `top.gbr` comandos `[0,314)` compone a ε=1e-6 (191 contornos, 0 saltados, 2,96 s
+  según el padre) y se rechaza a ε=0,01 con `command 313 … revisits a piece` en 3,91 s. El padre verificó las
+  dos corridas. La rebanada cuesta 28× menos que el camino de la app (119 s) y reproduce el mismo mensaje,
+  mismo comando.
+  **La decisión que falla no es el cierre: es la guarda de eslora de `interior_fraction`**
+  (`boolean.rs:537-539`, `at.distance_to(segment.{start,end}_point()) <= tolerance.epsilon * 3.0`). A ε=0,01
+  son 30 µm, y la guarda **veta convertir un cruce en vértice**. Caso mínimo medido sobre geometría real: el
+  trazo de 0,25 mm `(148,-106.25)→(147.24,-106.25)` recibe un cruce del flash circular de 0,5 mm centrado en
+  `(147.03,-106.04)` en `(147.265106…,-106.125)`, a **25,106 µm** del extremo de la pieza; la misma curva
+  cruza el arco de la tapa a **24,351 µm** de su inicio. Con 3·ε = 30 µm los dos cruces se descartan: la
+  pieza A **se conserva 25,106 µm más larga de lo que es**, el cuarto de arco que continuaría el contorno se
+  clasifica interior y se descarta, y quedan dos vértices de **grado 1**. En `assemble` un vértice de grado 1
+  pone `clockwise_next[end] = end` (`boolean.rs:944-949`) y la caminata vuelve a leer la pieza que acaba de
+  usar: **el mensaje es síntoma del grado impar; el grado impar es el corte vetado.** El umbral medido de la
+  falla es `ε > 25,106/3 = 8,369e-3` mm.
+  **La familia entera, un solo defecto:** siete sitios contestan «¿estas dos descripciones son lo mismo?» con
+  ε mientras la caminata lo contesta en la resolución — `coincidence_band` (`:96-98`, usado por
+  `drop_doubled_edges:2831` y la contracción), la guarda `3ε` de `interior_fraction` (`:524-539`), `dedup`
+  (`:552`), la banda de sonda en `enclosed_by` (`:853`, `:1640`) y la soldadura en `assemble` (`:889`).
+  Envenenando una regla por vez al valor del piso con ε fino, cada una reproduce el rechazo por su cuenta.
+  **Corrección incómoda y necesaria:** `4463324` agregó los marcadores de `:524`, `:552` y `:853` con
+  comentarios que afirman «answered at the computational resolution, never at the comparison tolerance»
+  —los comentarios entraron, el desacople no: uno de ellos es literalmente `let tolerance = tolerance;`—.
+  El desacople que esa entrega documentaba no estaba implementado, y T2 tiene que hacerlo verdadero o borrar
+  la afirmación.
+  **Lo que queda después de desacoplar:** las distancias de la propia reparación por reintento —censó de
+  grado `:2145`, guardas de reescritura `:2198` y `:2234`, y `join_limit` (`epsilon*4` = 40 µm) en `:2177`—.
+  Con las siete y estas últimas movidas a la resolución, `silk-top` comandos `[0,342)` compone a ε=0,01 con
+  21 contornos, 0 saltados y 1,26 s, **idéntico a su resultado a 1e-6**.
+  **No establecido:** la combinación completa se verificó sólo en `silk-top 342`; `top`/`bottom` no se
+  re-midieron y `join_limit` queda sin tocar. Y un dato para la [tarea 119](119-board-import-performance.md):
+  `top` a ε=1e-6 tarda **91,8 s** con 83 constructos saltados, así que también el camino que «funciona» es
+  lento.
