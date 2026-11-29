@@ -195,9 +195,15 @@ pub fn offset_contour(
   // The offset crosses itself. The arrangement can cut the candidate against itself and keep the
   // curve, so it is asked first whenever the candidate carries an arc; the sampled cleanup stays as
   // the fallback, because it is the contract this reader had before arrangements were available.
+  //
+  // It is asked under the caller's own policy. It used to be handed
+  // `with_epsilon(options.tolerance.chord)`, which asked for a *coarser* arrangement by raising the
+  // comparison tolerance to the chord error — a shortcut that only worked while the arrangement's own
+  // bands were scaled from `epsilon`. It is not a knob: the arrangement's granularity is the kernel's
+  // resolution, and a caller's chord error says how finely to *tessellate*, never how far apart two
+  // pieces may be before the kernel stops telling them apart.
   if !force_flatten && candidate.has_arcs() {
-    let arrangement_tolerance = options.tolerance.with_epsilon(options.tolerance.chord);
-    if let Some(surviving) = arrangement_resolution(&candidate, arrangement_tolerance) {
+    if let Some(surviving) = arrangement_resolution(&candidate, options.tolerance) {
       return Ok(Offset {
         contour: surviving,
         flattened: false,

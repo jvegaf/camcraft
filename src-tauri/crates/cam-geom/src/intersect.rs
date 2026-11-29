@@ -5,7 +5,14 @@
 //! in two, and two nearly-equal roots of a tangent are not two cut points.
 //!
 //! Everything here is tolerance-driven, because "do these two curves meet" is a modelling question,
-//! not an exact-arithmetic one.
+//! not an exact-arithmetic one. The band that decides it is
+//! [`TolerancePolicy::numerical`](crate::TolerancePolicy::numerical) — the granularity of the
+//! arithmetic, never the caller's comparison tolerance: whether two descriptions of one boundary are
+//! the same *edge* is a different question, asked by the consumers that keep one copy of a doubled edge
+//! (`drop_doubled_edges`, `dedup_pieces`), and answering *this* one at the comparison tolerance is what
+//! leaves an arrangement with a crossing it never split. Measured: at the `0.01` mm floor the band
+//! moved a corpus layer's cut set from 925 pieces to 938 and left two vertices of degree 1, so
+//! `kicad-2l-simple/silk-top` was refused with `the arrangement revisits a piece` (task 118).
 
 use crate::arc::Arc;
 use crate::point::{Point2, Vec2};
@@ -55,6 +62,13 @@ impl Intersections {
   }
 }
 
+/// The band these answers are measured in: the kernel's numerical granularity.
+///
+/// See the module documentation for why it is not the comparison tolerance.
+fn eps_of(tolerance: crate::TolerancePolicy) -> f64 {
+  tolerance.numerical()
+}
+
 /// Intersect two segments within `tolerance` millimetres.
 pub fn intersect(
   first: Segment,
@@ -86,7 +100,7 @@ fn line_line(first: LineSeg, second: LineSeg, tolerance: crate::TolerancePolicy)
 
   // Parallel when the perpendicular distance between the lines is within tolerance, so the test has
   // the units of a distance rather than of a cross product.
-  let eps = tolerance.epsilon;
+  let eps = eps_of(tolerance);
   if denominator.abs() <= eps * own_length {
     if direction.cross(base).abs() > eps * direction_length {
       return Intersections::None;
@@ -128,7 +142,7 @@ fn collinear_overlap(
       (end, start)
     }
   };
-  let eps = tolerance.epsilon;
+  let eps = eps_of(tolerance);
   let overlap = a1.min(b1) - a0.max(b0);
   if overlap > eps {
     Intersections::Coincident
@@ -154,7 +168,7 @@ fn degenerate_line(
   tolerance: crate::TolerancePolicy,
 ) -> Intersections {
   let point = line.start;
-  if other.distance_to_point(point) <= tolerance.epsilon {
+  if other.distance_to_point(point) <= eps_of(tolerance) {
     Intersections::Point(point)
   } else {
     Intersections::None
@@ -166,7 +180,7 @@ fn line_arc(line: LineSeg, arc: Arc, tolerance: crate::TolerancePolicy) -> Inter
   let length = direction.length();
   if length == 0.0 {
     let distance = arc.distance_to_point(line.start);
-    return if distance <= tolerance.epsilon {
+    return if distance <= eps_of(tolerance) {
       Intersections::Point(line.start)
     } else {
       Intersections::None
@@ -183,11 +197,11 @@ fn line_arc(line: LineSeg, arc: Arc, tolerance: crate::TolerancePolicy) -> Inter
   // line and the circle: a large circle whose rim passes within the tolerance of the line still
   // crosses it at two points far more than a tolerance apart, and collapsing those into one tangent
   // point drops the piece between them.
-  if distance > radius + tolerance.epsilon {
+  if distance > radius + eps_of(tolerance) {
     return Intersections::None;
   }
   let half = (radius * radius - distance * distance).max(0.0).sqrt();
-  if half <= tolerance.epsilon {
+  if half <= eps_of(tolerance) {
     return if param_inside(along, length, tolerance) && arc_contains_angle(arc, closest, tolerance)
     {
       Intersections::Tangent(closest)
@@ -214,7 +228,7 @@ fn line_arc(line: LineSeg, arc: Arc, tolerance: crate::TolerancePolicy) -> Inter
     1 => Intersections::Point(candidates[0].1),
     _ => {
       let (first, second) = (candidates[0].1, candidates[1].1);
-      if first.distance_to(second) <= tolerance.epsilon {
+      if first.distance_to(second) <= eps_of(tolerance) {
         Intersections::Point(first)
       } else {
         Intersections::Points(first, second)
@@ -227,13 +241,13 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
   let (r1, r2) = (first.radius(), second.radius());
   let between = second.center() - first.center();
   let distance = between.length();
-  let eps = tolerance.epsilon;
-  // Whether the pair is tangent, or has two intersections that happen to be close, is a *numerical*
-  // question and is decided at the kernel's computational resolution, not at the comparison tolerance.
-  // Deciding it at `epsilon` is what the floor would make fatal: two circles genuinely `5e-5` mm apart
-  // would collapse to `Tangent` and lose the near-tangent geometry the arrangement then has to weld
-  // (task 115). `eps` below stays the comparison tolerance for the questions that are about sameness —
-  // one circle, or two candidate points that are the same point.
+  let eps = eps_of(tolerance);
+  // Whether the pair is tangent, whether it is one circle at all, and whether its two roots are the
+  // same root are all *numerical* questions, answered at [`eps_of`]'s band and never at the comparison
+  // tolerance. Deciding the tangency at `epsilon` is what the floor would make fatal: two circles
+  // genuinely `5e-5` mm apart would collapse to `Tangent` and lose the near-tangent geometry the
+  // arrangement then has to weld (task 115). `near` is the resolution itself, the one band the
+  // tangency has always been decided at, and never coarser than `eps`.
   let near = tolerance.resolution;
 
   if distance <= eps {
@@ -279,7 +293,7 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
     1 => Intersections::Point(points[0]),
     _ => {
       let (a, b) = (points[0], points[1]);
-      if a.distance_to(b) <= tolerance.epsilon {
+      if a.distance_to(b) <= eps_of(tolerance) {
         Intersections::Point(a)
       } else {
         // Ordered along the first arc's sweep, so callers can walk it consistently.
@@ -307,7 +321,7 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
 fn one_circle(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Intersections {
   let radius = first.radius();
   let angular = if radius > 0.0 {
-    tolerance.epsilon / radius + 1.0e-12
+    eps_of(tolerance) / radius + 1.0e-12
   } else {
     1.0e-12
   };
@@ -382,7 +396,7 @@ fn angle_apart(first: f64, second: f64) -> f64 {
 
 fn param_inside(parameter: f64, length: f64, tolerance: crate::TolerancePolicy) -> bool {
   let slack = if length > 0.0 {
-    tolerance.epsilon / length
+    eps_of(tolerance) / length
   } else {
     0.0
   };
@@ -392,7 +406,7 @@ fn param_inside(parameter: f64, length: f64, tolerance: crate::TolerancePolicy) 
 /// Whether `point` lies on `arc`'s own sweep, within `tolerance` millimetres of its radius.
 fn arc_contains_angle(arc: Arc, point: Point2, tolerance: crate::TolerancePolicy) -> bool {
   let radius = arc.radius();
-  let eps = tolerance.epsilon;
+  let eps = eps_of(tolerance);
   if (point.distance_to(arc.center()) - radius).abs() > eps {
     return false;
   }

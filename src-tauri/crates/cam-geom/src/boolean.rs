@@ -65,14 +65,30 @@ const PROBE_GROWTH: f64 = 16.0;
 /// How many probe distances are tried before the arrangement is declared unresolvable.
 const PROBE_TRIES: usize = 5;
 
-/// How far apart two boundaries may be and still be the same edge of the arrangement, in tolerances.
+/// How far apart two boundaries may be and still be the same edge of the arrangement, in resolutions.
 ///
 /// A cap contributed twice and two boundaries that meet at a shallow angle are within a couple of
-/// tolerances of each other by construction (the corpus' joined strokes land 0.24 to 1.1 epsilon
+/// resolutions of each other by construction (the corpus' joined strokes land 0.24 to 1.1 resolutions
 /// apart), and at that scale the two curves are indistinguishable. Treating them as two boundaries
 /// leaves a strip no probe can resolve and vertices no walk can chain, so the band decides which
 /// piece owns the edge.
 const COINCIDENCE_BAND: f64 = 2.0;
+
+/// How long a piece a cut must leave on each side of itself, in resolutions.
+///
+/// [`assemble`] welds two piece ends into one vertex when they are within the resolution, so a cut that
+/// leaves a piece shorter than the weld band does not produce a piece at all: its two ends are one
+/// vertex and the walk refuses with "a surviving piece begins and ends at the same point". Three weld
+/// bands leaves the shorter piece three times clear of that collapse, which is where it stops being a
+/// numerical question and starts being geometry.
+const SLIVER_GUARD: f64 = 3.0;
+
+/// The narrowest the retry repair's window for a degree-1 pair may be, in resolutions.
+///
+/// Four weld bands: a repair that may only close what the welder already closed repairs nothing. The
+/// window itself is the comparison tolerance — see [`combine_with_indexed`] — and this is the floor
+/// under it.
+const JOIN_LIMIT: f64 = 4.0;
 
 /// The fractions of a piece at which the coincidence test samples it.
 const COINCIDENCE_SAMPLES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
@@ -85,16 +101,50 @@ const UNRESOLVABLE: &str = "the arrangement is finer than the tolerance can reso
 
 /// The distance within which two boundaries of the arrangement are the same edge.
 ///
-/// It is `COINCIDENCE_BAND` comparison tolerances, and **it is `epsilon` it scales today**. The
-/// decoupling that task 117 measured is not here yet: it needs `cam-geom/src/offset.rs` to stop asking
-/// for a coarse *arrangement* by raising the comparison tolerance
-/// (`options.tolerance.with_epsilon(options.tolerance.chord)`, `offset.rs:199`), which is outside this
-/// slice. What is measured, and what this file is waiting for, is in `TolerancePolicy::resolution`: with
-/// the band and the probes scaled from the computational resolution instead, the 54-artefact corpus
-/// gains six layers and loses none at a 0.01 mm comparison tolerance, and with them scaled from `epsilon`
-/// it loses six. Until then this is the pre-existing rule.
+/// It is `COINCIDENCE_BAND` times the arrangement's computational **resolution**, and the resolution is
+/// the right scale on purpose. The band answers "can this arrangement tell these two boundaries apart
+/// at all" — a question about the arithmetic it just did — and not "is the caller willing to call these
+/// one edge", which is what the comparison tolerance answers. Scaled from `epsilon` the band is a
+/// minimum feature size: at the `0.01` mm floor it is 20 µm, which swallows the 12–150 µm copper the
+/// corpus is made of and drops the pieces as doubled edges (task 117 L17 measured 61 % of one layer
+/// gone). At the resolution it is 2 µm — below the finest copper in the corpus, above the arithmetic
+/// noise — and no caller's comparison tolerance can move it.
 fn coincidence_band(tolerance: crate::TolerancePolicy) -> f64 {
-  tolerance.epsilon * COINCIDENCE_BAND
+  numerical_band(tolerance) * COINCIDENCE_BAND
+}
+
+/// The policy the arrangement answers its *numerical* questions under.
+///
+/// The arrangement asks two different questions, and ["numerical_band"] is the line between them:
+///
+/// * "Are these two descriptions of one boundary the same **edge**?" — a product decision, answered by
+///   [`TolerancePolicy::epsilon`], which may be as coarse as the machine can hold a feature. It is the
+///   number the caller chose and it stays the number the caller chose.
+/// * "Is this crossing the **same crossing**, is this piece end the **same junction**, can a probe be
+///   placed on this side at all, may this piece be cut here?" — questions about the arithmetic the
+///   arrangement just performed. They are answered at [`TolerancePolicy::resolution`], the granularity
+///   at which [`assemble`] welds two piece ends into one vertex, and never at `epsilon`.
+///
+/// The second family has to agree with that welding, because the walk is what turns the answers into
+/// contours: a cut vetoed or coalesced by a coarser band than the weld leaves pieces the walk cannot
+/// pair, and the layer is refused with `the arrangement revisits a piece`. That is measured, not
+/// supposed — at `epsilon = 0.01` mm the old `3 * epsilon` sliver guard vetoed a crossing `25.106` µm
+/// from a piece end, the piece stayed that much too long, the arc that would have continued the contour
+/// was classified interior and dropped, two vertices of degree 1 remained and `top` refused (task 118
+/// L5).
+///
+/// It is the **finer** of the two, because the ordering between them only holds one way: the resolution
+/// may never be coarser than the comparison tolerance (see [`TolerancePolicy::resolution`]), so a caller
+/// who compares at one nanometre gets a band no coarser than one nanometre, while a caller at the floor
+/// gets the kernel's own micrometre. Folding the two into one number in either direction is the defect
+/// this pair of names exists to remove.
+fn numerical_band(tolerance: crate::TolerancePolicy) -> f64 {
+  tolerance.numerical()
+}
+
+/// [`numerical_band`] as a policy, for the helpers that take one.
+fn numerical(tolerance: crate::TolerancePolicy) -> crate::TolerancePolicy {
+  tolerance.with_epsilon(numerical_band(tolerance))
 }
 
 /// A piece of a boundary, before it is classified.
@@ -153,13 +203,20 @@ fn is_unchainable_error(err: &GeomError) -> bool {
   )
 }
 
+/// The vertices of `pieces` with an odd number of ends, as [`assemble`] would count them.
+///
+/// Two ends are one vertex when the weld would merge them — the computational resolution — and never
+/// when the caller's comparison tolerance would: a census taken at `epsilon` reports degree 2 where the
+/// walk sees two degree-1 ends, and every repair keyed on this census then declines to run on a graph it
+/// has just described wrongly (task 118 L5).
 fn odd_degree_points(pieces: &[Segment], tolerance: crate::TolerancePolicy) -> Vec<Point2> {
+  let welding = numerical(tolerance);
   let mut vertices: Vec<(Point2, usize)> = Vec::new();
   for piece in pieces {
     for point in [piece.start_point(), piece.end_point()] {
       if let Some(idx) = vertices
         .iter()
-        .position(|(vertex, _)| vertex.is_near(point, tolerance))
+        .position(|(vertex, _)| vertex.is_near(point, welding))
       {
         vertices[idx].1 += 1;
       } else {
@@ -179,6 +236,8 @@ fn snap_relevant_to_odd_degree(
   odd_points: &[Point2],
   tolerance: crate::TolerancePolicy,
 ) -> bool {
+
+
   let (endpoint, projection) = snap;
   odd_points.iter().any(|point| {
     endpoint.is_near(*point, tolerance)
@@ -519,9 +578,8 @@ fn interior_fraction(
   // numerical questions: they decide whether a crossing becomes a vertex at all. They are answered at
   // the computational resolution, never at the comparison tolerance — at `epsilon` a crossing five
   // micrometres from an end would be waved away as "at the end" and the two boundaries would pass
-  // through each other unsplit, which leaves a junction no walk can pair. At the old nanometre
-  // tolerance the two numbers were the same, so this is the decoupling and not a behaviour change.
-  let numerical = tolerance;
+  // through each other unsplit, which leaves a junction no walk can pair.
+  let numerical = numerical(tolerance);
   let at = point_at(segment, fraction);
   if point.distance_to(at) > numerical.epsilon {
     return None;
@@ -531,11 +589,14 @@ fn interior_fraction(
   {
     return None;
   }
-  // Avoid creating sliver pieces shorter than the kernel's resolution can distinguish: the resolution
-  // is the granularity of the arrangement, so a cut that would leave a piece below it is not a cut
-  // worth making.
-  if at.distance_to(segment.start_point()) <= tolerance.epsilon * 3.0
-    || at.distance_to(segment.end_point()) <= tolerance.epsilon * 3.0
+  // Avoid creating sliver pieces no walk can represent: a cut that leaves a piece shorter than
+  // `SLIVER_GUARD` weld bands does not produce a piece, it produces a vertex whose two ends the walk
+  // merges. The band is a multiple of the resolution and not of the comparison tolerance, so it is
+  // three micrometres at the floor instead of thirty — below the finest feature this kernel has ever
+  // had to keep apart (`4.7e-5` mm, task 115), and therefore not a minimum feature size.
+  let sliver = numerical.epsilon * SLIVER_GUARD;
+  if at.distance_to(segment.start_point()) <= sliver
+    || at.distance_to(segment.end_point()) <= sliver
   {
     return None;
   }
@@ -547,9 +608,9 @@ fn interior_fraction(
 /// "The same crossing" is a numerical question — the same intersection computed twice — so it is
 /// answered at the computational resolution and not at the comparison tolerance. At `epsilon` two
 /// genuine crossings ten micrometres apart would collapse into one, leaving the arrangement with a
-/// crossing that was never split; at the old nanometre tolerance the two numbers were the same.
+/// crossing that was never split.
 fn dedup(fractions: &mut [f64], segment: Segment, tolerance: crate::TolerancePolicy) -> Vec<f64> {
-  let numerical = tolerance;
+  let numerical = numerical(tolerance);
   fractions.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
   let mut kept: Vec<f64> = Vec::with_capacity(fractions.len());
   for fraction in fractions.iter().copied() {
@@ -848,9 +909,9 @@ fn enclosed_by(
   // Which side of a boundary a probe point falls on is a *numerical* question, so it is answered at
   // the kernel's computational resolution and not at the comparison tolerance. `epsilon` decides
   // whether two boundaries are one edge; it must not decide whether a point can be placed on a side,
-  // because then every probe within ten micrometres of any boundary is inconclusive and a coarse
-  // tolerance can only ever lose the layer.
-  let tolerance = tolerance;
+  // because then every probe within a hundredth of a millimetre of any boundary is inconclusive and a
+  // coarse comparison tolerance can only ever lose the layer.
+  let tolerance = numerical(tolerance);
   let mut enclosed = 0_usize;
   for (index, boundary) in region.boundaries.iter().enumerate() {
     if Some(index) == skip {
@@ -882,13 +943,13 @@ fn assemble(
     .collect();
   let mut vertices: Vec<Vertex> = Vec::new();
   let mut vertex_grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-  // Two piece ends are the same junction when they are closer than the computational resolution: it is
-  // a numerical question, and answering it at the comparison tolerance would merge junctions the caller
-  // called distinct. Which junctions are the same *edge* is a different question, answered by the snap
-  // graph and by the band in `drop_doubled_edges`.
-  let numerical = tolerance.epsilon;
-  let welding = tolerance.with_epsilon(numerical);
-  let cell = numerical.max(1.0e-12);
+  // Two piece ends are the same junction when the arrangement's computational resolution cannot tell
+  // them apart: it is a numerical question, and answering it at the comparison tolerance would merge
+  // junctions the caller called distinct. Which junctions are the same *edge* is a different question,
+  // answered by the snap graph and by the band in `drop_doubled_edges`.
+  let weld_band = numerical_band(tolerance);
+  let welding = tolerance.with_epsilon(weld_band);
+  let cell = weld_band.max(1.0e-12);
   for (index, piece) in pieces.iter().enumerate() {
     if piece.length() <= 0.0 {
       return Err(GeomError::EditRefused {
@@ -1637,7 +1698,7 @@ impl RegionIndex {
   ) -> Option<bool> {
     // The band a probe point may sit inside without an answer is the computational resolution; see
     // the free [`enclosed_by`] for why it is not `epsilon`.
-    let eps = tolerance.epsilon;
+    let eps = numerical_band(tolerance);
     let mut enclosed = 0_usize;
     let result = self.for_candidate_boundaries(point, eps, |index, boundary| {
       if Some(index) == skip {
@@ -2137,12 +2198,25 @@ fn combine_with_indexed(
 
     // If the current set has only degree-1/degree-2 vertices (open chains with micro-gaps),
     // try to snap close degree-1 endpoint pairs to each other and reassemble.
+    //
+    // The census below is the same question [`assemble`] asks when it welds two ends into one vertex,
+    // so it is asked at the same band and not at the comparison tolerance: a census that coalesces ends
+    // twenty times farther apart than the weld reports degree 2 where the walk sees two degree-1
+    // vertices, the repair declines to run, and the layer is refused with exactly the message the repair
+    // exists to prevent (task 118 L5).
+    //
+    // The rewrites below are a *different* question — "is this end already at the midpoint" — and they
+    // ask it exactly, not at that band. The midpoint of a pair inside the pairing window is by
+    // construction closer to both ends than the welding band is wide, so a proximity test there vetoes
+    // the very pairs the census has just called two ends (task 118: two ends 1.414 µm apart at
+    // `uniform(1e-6)`, midpoint 0.707 µm from each, welding 1 µm, and `bottom` refused).
+    let welding = numerical(tolerance);
     let mut vertices: Vec<(Point2, usize)> = Vec::new();
     for seg in &segments {
       for point in [seg.start_point(), seg.end_point()] {
         if let Some(idx) = vertices
           .iter()
-          .position(|(v, _)| v.is_near(point, tolerance))
+          .position(|(v, _)| v.is_near(point, welding))
         {
           vertices[idx].1 += 1;
         } else {
@@ -2169,12 +2243,17 @@ fn combine_with_indexed(
         .filter(|(_, d)| *d == 1)
         .map(|(p, _)| *p)
         .collect();
-      // A degree-1 end is repaired by pairing it with the nearest other degree-1 end. The limit is the
-      // welding distance — the same distance at which two ends are one junction everywhere else — and
-      // never narrower than it: a repair that can only close what the welder already closed repairs
-      // nothing. At the old nanometre tolerance the two were the same number (`4*resolution`), which is
-      // why this used to look like a floating-point margin.
-      let join_limit = coincidence_band(tolerance).max(tolerance.epsilon * 4.0) + 1e-12;
+      // A degree-1 end is repaired by pairing it with the nearest other degree-1 end. The window is
+      // the welding distance — the same distance at which two ends are one junction everywhere else —
+      // and never narrower than a few of them: a repair that can only close what the welder already
+      // closed repairs nothing. It is `JOIN_LIMIT` resolutions, four micrometres at the canonical
+      // resolution, which is the number in machine terms and not a tolerance: the finest feature this
+      // kernel has to keep apart is `4.7e-5` mm (task 115), so a four-micrometre window can never pair
+      // two ends the caller asked to keep distinct, and the gaps it does close are the arithmetic of a
+      // crossing, not geometry the board contains. Taken from `epsilon` it is forty micrometres at the
+      // floor — the same size as that finest feature — which is a minimum feature size wearing a
+      // numerical guard's name, and it is what vetoed the cut in task 118 L5.
+      let join_limit = tolerance.epsilon.max(numerical_band(tolerance) * JOIN_LIMIT) + 1e-12;
       let mut changed = false;
       for (i, &p1) in d1_points.iter().enumerate() {
         let mut best_j = None;
@@ -2195,7 +2274,11 @@ fn combine_with_indexed(
           for seg in s3.iter_mut() {
             let sp = seg.start_point();
             let ep = seg.end_point();
-            if sp.is_near(p1, tolerance) && !sp.is_near(target, tolerance) {
+            // `sp != target`, not `!sp.is_near(target, welding)`: the guard asks whether this end
+            // already *is* the point the repair computed, which is exact identity; asking it at the
+            // welding band makes every gap in (weld, 2·weld] unrepairable, and that interval is inside
+            // the window the pairing above just accepted.
+            if sp.is_near(p1, welding) && sp != target {
               match *seg {
                 Segment::Line(_) => {
                   *seg = Segment::Line(LineSeg::new(target, ep));
@@ -2231,7 +2314,7 @@ fn combine_with_indexed(
                   }
                 }
               }
-            } else if ep.is_near(p1, tolerance) && !ep.is_near(target, tolerance) {
+            } else if ep.is_near(p1, welding) && ep != target {
               match *seg {
                 Segment::Line(_) => {
                   *seg = Segment::Line(LineSeg::new(sp, target));
@@ -2746,7 +2829,7 @@ fn dedup_pieces(
   pieces: Vec<(Segment, bool, bool)>,
   tolerance: crate::TolerancePolicy,
 ) -> Vec<(Segment, bool, bool)> {
-  let tol = tolerance.epsilon;
+  let tol = numerical_band(tolerance);
   let cell = tol.max(1.0e-12);
   let key = |p: crate::point::Point2| -> (i64, i64) {
     ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64)

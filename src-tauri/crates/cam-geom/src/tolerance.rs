@@ -165,6 +165,27 @@ impl TolerancePolicy {
     }
   }
 
+  /// The band the kernel answers its *numerical* questions under, in millimetres.
+  ///
+  /// The kernel asks two different questions and keeps two different numbers for them. "Are these two
+  /// descriptions of one boundary the same **edge**?" is the caller's, and [`Self::epsilon`] answers it:
+  /// it may be as coarse as the machine can hold a feature. "Is this crossing the **same crossing**, is
+  /// this piece end the **same junction**, do these two curves meet at all?" are questions about the
+  /// arithmetic the kernel just performed, and they are answered by [`Self::resolution`] — the
+  /// granularity at which the arrangement welds two piece ends into one vertex — because a numerical
+  /// answer coarser than that welding leaves pieces the walk cannot pair.
+  ///
+  /// It is [`Self::resolution`], never above [`Self::epsilon`]: the ordering between the two only holds
+  /// one way (a resolution coarser than the comparison tolerance would fuse what the caller calls one
+  /// edge), so a caller who compares at one nanometre gets a band no coarser than one nanometre while a
+  /// caller at the hundredth-of-a-millimetre floor gets the kernel's own micrometre. For every policy
+  /// whose comparison tolerance is at or below the kernel's resolution — every policy this tree ships
+  /// today — it is exactly `epsilon`, so the numerical questions are unchanged; it differs only where a
+  /// coarse comparison tolerance would otherwise have become a minimum feature size (task 118).
+  pub fn numerical(self) -> f64 {
+    self.resolution.min(self.epsilon)
+  }
+
   /// A policy whose epsilon and chord are both `tolerance` millimetres.
   pub const fn of(tolerance: f64) -> Self {
     Self::uniform(tolerance)

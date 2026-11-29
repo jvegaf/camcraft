@@ -295,16 +295,67 @@ fn a_self_intersecting_offset_keeps_the_largest_boundary() {
 }
 
 #[test]
-fn an_arrangement_refusal_falls_back_to_the_sampled_cleanup() {
-  // R3-arrangement-error-fallback: the arrangement is an improvement over the sampled cleanup, not
-  // the contract, so a refusal has to land on the fallback exactly like a flattening does. At a 1 mm
-  // chord tolerance the arrangement refuses this bracket - its pieces cannot be chained closed -
-  // and propagating that refusal takes away a cleanup this reader already had.
+fn a_coarse_chord_tolerance_does_not_coarsen_the_arrangement() {
+  // The chord error says how finely to tessellate; the arrangement's granularity is the kernel's own
+  // resolution. The arrangement used to be handed `with_epsilon(options.tolerance.chord)`, so a caller
+  // asking for a 1 mm chord error was silently asking for a 1 mm comparison tolerance and the bracket
+  // below stopped resolving — a refusal manufactured by a number that is not about arrangements at all.
   let options = OffsetOptions {
     tolerance: cam_geom::TolerancePolicy::standard().with_chord(1.0),
     ..options()
   };
-  let offset = offset_contour(&bracket(), -8.0, &options)
+  let offset = offset_contour(&bracket(), -8.0, &options).expect("the bracket offsets");
+  assert!(
+    !offset.flattened,
+    "a coarse chord error must not cost the arrangement: {:?}",
+    offset.warnings
+  );
+  assert!(
+    offset.contour.has_arcs(),
+    "and the arc along the base is still an arc"
+  );
+}
+
+/// A square whose boundary is traversed twice, with an arc along its base: the shape a layer carries
+/// when two coincident boundaries land on top of each other.
+fn doubled() -> Contour {
+  Contour::new(
+    vec![
+      cam_geom::Vertex::new(Point2::new(0.0, 0.0), 0.1),
+      cam_geom::Vertex::new(Point2::new(100.0, 0.0), 0.0),
+      cam_geom::Vertex::new(Point2::new(100.0, 100.0), 0.0),
+      cam_geom::Vertex::new(Point2::new(0.0, 100.0), 0.0),
+      cam_geom::Vertex::new(Point2::new(0.0, 0.0), 0.1),
+      cam_geom::Vertex::new(Point2::new(100.0, 0.0), 0.0),
+      cam_geom::Vertex::new(Point2::new(100.0, 100.0), 0.0),
+      cam_geom::Vertex::new(Point2::new(0.0, 100.0), 0.0),
+    ],
+    true,
+  )
+  .expect("a doubled square")
+}
+
+#[test]
+fn an_arrangement_that_encloses_nothing_falls_back_to_the_sampled_cleanup() {
+  // R3-arrangement-error-fallback: the arrangement is an improvement over the sampled cleanup, not the
+  // contract, so its refusal has to land on the fallback exactly like a flattening does.
+  //
+  // The refusal here is the arrangement's own answer and not a manufactured one: a boundary traversed
+  // twice encloses no material by parity, so rebuilding it is `edit refused: normalization leaves no
+  // material: the boundaries enclose none`. That answer is right, and the reader still owes the caller
+  // a contour, which is what the sampled cleanup is for.
+  let tolerance = OffsetOptions::standard().tolerance;
+  let refusal = cam_geom::boolean::normalize(
+    &cam_geom::region::Region::new(vec![doubled()]).expect("one boundary"),
+    tolerance,
+  )
+  .expect_err("a doubled boundary encloses nothing");
+  assert!(
+    refusal.to_string().contains("leaves no material"),
+    "the arrangement names what it cannot do: {refusal}"
+  );
+
+  let offset = offset_contour(&doubled(), -1.0, &options())
     .expect("a refused arrangement falls back to the sampled cleanup, it does not fail the offset");
   assert!(
     offset.flattened,
@@ -315,5 +366,9 @@ fn an_arrangement_refusal_falls_back_to_the_sampled_cleanup() {
     offset.warnings.contains(&OffsetWarning::Flattened),
     "the caller is told the contour came back flattened: {:?}",
     offset.warnings
+  );
+  assert!(
+    offset.contour.signed_area().abs() > 0.0,
+    "the fallback returns geometry rather than nothing"
   );
 }
