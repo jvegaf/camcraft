@@ -126,3 +126,12 @@ scratch de ambos commits; `cargo check --workspace` ya no emite ningún `unused 
   `cam-gerber` (el paquete `cam-units` sigue resolviéndose para los 15 crates que lo usan). La fila del
   `INDEX.md` pasa a `delivered` con `f079884`, y la memoria de Engram (`camcraft/cam-geom-unused-dependency`)
   queda escrita, que es lo que `./scripts/check-records.sh` exige antes de declarar la entrega.
+- **L7 (verificación independiente y una corrección de conteo).** El verificador independiente dio
+  **S2, S3 y S4 pass** sobre `74fbd59` y **S6 pass** (más S4 re-chequeado) sobre `f079884`, en copias
+  scratch (`git archive`, `CARGO_TARGET_DIR` nuevo, `env -i`): sin `unused dependency` en todo el
+  workspace, sin `unresolved link` ni warnings nuevos en `cargo doc`, `Cargo.lock` con una sola línea
+  menos por crate, 1131 tests de workspace y 27 del manifiesto en verde. Corrección: L6 dice «18 líneas»
+  antes y el barrido correcto da **19** (16 crates: 13 de una línea más los 3 que declaran en
+  `[dependencies]` y `[dev-dependencies]`); después son **18 líneas en 15 crates**, que es lo que L6 ya
+  decía. La cifra equivocada también quedó en el mensaje de `f079884`, que no se reescribe: se corrige acá
+  y queda dicho. Las cuentas de crates, el crate sin usos y el cumplimiento de S6 no cambian.
