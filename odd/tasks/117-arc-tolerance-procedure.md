@@ -119,6 +119,16 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   re-aplicar el barrido, poner ε en el piso y correr el corpus, con y sin solape, y reportar cuál de las dos
   variantes destraba las capas. Si el solape resulta redundante, se retira en vez de quedarse por inercia.
 
+- **S13 (interpretación declarada de S11: comparación contra resolución).** S11 fija el piso de la
+  **tolerancia de comparación**: 0,01 mm decide cuándo dos representaciones de una frontera son la misma y
+  por lo tanto qué se suelda y qué cuenta como una sola arista. No fija, ni puede fijar, la **resolución
+  interna de cálculo**: el motor tiene que seguir _distinguiendo_ geometría que difiere en `4,7e-5` mm —el
+  caso que bloquea la [tarea 115](115-kernel-tangent-composition.md)— o no puede decidir que son dos piezas
+  y las fusiona mal. Esa resolución no llega a la pieza: no es precisión de salida, es capacidad de calcular,
+  y se justifica numéricamente (qué tan fino hay que resolver para no confundir dos cosas distintas), no
+  contra la repetibilidad de la máquina. Lo que S11 prohíbe es perseguir precisión de **resultado** que la
+  máquina no puede repetir, y esta distinción se declara acá en vez de quedar implícita en el código.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                                                                                                                                                                  | Specs      | Ruta   | Commit |
@@ -237,3 +247,15 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   la tolerancia de comparación de la resolución y del tamaño mínimo de pieza, con el corpus medido antes y
   después, sin pérdida neta de capas y sin panics. Lo único que se entregó de la sonda es
   `scripts/parity/measure/Cargo.lock` (dos entradas obsoletas de `cam-units` sin las cuales el arnés no mide).
+- **L15 (superficies ampliadas y el desacople como diseño aprobado).** El writer se negó —correctamente— a
+  ampliar sus superficies desde la prosa del mensaje: la sección `## Allowed edit surfaces` es la que
+  autoriza. Se le entrega la sección completa (once superficies) junto con la decisión sobre la banda de
+  coincidencia: **se queda expresada en ε**, porque en el piso dos trazos unidos a menos de 20 µm son
+  genuinamente una sola arista, y ese es justamente el punto del piso. Lo que se desacopla de ε es la
+  **resolución**: la celda de soldadura, el umbral de contracción (`boolean.rs:1939`), `PROBE_STEP`,
+  `PROBE_FLOOR` y los multiplicadores pasan a la resolución; la banda se queda en ε. Además: una pieza que
+  la banda se traga se **pliega** (la operación de contracción y arista doble que ya existe) en vez de
+  rechazar la capa entera, un camino vacío en `identifying_path` deja de panickear (`boolean.rs:1031`), y
+  `arc_arc` de `intersect.rs` decide lo numérico por resolución y la identidad por ε. Medido antes y
+  después sobre los 54 artefactos, sin pérdida neta contra la base A y sin panics, con los pines que se
+  muevan re-pineados con número viejo y nuevo al lado.
