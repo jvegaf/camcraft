@@ -15,7 +15,6 @@ dependencies = [
 name = "cam-geom"
 version = "0.0.1"
 dependencies = [
- "cam-units",
  "serde",
  "thiserror",
 ]
@@ -25,7 +24,6 @@ name = "cam-gerber"
 version = "0.0.1"
 dependencies = [
  "cam-geom",
- "cam-units",
  "thiserror",
 ]
 

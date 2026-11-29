@@ -187,3 +187,53 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   innecesario y en ese caso se retira). Cambia T6: el reescalado no es «elegir un número mejor», es barrer
   el repositorio hasta que ningún literal geométrico quede por debajo de una centésima, con el corpus medido
   antes y después.
+- **L9 (sonda (b) abandonada con las tres condiciones de S8 cumplidas, y el hallazgo que importa).** Se
+  re-aplicó el barrido de `8ca9450` y se midió el corpus completo con un solo instrumento
+  (`scripts/parity/measure` + `collect.py`, 54 artefactos, los 30 pineados `skipped` medidos sobre una copia
+  sin los pines). Seis variantes:
+
+  | variante                     | parsed | refused | timeout | error     |
+  | ---------------------------- | ------ | ------- | ------- | --------- |
+  | A — base, ε=1e-6             | 33     | 1       | 20      | 0         |
+  | B — +barrido, ε=1e-6         | 31     | 4       | 19      | 0         |
+  | B′ — +barrido+solape, ε=1e-6 | 29     | 2       | 23      | 0         |
+  | A′ — sin barrido, ε=0,01     | 18     | 30      | 4       | 2 (panic) |
+
+  S8(a) cumplida: `substitute-eagle/outline` pasa de parsed a refused en B, y `kicad-large-pours/silk-top`
+  más `substitute-easyeda/silk-top` pasan a TIMEOUT en B′. S8(b) cumplida: `substitute-eagle/outline` se
+  rechaza en **todas** las variantes, con y sin solape, así que la tangencia no era la causa. S8(c)
+  cumplida: `cargo test --workspace` rojo y la paridad divergiendo por construcción. La sonda se abandona y
+  el barrido queda revertido: no se entrega un árbol donde una capa verde se rechaza.
+- **L10 (el solape de la referencia queda refutado, no «por si acaso»).** A ε=1e-6 el solape del 0,05 %
+  convierte dos capas pineadas-parsed en TIMEOUT y no destraba ninguna; a ε=0,01 las variantes (i) y (ii)
+  difieren en **0 de 54** artefactos. El efecto del divisor `1.999` sobre el área, medido en
+  `kicad-4l-pours/outline`, es `16790,592263578335 → 16790,592282121666` mm², o sea 200× por debajo del
+  ε viejo y 2000× por debajo del nuevo piso. Se retira según S12, y queda dicho que se midió antes de
+  retirarlo.
+- **L11 (el piso de una centésima no es alcanzable con el `boolean.rs` de hoy, y ese es el trabajo real).**
+  Techo medido del arrangement con las reglas actuales: `1e-6`, `1e-5`, `1e-4` dejan evaluar todas las capas
+  pineadas-parsed; `1e-3` ya rechaza `kicad-2l-simple/mask-top` («the arrangement is finer than the tolerance
+  can resolve»); `0,01` cuesta 15 capas netas y produce **dos panics** (`index out of bounds: the len is 0 but
+  the index is 0` en `boolean.rs:1031`, un camino vacío llegando a `path[0]` en `identifying_path`). La causa
+  no es el número: son tres reglas que hacen de ε una **resolución**. `segment.length() <= tolerance.epsilon
+  - 2.0` (`boolean.rs:1939`) borra todo trozo menor a 20 µm porque ε es grueso, `PROBE_FLOOR`/`PROBE_STEP`
+  (`:46-49`) arrancan pegados a ε y `COINCIDENCE_BAND = 2,0·ε` (`:64`) le impide resolver detalle más fino.
+    Una tolerancia de comparación no puede ser, a la vez, el tamaño mínimo de pieza y el límite de resolución.
+- **L12 (un defecto del producto que ya está en el árbol, sin el barrido).** `cam-import/src/lib.rs:36`
+  define `DEFAULT_TOLERANCE = 0.01` y `folder.rs:584` lo pasa a `TolerancePolicy::uniform(...)`: la
+  importación de carpetas de la app **ya** compone cobre con la política que rechaza 20 de 33 capas del
+  corpus y panickea en dos. No lo introdujo la sonda; la sonda lo destapó. Entra en el alcance de la
+  siguiente unidad, que también tiene que corregir el comentario «One micrometre» de
+  `cam-geom/src/lib.rs:45-47`.
+- **L13 (el barrido no estaba perdiendo cobre: lo estaba perdiendo el lector de hoy).** Medido en B, todas
+  pineadas-parsed y sin rechazos: `kicad-2l-simple/outline` 10,26 → 1210,59 mm², `kicad-large-pours/silk-top`
+  8020,47 → 8662,35, `substitute-easyeda/silk-top` 1322,34 → 1760,23, `substitute-eagle/silk-top` 253,93 →
+  353,20, `kicad-2l-simple/mask-bottom` 85,26 → 99,11. Eso mide cuánto cobre real el lector descarta hoy, y es
+  el argumento a favor de la ruta (d) para los arcos, que sigue pendiente como T5.
+- **L14 (alcance ampliado por autorización del owner).** Ante la pregunta del writer —el piso no se puede
+  entregar sin tocar el arrangement— se aplicó la autorización de S11 («si hay que cambiar lo que sea, se
+  cambia») y se le ampliaron las superficies a `boolean.rs`, `intersect.rs`, `cam-geom/src/lib.rs`,
+  `cam-import` y `scripts/parity/`: el objetivo es que el piso de una centésima se sostenga **desacoplando**
+  la tolerancia de comparación de la resolución y del tamaño mínimo de pieza, con el corpus medido antes y
+  después, sin pérdida neta de capas y sin panics. Lo único que se entregó de la sonda es
+  `scripts/parity/measure/Cargo.lock` (dos entradas obsoletas de `cam-units` sin las cuales el arnés no mide).
