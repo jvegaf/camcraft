@@ -75,6 +75,29 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   queda verde. La sonda **no** se abandona por lenta ni por incómoda: sólo por una de esas tres, con la
   medición delante. Si se abandona, se registra qué se midió y se pasa a (d) en ficha nueva.
 
+- **S9 (mandato de producto del owner, verbatim).** Con el informe delante y la sonda (b) en marcha, el
+  owner fijó el objetivo:
+
+  ```text
+  lo que quiero es que seamos mas agiles, asi que si flatcam lo hace mas simple, pues nosotros no necesitamos ultra mega precision. date cuenta que el objetivo de la aplicacion es a partir de los gerber de entrada, generar gcode para enrutadoras cnc de escritorio. Una maquina de escritorio tipica tiene una repetibilidad entre 0.05 y 0.2 mm , asi que no necesitamos nanometros
+  ```
+
+  Eso convierte la tolerancia en una decisión **derivada de la máquina**, no del gusto del kernel: el
+  objetivo es G-code para enrutadoras de escritorio con repetibilidad de 0,05–0,2 mm. Una tolerancia
+  geométrica de 1 µm es 50× más fina que el mejor caso de esa máquina; 10 µm lo es 5×. El «beneficio de
+  25 nm» del booleano exacto sobre curvas queda 2000× por debajo de lo que la máquina puede repetir, así
+  que no es un objetivo del producto. Simplificar es ahora el criterio, y la precisión se justifica contra
+  la máquina o no se justifica.
+
+- **S10 (la tolerancia se declara contra la repetibilidad y el comentario dice la verdad).** La política de
+  tolerancias del kernel tiene que ser defendible con la repetibilidad del S9 escrita al lado: cada valor
+  con su justificación en múltiplos de la repetibilidad, no en órdenes de magnitud elegidos por costumbre.
+  Y el comentario que hoy miente (`DEFAULT_EPSILON = 1.0e-6` mm descrito como «one micrometre», cuando un
+  micrómetro son `1.0e-3` mm) se corrige: o el valor pasa a `1.0e-3` mm —que es lo que el comentario ya
+  afirmaba, 50× más fino que la máquina— o el comentario pasa a decir nanómetro y el valor se justifica
+  contra S9, que no lo va a justificar. Cambiar ese valor mueve todo lo que el kernel decide por debajo de
+  él, así que se mide con el corpus y no se declara inocuo.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                                                                                                                | Specs      | Ruta   | Commit |
@@ -84,6 +107,7 @@ espera la decisión del owner sobre el procedimiento, que es S5.
 | T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                        | S6, S7, S8 | worker | —      |
 | T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                     | S8         | parent | —      |
 | T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                       | S6         | worker | —      |
+| T6  | Rescalar la política de tolerancias contra la repetibilidad de S9-S10: justificar cada valor en múltiplos de 0,05-0,2 mm, hacer que el comentario de `DEFAULT_EPSILON` diga la verdad, y medir el corpus completo con el valor nuevo                 | S9, S10    | worker | —      |
 
 ## Log
 
@@ -123,3 +147,15 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   `1e-6` mm es igual al épsilon grande de la referencia, 10× más flojo que su `1e-7`, y el error de cuerda
   es ~16× más grueso; el camino real de la app usa `1e-2` mm), y que lo que sí acierta es la clase de
   pregunta: la referencia borra la coincidencia exacta por construcción y nosotros tenemos que decidirla.
+- **L6 (mandato de producto, verbatim).** «lo que quiero es que seamos mas agiles, asi que si flatcam lo
+  hace mas simple, pues nosotros no necesitamos ultra mega precision. date cuenta que el objetivo de la
+  aplicacion es a partir de los gerber de entrada, generar gcode para enrutadoras cnc de escritorio. Una
+  maquina de escritorio tipica tiene una repetibilidad entre 0.05 y 0.2 mm , asi que no necesitamos
+  nanometros». Se convierte en S9 (la tolerancia se deriva de la máquina) y S10 (cada valor justificado en
+  múltiplos de la repetibilidad, y el comentario que miente corregido), más T6.
+- **L7 (lectura del padre sobre qué simplifica de verdad).** La simplicidad de la referencia no viene del
+  divisor `1.999` sino del aplanado: el solape sólo borra la decisión de tangencia, mientras que un kernel
+  poligonal no tiene ninguna decisión que tomar entre curvas. Bajo S9 el arco de primera clase deja de ser
+  un objetivo del kernel; sigue siéndolo del modelo y del exportador, que lo consumen
+  (`cam-post/src/emit.rs:227-244`, `supports_arcs` en `:300-310`). Esa distinción es la que decide (d)
+  frente a (a): se aplana en el booleano, no en la entrada.
