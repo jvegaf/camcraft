@@ -16,11 +16,16 @@ use std::path::Path;
 
 use serde_json::{Map, Number, Value};
 
-/// The tolerance the image of a layer is evaluated at, in millimetres.
+/// The comparison tolerance the image of a layer is evaluated at, in millimetres.
 ///
-/// It is the value the Gerber tests already use, and it is the one the goldens pin: the image of a
-/// layer is a function of this tolerance, so a golden that does not say which tolerance produced it
-/// cannot be compared against anything.
+/// It is the kernel's canonical value (`cam_geom::DEFAULT_EPSILON`) and the one the goldens pin: the
+/// image of a layer is a function of this tolerance, so a golden that does not say which tolerance
+/// produced it cannot be compared against anything.
+///
+/// Measuring the owner's floor is a change of *this one number* to `0.01`, and it moves every golden
+/// whose geometry is decided below it — which is why it is a deliberate edit with a re-pin, not a knob.
+/// The kernel's computational resolution is deliberately not set here: it is the kernel's own number,
+/// not a knob of the measurement.
 const IMAGE_TOLERANCE_MM: f64 = 1e-6;
 
 /// The tolerance the contours are flattened at, in millimetres.
@@ -28,7 +33,7 @@ const IMAGE_TOLERANCE_MM: f64 = 1e-6;
 /// `points` counts points after flattening, so the count is a function of this number. It is a
 /// separate constant from [`IMAGE_TOLERANCE_MM`] because they answer different questions: the first
 /// decides how finely the boolean engine treats a curve while it works, the second how finely the
-/// resulting contour is walked. Both are recorded in the golden.
+/// resulting contour is walked. Both are recorded in the golden, and both sit at the floor.
 const FLATTEN_TOLERANCE_MM: f64 = 1e-3;
 
 fn main() {
@@ -80,14 +85,31 @@ fn measure_gerber(path: &Path) -> Result<Map<String, Value>, String> {
 
   let text = std::fs::read_to_string(path)
     .map_err(|error| format!("the file could not be read: {error}"))?;
+  let name = path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .unwrap_or_default();
   let gerber = match cam_gerber::parse(&text) {
     Ok(gerber) => gerber,
-    Err(_) => return refused(),
+    Err(error) => {
+      eprintln!("{name}: {error}");
+      return refused();
+    }
   };
-  let image = match gerber.image(cam_geom::TolerancePolicy::uniform(IMAGE_TOLERANCE_MM)) {
-    Ok(image) => image,
-    Err(_) => return refused(),
-  };
+  // `image_folding` is `image` plus the number of boundary pieces the kernel folded into their
+  // neighbours to get there. Measured and printed, deliberately not pinned: a fold is a diagnostic of
+  // the arrangement, not a property of the artefact, and a pinned diagnostic nobody compares would go
+  // stale silently.
+  let (image, folded) =
+    match gerber.image_folding(cam_geom::TolerancePolicy::uniform(IMAGE_TOLERANCE_MM)) {
+      Ok(measured) => measured,
+      Err(error) => {
+        // The reason is not pinned (prose changes and a golden that moves for prose is noise), but it
+        // is printed: a refusal nobody can read is a refusal nobody can fix.
+        eprintln!("{name}: {error}");
+        return refused();
+      }
+    };
 
   // `contour_area_mm2` is the sum of the absolute area of every boundary, and it is named that way
   // because it is not the material area of the layer: a region with a hole has two boundaries, and
@@ -114,6 +136,7 @@ fn measure_gerber(path: &Path) -> Result<Map<String, Value>, String> {
     "polygons".to_owned(),
     Value::Number((image.boundaries.len() as u64).into()),
   );
+  measured.insert("folded".to_owned(), Value::Number((folded as u64).into()));
   measured.insert("contour_area_mm2".to_owned(), number(area));
   measured.insert("points".to_owned(), Value::Number((points as u64).into()));
   Ok(measured)

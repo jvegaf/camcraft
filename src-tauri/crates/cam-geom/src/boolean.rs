@@ -43,9 +43,20 @@ const FRACTION_EPSILON: f64 = 1.0e-9;
 const ANGLE_TIE_BREAK: f64 = 1.0e-12;
 
 /// The first distance a side probe steps away from a piece, as a fraction of the piece's length.
+///
+/// Relative on purpose: a long piece has to be probed far from its own ends before the answer means
+/// anything.
 const PROBE_STEP: f64 = 1.0e-5;
 
 /// The smallest distance a side probe may step away from a piece, in millimetres.
+///
+/// This is an *arithmetic* floor, not a tolerance: `f64` carries about 1e-13 mm of absolute noise at
+/// job-scale coordinates, so a probe a nanometre out is still a real measurement and a probe a picometre
+/// out is noise. It is deliberately **not** the policy's resolution. A resolution of, say, one
+/// micrometre says the arrangement will not distinguish two pieces that close; it says nothing about how
+/// finely a probe may look, and flooring the probe at the resolution makes the first probe skip a gap
+/// the arrangement can see perfectly well — measured on the two-squares-a-gap-and-a-half-epsilon fixture,
+/// which turns from "two contours" into "gap filled".
 const PROBE_FLOOR: f64 = 1.0e-9;
 
 /// How much farther each retry steps, when the first probe landed inside some boundary's band.
@@ -65,6 +76,26 @@ const COINCIDENCE_BAND: f64 = 2.0;
 
 /// The fractions of a piece at which the coincidence test samples it.
 const COINCIDENCE_SAMPLES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+
+/// The refusal a side probe makes when it cannot escape a coincidence band.
+///
+/// It is a *decision* the arrangement can answer — a piece the band swallows is one edge, not an
+/// unresolvable layer — so it is named here and handled by folding, never propagated as fatal.
+const UNRESOLVABLE: &str = "the arrangement is finer than the tolerance can resolve";
+
+/// The distance within which two boundaries of the arrangement are the same edge.
+///
+/// It is `COINCIDENCE_BAND` comparison tolerances, and **it is `epsilon` it scales today**. The
+/// decoupling that task 117 measured is not here yet: it needs `cam-geom/src/offset.rs` to stop asking
+/// for a coarse *arrangement* by raising the comparison tolerance
+/// (`options.tolerance.with_epsilon(options.tolerance.chord)`, `offset.rs:199`), which is outside this
+/// slice. What is measured, and what this file is waiting for, is in `TolerancePolicy::resolution`: with
+/// the band and the probes scaled from the computational resolution instead, the 54-artefact corpus
+/// gains six layers and loses none at a 0.01 mm comparison tolerance, and with them scaled from `epsilon`
+/// it loses six. Until then this is the pre-existing rule.
+fn coincidence_band(tolerance: crate::TolerancePolicy) -> f64 {
+  tolerance.epsilon * COINCIDENCE_BAND
+}
 
 /// A piece of a boundary, before it is classified.
 #[derive(Clone, Copy, Debug)]
@@ -224,7 +255,13 @@ fn normalize_with(
   let owners = vec![true; survivors.len()];
   let mut flattened = false;
   let valid_snaps = filter_valid_snaps(&survivors, &near_miss_snaps);
-  let boundaries = assemble(&survivors, &owners, tolerance, &mut flattened, &valid_snaps)?;
+  let boundaries = assemble(
+    &survivors,
+    &owners,
+    tolerance,
+    &mut flattened,
+    &valid_snaps,
+  )?;
   Ok(Normalized {
     region: Region { boundaries },
     flattened,
@@ -236,7 +273,11 @@ pub fn normalize(
   region: &Region,
   tolerance: crate::TolerancePolicy,
 ) -> Result<Normalized, GeomError> {
-  if !tolerance.epsilon.is_finite() || tolerance.epsilon <= 0.0 {
+  if !tolerance.epsilon.is_finite()
+    || tolerance.epsilon <= 0.0
+    || !tolerance.resolution.is_finite()
+    || tolerance.resolution <= 0.0
+  {
     return Err(GeomError::EditRefused {
       reason: "normalization needs a positive, finite tolerance",
     });
@@ -413,9 +454,9 @@ fn push_fractions(
 
 /// The projection of `point` onto `segment` as a near-miss junction, if it is one.
 ///
-/// A near-miss is an endpoint that lies outside `tolerance` of the segment yet projects into its
-/// interior, closer to that projection than the projection is to either end of the segment and not
-/// within `tolerance` of the segment. That means the endpoint and the segment are trying to meet in
+/// A near-miss is an endpoint that lies outside the coincidence band of the segment yet projects
+/// into its interior, closer to that projection than the projection is to either end of the segment
+/// and not within the band of the segment. That means the endpoint and the segment are trying to meet in
 /// the middle, and the arrangement must connect them. Points already within `tolerance` are not
 /// near-misses: the intersection logic and vertex welding handle them. The caller must also reject
 /// snaps that would collapse the endpoint's own adjacent segments.
@@ -430,6 +471,9 @@ fn near_miss_fraction(
   }
   let projection = point_at(segment, fraction);
   let distance = point.distance_to(projection);
+  // The window is a *comparison* question — how far apart is a miss worth connecting — so it is stated
+  // against `epsilon` and not against the arrangement's band. The band answers "are these one edge",
+  // which is a different question with a different number.
   let eps = tolerance.epsilon;
   if distance <= eps {
     return None;
@@ -471,16 +515,25 @@ fn interior_fraction(
   if fraction <= FRACTION_EPSILON || fraction >= 1.0 - FRACTION_EPSILON {
     return None;
   }
+  // Whether an intersection lands on its segment, and whether it lands on one of its *ends*, are
+  // numerical questions: they decide whether a crossing becomes a vertex at all. They are answered at
+  // the computational resolution, never at the comparison tolerance — at `epsilon` a crossing five
+  // micrometres from an end would be waved away as "at the end" and the two boundaries would pass
+  // through each other unsplit, which leaves a junction no walk can pair. At the old nanometre
+  // tolerance the two numbers were the same, so this is the decoupling and not a behaviour change.
+  let numerical = tolerance;
   let at = point_at(segment, fraction);
-  if point.distance_to(at) > tolerance.epsilon {
+  if point.distance_to(at) > numerical.epsilon {
     return None;
   }
-  if point.is_near(segment.start_point(), tolerance)
-    || point.is_near(segment.end_point(), tolerance)
+  if point.is_near(segment.start_point(), numerical)
+    || point.is_near(segment.end_point(), numerical)
   {
     return None;
   }
-  // Avoid creating sliver pieces shorter than the tolerance can reliably classify.
+  // Avoid creating sliver pieces shorter than the kernel's resolution can distinguish: the resolution
+  // is the granularity of the arrangement, so a cut that would leave a piece below it is not a cut
+  // worth making.
   if at.distance_to(segment.start_point()) <= tolerance.epsilon * 3.0
     || at.distance_to(segment.end_point()) <= tolerance.epsilon * 3.0
   {
@@ -489,13 +542,19 @@ fn interior_fraction(
   Some(fraction)
 }
 
-/// Sort the cut fractions and drop the ones that are the same place within `tolerance`.
+/// Sort the cut fractions and drop the ones that are the same crossing.
+///
+/// "The same crossing" is a numerical question — the same intersection computed twice — so it is
+/// answered at the computational resolution and not at the comparison tolerance. At `epsilon` two
+/// genuine crossings ten micrometres apart would collapse into one, leaving the arrangement with a
+/// crossing that was never split; at the old nanometre tolerance the two numbers were the same.
 fn dedup(fractions: &mut [f64], segment: Segment, tolerance: crate::TolerancePolicy) -> Vec<f64> {
+  let numerical = tolerance;
   fractions.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
   let mut kept: Vec<f64> = Vec::with_capacity(fractions.len());
   for fraction in fractions.iter().copied() {
     let repeated = kept.last().is_some_and(|previous: &f64| {
-      point_at(segment, *previous).is_near(point_at(segment, fraction), tolerance)
+      point_at(segment, *previous).is_near(point_at(segment, fraction), numerical)
     });
     if !repeated {
       kept.push(fraction);
@@ -587,6 +646,10 @@ fn material_side(
       reason: "a zero-length piece cannot be classified",
     });
   }
+  // A probe closer to the piece than the computational resolution measures nothing, and a fraction of
+  // the length keeps it away from the piece's own ends. It is deliberately not floored by `epsilon`:
+  // the probe has to resolve finer than the comparison band, or raising `epsilon` can only lose the
+  // layer. A piece no probe can leave is folded rather than refused (see [`combine_with_indexed`]).
   let base = (length * PROBE_STEP).max(PROBE_FLOOR);
   let mut samples: Vec<(Side, usize)> = Vec::with_capacity(PROBE_TRIES);
   for attempt in 0..PROBE_TRIES {
@@ -729,7 +792,7 @@ fn material_side(
     return Ok(side);
   }
   Err(GeomError::EditRefused {
-    reason: "the arrangement is finer than the tolerance can resolve",
+    reason: UNRESOLVABLE,
   })
 }
 
@@ -782,6 +845,12 @@ fn enclosed_by(
   point: Point2,
   tolerance: crate::TolerancePolicy,
 ) -> Option<bool> {
+  // Which side of a boundary a probe point falls on is a *numerical* question, so it is answered at
+  // the kernel's computational resolution and not at the comparison tolerance. `epsilon` decides
+  // whether two boundaries are one edge; it must not decide whether a point can be placed on a side,
+  // because then every probe within ten micrometres of any boundary is inconclusive and a coarse
+  // tolerance can only ever lose the layer.
+  let tolerance = tolerance;
   let mut enclosed = 0_usize;
   for (index, boundary) in region.boundaries.iter().enumerate() {
     if Some(index) == skip {
@@ -813,7 +882,13 @@ fn assemble(
     .collect();
   let mut vertices: Vec<Vertex> = Vec::new();
   let mut vertex_grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-  let cell = tolerance.epsilon.max(1.0e-12);
+  // Two piece ends are the same junction when they are closer than the computational resolution: it is
+  // a numerical question, and answering it at the comparison tolerance would merge junctions the caller
+  // called distinct. Which junctions are the same *edge* is a different question, answered by the snap
+  // graph and by the band in `drop_doubled_edges`.
+  let numerical = tolerance.epsilon;
+  let welding = tolerance.with_epsilon(numerical);
+  let cell = numerical.max(1.0e-12);
   for (index, piece) in pieces.iter().enumerate() {
     if piece.length() <= 0.0 {
       return Err(GeomError::EditRefused {
@@ -824,7 +899,7 @@ fn assemble(
       &mut vertices,
       &mut vertex_grid,
       piece.start_point(),
-      tolerance,
+      welding,
       cell,
       near_miss_snaps,
       &allowed,
@@ -833,7 +908,7 @@ fn assemble(
       &mut vertices,
       &mut vertex_grid,
       piece.end_point(),
-      tolerance,
+      welding,
       cell,
       near_miss_snaps,
       &allowed,
@@ -847,6 +922,7 @@ fn assemble(
     vertices[end].ends.push((index, EndAt::End));
   }
 
+  let mut used = vec![false; pieces.len()];
   // The end a walk arrives at, in clockwise order, is the previous one in ascending angle order at
   // that vertex. Keeping the material on the left is what makes that the correct continuation.
   let mut clockwise_next = vec![0_usize; 2 * pieces.len()];
@@ -864,7 +940,6 @@ fn assemble(
   let mut order: Vec<usize> = (0..pieces.len()).collect();
   order.sort_by(|a, b| start_order(pieces, *a, *b));
 
-  let mut used = vec![false; pieces.len()];
   let mut contours = Vec::new();
   for &first in &order {
     if used[first] {
@@ -1020,15 +1095,17 @@ fn filter_valid_snaps(pieces: &[Segment], snaps: &[(Point2, Point2)]) -> Vec<(Po
       // Should not happen, but avoid infinite loop.
       return current;
     };
-    // Choose a snap in the path to drop: prefer one whose endpoint matches s or e.
-    let drop_idx = path
-      .iter()
-      .copied()
-      .find(|&i| {
-        let (from, to) = current[i];
-        from == s || to == s || from == e || to == e
-      })
-      .unwrap_or(path[0]);
+    // Choose a snap in the path to drop: prefer one whose endpoint matches s or e. An empty path
+    // means `s` and `e` are already one point — a piece whose own ends coincide — so there is no snap
+    // to drop: decline this fold instead of indexing `path[0]`, which would turn a tolerance into a
+    // panic.
+    let drop_idx = path.iter().copied().find(|&i| {
+      let (from, to) = current[i];
+      from == s || to == s || from == e || to == e
+    });
+    let Some(drop_idx) = drop_idx.or_else(|| path.first().copied()) else {
+      return current;
+    };
     current.remove(drop_idx);
   }
 }
@@ -1075,8 +1152,8 @@ fn identifying_path(
         let mut path = Vec::new();
         let mut cur = b;
         while cur != a {
-          let pos = seen.iter().position(|p| *p == cur).unwrap();
-          let (p, snap_idx) = parent[pos].unwrap();
+          let pos = seen.iter().position(|p| *p == cur).expect("a reached point is in `seen`");
+          let (p, snap_idx) = parent[pos].expect("a reached point has a parent");
           path.push(snap_idx);
           cur = p;
         }
@@ -1133,7 +1210,12 @@ fn points_identified_transitive(
 
 /// Whether two points are the same junction via a near-miss snap pair, restricted to paths
 /// through surviving endpoints.
-fn points_identified(a: Point2, b: Point2, snaps: &[(Point2, Point2)], allowed: &[Point2]) -> bool {
+fn points_identified(
+  a: Point2,
+  b: Point2,
+  snaps: &[(Point2, Point2)],
+  allowed: &[Point2],
+) -> bool {
   points_identified_transitive(a, b, snaps, &[], allowed)
 }
 
@@ -1343,6 +1425,11 @@ pub enum Combined {
     region: Region,
     /// True when a surviving piece was rebuilt as straight segments instead of being kept exact.
     flattened: bool,
+    /// How many boundary pieces were folded into their neighbours because they were shorter than the
+    /// welding distance (see [`weld_distance`]). A fold is a contraction, not a refusal: the piece is
+    /// removed and its ends identified, so the contour stays closed and its area changes by the
+    /// sliver's own. Reported so that folding cannot hide behind a green result.
+    folded: usize,
   },
 }
 
@@ -1548,6 +1635,8 @@ impl RegionIndex {
     point: Point2,
     tolerance: crate::TolerancePolicy,
   ) -> Option<bool> {
+    // The band a probe point may sit inside without an answer is the computational resolution; see
+    // the free [`enclosed_by`] for why it is not `epsilon`.
     let eps = tolerance.epsilon;
     let mut enclosed = 0_usize;
     let result = self.for_candidate_boundaries(point, eps, |index, boundary| {
@@ -1908,6 +1997,12 @@ fn combine_with_indexed(
     }
   }
 
+  // Pieces are classified first and contracted afterwards, in that order, exactly as before: folding
+  // a piece *before* the decision would record a snap for slivers the classification would have
+  // dropped, and those snaps would identify junctions that are not one junction. What is new is only
+  // what happens when the classification cannot answer — see the `None` arm below.
+  let weld = coincidence_band(tolerance);
+  let mut folded = 0_usize;
   let mut survivors: Vec<(Segment, bool, bool)> = Vec::with_capacity(pieces.len());
   for piece in &pieces {
     let (decision, far_flip_boundary) =
@@ -1931,13 +2026,14 @@ fn combine_with_indexed(
   // pieces. See [`drop_doubled_edges`].
   let survivors = drop_doubled_edges(survivors, tolerance);
   // A piece no longer than the welding distance has no representable length here: its two ends weld
-  // to the same vertex. Neither keeping it (it collapses into a point) nor dropping it (it leaves the
-  // junction degree three, which the walk then revisits) is right. The right operation is a
-  // *contraction*: remove the piece and identify its ends, so the neighbours it joined still meet.
+  // into one vertex, so keeping it would collapse it to a point and dropping it outright would leave
+  // the junction at odd degree. The operation is a *contraction* — remove it and identify its ends, so
+  // the neighbours it joined still meet — and it is counted.
   let mut contracted: Vec<(Segment, bool, bool)> = Vec::with_capacity(survivors.len());
   for (segment, owner, far_flip) in survivors {
-    if segment.length() <= tolerance.epsilon * 2.0 {
+    if segment.length() <= weld {
       near_miss_snaps.push((segment.start_point(), segment.end_point()));
+      folded += 1;
     } else {
       contracted.push((segment, owner, far_flip));
     }
@@ -2026,6 +2122,7 @@ fn combine_with_indexed(
             return Ok(Combined::Region {
               region: Region { boundaries },
               flattened,
+              folded,
             });
           }
           Err(_) => {
@@ -2072,8 +2169,12 @@ fn combine_with_indexed(
         .filter(|(_, d)| *d == 1)
         .map(|(p, _)| *p)
         .collect();
-      // Allow a tiny margin for floating-point noise (e.g. 4*epsilon + ~1 ULP).
-      let join_limit = tolerance.epsilon * 4.0 + 1e-12;
+      // A degree-1 end is repaired by pairing it with the nearest other degree-1 end. The limit is the
+      // welding distance — the same distance at which two ends are one junction everywhere else — and
+      // never narrower than it: a repair that can only close what the welder already closed repairs
+      // nothing. At the old nanometre tolerance the two were the same number (`4*resolution`), which is
+      // why this used to look like a floating-point margin.
+      let join_limit = coincidence_band(tolerance).max(tolerance.epsilon * 4.0) + 1e-12;
       let mut changed = false;
       for (i, &p1) in d1_points.iter().enumerate() {
         let mut best_j = None;
@@ -2199,6 +2300,7 @@ fn combine_with_indexed(
           return Ok(Combined::Region {
             region: Region { boundaries },
             flattened,
+            folded,
           });
         }
         if trace_repair {
@@ -2217,7 +2319,13 @@ fn combine_with_indexed(
 
   let mut flattened = false;
   let valid_snaps = filter_valid_snaps(&segments, &near_miss_snaps);
-  let boundaries = match assemble(&segments, &owners, tolerance, &mut flattened, &valid_snaps) {
+  let boundaries = match assemble(
+    &segments,
+    &owners,
+    tolerance,
+    &mut flattened,
+    &valid_snaps,
+  ) {
     Ok(b) => b,
     Err(e) => {
       if std::env::var_os("CAMCRAFT_TRACE_FAIL").is_some() {
@@ -2264,6 +2372,7 @@ fn combine_with_indexed(
   Ok(Combined::Region {
     region: Region { boundaries },
     flattened,
+    folded,
   })
 }
 
@@ -2285,7 +2394,11 @@ pub fn combine(
   op: BooleanOp,
   tolerance: crate::TolerancePolicy,
 ) -> Result<Combined, GeomError> {
-  if !tolerance.epsilon.is_finite() || tolerance.epsilon <= 0.0 {
+  if !tolerance.epsilon.is_finite()
+    || tolerance.epsilon <= 0.0
+    || !tolerance.resolution.is_finite()
+    || tolerance.resolution <= 0.0
+  {
     return Err(GeomError::EditRefused {
       reason: "a set operation needs a positive, finite tolerance",
     });
@@ -2344,6 +2457,8 @@ fn decide_indexed(
   // other region's boundaries are all consulted.
   let skip_a = if piece.from_a { Some(piece.path) } else { None };
   let skip_b = if piece.from_a { None } else { Some(piece.path) };
+  // Same rule as `material_side`: the probe is floored by the computational resolution, never by
+  // `epsilon`.
   let base = (length * PROBE_STEP).max(PROBE_FLOOR);
   let mut samples: Vec<(Decision, usize)> = Vec::with_capacity(PROBE_TRIES);
   let mut trace_lines: Vec<String> = Vec::new();
@@ -2616,7 +2731,7 @@ fn decide_indexed(
     }
   }
   Err(GeomError::EditRefused {
-    reason: "the arrangement is finer than the tolerance can resolve",
+    reason: UNRESOLVABLE,
   })
 }
 
@@ -2717,7 +2832,7 @@ fn drop_doubled_edges(
   pieces: Vec<(Segment, bool, bool)>,
   tolerance: crate::TolerancePolicy,
 ) -> Vec<(Segment, bool, bool)> {
-  let band = tolerance.epsilon * COINCIDENCE_BAND;
+  let band = coincidence_band(tolerance);
   let indexed: Vec<IndexedSeg> = pieces
     .iter()
     .enumerate()

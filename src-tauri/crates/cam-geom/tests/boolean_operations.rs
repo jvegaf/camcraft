@@ -189,7 +189,9 @@ fn a_union_of_discs_keeps_its_arcs() {
   let a = disc(0.0, 0.0, 1.0);
   let b = disc(1.0, 0.0, 1.0);
   match combine(&a, &b, BooleanOp::Union, TOLERANCE).expect("resolvable") {
-    Combined::Region { region, flattened } => {
+    Combined::Region {
+      region, flattened, ..
+    } => {
       assert!(
         !flattened,
         "the arcs fit the model, so nothing had to be flattened"
@@ -240,7 +242,9 @@ fn a_contained_disc_subtracts_from_a_rectangle() {
   let plate = rect(0.0, 0.0, 10.0, 10.0);
   let hole = disc(5.0, 5.0, 1.0);
   match combine(&plate, &hole, BooleanOp::Difference, TOLERANCE).expect("resolvable") {
-    Combined::Region { region, flattened } => {
+    Combined::Region {
+      region, flattened, ..
+    } => {
       assert!(
         !flattened,
         "rectilinear edges and exact arcs need no flattening"

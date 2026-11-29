@@ -269,7 +269,11 @@ fn a_refused_artefact_is_pinned_without_geometry() {
   }
 }
 
-/// The tolerance a layer's image is evaluated at, matching `scripts/parity/measure/src/main.rs`.
+/// The comparison tolerance a layer's image is evaluated at, matching
+/// `scripts/parity/measure/src/main.rs`: the kernel's canonical `DEFAULT_EPSILON`. Measuring the
+/// owner's floor means changing this one number to `0.01` in both places, and re-pinning. The kernel's
+/// computational resolution is not set here — it is the kernel's own number, not a knob of the
+/// measurement.
 const IMAGE_TOLERANCE_MM: f64 = 1e-6;
 
 /// The relative epsilon E0.4 asks for, matching `scripts/parity/compare.py`.

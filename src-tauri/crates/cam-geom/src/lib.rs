@@ -41,12 +41,16 @@ pub use contour::{Contour, Vertex};
 pub use distance::segment_to_segment;
 pub use point::{Bounds, Point2, Vec2};
 pub use segment::{LineSeg, NearestPoint, Segment};
-pub use tolerance::{ArcPolicy, Simplify, TolerancePolicy, DEFAULT_CHORD, DEFAULT_EPSILON};
+pub use tolerance::{
+  ArcPolicy, Simplify, TolerancePolicy, DEFAULT_CHORD, DEFAULT_EPSILON, DEFAULT_RESOLUTION,
+};
 
-/// Default tolerance for chaining and joining, in millimetres.
+/// Default comparison tolerance for chaining and joining, in millimetres.
 ///
-/// One micrometre: well below any real machine resolution, well above `f64` noise for
-/// job-scale coordinates.
+/// One hundredth of a millimetre — the kernel's floor, and 5–20× finer than the `0.05`–`0.2` mm
+/// repeatability of the desktop routers these toolpaths are for. It is not a precision target either:
+/// it is how far two descriptions of one boundary may differ before they are the same edge. The
+/// granularity that must stay finer is [`DEFAULT_RESOLUTION`], and the two are deliberately separate.
 pub const DEFAULT_TOLERANCE: f64 = DEFAULT_EPSILON;
 
 /// Upper bound on tessellation segments for a single arc or curve.

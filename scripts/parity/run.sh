@@ -93,6 +93,10 @@ header = {
     "timeout_seconds": measured["timeout_seconds"],
 }
 for slug, artefacts in sorted(measured["boards"].items()):
+    # `folded` is a diagnostic of the arrangement, not a property of the artefact: `compare.py` has no
+    # rule for it, so pinning it would record a number nobody checks. It stays in the measurement.
+    for value in artefacts.values():
+        value.pop("folded", None)
     golden = {**header, "artefacts": artefacts}
     path = corpus / slug / "parity.json"
     path.write_text(json.dumps(golden, indent=2, sort_keys=True) + "\n", encoding="utf-8")

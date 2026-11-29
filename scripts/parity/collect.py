@@ -130,8 +130,12 @@ def measure(binary: Path, artefact: Path) -> tuple[dict, str]:
         return {"status": "error", **zero}, detail
 
     measured = json.loads(completed.stdout)
-    reason = "" if measured["status"] == "parsed" else "refused by the reader"
-    return measured, reason
+    if measured["status"] == "parsed":
+        return measured, ""
+    # The measurer prints the reader's own refusal to stderr; carry it into the report instead of
+    # replacing it with a fixed phrase, so a run says why a layer was refused.
+    detail = completed.stderr.strip().splitlines()
+    return measured, detail[-1] if detail else "refused by the reader"
 
 
 def worker_count() -> int:
@@ -172,6 +176,11 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
     workers = worker_count()
     boards = {}
     not_measured: list[str] = []
+    # `folded` is how many boundary pieces the kernel contracted into their neighbours (see
+    # `cam_gerber::Gerber::image_folding`). It is a diagnostic of the arrangement, not a property of the
+    # artefact, so it is reported here and never pinned: a fold flood has to be visible without a
+    # golden going stale behind it.
+    fold_report: list[str] = []
     for board in sorted(path for path in corpus.iterdir() if path.is_dir()):
         items = list(artefacts_of(board).items())
         pinned_skipped = pinned_skips(board)
@@ -205,6 +214,9 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
         ordered = {}
         for role, artefact in items:
             ordered[role] = measured[role]
+            folded = ordered[role].get("folded")
+            if folded:
+                fold_report.append(f"{board.name}/{artefact.name}: {folded}")
             artefact_path, reason = reasons[role]
             if role in skipped:
                 # `skipped` is a budget-closure record, not a measurement: the artefact is carried
@@ -225,6 +237,13 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
                     file=sys.stderr,
                 )
         boards[board.name] = ordered
+    if fold_report:
+        print(
+            f"advisory: {len(fold_report)} artefact(s) folded boundary pieces into their neighbours",
+            file=sys.stderr,
+        )
+        for line in fold_report:
+            print(f"  folded: {line}", file=sys.stderr)
     if not_measured:
         print(
             f"advisory: {len(not_measured)} artefact(s) were not measured or compared this run "

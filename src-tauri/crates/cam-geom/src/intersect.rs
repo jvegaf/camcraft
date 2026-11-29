@@ -228,6 +228,13 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
   let between = second.center() - first.center();
   let distance = between.length();
   let eps = tolerance.epsilon;
+  // Whether the pair is tangent, or has two intersections that happen to be close, is a *numerical*
+  // question and is decided at the kernel's computational resolution, not at the comparison tolerance.
+  // Deciding it at `epsilon` is what the floor would make fatal: two circles genuinely `5e-5` mm apart
+  // would collapse to `Tangent` and lose the near-tangent geometry the arrangement then has to weld
+  // (task 115). `eps` below stays the comparison tolerance for the questions that are about sameness —
+  // one circle, or two candidate points that are the same point.
+  let near = tolerance.resolution;
 
   if distance <= eps {
     if (r1 - r2).abs() > eps {
@@ -238,8 +245,8 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
   }
   let unit: Vec2 = between * (1.0 / distance);
 
-  let external = (distance - (r1 + r2)).abs() <= eps;
-  let internal = (distance - (r1 - r2).abs()).abs() <= eps;
+  let external = (distance - (r1 + r2)).abs() <= near;
+  let internal = (distance - (r1 - r2).abs()).abs() <= near;
   if external || internal {
     let sign = if external || r1 > r2 { 1.0 } else { -1.0 };
     let point = first.center() + unit * (r1 * sign);

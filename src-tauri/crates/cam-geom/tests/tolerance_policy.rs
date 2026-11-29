@@ -3,6 +3,7 @@
 use cam_geom::primitive;
 use cam_geom::{
   Arc, Bounds, Contour, Point2, Segment, TolerancePolicy, Vertex, DEFAULT_CHORD, DEFAULT_EPSILON,
+  DEFAULT_RESOLUTION,
 };
 
 #[test]
@@ -10,7 +11,54 @@ fn policy_defaults_match_system_design() {
   let p = TolerancePolicy::standard();
   assert_eq!(p.chord, DEFAULT_CHORD);
   assert_eq!(p.epsilon, DEFAULT_EPSILON);
+  assert_eq!(p.resolution, DEFAULT_RESOLUTION);
   assert_eq!(p, TolerancePolicy::default());
+}
+
+#[test]
+fn the_documented_floor_and_the_shipped_value_are_not_confused() {
+  // The owner's floor is one hundredth of a millimetre (task 117 S11). The kernel does not hold it yet
+  // — at 0.01 mm the arrangement refuses corpus layers and the tests that pin sub-micrometre behaviour
+  // change answer — so the shipped value is still finer, and this test states both numbers rather than
+  // letting the comment in `tolerance.rs` drift away from the value again. Moving `DEFAULT_EPSILON` to
+  // the floor is the one-line change this test exists to announce.
+  const FLOOR_MM: f64 = 0.01;
+  assert_eq!(DEFAULT_EPSILON, 1.0e-6, "the value that ships today");
+  assert_eq!(DEFAULT_CHORD, 1.0e-3, "the value that ships today");
+  assert!(
+    DEFAULT_EPSILON < FLOOR_MM,
+    "the shipped tolerance is finer than the floor until the arrangement holds it"
+  );
+}
+
+#[test]
+fn the_computational_resolution_is_finer_than_the_comparison_tolerance() {
+  // The two numbers answer different questions and must not be the same one under two names: a
+  // resolution at or above the comparison tolerance would make the arrangement unable to tell apart
+  // anything the comparison already calls one edge. The value is justified numerically in
+  // `tolerance.rs`: f64 noise at job scale is ~1e-9 mm and the finest real feature the kernel has had
+  // to keep apart is 4.7e-5 mm, so one nanometre resolves it 47x over.
+  assert_eq!(DEFAULT_RESOLUTION, 1.0e-6);
+  assert!(
+    DEFAULT_RESOLUTION <= DEFAULT_EPSILON,
+    "the resolution ({DEFAULT_RESOLUTION}) must never be coarser than the comparison tolerance ({DEFAULT_EPSILON})"
+  );
+  // The observable property is that a caller's number never leaks into the kernel's granularity: at
+  // any comparison tolerance, `uniform` leaves the resolution where the kernel put it. That is what
+  // lets the comparison tolerance move to the floor without dragging the arrangement with it.
+  for tolerance in [1.0e-9, 1.0e-6, 1.0e-2] {
+    let p = TolerancePolicy::uniform(tolerance);
+    assert_eq!(p.epsilon, tolerance);
+    assert_eq!(
+      p.resolution, DEFAULT_RESOLUTION,
+      "`uniform` sets the comparison numbers only; the resolution is the kernel's own"
+    );
+  }
+  let arranged = TolerancePolicy::uniform(0.01);
+  assert_ne!(
+    arranged.resolution, arranged.epsilon,
+    "a policy that conflates the two is the defect this split removes"
+  );
 }
 
 #[test]

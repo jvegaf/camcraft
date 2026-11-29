@@ -1115,7 +1115,7 @@ fn a_parameter_expression_outside_the_grammar_is_refused() {
 fn macro_shape(source: &str, modifiers: &[f64]) -> cam_geom::region::Region {
   let file = parse(source).expect("fixture parses");
   let definition = file.macros.first().expect("one macro is defined");
-  cam_gerber::macro_region(definition, modifiers, TOLERANCE, 0).expect("the macro builds")
+  cam_gerber::macro_region(definition, modifiers, TOLERANCE, 0, &mut 0).expect("the macro builds")
 }
 
 #[test]
@@ -1179,7 +1179,13 @@ fn a_macro_primitive_reads_the_apertures_modifiers() {
 fn a_rotated_macro_primitive_is_refused_naming_the_angle() {
   // Drawing it unrotated would put the pad in the wrong place without saying so.
   let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMTurned*\n1,1,2.0,0,0,45*%\nM02*\n").expect("parses");
-  let error = cam_gerber::macro_region(file.macros.first().expect("one macro"), &[], TOLERANCE, 0)
+  let error = cam_gerber::macro_region(
+    file.macros.first().expect("one macro"),
+    &[],
+    TOLERANCE,
+    0,
+    &mut 0,
+  )
     .expect_err("a rotated primitive is not applied");
   let text = format!("{error}");
   assert!(
@@ -1193,7 +1199,13 @@ fn a_macro_primitive_this_reader_does_not_build_is_refused_by_number() {
   // Primitive 5 is a regular polygon in Gerber. Refusing it by number beats drawing something else
   // and calling it a pad.
   let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMGon*\n5,1,4,10.0,0,0*%\nM02*\n").expect("parses");
-  let error = cam_gerber::macro_region(file.macros.first().expect("one macro"), &[], TOLERANCE, 0)
+  let error = cam_gerber::macro_region(
+    file.macros.first().expect("one macro"),
+    &[],
+    TOLERANCE,
+    0,
+    &mut 0,
+  )
     .expect_err("primitive 5 is not built");
   let text = format!("{error}");
   assert!(

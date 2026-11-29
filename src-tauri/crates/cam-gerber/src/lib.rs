@@ -196,15 +196,30 @@ enum Interpolation {
 impl Gerber {
   /// Evaluate the parsed command stream into one image region, discarding the skip report.
   ///
-  /// Use [`Gerber::image_reporting`] when a caller must know what was left out: this method is the
-  /// one to call when the geometry is all that matters, and it returns exactly what that method
-  /// returns for the same file.
+  /// Use [`Gerber::image_reporting`] when a caller must know what was left out, and
+  /// [`Gerber::image_folding`] when it must know what the kernel adjusted to get there. All three
+  /// return the same geometry for the same file.
   ///
   /// # Errors
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image(&self, tolerance: TolerancePolicy) -> Result<Region, GerberError> {
-    self.image_reporting(tolerance).map(|(region, _)| region)
+    self.compose(tolerance).map(|(region, _, _)| region)
+  }
+
+  /// Evaluate the image, and report how many boundary pieces were folded into their neighbours.
+  ///
+  /// A *fold* is the kernel contracting a piece shorter than the welding distance: it is removed and
+  /// its two ends identified, so the contour stays closed and the neighbours it joined still meet.
+  /// Zero is the ordinary answer. A count that is large relative to the number of constructs is the
+  /// signature of a rule that is folding real geometry instead of numerical slivers, and it is
+  /// reported rather than inferred because a green image cannot show it.
+  ///
+  /// # Errors
+  ///
+  /// Same as [`Gerber::image_reporting`].
+  pub fn image_folding(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
+    self.compose(tolerance).map(|(region, _, folded)| (region, folded))
   }
 
   /// Evaluate the parsed command stream into one image region, and report what it skipped.
@@ -229,6 +244,18 @@ impl Gerber {
     &self,
     tolerance: TolerancePolicy,
   ) -> Result<(Region, Vec<Skipped>), GerberError> {
+    self
+      .compose(tolerance)
+      .map(|(region, skipped, _)| (region, skipped))
+  }
+
+  /// The one pass the three public entry points share: the image, what it skipped, and how many
+  /// pieces it folded.
+  fn compose(
+    &self,
+    tolerance: TolerancePolicy,
+  ) -> Result<(Region, Vec<Skipped>, usize), GerberError> {
+    let mut folds = 0_usize;
     let mut current: Option<Point2> = None;
     let mut polarity = Polarity::Dark;
     let mut selected_aperture: Option<u32> = None;
@@ -256,7 +283,7 @@ impl Gerber {
       match command {
         Command::Polarity(next) => {
           if polarity == Polarity::Dark && next == Polarity::Clear {
-            image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
+            image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
           }
           polarity = next;
         }
@@ -330,8 +357,8 @@ impl Gerber {
               if polarity == Polarity::Dark {
                 pending_dark.push((index, region));
               } else {
-                image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
-                image = apply_region(&image, &region, Polarity::Clear, tolerance, index)?;
+                image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
+                image = apply_region(&image, &region, Polarity::Clear, tolerance, index, &mut folds)?;
               }
             }
             (None, Some((reason, location))) => skipped.push(Skipped {
@@ -374,13 +401,13 @@ impl Gerber {
                 aperture: code,
               },
             )?;
-            match stroke_of(from, to, aperture, code, &self.macros, tolerance, index) {
+            match stroke_of(from, to, aperture, code, &self.macros, tolerance, index, &mut folds) {
               Ok(stroke) => {
                 if polarity == Polarity::Dark {
                   pending_dark.push((index, stroke));
                 } else {
-                  image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
-                  image = apply_region(&image, &stroke, Polarity::Clear, tolerance, index)?;
+                  image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
+                  image = apply_region(&image, &stroke, Polarity::Clear, tolerance, index, &mut folds)?;
                 }
               }
               Err(error) => skipped.push(Skipped {
@@ -531,7 +558,7 @@ impl Gerber {
                   ),
                 }
               })?;
-                obround_region(at, width, height, tolerance, index, "a flash")?
+                obround_region(at, width, height, tolerance, index, "a flash", &mut folds)?
               }
               template => {
                 // A template that names a macro is that macro's shapes, placed at the flash point:
@@ -543,7 +570,7 @@ impl Gerber {
                     what: format!("command {index}: a flash of template {template}"),
                   });
                 };
-                let local = macro_region(definition, &aperture.parameters, tolerance, index)?;
+                let local = macro_region(definition, &aperture.parameters, tolerance, index, &mut folds)?;
                 let mut boundaries = Vec::with_capacity(local.boundaries.len());
                 for boundary in &local.boundaries {
                   boundaries.push(
@@ -579,8 +606,8 @@ impl Gerber {
           if polarity == Polarity::Dark {
             pending_dark.push((index, shape));
           } else {
-            image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
-            image = apply_region(&image, &shape, Polarity::Clear, tolerance, index)?;
+            image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
+            image = apply_region(&image, &shape, Polarity::Clear, tolerance, index, &mut folds)?;
           }
         }
       }
@@ -598,8 +625,8 @@ impl Gerber {
       });
     }
 
-    let image = flush_pending_unions(image, &mut pending_dark, tolerance)?;
-    Ok((image, skipped))
+    let image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
+    Ok((image, skipped, folds))
   }
 }
 
@@ -620,6 +647,7 @@ fn apply_region(
   polarity: Polarity,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let op = match polarity {
     Polarity::Dark => BooleanOp::Union,
@@ -631,7 +659,14 @@ fn apply_region(
       line: 0,
       what: format!("command {index}: could not represent an empty image: {error}"),
     }),
-    Ok(Combined::Region { region, .. }) => Ok(region),
+    Ok(Combined::Region {
+      region,
+      folded: pieces,
+      ..
+    }) => {
+      *folds += pieces;
+      Ok(region)
+    }
     Err(error) => Err(GerberError::Invalid {
       line: 0,
       what: format!("command {index}: polarity could not be applied: {error}"),
@@ -649,6 +684,7 @@ fn apply_region(
 fn union_all(
   regions: Vec<(usize, Region)>,
   tolerance: TolerancePolicy,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let mut level = regions;
   while level.len() > 1 {
@@ -664,7 +700,14 @@ fn union_all(
                 what: format!("command {index}: could not represent an empty union: {error}"),
               })?
             }
-            Ok(Combined::Region { region, .. }) => region,
+            Ok(Combined::Region {
+              region,
+              folded: pieces,
+              ..
+            }) => {
+              *folds += pieces;
+              region
+            }
             Err(error) => {
               return Err(GerberError::Invalid {
                 line: 0,
@@ -692,6 +735,7 @@ fn flush_pending_unions(
   image: Region,
   pending: &mut Vec<(usize, Region)>,
   tolerance: TolerancePolicy,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   if pending.is_empty() {
     return Ok(image);
@@ -702,14 +746,14 @@ fn flush_pending_unions(
   // never meets: either while unioning the batch among themselves, or while merging that one union
   // into the accumulated image. Both fall back to applying the regions one at a time, which is
   // slower but preserves what each construct means on its own instead of losing the file.
-  if let Ok(combined) = union_all(batch.clone(), tolerance) {
-    if let Ok(merged) = apply_region(&image, &combined, Polarity::Dark, tolerance, first) {
+  if let Ok(combined) = union_all(batch.clone(), tolerance, folds) {
+    if let Ok(merged) = apply_region(&image, &combined, Polarity::Dark, tolerance, first, folds) {
       return Ok(merged);
     }
   }
   let mut current = image;
   for (index, region) in batch {
-    current = apply_region(&current, &region, Polarity::Dark, tolerance, index)?;
+    current = apply_region(&current, &region, Polarity::Dark, tolerance, index, folds)?;
   }
   Ok(current)
 }
@@ -928,6 +972,7 @@ pub fn macro_region(
   modifiers: &[f64],
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let name = definition.name.as_str();
   let mut image = Region::new(Vec::new()).map_err(|error| GerberError::Invalid {
@@ -935,14 +980,14 @@ pub fn macro_region(
     what: format!("command {index}: macro {name:?} starts from an invalid empty region: {error}"),
   })?;
   for primitive in &definition.primitives {
-    let shape = macro_primitive(primitive, name, modifiers, tolerance, index)?;
+    let shape = macro_primitive(primitive, name, modifiers, tolerance, index, folds)?;
     // An unexposed primitive is clear: it takes material away from the ones before it.
     let polarity = if primitive.exposure {
       Polarity::Dark
     } else {
       Polarity::Clear
     };
-    image = apply_region(&image, &shape, polarity, tolerance, index)?;
+    image = apply_region(&image, &shape, polarity, tolerance, index, folds)?;
   }
   Ok(image)
 }
@@ -956,6 +1001,7 @@ fn macro_primitive(
   modifiers: &[f64],
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let code = primitive.code;
   let read = |position: usize| -> Result<f64, GerberError> {
@@ -1016,7 +1062,7 @@ fn macro_primitive(
       let to = Point2::new(read(3)?, read(4)?);
       // A vector line is the aperture's width swept from one end to the other: the same capsule a
       // circular draw makes.
-      capsule(from, to, width, tolerance, index)
+      capsule(from, to, width, tolerance, index, folds)
     }
     21 => {
       no_rotation(4)?;
@@ -1089,6 +1135,7 @@ fn stroke_of(
   macros: &[Macro],
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let template = aperture.template.as_str();
   match template {
@@ -1104,7 +1151,7 @@ fn stroke_of(
               "command {index}: a draw with aperture {code} template C without a diameter"
             ),
           })?;
-      capsule(from, to, diameter, tolerance, index)
+      capsule(from, to, diameter, tolerance, index, folds)
     }
     "R" => {
       let size = |position: usize| -> Result<f64, GerberError> {
@@ -1119,7 +1166,7 @@ fn stroke_of(
             ),
           })
       };
-      swept_rectangle(from, to, size(0)?, size(1)?, tolerance, index)
+      swept_rectangle(from, to, size(0)?, size(1)?, tolerance, index, folds)
     }
     "O" => {
       let width = aperture
@@ -1142,7 +1189,7 @@ fn stroke_of(
             "command {index}: a draw with aperture {code} template O without width and height"
           ),
         })?;
-      obround_stroke(from, to, width, height, tolerance, index)
+      obround_stroke(from, to, width, height, tolerance, index, folds)
     }
     other => {
       let Some(definition) = macros.iter().find(|defined| defined.name == other) else {
@@ -1153,8 +1200,8 @@ fn stroke_of(
           ),
         });
       };
-      let local = macro_region(definition, &aperture.parameters, tolerance, index)?;
-      macro_stroke(from, to, &local, other, tolerance, index)
+      let local = macro_region(definition, &aperture.parameters, tolerance, index, folds)?;
+      macro_stroke(from, to, &local, other, tolerance, index, folds)
     }
   }
 }
@@ -1171,9 +1218,10 @@ fn obround_stroke(
   height: f64,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   if (width - height).abs() <= 0.0 {
-    return capsule(from, to, width, tolerance, index);
+    return capsule(from, to, width, tolerance, index, folds);
   }
   if width > height {
     let half_span = (width - height) / 2.0;
@@ -1181,22 +1229,22 @@ fn obround_stroke(
     let left_to = Point2::new(to.x - half_span, to.y);
     let right_from = Point2::new(from.x + half_span, from.y);
     let right_to = Point2::new(to.x + half_span, to.y);
-    let body = swept_rectangle(from, to, width - height, height, tolerance, index)?;
-    let left = capsule(left_from, left_to, height, tolerance, index)?;
-    let right = capsule(right_from, right_to, height, tolerance, index)?;
-    let stroke = union_of(body, left, tolerance, index)?;
-    union_of(stroke, right, tolerance, index)
+    let body = swept_rectangle(from, to, width - height, height, tolerance, index, folds)?;
+    let left = capsule(left_from, left_to, height, tolerance, index, folds)?;
+    let right = capsule(right_from, right_to, height, tolerance, index, folds)?;
+    let stroke = union_of(body, left, tolerance, index, folds)?;
+    union_of(stroke, right, tolerance, index, folds)
   } else {
     let half_span = (height - width) / 2.0;
     let bottom_from = Point2::new(from.x, from.y - half_span);
     let bottom_to = Point2::new(to.x, to.y - half_span);
     let top_from = Point2::new(from.x, from.y + half_span);
     let top_to = Point2::new(to.x, to.y + half_span);
-    let body = swept_rectangle(from, to, width, height - width, tolerance, index)?;
-    let bottom = capsule(bottom_from, bottom_to, width, tolerance, index)?;
-    let top = capsule(top_from, top_to, width, tolerance, index)?;
-    let stroke = union_of(body, bottom, tolerance, index)?;
-    union_of(stroke, top, tolerance, index)
+    let body = swept_rectangle(from, to, width, height - width, tolerance, index, folds)?;
+    let bottom = capsule(bottom_from, bottom_to, width, tolerance, index, folds)?;
+    let top = capsule(top_from, top_to, width, tolerance, index, folds)?;
+    let stroke = union_of(body, bottom, tolerance, index, folds)?;
+    union_of(stroke, top, tolerance, index, folds)
   }
 }
 
@@ -1233,6 +1281,7 @@ fn swept_rectangle(
   height: f64,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let corners = |at: Point2| {
     [
@@ -1253,6 +1302,7 @@ fn swept_rectangle(
     rectangle_region(to, width, height, index)?,
     tolerance,
     index,
+    folds,
   )?;
   for edge in 0..4 {
     let next = (edge + 1) % 4;
@@ -1272,7 +1322,7 @@ fn swept_rectangle(
       line: 0,
       what: format!("command {index}: a swept edge is not a valid region: {error}"),
     })?;
-    stroke = union_of(stroke, swept, tolerance, index)?;
+    stroke = union_of(stroke, swept, tolerance, index, folds)?;
   }
   Ok(stroke)
 }
@@ -1288,6 +1338,7 @@ fn capsule(
   diameter: f64,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let radius = diameter / 2.0;
   let cap = |at: Point2| -> Result<Region, GerberError> {
@@ -1323,9 +1374,9 @@ fn capsule(
       line: 0,
       what: format!("command {index}: the body of a stroke is not a valid region: {error}"),
     })?;
-    stroke = union_of(stroke, body, tolerance, index)?;
+    stroke = union_of(stroke, body, tolerance, index, folds)?;
   }
-  union_of(stroke, cap(to)?, tolerance, index)
+  union_of(stroke, cap(to)?, tolerance, index, folds)
 }
 
 /// A standard obround (`O`) aperture centred on `at`.
@@ -1340,6 +1391,7 @@ fn obround_region(
   tolerance: TolerancePolicy,
   index: usize,
   context: &str,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   if (width - height).abs() <= 0.0 {
     // Equal sizes: the obround is a circle of that diameter.
@@ -1356,7 +1408,7 @@ fn obround_region(
     let half_span = (width - height) / 2.0;
     let from = Point2::new(at.x - half_span, at.y);
     let to = Point2::new(at.x + half_span, at.y);
-    capsule(from, to, height, tolerance, index).map_err(|error| match error {
+    capsule(from, to, height, tolerance, index, folds).map_err(|error| match error {
       GerberError::Invalid { what, .. } => GerberError::Invalid {
         line: 0,
         what: what.replace("a stroke", &format!("{context} of template O")),
@@ -1367,7 +1419,7 @@ fn obround_region(
     let half_span = (height - width) / 2.0;
     let from = Point2::new(at.x, at.y - half_span);
     let to = Point2::new(at.x, at.y + half_span);
-    capsule(from, to, width, tolerance, index).map_err(|error| match error {
+    capsule(from, to, width, tolerance, index, folds).map_err(|error| match error {
       GerberError::Invalid { what, .. } => GerberError::Invalid {
         line: 0,
         what: what.replace("a stroke", &format!("{context} of template O")),
@@ -1389,6 +1441,7 @@ fn macro_stroke(
   template: &str,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   if local.boundaries.len() > 1 && has_nested_boundary(local, tolerance) {
     return Err(GerberError::Unsupported {
@@ -1412,10 +1465,10 @@ fn macro_stroke(
         ),
       });
     }
-    let swept = sweep_linear_contour(from, to, boundary, tolerance, index)?;
+    let swept = sweep_linear_contour(from, to, boundary, tolerance, index, folds)?;
     stroke = Some(match stroke {
       None => swept,
-      Some(current) => union_of(current, swept, tolerance, index)?,
+      Some(current) => union_of(current, swept, tolerance, index, folds)?,
     });
   }
   stroke.ok_or_else(|| GerberError::Unsupported {
@@ -1465,6 +1518,7 @@ fn sweep_linear_contour(
   contour: &Contour,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let v_from = cam_geom::Vec2::new(from.x, from.y);
   let v_to = cam_geom::Vec2::new(to.x, to.y);
@@ -1490,6 +1544,7 @@ fn sweep_linear_contour(
     })?,
     tolerance,
     index,
+    folds,
   )?;
 
   let dx = to.x - from.x;
@@ -1517,7 +1572,7 @@ fn sweep_linear_contour(
       line: 0,
       what: format!("command {index}: a macro stroke edge is not a valid region: {error}"),
     })?;
-    stroke = union_of(stroke, swept, tolerance, index)?;
+    stroke = union_of(stroke, swept, tolerance, index, folds)?;
   }
   Ok(stroke)
 }
@@ -1528,6 +1583,7 @@ fn union_of(
   region: Region,
   tolerance: TolerancePolicy,
   index: usize,
+  folds: &mut usize,
 ) -> Result<Region, GerberError> {
   let combined = combine(&image, &region, BooleanOp::Union, tolerance).map_err(|error| {
     GerberError::Invalid {
@@ -1540,7 +1596,14 @@ fn union_of(
       line: 0,
       what: format!("command {index}: an empty stroke is not a valid region: {error}"),
     }),
-    Combined::Region { region, .. } => Ok(region),
+    Combined::Region {
+      region,
+      folded: pieces,
+      ..
+    } => {
+      *folds += pieces;
+      Ok(region)
+    }
   }
 }
 

@@ -259,3 +259,36 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   `arc_arc` de `intersect.rs` decide lo numérico por resolución y la identidad por ε. Medido antes y
   después sobre los 54 artefactos, sin pérdida neta contra la base A y sin panics, con los pines que se
   muevan re-pineados con número viejo y nuevo al lado.
+- **L16 (corte entregable: la mitad del piso que un kernel puede dar sin mentir).** Se entrega el desacople
+  en su parte estructural: `TolerancePolicy::resolution` como número aparte (con la doc de S13 diciendo qué
+  **no** es), la garantía de que el número del llamador no se filtra a la resolución, `Combined::Region
+  { folded }` para que los pliegues se puedan **contar**, la guarda obligatoria del panic de
+  `boolean.rs:1031`, los dos comentarios que mentían (`cam-geom/src/lib.rs`, `cam-import/src/lib.rs`), y
+  diagnóstico en el instrumento (el motivo de rechazo del lector ya no se descarta; cada artefacto publica
+  `folded`). `DEFAULT_EPSILON` **no** se mueve y el corpus mide byte a byte igual: ningún pin se movió.
+- **L17 (el piso de 0,01 mm medido: no se sostiene, y el motivo no es el número).** Con las bandas todavía
+  en ε, ε=0,01 cuesta 15 capas netas (18 parsed, 30 refused, 2 panics). Con las bandas **desacopladas a la
+  resolución** los estados quedan bien (39 parsed, 0 refused, 0 error, 6 capas ganadas y ninguna perdida)
+  pero **se pierde material**: `kicad-2l-simple/top` 477,738 → 187,541 mm² (−60,7 %),
+  `kicad-large-pours/silk-top` 8020,472 → 5088,012 (−36,6 %), y 65 165 pliegues en el corpus, 33 650 en una
+  sola capa. La causa es el multiplicador `*3` de la guarda de corte (`boolean.rs:537`): escalado desde una
+  resolución de 1 µm prohíbe todo corte a menos de 3 µm del extremo de una pieza, y sobre cobre de 12–150 µm
+  eso es una regla de tamaño mínimo de pieza, no una guarda numérica. Es el mismo defecto una capa más
+  abajo.
+- **L18 (corrección de L15 por medición: la banda NO se queda en ε).** La decisión que registré en L15 la
+  refutó el writer con números: con `COINCIDENCE_BAND = 2·ε` el piso pierde 15 capas; con la banda en la
+  resolución no pierde ninguna. A 20 µm sobre cobre de 5–50 µm la banda no representa «dos trazos unidos
+  son una arista», representa un **tamaño mínimo de pieza**. La banda también va a la resolución.
+- **L19 (lo que falta para entregar el piso, medido y nombrado).** Cuatro piezas, en un solo corte:
+  (1) bandas y sondas desde `resolution` (+6 capas, 0 perdidas, ya medido); (2) `cam-geom/src/offset.rs:199`
+  deja de pedir un _arrangement_ grueso subiendo la tolerancia de comparación
+  (`with_epsilon(options.tolerance.chord)`) — es lo que hace que
+  `an_arrangement_refusal_falls_back_to_the_sampled_cleanup` fije un rechazo que el desacople elimina, y el
+  fallback necesita otra cobertura que la de ese fixture; (3) `*3` (`boolean.rs:537`) y `*4` (límite de
+  unión) se quedan en la banda **aritmética**, o el arrangement borra hasta el 61 % del cobre de una capa;
+  (4) los ~30 artefactos pineados `skipped` hay que des-pinearlos para poder fijar el piso. Además, un bug
+  medido y no arreglado: el grafo de snaps compara puntos con `==` y el extremo guardado difiere del que
+  nombra en ~3e-14 mm, así que la identificación no dispara nunca; comparar en la banda numérica lo arregla
+  y es lo que permite encadenar `substitute-eagle/outline` en el piso. El writer recomienda **no** entregar
+  el piso hasta que las cuatro piezas estén juntas, y medir una sola vez: los estados intermedios son los
+  que mienten.
