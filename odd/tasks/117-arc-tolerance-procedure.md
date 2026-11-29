@@ -49,13 +49,41 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   exacto y arreglar la composición, adoptar el solape deliberado como camino de datos, o aplanar como la
   referencia. La implementación no empieza hasta que el owner elija.
 
+- **S6 (decisión del owner, verbatim).** Ante las cuatro opciones del informe, el owner eligió
+  **«(b) como sonda y después (d)»**, descrita así:
+
+  ```text
+  Probar (b) primero como sonda corta y, si no alcanza, ir a (d). Dos fichas, la primera acotada y con criterio de abandono.
+  ```
+
+  La sonda es **acotada y con criterio de abandono**, no un compromiso con (b). Y el punto de partida no es
+  el árbol de hoy: el barrido `arc_stroke` está revertido en `b532cff`, así que la sonda incluye
+  re-aplicarlo (su contenido está en `8ca9450`) antes de medir nada.
+
+- **S7 (el solape es una decisión declarada, no un literal escondido).** Lo que se copia de la referencia es
+  el **efecto** —dos barridos contiguos se solapan en vez de tocarse—, no la forma de esconderlo. El factor
+  de solape vive en `TolerancePolicy` (o donde la política declare esa decisión) y el lector lo consume; un
+  `width / 1.999` escrito a mano en el lector es exactamente lo que este proyecto no hace. La ficha deja
+  escrito **qué número** se usa, **de dónde sale** y **qué cambia geométricamente** (el área del barrido
+  crece, la frontera se corre hacia afuera), porque eso son datos que van al cepillado.
+
+- **S8 (criterio de abandono, medido, no opinado).** La sonda se abandona si, en un solo corte de trabajo
+  acotado, se cumple **cualquiera** de estas tres: (a) alguna placa del corpus que hoy está en verde pasa a
+  `refused` o a `TIMEOUT` —el modo de falla que ya se midió al prototipar en 115 L8—; (b) las capas de
+  outline (`kicad-4l-pours/outline`, `substitute-eagle/outline`) siguen rechazadas **con el solape ya
+  aplicado**, o sea que la tangencia no era la causa; (c) `cargo test --workspace` o el arnés de paridad no
+  queda verde. La sonda **no** se abandona por lenta ni por incómoda: sólo por una de esas tres, con la
+  medición delante. Si se abandona, se registra qué se midió y se pasa a (d) en ficha nueva.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                                                                                                                | Specs      | Ruta   | Commit |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ |
 | T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo | S2, S3, S4 | worker | —      |
 | T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                | S1, S5     | parent | —      |
-| T3  | Implementar la opción que el owner elija, con su verificador independiente                                                                                                                                                                           | S5         | worker | —      |
+| T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                        | S6, S7, S8 | worker | —      |
+| T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                     | S8         | parent | —      |
+| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                       | S6         | worker | —      |
 
 ## Log
 
