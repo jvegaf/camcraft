@@ -292,3 +292,11 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   y es lo que permite encadenar `substitute-eagle/outline` en el piso. El writer recomienda **no** entregar
   el piso hasta que las cuatro piezas estén juntas, y medir una sola vez: los estados intermedios son los
   que mienten.
+
+- **L20 (parked, fusionada en la 118).** El piso de una centésima choca contra el mismo rechazo que la
+  [tarea 115](115-kernel-tangent-composition.md): `the arrangement revisits a piece, so its pieces cannot be
+  chained closed`, y sobre **líneas**, no sobre arcos. Por decisión del owner («Arreglar el cierre del
+  arrangement») el trabajo pasa a la [tarea 118](118-arrangement-closure.md): allí vive el arreglo y la
+  medición de cierre. Lo entregado por esta ficha queda como está (`4463324`: resolución separada de ε,
+  pliegues contables, guarda del panic, comentarios ciertos, instrumento con diagnóstico) y el intento
+  parcial del piso está preservado en `wip/117-floor` (`8f4e7bb`).
