@@ -116,3 +116,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
 | 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor blocked on 118) | 2026-11-29 | `9c05307`     |
 | 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | —             |
+| 119 | [board-import-performance](119-board-import-performance.md)                         | open                          | 2026-11-29 | —             |
