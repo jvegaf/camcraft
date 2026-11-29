@@ -31,9 +31,15 @@ use cam_geom::Contour;
 
 /// Default flattening tolerance for imported curves, in millimetres.
 ///
-/// One hundredth of a millimetre: below what any router resolves, and coarse enough that a page of
-/// text outlines does not explode into millions of segments.
-pub const DEFAULT_TOLERANCE: f64 = 0.01;
+/// The kernel's own chord tolerance, [`cam_geom::DEFAULT_CHORD`], rather than a literal that happens to
+/// match it: a curve this crate flattens is no coarser than one the kernel flattens for itself. One
+/// hundredth of a millimetre — 5–20× below the `0.05`–`0.2` mm repeatability of the desktop routers the
+/// G-code is for, so the flattening costs no accuracy the machine could hold, and coarse enough that a
+/// page of text outlines does not explode into millions of segments.
+///
+/// What the app path asks for therefore: [`ImportOptions::default`], and the import modal seeded from
+/// it, request the same hundredth of a millimetre the kernel's comparison floor uses.
+pub const DEFAULT_TOLERANCE: f64 = cam_geom::DEFAULT_CHORD;
 
 /// The formats this crate reads, as the refusal message spells them.
 pub const SUPPORTED_EXTENSIONS: &str = "dxf, svg";
@@ -281,4 +287,20 @@ pub fn import_path(path: &Path, options: &ImportOptions) -> Result<Imported, Imp
     message: error.to_string(),
   })?;
   import_bytes(&path.display().to_string(), &bytes, options)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{ImportOptions, DEFAULT_TOLERANCE};
+
+  /// The importer flattens at the kernel's chord tolerance and so at the floor, and this is asserted
+  /// rather than left to two literals that coincide: the app path asks the importer for the same
+  /// hundredth of a millimetre the kernel compares boundaries at.
+  #[test]
+  fn the_import_tolerance_is_the_kernel_tolerance() {
+    assert_eq!(DEFAULT_TOLERANCE, cam_geom::DEFAULT_CHORD);
+    assert_eq!(DEFAULT_TOLERANCE, cam_geom::DEFAULT_EPSILON);
+    assert_eq!(DEFAULT_TOLERANCE, 0.01, "one hundredth of a millimetre");
+    assert_eq!(ImportOptions::default().tolerance, DEFAULT_TOLERANCE);
+  }
 }

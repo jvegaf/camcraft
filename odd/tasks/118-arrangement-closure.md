@@ -218,3 +218,27 @@ Estado: `open`.
   finer than the tolerance can resolve». No lo arregla ningún valor de banda: es un desenlace faltante para
   una eslora legítima, no la familia ε-vs-resolución. No está evidenciado que haga falta para el piso, así que
   queda registrado y no tocado.
+- **L11 (el piso se entrega: default en 0,01 mm, y el re-pin explicado).** `DEFAULT_EPSILON` y
+  `DEFAULT_CHORD` pasan a **0,01 mm**; `DEFAULT_RESOLUTION` sigue en `1e-6` porque es resolución de cálculo
+  y no tolerancia geométrica (117 S13). `cam-import::DEFAULT_TOLERANCE` deja de ser un `0.01` literal que
+  coincidía por casualidad y pasa a ser `cam_geom::DEFAULT_CHORD`, con test que lo fija. Los comentarios se
+  reescribieron para justificar cada número contra la repetibilidad de 0,05–0,2 mm y para decir qué **no** es
+  cada uno.
+  **El movimiento del corpus no era un artefacto sino cuatro** (el test aborta en el primer desajuste, que es
+  por qué el padre había visto uno): `kicad-large-pours/silk-top` 13649→13639, `substitute-eagle/mask-top`
+  2094→2092, `substitute-eagle/outline` 472→468 y `substitute-easyeda/silk-top` 22603→22601. **Sólo `points`**:
+  `polygons`, `contour_area_mm2`, `tools`, `features`, `status`, listas de roles y procedencia quedan bit a bit
+  idénticos; ningún área se mueve.
+  **Mecanismo, explicado y no sólo pineado:** `Contour::tessellate` aplana con la cuerda registrada
+  (`0.001` mm) y después descarta toda muestra que quede a menos de `tolerance.epsilon` de la anterior que se
+  conservó (`dedup_near`, `contour.rs:269-278`); la política de aplanado del instrumento lleva
+  `DEFAULT_EPSILON` como esa banda. Con `1e-6` sólo morían coincidentes; con `0,01` muere toda muestra a menos
+  de 10 µm de su predecesora. El peor recorte medido es un paso de 7,47 µm sobre un flash de 0,3552 mm de
+  radio (flecha ~2e-4 mm, todavía dentro de la cuerda de 0,001 mm).
+  **Bandera para el verificador:** en `substitute-eagle/mask-top` se pierden las dos muestras de una arista de
+  10 µm, una exactamente sobre la banda inclusiva. Área y polígonos no cambian, así que no se movió material,
+  pero es la única baja que quita detalle a escala de feature y no un casi-duplicado; queda bajo el ojo de
+  S11 («más grueso dejaría que una feature real se vuelva una decisión de redondeo»).
+  **Deuda documental detectada:** `scripts/parity/README.md` afirma que `points` depende sólo de la tolerancia
+  que el golden registra; ahora también depende de `DEFAULT_EPSILON` por la banda de dedup, que ningún golden
+  guarda. Las dos mitades siguen coincidiendo porque construyen la política igual, pero el README quedó viejo.

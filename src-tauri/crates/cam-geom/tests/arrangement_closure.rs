@@ -35,14 +35,17 @@
 //!
 //! # What the tests say
 //!
-//! Each of the two floor tests compares the floor against the same slice at the shipped tolerance and
-//! demands the same image: the same number of boundaries, and the same contour area to within one square
-//! micrometre. A layer that composes but loses a piece is a failure of task 118, so "it did not refuse"
-//! is not the assertion.
+//! Each of the two floor tests compares the floor against the same slice at the one-micrometre
+//! comparison tolerance the kernel used to ship and demands the same image: the same number of
+//! boundaries, and the same contour area to within one square micrometre. The floor *is* the shipped
+//! tolerance now (task 118 T3 moved `DEFAULT_EPSILON` and `DEFAULT_CHORD` to 0.01 mm), so the helper
+//! name keeps "shipped" as the historical reference value — `uniform(1e-6)`, the same value as the
+//! computational resolution — not as a claim about `TolerancePolicy::standard()`. A layer that composes
+//! but loses a piece is a failure of task 118, so "it did not refuse" is not the assertion.
 //!
-//! * `the_shipped_tolerance_composes_the_slice_of_the_layer` — the PRESERVE companion: at the shipped
-//!   tolerance the slice composes, which is what says the refusal belongs to the tolerance and not to the
-//!   file.
+//! * `the_shipped_tolerance_composes_the_slice_of_the_layer` — the PRESERVE companion: at the
+//!   one-micrometre reference tolerance the slice composes, which is what says the refusal belonged to
+//!   the tolerance and not to the file.
 //! * `the_floor_composes_the_slice_of_the_layer` — the case task 118 L5 named. At `uniform(0.01)` the
 //!   sliver guard in `interior_fraction` vetoed a crossing 25.106 µm from a piece end, because the guard
 //!   was `3 * epsilon`. The piece stayed 25.106 µm too long, the arc that would have continued the
@@ -54,16 +57,16 @@
 //!   at the floor) as one degree-2 vertex and declined to run, and its pairing window (`4 * epsilon` =
 //!   40 µm, a minimum feature size wearing a numerical guard's name) then refused the pair the caller
 //!   calls one edge. The census reads the resolution and the window reads the comparison tolerance now.
-//! * `the_shipped_tolerance_composes_the_tail_of_bottom` — the same junction class at the *shipped*
-//!   tolerance, where there is no floor to decouple from: `bottom.gbr` refused at command 1936 with two
-//!   degree-1 ends 1.414213559 µm apart, and the byte-identical pre-fix tree refuses the same slice the
-//!   same way, so this is a defect the tolerance decoupling did not reach and could not: at
-//!   `uniform(1e-6)` the resolution and the comparison tolerance are the same number. The retry repair
-//!   found the pair — 1.414 µm is inside its 4 µm window and the census calls it two ends — and then
-//!   refused to move either end, because its rewrite guard asked "is this end already at the midpoint"
-//!   at the 1 µm welding band, and the midpoint of a 1.414 µm gap is 0.707 µm from both ends. The guard
-//!   asked a question about the arithmetic (`target != end`) at a band as wide as the gap the repair
-//!   exists to close, so every gap in (weld, 2·weld] was unrepairable. It compares the point exactly now.
+//! * `the_shipped_tolerance_composes_the_tail_of_bottom` — the same junction class at the
+//!   one-micrometre reference tolerance, where the comparison tolerance and the resolution are the same
+//!   number: `bottom.gbr` refused at command 1936 with two degree-1 ends 1.414213559 µm apart, and the
+//!   byte-identical pre-fix tree refuses the same slice the same way, so this is a defect the tolerance
+//!   decoupling did not reach and could not. The retry repair found the pair — 1.414 µm is inside its
+//!   4 µm window and the census calls it two ends — and then refused to move either end, because its
+//!   rewrite guard asked "is this end already at the midpoint" at the 1 µm welding band, and the
+//!   midpoint of a 1.414 µm gap is 0.707 µm from both ends. The guard asked a question about the
+//!   arithmetic (`target != end`) at a band as wide as the gap the repair exists to close, so every gap
+//!   in (weld, 2·weld] was unrepairable. It compares the point exactly now.
 
 use std::path::Path;
 
@@ -93,7 +96,8 @@ const BOTTOM_SETUP: usize = 120;
 /// the same message at the same two ends.
 const BOTTOM_TAIL: (usize, usize) = (1830, 1937);
 
-/// The largest area a layer may move between the floor and the shipped tolerance, in square millimetres.
+/// The largest area a layer may move between the floor and the one-micrometre reference, in square
+/// millimetres.
 ///
 /// One square micrometre. The two images are measured identical to the last digit, so this is not a
 /// tolerance for the answer — it is the smallest amount of material a probe, a cut or a classification
@@ -190,17 +194,21 @@ fn area(region: &Region) -> f64 {
     .sum()
 }
 
-/// The shipped tolerance: one micrometre of comparison, the same micrometre of resolution.
+/// The one-micrometre reference: the comparison tolerance the kernel shipped before task 118 T3 moved
+/// the floor to 0.01 mm. Its comparison tolerance and resolution are the same number, `1e-6`, which is
+/// also the value of [`cam_geom::DEFAULT_RESOLUTION`]. The helper keeps the name `shipped` because the
+/// tests below were written against that reference; it is not `TolerancePolicy::standard()`.
 fn shipped() -> TolerancePolicy {
   TolerancePolicy::uniform(1.0e-6)
 }
 
-/// The floor the owner set: one hundredth of a millimetre of comparison, the kernel's resolution.
+/// The floor the owner set and the kernel now ships: one hundredth of a millimetre of comparison, the
+/// kernel's own computational resolution underneath it.
 fn floor() -> TolerancePolicy {
   TolerancePolicy::uniform(0.01)
 }
 
-/// The floor's image of a slice, asserted to be the shipped tolerance's image.
+/// The floor's image of a slice, asserted to be the one-micrometre reference's image.
 fn the_floor_composes_what_the_shipped_tolerance_composes(
   layer: &str,
   count: usize,
@@ -208,9 +216,10 @@ fn the_floor_composes_what_the_shipped_tolerance_composes(
   let gerber = cam_gerber::parse(&corpus(layer)).expect("the layer parses");
   let slice = slice(&gerber, count);
 
-  let reference = compose(&slice, shipped()).expect("the slice composes at the shipped tolerance");
+  let reference =
+    compose(&slice, shipped()).expect("the slice composes at the one-micrometre reference");
   let measured = compose(&slice, floor()).unwrap_or_else(|refusal| {
-    panic!("the floor must compose what the shipped tolerance composes: {refusal}")
+    panic!("the floor must compose what the one-micrometre reference composes: {refusal}")
   });
 
   assert!(
@@ -220,7 +229,7 @@ fn the_floor_composes_what_the_shipped_tolerance_composes(
   assert_eq!(
     measured.boundaries.len(),
     reference.boundaries.len(),
-    "the floor composes the same number of boundaries as the shipped tolerance"
+    "the floor composes the same number of boundaries as the one-micrometre reference"
   );
   let (measured_area, reference_area) = (area(&measured), area(&reference));
   assert!(

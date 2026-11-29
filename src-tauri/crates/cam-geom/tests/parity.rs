@@ -270,8 +270,28 @@ fn a_refused_artefact_is_pinned_without_geometry() {
 }
 
 /// The comparison tolerance a layer's image is evaluated at, matching
-/// `scripts/parity/measure/src/main.rs`: the kernel's canonical `DEFAULT_EPSILON`. Measuring the
-/// owner's floor means changing this one number to `0.01` in both places, and re-pinning. The kernel's
+/// `scripts/parity/measure/src/main.rs`: the corpus was measured at `1e-6` and this stays at `1e-6`, so
+/// the image half of the pin keeps comparing against the measurement it was recorded against even
+/// though the shipped default ([`cam_geom::DEFAULT_EPSILON`]) is now the owner's floor.
+///
+/// `points`, though, is not only a function of the flatten tolerance the golden records: the flatten
+/// policy carries the comparison tolerance too, and `Contour::tessellate` drops a sample within it of
+/// the sample before (`contour.rs`'s `dedup_near`). Task 118 T3 moved the shipped defaults to the floor
+/// and re-pinned the four artefacts that band had bought, `points` only — `polygons`, `contour_area_mm2`,
+/// `tools`, `features` and every `status` are untouched across all 24 pinned-`parsed` artefacts, and
+/// every dropped sample lies within `0.01` mm of the one kept before it:
+///
+/// | artefact | points | samples dropped | gaps |
+/// | --- | --- | --- | --- |
+/// | `kicad-large-pours/silk-top` | 13649 → 13639 | 10 on 7 boundaries | 4.6e-5 … 7.47e-3 mm |
+/// | `substitute-easyeda/silk-top` | 22603 → 22601 | 2 on 2 boundaries | 7.47e-3 mm |
+/// | `substitute-eagle/mask-top` | 2094 → 2092 | 2 on 1 boundary | 5.0e-3, 1.0e-2 mm |
+/// | `substitute-eagle/outline` | 472 → 468 | 4 on 2 boundaries | 1.27e-5 mm |
+///
+/// The seven boundaries of the two `silk-top` layers are the same `0.7112` mm circle flash, each losing
+/// the short final step of its arc; `eagle/mask-top` loses two samples of a `10` µm edge detail, one of
+/// them exactly on the band; `eagle/outline` loses a duplicated vertex pair and a closing point per
+/// polygon. The layer's material did not move: only its sampled representation did. The kernel's
 /// computational resolution is not set here — it is the kernel's own number, not a knob of the
 /// measurement.
 const IMAGE_TOLERANCE_MM: f64 = 1e-6;

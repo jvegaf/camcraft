@@ -47,10 +47,12 @@ pub use tolerance::{
 
 /// Default comparison tolerance for chaining and joining, in millimetres.
 ///
-/// One hundredth of a millimetre — the kernel's floor, and 5–20× finer than the `0.05`–`0.2` mm
-/// repeatability of the desktop routers these toolpaths are for. It is not a precision target either:
-/// it is how far two descriptions of one boundary may differ before they are the same edge. The
-/// granularity that must stay finer is [`DEFAULT_RESOLUTION`], and the two are deliberately separate.
+/// The kernel's comparison floor, [`DEFAULT_EPSILON`], rather than a literal that happens to match it:
+/// chaining and joining answer the same question comparison does — are these two descriptions of the
+/// same boundary close enough to be one edge — so they carry the same number and the same argument.
+/// One hundredth of a millimetre, 5–20× finer than the `0.05`–`0.2` mm repeatability of the desktop
+/// routers these toolpaths are for. It is not a precision target: the granularity that must stay
+/// finer is [`DEFAULT_RESOLUTION`], and the two are deliberately separate.
 pub const DEFAULT_TOLERANCE: f64 = DEFAULT_EPSILON;
 
 /// Upper bound on tessellation segments for a single arc or curve.

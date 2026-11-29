@@ -66,27 +66,38 @@ pub struct TolerancePolicy {
   pub simplify: Simplify,
 }
 
-/// Canonical comparison tolerance, in millimetres (one nanometre).
+/// Canonical comparison tolerance, in millimetres (one hundredth of a millimetre).
 ///
-/// This is **not** the value the tolerance mandate asks for. The floor is `0.01` mm — one hundredth of a
-/// millimetre, 5–20× finer than the `0.05`–`0.2` mm repeatability of a desktop router — and the kernel
-/// does not hold it yet: at `0.01` mm the arrangement refuses layers, and the workspace tests that pin
-/// sub-micrometre behaviour (cost records "exactly on the tolerance", raster stepovers, penetration)
-/// change answer as well. See task 117 for the measurement. What that measurement needed is in this
-/// module: [`DEFAULT_RESOLUTION`] is now a separate number, so raising `epsilon` no longer raises the
-/// arrangement's computational granularity at the same time, and the arrangement's own bands read the
-/// resolution. Moving this constant to the floor is a one-line change once the arrangement and those
-/// tests are ready for it — and it is a measurement, not a claim, until then.
+/// This is the floor: the strictest geometric tolerance the kernel may use, and nothing in it may be
+/// finer (task 117 S11). It is **not** a precision target. It is how far two descriptions of one
+/// boundary may differ before the kernel calls them the same edge — so the value is derived from the
+/// machine and not from arithmetic: the desktop routers these toolpaths are for repeat to `0.05`–`0.2`
+/// mm, and `0.01` mm is 5–20× finer than the best of them. Finer would compare accuracy the machine
+/// cannot repeat; coarser would let a real feature of the part become a rounding decision.
 ///
-/// It was documented as "one micrometre", which was wrong by three orders of magnitude.
-pub const DEFAULT_EPSILON: f64 = 1.0e-6;
+/// It is also not [`DEFAULT_RESOLUTION`]. The comparison tolerance says when two boundaries are one
+/// edge and may be as coarse as the machine; the resolution says when two pieces are the same piece and
+/// must stay finer than the finest geometry the kernel is asked to keep apart. Folding the second into
+/// the first is what once turned this number into a minimum feature size (task 117 L17, task 118).
+///
+/// It shipped at `1.0e-6` mm until task 118 T2 made the arrangement hold this floor, and for a while it
+/// was documented as "one micrometre", which is `1.0e-3` mm — three orders of magnitude wrong.
+pub const DEFAULT_EPSILON: f64 = 0.01;
 
-/// Canonical chord/tessellation tolerance, in millimetres (one micrometre).
+/// Canonical chord/tessellation tolerance, in millimetres (one hundredth of a millimetre).
 ///
-/// Equal to the comparison tolerance because both answer the same question — how far may a curve be
-/// from what is recorded of it. A chord error of `1.0e-3` mm is a 1 µm arrow height, fifty times finer
-/// than the best repeatability of the routers this application writes G-code for.
-pub const DEFAULT_CHORD: f64 = 0.001;
+/// A chord error: how far a tessellated segment may lie from the true curve it stands in for. That is a
+/// representation error and not a machine accuracy, but it is bounded by the same machine argument as
+/// [`DEFAULT_EPSILON`] — a `0.01` mm arrow height is 5–20× below the `0.05`–`0.2` mm repeatability of a
+/// desktop router, so flattening never throws away accuracy the machine could have held, and it stays
+/// coarse enough that a page of text outlines does not explode into millions of segments.
+///
+/// It equals [`DEFAULT_EPSILON`] because both bound the same thing from the same argument — how far a
+/// recorded representation may be from the true boundary — but they answer different questions and
+/// neither follows the other: comparison decides identity between two descriptions of a boundary, chord
+/// decides how roughly one curve may be replaced by segments. It shipped at `1.0e-3` mm, a 1 µm arrow
+/// height, until task 118 T2.
+pub const DEFAULT_CHORD: f64 = 0.01;
 
 /// The kernel's canonical computational resolution, in millimetres (one nanometre).
 ///
@@ -102,15 +113,18 @@ pub const DEFAULT_CHORD: f64 = 0.001;
 ///   resolves that 47× finer than the feature, so two pieces 5e-5 mm apart are two pieces and not one.
 ///
 /// This is the value the old `DEFAULT_EPSILON` carried while it was doing both jobs; keeping it under
-/// its own name is the whole point of the split.
+/// its own name is the whole point of the split. With [`DEFAULT_EPSILON`] at the floor the two differ
+/// by four decades instead of being one number under two names.
 pub const DEFAULT_RESOLUTION: f64 = 1.0e-6;
 
 impl TolerancePolicy {
-  /// The canonical policy: ten-micrometre comparisons, a ten-micrometre chord error, the canonical
-  /// computational resolution, arcs preserved, no simplification. The two tolerances are the kernel's
-  /// floor, justified against the repeatability of the machines the toolpaths are for (see
-  /// [`DEFAULT_EPSILON`] and [`DEFAULT_CHORD`]); [`DEFAULT_RESOLUTION`] is the separate granularity at
-  /// which the arrangement tells pieces apart.
+  /// The canonical policy: the kernel's floor for comparison and chord error, the kernel's
+  /// computational resolution, arcs preserved, no simplification. The two tolerances are one hundredth
+  /// of a millimetre — 5–20× finer than the `0.05`–`0.2` mm repeatability of the desktop routers these
+  /// toolpaths are for, justified in [`DEFAULT_EPSILON`] and [`DEFAULT_CHORD`] — and they are the
+  /// strictest geometric tolerances the kernel may use. [`DEFAULT_RESOLUTION`] is not a geometric
+  /// tolerance and not the floor: it is the separate, finer granularity at which the arrangement tells
+  /// two pieces apart (task 117 S13), and it never reaches the part.
   pub const fn standard() -> Self {
     Self {
       chord: DEFAULT_CHORD,
@@ -178,10 +192,10 @@ impl TolerancePolicy {
   /// It is [`Self::resolution`], never above [`Self::epsilon`]: the ordering between the two only holds
   /// one way (a resolution coarser than the comparison tolerance would fuse what the caller calls one
   /// edge), so a caller who compares at one nanometre gets a band no coarser than one nanometre while a
-  /// caller at the hundredth-of-a-millimetre floor gets the kernel's own micrometre. For every policy
-  /// whose comparison tolerance is at or below the kernel's resolution — every policy this tree ships
-  /// today — it is exactly `epsilon`, so the numerical questions are unchanged; it differs only where a
-  /// coarse comparison tolerance would otherwise have become a minimum feature size (task 118).
+  /// caller at the hundredth-of-a-millimetre floor gets the kernel's own micrometre. For a policy whose
+  /// comparison tolerance is at or below the kernel's resolution it is therefore exactly `epsilon`; for
+  /// the floor this crate ships, which compares four decades coarser than the resolution, it is the
+  /// resolution — so a coarse comparison tolerance cannot double as a minimum feature size (task 118).
   pub fn numerical(self) -> f64 {
     self.resolution.min(self.epsilon)
   }

@@ -16,18 +16,32 @@ fn policy_defaults_match_system_design() {
 }
 
 #[test]
-fn the_documented_floor_and_the_shipped_value_are_not_confused() {
-  // The owner's floor is one hundredth of a millimetre (task 117 S11). The kernel does not hold it yet
-  // — at 0.01 mm the arrangement refuses corpus layers and the tests that pin sub-micrometre behaviour
-  // change answer — so the shipped value is still finer, and this test states both numbers rather than
-  // letting the comment in `tolerance.rs` drift away from the value again. Moving `DEFAULT_EPSILON` to
-  // the floor is the one-line change this test exists to announce.
+fn the_shipped_tolerances_are_the_floor() {
+  // The owner's floor is one hundredth of a millimetre and it is the strictest tolerance the kernel may
+  // use (task 117 S11). Both geometric tolerances sat below it until task 118 T2 made the arrangement
+  // hold it; this test pins the numbers the crate ships so a value and its comment cannot drift apart
+  // again — which is how `DEFAULT_EPSILON` came to be documented as "one micrometre" while holding a
+  // nanometre.
   const FLOOR_MM: f64 = 0.01;
-  assert_eq!(DEFAULT_EPSILON, 1.0e-6, "the value that ships today");
-  assert_eq!(DEFAULT_CHORD, 1.0e-3, "the value that ships today");
-  assert!(
-    DEFAULT_EPSILON < FLOOR_MM,
-    "the shipped tolerance is finer than the floor until the arrangement holds it"
+  assert_eq!(
+    DEFAULT_EPSILON, FLOOR_MM,
+    "the comparison tolerance is the floor"
+  );
+  assert_eq!(DEFAULT_CHORD, FLOOR_MM, "the chord tolerance is the floor");
+  assert_eq!(
+    cam_geom::DEFAULT_TOLERANCE, FLOOR_MM,
+    "the chaining default is the same floor under its own name"
+  );
+  assert_eq!(
+    TolerancePolicy::standard(),
+    TolerancePolicy::uniform(FLOOR_MM),
+    "the policy the kernel ships is the floor, with the kernel's own resolution"
+  );
+  // The one number finer than the floor is the computational resolution, which is not a tolerance the
+  // part is measured against: it is how finely the arrangement tells two pieces apart (task 117 S13).
+  assert_eq!(
+    DEFAULT_RESOLUTION, 1.0e-6,
+    "the computational resolution is not a geometric tolerance and does not follow the floor"
   );
 }
 
