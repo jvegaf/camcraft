@@ -199,3 +199,22 @@ Estado: `open`.
   completo no termina porque `region_offset::no_surviving_piece_*` (proptests) se cuelga más de 55 s también
   con las cuatro fuentes de HEAD restauradas: previo, no causado por esto. El piso **no** está entregado y la
   afirmación de L6 sobre `bottom` queda corregida acá.
+- **L9 (corrección de L8: `top` compone en el piso, y el que pierde cobre es ε=1e-6).** La fila de `top` en
+  L8 estaba copiada de L6, medida **antes** de `d0d6c2e`. Medido en HEAD, `top.gbr` completa al piso:
+  **109 contornos, 82 saltados, 477,738490825 mm², 19 s en release** (tres procesos, cifras idénticas; 64 s en
+  debug). A ε=1e-6 da 107 contornos, 83 saltados, 477,738190125 mm² — y el rechazo que L8 atribuía al piso es
+  exactamente el defecto de la guarda de reescritura que `d0d6c2e` arregló: envenenarla de vuelta a la banda de
+  soldadura reproduce el fallo (>115 s sin resultado; L8 había medido 513 s).
+  **El hallazgo que invierte la intuición de partida:** la diferencia de material va en la dirección contraria
+  a la esperada. A ε=1e-6 el lector **pierde** un trazo (`command 704`, apertura 28: «a stroke could not be
+  assembled… revisits a piece») y al piso ese mismo trazo compone: +3,0e-4 mm², 6e-7 relativo. La tolerancia
+  estricta es la que está borrando cobre, no la floja. Es pérdida en el camino de lectura/ensamblado de
+  `cam-gerber`, previa a este trabajo, y necesita unidad propia.
+- **L10 (mecanismo distinto hallado y no tocado).** Una pieza junto a la cual no se puede colocar ninguna sonda
+  no se puede clasificar nunca: las sondas laterales están topadas a `length / 2` y la banda de respuesta es la
+  numérica (1 µm), así que toda pieza ≤ 2 µm —el mismo conjunto que la contracción pliega— es irresoluble y
+  `decide_indexed` se niega antes de que la contracción corra. Medido con un micro-borde nativo de `top.gbr`
+  (3,162 nm, línea 3883): `combine` se niega en 0,04 s **en las dos tolerancias** con «the arrangement is
+  finer than the tolerance can resolve». No lo arregla ningún valor de banda: es un desenlace faltante para
+  una eslora legítima, no la familia ε-vs-resolución. No está evidenciado que haga falta para el piso, así que
+  queda registrado y no tocado.
