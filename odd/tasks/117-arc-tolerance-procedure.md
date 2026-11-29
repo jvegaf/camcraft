@@ -98,16 +98,37 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   contra S9, que no lo va a justificar. Cambiar ese valor mueve todo lo que el kernel decide por debajo de
   él, así que se mide con el corpus y no se declara inocuo.
 
+- **S11 (mandato del owner, verbatim, y es el piso de todo el kernel).** Con S9-S10 ya escritos, el owner
+  fijó el número:
+
+  ```text
+  vamos a adoptar como toleracia mas estrica debe ser 1 centesima, asi que si hay que cambiar lo que sea, se cambia
+  ```
+
+  Una centésima de milímetro: **0,01 mm = 10 µm**, y es el valor **más estricto** que el kernel puede usar:
+  ningún literal geométrico por debajo de él sobrevive, y no hay excepción «porque ese caso necesita más».
+  Contra la repetibilidad de S9 (0,05–0,2 mm) queda 5–20× más fino que el mejor caso de la máquina, que es
+  exactamente el margen que un CAM quiere: nunca ser el cuello de botella, nunca pagar por precisión que la
+  máquina no puede repetir. El owner autorizó explícitamente cambiar lo que haga falta para que se cumpla.
+
+- **S12 (la consecuencia que hay que medir, no suponer).** Con ε = 0,01 mm, los dos casos que tienen
+  parqueada a la [tarea 115](115-kernel-tangent-composition.md) caen dentro de la tolerancia: el
+  desplazamiento de centros del caso restante es de `5,1e-5` mm, o sea **0,005 ε**, y el solape deliberado
+  de S7 —0,05 % de un radio típico de 0,1 mm = 0,05 µm— queda **200× por debajo del piso**, así que deja de
+  ser necesario: lo que en la referencia era un hack geométrico, acá lo absorbe ε. Eso hay que **medirlo**:
+  re-aplicar el barrido, poner ε en el piso y correr el corpus, con y sin solape, y reportar cuál de las dos
+  variantes destraba las capas. Si el solape resulta redundante, se retira en vez de quedarse por inercia.
+
 ## Tasks
 
-| ID  | Tarea                                                                                                                                                                                                                                                | Specs      | Ruta   | Commit |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ |
-| T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo | S2, S3, S4 | worker | —      |
-| T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                | S1, S5     | parent | —      |
-| T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                        | S6, S7, S8 | worker | —      |
-| T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                     | S8         | parent | —      |
-| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                       | S6         | worker | —      |
-| T6  | Rescalar la política de tolerancias contra la repetibilidad de S9-S10: justificar cada valor en múltiplos de 0,05-0,2 mm, hacer que el comentario de `DEFAULT_EPSILON` diga la verdad, y medir el corpus completo con el valor nuevo                 | S9, S10    | worker | —      |
+| ID  | Tarea                                                                                                                                                                                                                                                                                                  | Specs      | Ruta   | Commit |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------ | ------ |
+| T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo                                                   | S2, S3, S4 | worker | —      |
+| T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                                                                  | S1, S5     | parent | —      |
+| T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                                                                          | S6, S7, S8 | worker | —      |
+| T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                                                                       | S8         | parent | —      |
+| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                                                                         | S6         | worker | —      |
+| T6  | Barrer el piso de tolerancia de S11: `DEFAULT_EPSILON` y `DEFAULT_CHORD` en 0,01 mm, ningún literal geométrico del kernel por debajo de una centésima sin excepción, comentarios que digan la verdad, y el corpus completo medido antes y después con los pines que se muevan re-pineados y explicados | S11, S12   | worker | —      |
 
 ## Log
 
@@ -159,3 +180,10 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   un objetivo del kernel; sigue siéndolo del modelo y del exportador, que lo consumen
   (`cam-post/src/emit.rs:227-244`, `supports_arcs` en `:300-310`). Esa distinción es la que decide (d)
   frente a (a): se aplana en el booleano, no en la entrada.
+- **L8 (mandato del piso de tolerancia, verbatim).** «vamos a adoptar como toleracia mas estrica debe ser 1
+  centesima, asi que si hay que cambiar lo que sea, se cambia». Se convierte en S11 (0,01 mm = 10 µm es el
+  piso: ningún literal geométrico por debajo sobrevive, sin excepciones) y S12 (la consecuencia a medir: el
+  caso de 51 ε de 115 cae a 0,005 ε y el solape de S7 queda 200× por debajo del piso, así que puede ser
+  innecesario y en ese caso se retira). Cambia T6: el reescalado no es «elegir un número mejor», es barrer
+  el repositorio hasta que ningún literal geométrico quede por debajo de una centésima, con el corpus medido
+  antes y después.
