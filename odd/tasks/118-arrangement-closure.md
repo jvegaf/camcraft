@@ -176,3 +176,26 @@ Estado: `open`.
   Además: `silk-bottom` tarda **925 s** y `bottom` 226 s para rechazarse, y `top` tarda 81 s en componer.
   Los 119 s de la [tarea 119](119-board-import-performance.md) son el síntoma de esto, y quedan medidos por
   capa. El trabajo de T2 está respaldado en `/tmp/118-t2-fix.patch` (884 líneas) fuera del árbol.
+- **L7 (corrección de L6 y el arreglo que sí entra, `d0d6c2e`).** La premisa de L6 era **falsa**: a ε=1e-6
+  toda banda desacoplada vale `min(resolution, epsilon)` = 1e-6, o sea numéricamente idéntica a HEAD, así que
+  los dos árboles no pueden diferir ahí. Medido de dos formas: la primera mitad de `bottom` (1900 comandos) da
+  imagen idéntica en los dos árboles (194 contornos, 102 saltados, área 162,314147479) y la traza por unión da
+  lo mismo para las primeras 4264 llamadas del arrangement. **`bottom` ya se rechazaba a ε=1e-6 antes de este
+  trabajo**: en el corpus aparecía como `TIMEOUT` porque el arnés corta a 30 s y la capa tarda 226 s. No hubo
+  regresión; hubo un dato mío mal leído.
+  Lo que sí apareció, y entra: la guarda de reescritura de la reparación por reintento preguntaba si el
+  extremo ya estaba en el objetivo **a la banda de soldadura**, de modo que toda brecha en `(weld, 2·weld]`
+  era irreparable mientras el censo reportaba exactamente ese intervalo como dos extremos. El punto medio de
+  una brecha de 1,414 µm está a 0,707 µm de cada extremo y la banda de soldadura es 1 µm: la reparación
+  vetaba el par que acababa de encontrar. Ahora compara **identidad**, que es lo que la pregunta realmente
+  pregunta. Bisección completa: de once bandas envenenadas una por vez, sólo el censo pone verde la ventana;
+  revertir la guarda sola restaura el rechazo, y con ella arreglada `bottom` comandos `[0,120)+[1830,1937)` a
+  ε=1e-6 compone 86 contornos, 0 saltados, área 34,319468149, en 2,93 s.
+- **L8 (estado real del piso, después de todo esto).** Cuatro de las siete capas de `kicad-2l-simple` dan
+  resultado **idéntico** a las dos tolerancias (`mask-top` 126/140,736904126; `mask-bottom` 163/85,259667824;
+  `silk-top` 152/36,961021767; `outline` 8/10,260685835), con los mismos tiempos y sin regresión contra la
+  medición previa. `top` compone a 1e-6 (en 81 s) y **sigue rechazándose al piso**. `bottom` y `silk-bottom`
+  se rechazan **ya a 1e-6**: es deuda previa, medida por primera vez, sin arreglar. `cargo test -p cam-geom`
+  completo no termina porque `region_offset::no_surviving_piece_*` (proptests) se cuelga más de 55 s también
+  con las cuatro fuentes de HEAD restauradas: previo, no causado por esto. El piso **no** está entregado y la
+  afirmación de L6 sobre `bottom` queda corregida acá.
