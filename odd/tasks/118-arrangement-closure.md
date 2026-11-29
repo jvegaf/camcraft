@@ -152,3 +152,27 @@ Estado: `open`.
   re-midieron y `join_limit` queda sin tocar. Y un dato para la [tarea 119](119-board-import-performance.md):
   `top` a ε=1e-6 tarda **91,8 s** con 83 constructos saltados, así que también el camino que «funciona» es
   lento.
+- **L6 (T2 medido: las testigos verde NO alcanzan, y aparece una regresión).** Se corrió la sonda del writer
+  sobre las siete capas de `kicad-2l-simple` × dos tolerancias en background (2965 s, log
+  `/tmp/118-measure.log`):
+
+  | capa          | ε=1e-6                                   | ε=0,01              |
+  | ------------- | ---------------------------------------- | ------------------- |
+  | `top`         | ok, 107 contornos, 83 saltados, **81 s** | **rechazada** @4133 |
+  | `bottom`      | **RECHAZADA** @1936, **226,6 s**         | no alcanzada        |
+  | `mask-top`    | ok, 126 contornos, 2,7 s                 | ok, idéntico, 2,8 s |
+  | `mask-bottom` | ok, 163, 14 saltados, 4,4 s              | ok, idéntico        |
+  | `silk-top`    | ok, 152, 4,3 s                           | ok, idéntico        |
+  | `silk-bottom` | **RECHAZADA** @4158, **925 s**           | no alcanzada        |
+  | `outline`     | ok, 8, 8 saltados, 45 ms                 | ok, idéntico        |
+
+  Dos conclusiones opuestas y las dos necesarias:
+  (a) **Regresión**: `bottom` se rechaza a ε=1e-6 con el arreglo puesto, y a ese valor la capa parseaba en
+  `51be2d9`. El arreglo destrabó las dos rebanadas testigo y rompió una capa sana: es el modo de falla que
+  S5 prohíbe y el motivo por el que la medición no la podía hacer el propio writer. El arreglo **no se
+  entrega** en este estado.
+  (b) **Lo que sí es sano**: `mask-top`, `mask-bottom`, `silk-top` y `outline` dan resultado **idéntico** en
+  las dos tolerancias. El desacople no es destructivo por naturaleza; hay un sitio puntual que sí lo es.
+  Además: `silk-bottom` tarda **925 s** y `bottom` 226 s para rechazarse, y `top` tarda 81 s en componer.
+  Los 119 s de la [tarea 119](119-board-import-performance.md) son el síntoma de esto, y quedan medidos por
+  capa. El trabajo de T2 está respaldado en `/tmp/118-t2-fix.patch` (884 líneas) fuera del árbol.
