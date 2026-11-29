@@ -242,3 +242,25 @@ Estado: `open`.
   **Deuda documental detectada:** `scripts/parity/README.md` afirma que `points` depende sólo de la tolerancia
   que el golden registra; ahora también depende de `DEFAULT_EPSILON` por la banda de dedup, que ningún golden
   guarda. Las dos mitades siguen coincidiendo porque construyen la política igual, pero el README quedó viejo.
+- **L12 (verificación independiente del piso: pasa, con dos deudas).** `Risk: medium`, sin bloqueantes. Lo
+  verificado por el verificador, no por el padre: el piso es el default y `TolerancePolicy::standard()` lo
+  lleva; `cam-import::DEFAULT_TOLERANCE` es alias real y no una coincidencia; el re-pin cambia **sólo** cuatro
+  valores de `points` y ningún área ni contorno; el mecanismo de `dedup_near` (`contour.rs:269-278`, banda
+  inclusiva sobre la muestra conservada anterior) explica una baja y no un aumento, y ningún artefacto lo
+  contradice; la pérdida de dos muestras de una arista de 10 µm en `substitute-eagle/mask-top` es un caso de
+  borde **aceptable** bajo S11 tal como está escrita (un detalle exactamente en el piso no es precisión por
+  debajo del piso), y el área decide que no se movió material.
+  **Deuda 1, la grande: S11 no está barrido.** El verificador inventarió las construcciones de política del
+  workspace y clasificó los literales por debajo de 0,01 mm en `cam-geom`: un candidato geométrico claro
+  (`edit.rs:18`, `ENDPOINT_EPSILON = 1.0e-9`, tolerancia de snap de extremos), un clamp que no hace cumplir el
+  piso (`offset.rs:158`, `chord.max(1.0e-6)`), tres discutibles y ~40 que son ruido numérico legítimo
+  (`PROBE_STEP`, `PROBE_FLOOR`, `FRACTION_EPSILON`, guardas `1e-12`). Fuera del kernel hay sitios reales por
+  debajo del piso: `cam-import/src/svg.rs` (`POINT_EPSILON = 1e-9`), `cam-ops/src/isolation.rs:547,566`,
+  `cam-cli isolate/ncc` (`uniform(1e-6)`), `cam-ui` comparaciones de centro de vista. El piso **no** es
+  decorativo: los caminos de importación, UI, CLI y ops lo usan; pero «todo literal geométrico del kernel está
+  en o por encima del piso» todavía es falso.
+  **Deuda 2:** `scripts/parity/README.md` sigue afirmando que `points` depende sólo de la tolerancia que el
+  golden registra, cuando ahora también depende de `DEFAULT_EPSILON` por la banda de dedup.
+  **Estado de esta ficha:** el piso de una centésima está entregado; S5(a) —la importación de la placa por el
+  camino de la app— **no** puede cumplirse hasta que la [tarea 120](120-bottom-layers-refused.md) arregle
+  `bottom` y `silk-bottom`, y S5(b) —las capas con arcos— sigue esperando a la [115](115-kernel-tangent-composition.md).
