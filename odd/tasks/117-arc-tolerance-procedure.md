@@ -1,0 +1,97 @@
+# 117 — el barrido de arcos frente a flatcam-plus: qué tolera y qué procedimiento usa
+
+El motor rechaza capas cuyo barrido de arco produce tapas tangentes o coincidentes (tarea 115, parqueada).
+El owner sospecha sobre-ingeniería o tolerancias demasiado estrictas y pidió medir la referencia antes de
+decidir: analizar cómo lo hace flatcam-plus, documentar sus tolerancias y su procedimiento, y recién
+después implementar. Estado: `open` — S1–S4 (análisis y documento) entregables primero; la implementación
+espera la decisión del owner sobre el procedimiento, que es S5.
+
+- `odd/reports/arc-stroke-procedure.md`
+- `odd/tasks/117-arc-tolerance-procedure.md`
+- `odd/tasks/INDEX.md`
+
+## Surfaces
+
+- `odd/reports/arc-stroke-procedure.md`
+- `odd/tasks/117-arc-tolerance-procedure.md`
+- `odd/tasks/INDEX.md`
+
+## Specs
+
+- **S1 (pedido del owner, verbatim).**
+
+  ```text
+  vamos a completar el tema de los arcos. Creo que estamos haciendo sobre ingeniería o estamos poniendo unas tolerancias demasiado estrictas, asi que para solucionarlo, lo primero es analiza como lo hace flatcam-plus, el repo lo tenemos en ~/Code. Una vez lo tengamos clara tanto las tolerancias que tienen como el procedimiento, lo documentamos, y lo implementamos.
+  ```
+
+  El orden es parte del pedido: **analizar, documentar, implementar**. Nada de código en este slice.
+
+- **S2 (el documento mide, no opina).** El informe tiene que afirmar cada cosa del procedimiento de
+  flatcam-plus con `archivo:línea` sobre el checkout analizado, y decir cuál es ese checkout
+  (`fd75f8a` en `/home/th3g3ntl3man/Code/FlatCAM-Plus`). La etiqueta de versión de la referencia es
+  1.3.6, registrada en `scripts/baseline/README.md:22`, `odd/roadmap/index.md:30` y
+  `odd/reports/flatcam-baseline.md:10`; el pareo entre esa etiqueta y el commit `fd75f8a` no está
+  registrado y el informe lo declara abierto en vez de afirmarlo.
+  Donde el código no conteste, el informe lo dice; no se rellena con lo que la línea flatcam «suele hacer».
+
+- **S3 (el contraste es honesto en los dos sentidos).** El informe tiene que enfrentar la hipótesis del
+  owner contra la medición y decir en qué parte acierta y en qué parte no. En particular: si los épsilons
+  de la referencia resultan del mismo orden o más chicos que los nuestros, eso se dice con la cita, en vez
+  de confirmar la sospecha por cortesía.
+
+- **S4 (el documento describe nuestro lado con la misma precisión).** El contraste no vale si sólo describe
+  al otro: tiene que nombrar qué hace nuestro barrido (`arc_stroke` de la [tarea 114](114-gerber-arc-stroke.md)),
+  cómo decide el motor ([tarea 115](115-kernel-tangent-composition.md)) y qué tolerancias usa de verdad
+  (`src-tauri/crates/cam-geom/src/tolerance.rs`), incluidas las que estén mal documentadas.
+
+- **S5 (la implementación la elige el owner, con opciones concretas).** El informe cierra con las
+  alternativas de implementación y su costo medido, no con una recomendación sola: mantener el barrido
+  exacto y arreglar la composición, adoptar el solape deliberado como camino de datos, o aplanar como la
+  referencia. La implementación no empieza hasta que el owner elija.
+
+## Tasks
+
+| ID  | Tarea                                                                                                                                                                                                                                                | Specs      | Ruta   | Commit |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ |
+| T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo | S2, S3, S4 | worker | —      |
+| T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                | S1, S5     | parent | —      |
+| T3  | Implementar la opción que el owner elija, con su verificador independiente                                                                                                                                                                           | S5         | worker | —      |
+
+## Log
+
+- **L1 (pedido del owner, verbatim).** «vamos a completar el tema de los arcos. Creo que estamos haciendo
+  sobre ingeniería o estamos poniendo unas tolerancias demasiado estrictas, asi que para solucionarlo, lo
+  primero es analiza como lo hace flatcam-plus, el repo lo tenemos en ~/Code. Una vez lo tengamos clara
+  tanto las tolerancias que tienen como el procedimiento, lo documentamos, y lo implementamos.».
+- **L2 (evidencia de la referencia, medida por el padre en `fd75f8a`).** El padre leyó el checkout porque
+  los subagentes están enjaulados a `camcraft` y no pueden leer fuera de él. Lo medido:
+  (a) **los arcos son polilíneas**: `camlib.py:8014` `def arc(center, radius, start, stop, direction, steps_per_circ)`, `camlib.py:8054` `def arc2(p1, p2, center, direction, steps_per_circ)`, `camlib.py:8061` `def arc_angle(...)`;
+  (b) **el barrido de un `D01` es un buffer de shapely**: `LineString(path).buffer(width / 1.999, int(self.steps_per_circle))` en `appParsers/ParseGerber.py:537, 829, 870, 1264, 1335, 1502, 1657`;
+  (c) **el radio es `width/1.999`, no `width/2`**: **agrandado** un 0,05 % a propósito
+  (`0,50025·w` frente a `0,5·w`; el primer informe lo describió al revés, ver L5), así dos trazos contiguos
+  se solapan en vez de tocarse exactamente;
+  (d) **kernel poligonal**: `from shapely.ops import unary_union, linemerge` (`ParseGerber.py:12`), `.union(unary_union(poly_buffer))` y `.difference(unary_union(poly_buffer))` (`ParseGerber.py:567, 570`), sin disposición planar ni decisión que pueda negarse;
+  (e) **lo inválido se repara**: `if not geo_s.is_valid: log.warning("Found invalid Gerber geometry at line: %s. Fixing...")` y después `buffer(0.0000001, steps)` (`ParseGerber.py:871-876`), más el idioma `buffer(0.000001)` / `buffer(-0.000001)` (`ParseGerber.py:1716-1717, 2722-2723`, `appObjects/GerberObject.py:448-449`);
+  (f) **sus épsilons**: `1e-7` mm y `1e-6` mm — del mismo orden o más chicos que los nuestros, no más laxos;
+  (g) **defaults**: `gerber_circle_steps: 64` (`defaults.py:199`), `gerber_simplification: False` (`defaults.py:252`), tolerancia de simplificación `gerber_simp_tolerance` dividida por 25,4 cuando la unidad es pulgada (`ParseGerber.py:468, 608, 630`).
+- **L3 (lectura del padre, todavía sin confirmar por un verificador).** La diferencia no está en el tamaño
+  de los números sino en la arquitectura: la referencia aplana los arcos y **garantiza el solape**, de modo
+  que la coincidencia exacta que nuestro motor tiene que decidir nunca se le presenta; cuando de todos modos
+  aparece geometría inválida, la repara y avisa por log. Nuestro lado mantiene arcos de primera clase y una
+  disposición que decide por barridos, y por eso puede **rechazar** donde la referencia degrada en silencio.
+- **L4 (defecto propio hallado de paso, no arreglado en este slice).**
+  `src-tauri/crates/cam-geom/src/tolerance.rs` declara `DEFAULT_EPSILON = 1.0e-6` «in millimetres (one
+  micrometre)»: `1.0e-6` mm es un nanómetro, un micrómetro en milímetros es `1.0e-3`. O el comentario está
+  mil veces equivocado o el valor. Queda registrado como hallazgo aparte para no ensuciar este slice.
+- **L5 (T1 entregado, y dos errores del padre corregidos).** `odd/reports/arc-stroke-procedure.md` escrito.
+  El writer corrigió dos cosas de este documento: (a) la cita de versión de S2 estaba corrida —
+  `docs/GAPS_CAMCRAFT.md:488` no dice 1.3.6, la etiqueta vive en `scripts/baseline/README.md:22`,
+  `odd/roadmap/index.md:30` y `odd/reports/flatcam-baseline.md:10`, y el pareo con `fd75f8a` queda abierto;
+  (b) el divisor `1.999` **agranda** el radio un 0,05 %, no lo encoge: `w/1.999 = 0,50025·w`. El efecto que
+  L3 describe —solape en vez de contacto— es el correcto; la dirección, no. Además, el barrido `arc_stroke`
+  **no está en el árbol** a `4b0f7ab`: el revert `b532cff` se llevó el barrido del lector y conservó el
+  kernel, así que las líneas del barrido se citan del commit `8ca9450` y no de `master`. Sobre el contraste,
+  el informe mide que la mitad «tolerancias demasiado estrictas» de la hipótesis no se sostiene (nuestro
+  `1e-6` mm es igual al épsilon grande de la referencia, 10× más flojo que su `1e-7`, y el error de cuerda
+  es ~16× más grueso; el camino real de la app usa `1e-2` mm), y que lo que sí acierta es la clase de
+  pregunta: la referencia borra la coincidencia exacta por construcción y nosotros tenemos que decidirla.
