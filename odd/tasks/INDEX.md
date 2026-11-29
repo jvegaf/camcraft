@@ -113,3 +113,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 113 | [gaps-g52-generate-gcode](113-gaps-g52-generate-gcode.md)                           | delivered                | 2026-11-28 | `6321fa8`     |
 | 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | parked (blocked on 115)  | 2026-11-28 | `b532cff`     |
 | 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (T4/T5/T6 open)   | 2026-11-28 | `b4c1553`     |
+| 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                | 2026-11-29 | `f079884`     |
