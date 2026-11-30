@@ -225,6 +225,16 @@ fn a_recognized_file_that_fails_to_parse_is_warned_but_not_imported() {
       .map(|file| &file.file_name)
       .collect::<Vec<_>>()
   );
+  let failed = result
+    .layer_timings
+    .iter()
+    .find(|timing| timing.file_name == "top.gbr")
+    .expect("the layer that failed is timed too, or a refusal's cost is invisible");
+  assert!(
+    failed.seconds.is_finite() && failed.seconds >= 0.0,
+    "the refused layer is measured, not skipped: {} s",
+    failed.seconds
+  );
 
   let _ = fs::remove_dir_all(&dir);
 }
@@ -475,6 +485,52 @@ fn import_simplified_kicad_folder_as_complete_board_with_correct_roles() {
 }
 
 #[test]
+fn the_folder_import_records_one_elapsed_time_per_layer() {
+  // Task 119 (S2): the import says where its time went, layer by layer, measured rather than
+  // printed from inside the library. This asserts the shape of that measurement -- one entry per
+  // layer, in directory order, aligned with the files that were imported, and never negative -- and
+  // nothing about its magnitude: the point is to attribute the cost, not to gate it.
+  let dir = temp_dir("layer-timings");
+  write_simple_kicad_folder(&dir);
+
+  let result = import_folder(&dir, &ImportOptions::default()).expect("import folder");
+
+  assert_eq!(
+    result.layer_timings.len(),
+    result.imported.len(),
+    "one timing per imported layer: {:?}",
+    result.layer_timings
+  );
+  assert_eq!(
+    result.layer_timings.len(),
+    8,
+    "the fixture has eight fabrication layers, one timing each: {:?}",
+    result.layer_timings
+  );
+  for (timing, file) in result.layer_timings.iter().zip(&result.imported) {
+    assert_eq!(
+      timing.file_name, file.file_name,
+      "timings stay aligned with the layers: {:?}",
+      result.layer_timings
+    );
+    assert_eq!(
+      Some(timing.role),
+      file.role,
+      "{} remembers the role it was imported as",
+      timing.file_name
+    );
+    assert!(
+      timing.seconds.is_finite() && timing.seconds >= 0.0,
+      "{}: elapsed seconds are a non-negative measurement, got {}",
+      timing.file_name,
+      timing.seconds
+    );
+  }
+
+  let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn import_folder_groups_by_content_when_names_are_generic() {
   let dir = temp_dir("by-content");
   // Generic names, roles determined by content (FileFunction / Excellon signature).
@@ -609,6 +665,23 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
   );
   let result = import_folder(&dir, &options)
     .expect("a corpus board is a folder this reader imports at the floor");
+
+  // Evidence for task 119 (S2), and deliberately left in: a `--nocapture` run of this test prints
+  // the board's per-layer breakdown, which is how the cost of this import gets attributed layer by
+  // layer, happy path and refusal path separately. It is not the leftover diagnostic that was
+  // removed before.
+  let measured: f64 = result.layer_timings.iter().map(|timing| timing.seconds).sum();
+  eprintln!(
+    "kicad-2l-simple at tolerance {:.4} mm: {measured:.2} s of layer import across {} files",
+    options.tolerance,
+    result.layer_timings.len()
+  );
+  for timing in &result.layer_timings {
+    eprintln!(
+      "  {:>10.2} s  {:?}/{:<6?}  {}",
+      timing.seconds, timing.role.role, timing.role.side, timing.file_name
+    );
+  }
 
   let skipped: Vec<&String> = result
     .warnings

@@ -6,6 +6,7 @@
 //! [`cam_model::LayerRole`] and [`cam_model::Side`].
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use cam_geom::{Bounds, Point2, Vec2};
 use cam_model::{Board, Document, Entity, EntityKind, Layer, LayerRole, Provenance, Side};
@@ -73,6 +74,27 @@ pub struct FolderImport {
   /// command inside it. This is the folder's version of the per-file report
   /// [`crate::Imported::report`]: nothing is dropped without an entry here.
   pub report: ImportReport,
+  /// How long each fabrication layer took to import, in directory order.
+  ///
+  /// The measurement a caller needs to attribute the cost of the folder: one entry per layer that
+  /// was recognized and attempted, whether it produced geometry or was refused, so a refusal's price
+  /// is visible and not an absence of a measurement. Plain wall-clock seconds; nothing is logged from
+  /// here and no string has to be parsed to read it.
+  pub layer_timings: Vec<LayerTiming>,
+}
+
+/// How long one fabrication layer took to import.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerTiming {
+  /// File name as seen in the imported directory, so the entry names the layer it measures.
+  pub file_name: String,
+  /// The role the file was recognized as.
+  pub role: BoardRole,
+  /// Wall-clock seconds spent parsing and composing this layer, measured around that call alone.
+  ///
+  /// The elapsed time of the layer's parse and its geometry composition, not of reading the file or
+  /// assembling the document. Never negative.
+  pub seconds: f64,
 }
 
 /// Scan `dir` and import it as a PCB board.
@@ -96,6 +118,7 @@ pub fn import_folder(
   let mut warnings: Vec<String> = Vec::new();
   let mut report = ImportReport::new("folder", options.tolerance);
   let mut pending: Vec<(GroupedFile, ParsedLayer)> = Vec::new();
+  let mut layer_timings: Vec<LayerTiming> = Vec::new();
 
   for path in entries {
     if !path.is_file() {
@@ -126,14 +149,24 @@ pub fn import_folder(
       continue;
     };
 
-    match parse_layer(
+    let started = Instant::now();
+    let outcome = parse_layer(
       &path,
       &bytes,
       role,
       options.tolerance,
       &mut warnings,
       &mut report,
-    ) {
+    );
+    // Recorded before the outcome is matched, not after: a layer that is refused costs this import
+    // real time, and only timing the ones that succeed would attribute that time to nothing.
+    layer_timings.push(LayerTiming {
+      file_name: file_name.clone(),
+      role,
+      seconds: started.elapsed().as_secs_f64(),
+    });
+
+    match outcome {
       Ok(Some(parsed)) => {
         pending.push((grouped.clone(), parsed));
         imported.push(grouped);
@@ -173,6 +206,7 @@ pub fn import_folder(
     unrecognized,
     warnings,
     report,
+    layer_timings,
   })
 }
 
