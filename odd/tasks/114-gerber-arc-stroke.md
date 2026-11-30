@@ -111,3 +111,14 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
   arnés de paridad usa por excepción declarada (121 S5), no la que la app usa. Al piso, el barrido compone.
   La decisión de mover el corpus a la tolerancia real del producto —con su re-pin completo— es del owner, no
   de esta ficha.
+- **L-decisión (mandato del owner, verbatim).** Ante la elección entre mover el corpus a la tolerancia real y
+  arreglar el kernel a 1e-6, el owner eligió **«a»**: medir el corpus a **0,01 mm** —lo que la app usa— y
+  re-pinear **una sola vez**. Consecuencias que la ficha asume y no descubre después:
+  el instrumento de paridad deja de correr por excepción a 1e-6 y pasa al piso (su `IMAGE_TOLERANCE_MM` y la
+  construcción gemela de `tests/parity.rs` se mueven juntos, o las dos mitades dejan de comparar lo mismo);
+  los goldens del corpus se reescriben enteros, artefacto por artefacto, con número viejo y nuevo al lado;
+  y como el barrido de arcos **agrega cobre real** (+641,876 mm² en `kicad-large-pours/silk-top`, +4,46 en
+  `kicad-2l-simple/top`, +5,22 en `bottom`), el tiempo sube y los pines de `board_compose_time` y el techo de
+  placa tienen que re-pinearse **explicando que el delta es geometría recuperada**, no una regresión.
+  El defecto del kernel a 1e-6 (tapas de igual radio a 170 nm y a 47 nm que no encadenan en imagen acumulada)
+  queda como **deuda de corrección**: hoy ningún usuario lo ve porque al piso el reintento lo repara.
