@@ -876,18 +876,19 @@ fn material_side(
       // Probe close to detect a thin sliver. Try smaller distances if a close probe suggests a
       // sliver, to avoid misclassifying a narrow valid feature that the probe stepped past.
       //
-      // The walk starts at its own floor and never below it (task 121, row B16). It used to start at
-      // `PROBE_FLOOR * PROBE_GROWTH^2`, 2.56e-7 mm, and only ever step *down* — while `min_probe` is
-      // `max(2 * PROBE_FLOOR, epsilon)`. At every policy whose comparison tolerance exceeds 2.56e-7 mm,
-      // which is every policy this kernel ships, the first `probe >= min_probe` test was therefore
-      // false and the guard could not run at all, though it is written for normal scale ("a boundary
-      // at normal scale may straddle a thin sliver"). Flooring the start keeps the sub-floor walk
-      // exactly as it was — below 2.56e-7 mm the start is still the constant, and
-      // `boolean_corpus::micro_edge_one_micron_combine_preserves_area_identity` answers through it —
-      // and lets the guard ask its question at the floor instead of never asking it. Deleting it is
-      // not equivalent: that corpus case fails without it.
+      // `min_probe` is `max(2 * PROBE_FLOOR, epsilon)` — the floor at every shipped policy — and its
+      // start is the numeric constant `PROBE_FLOOR * PROBE_GROWTH^2`, 2.56e-7 mm, deliberately left
+      // below it (task 121, row B16). The floor is the `epsilon` term, which stays. Raising the start
+      // to `min_probe` makes the guard probe at `epsilon` itself, and "close" means finer than the
+      // comparison band: at the floor that start can call a valid narrow feature a sliver. That is
+      // measured, not asserted — task 121's follow-up floored this start, `bottom.gbr` went from
+      // 15.46 s to 49 s, and the failed pair sent `flush_pending_unions` down its one-at-a-time
+      // fallback before the layer refused with "the arrangement revisits a piece". Below the floor the
+      // walk is unchanged, and
+      // `boolean_corpus::micro_edge_one_micron_combine_preserves_area_identity` answers through it,
+      // which is why deleting the guard is not equivalent.
       let min_probe = (PROBE_FLOOR * 2.0).max(tolerance.epsilon);
-      let mut probe = (PROBE_FLOOR * PROBE_GROWTH.powi(2)).max(min_probe);
+      let mut probe = PROBE_FLOOR * PROBE_GROWTH.powi(2);
       let mut sliver: Option<bool> = None;
       while probe * 2.0 <= length && probe >= min_probe {
         if let Some((left_point, right_point)) = probe_points(segment, probe) {
@@ -2795,11 +2796,11 @@ fn decide_indexed(
       // Probe close to detect a thin sliver. Try smaller distances if a close probe suggests a
       // sliver, to avoid misclassifying a narrow valid feature that the probe stepped past.
       //
-      // The start is floored at the walk's own `min_probe`; see the note in [`classify`] for why the
-      // unfloored start made this guard unreachable at every policy the kernel ships, and why deleting
-      // it instead is not equivalent (task 121, row B16).
+      // The start stays the sub-floor constant rather than `min_probe`; see the note in [`classify`]
+      // for what raising it to the floor cost, and why deleting the guard instead is not equivalent
+      // (task 121, row B16).
       let min_probe = (PROBE_FLOOR * 2.0).max(tolerance.epsilon);
-      let mut probe = (PROBE_FLOOR * PROBE_GROWTH.powi(2)).max(min_probe);
+      let mut probe = PROBE_FLOOR * PROBE_GROWTH.powi(2);
       let mut drop_as_sliver = false;
       while probe * 2.0 <= length && probe >= min_probe {
         if let Some((left, right)) = probe_points(segment, probe) {
