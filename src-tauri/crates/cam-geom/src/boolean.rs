@@ -59,6 +59,13 @@ const PROBE_STEP: f64 = 1.0e-5;
 /// which turns from "two contours" into "gap filled".
 const PROBE_FLOOR: f64 = 1.0e-9;
 
+/// How close a probe must be to its own boundary before the skipped-boundary winding falls back to the
+/// angle sum. This is arithmetic, not the membership band: at job-scale coordinates the angle sum is
+/// conditioned far beyond a picometre, so only a point essentially on the boundary (where there is no
+/// side to count) needs the original walk. It is deliberately far below the numerical band, because
+/// probes sit a fraction of a piece from the piece and are routinely inside that micrometre.
+const WINDING_FALLBACK_BAND: f64 = 1.0e-12;
+
 /// How much farther each retry steps, when the first probe landed inside some boundary's band.
 const PROBE_GROWTH: f64 = 16.0;
 
@@ -997,6 +1004,107 @@ fn enclosed_by(
   Some(enclosed % 2 == 1)
 }
 
+/// Exact identity of a point under `PartialEq`, as a hashable key.
+///
+/// `Point2` does not implement `Hash`, and equality treats `-0.0` and `0.0` as the same point, so the
+/// bits are folded through `+0.0` before hashing. The geometry the arrangement carries is finite.
+fn point_key(point: Point2) -> (u64, u64) {
+  ((point.x + 0.0).to_bits(), (point.y + 0.0).to_bits())
+}
+
+/// The snap graph's transitive closure, built once per assembly.
+///
+/// [`points_identified_transitive`] answers "are these two endpoints one junction" by walking every
+/// snap for every vertex already inserted, which is quadratic in the region. The relation itself is
+/// static for one assembly: `allowed` is every surviving endpoint and a snap is traversable only when
+/// both of its sides are allowed (the start and the target are themselves piece ends). So the same
+/// answer is the connected component of the graph whose nodes are the allowed points and whose edges
+/// are those snaps. This index is that component map; it never mutates with the vertex list, so it
+/// cannot go stale while `assemble` walks.
+///
+/// `first_vertex` remembers the first vertex created for a component, which is exactly the lowest
+/// index the linear scan would match by identification. The near-miss rule and the grouping are not
+/// reimplemented here: the graph is built from the same snap list and the same `allowed` set.
+#[derive(Clone, Debug, Default)]
+struct SnapGroups {
+  root_of_point: HashMap<(u64, u64), usize>,
+  first_vertex: HashMap<usize, usize>,
+}
+
+impl SnapGroups {
+  fn build(snaps: &[(Point2, Point2)], allowed: &[Point2]) -> Self {
+    let mut node_of: HashMap<(u64, u64), usize> = HashMap::with_capacity(allowed.len());
+    let mut parent: Vec<usize> = Vec::with_capacity(allowed.len());
+    for &point in allowed {
+      let key = point_key(point);
+      if node_of.contains_key(&key) {
+        continue;
+      }
+      let id = parent.len();
+      parent.push(id);
+      node_of.insert(key, id);
+    }
+
+    fn find(parent: &mut [usize], mut node: usize) -> usize {
+      while parent[node] != node {
+        parent[node] = parent[parent[node]];
+        node = parent[node];
+      }
+      node
+    }
+    for &(from, to) in snaps {
+      let (Some(&a), Some(&b)) = (node_of.get(&point_key(from)), node_of.get(&point_key(to))) else {
+        // A side that is not a surviving endpoint cannot be an intermediate step: the original walk
+        // prunes it, and only an exact target would be accepted, which is the query itself.
+        continue;
+      };
+      let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+      if ra != rb {
+        parent[rb] = ra;
+      }
+    }
+    let mut root_of_point = HashMap::with_capacity(node_of.len());
+    for (key, node) in node_of {
+      let root = find(&mut parent, node);
+      root_of_point.insert(key, root);
+    }
+    Self {
+      root_of_point,
+      first_vertex: HashMap::new(),
+    }
+  }
+
+  fn component(&self, point: Point2) -> Option<usize> {
+    self.root_of_point.get(&point_key(point)).copied()
+  }
+
+  fn first_vertex(&self, component: usize) -> Option<usize> {
+    self.first_vertex.get(&component).copied()
+  }
+
+  fn record_vertex(&mut self, component: usize, index: usize) {
+    self.first_vertex.entry(component).or_insert(index);
+  }
+
+  /// Whether two points are one junction, with the original walk kept as the fallback for a point the
+  /// index does not know (it should not happen: every query is a surviving endpoint).
+  fn identified(
+    &self,
+    a: Point2,
+    b: Point2,
+    snaps: &[(Point2, Point2)],
+    allowed: &[Point2],
+  ) -> bool {
+    if a == b {
+      return true;
+    }
+    match (self.component(a), self.component(b)) {
+      (Some(first), Some(second)) => first == second,
+      _ => points_identified_transitive(a, b, snaps, &[], allowed),
+    }
+  }
+}
+
 /// Chain the survivors into closed contours by walking the arrangement.
 fn assemble(
   pieces: &[Segment],
@@ -1009,6 +1117,8 @@ fn assemble(
     .iter()
     .flat_map(|piece| [piece.start_point(), piece.end_point()])
     .collect();
+  let mut snap_groups = (!near_miss_snaps.is_empty())
+    .then(|| SnapGroups::build(near_miss_snaps, &allowed));
   let mut vertices: Vec<Vertex> = Vec::new();
   let mut vertex_grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
   // Two piece ends are the same junction when the arrangement's computational resolution cannot tell
@@ -1031,7 +1141,7 @@ fn assemble(
       welding,
       cell,
       near_miss_snaps,
-      &allowed,
+      &mut snap_groups,
     );
     let end = vertex_index(
       &mut vertices,
@@ -1040,7 +1150,7 @@ fn assemble(
       welding,
       cell,
       near_miss_snaps,
-      &allowed,
+      &mut snap_groups,
     );
     if start == end {
       return Err(GeomError::EditRefused {
@@ -1130,7 +1240,7 @@ fn vertex_index(
   tolerance: crate::TolerancePolicy,
   cell: f64,
   near_miss_snaps: &[(Point2, Point2)],
-  allowed: &[Point2],
+  snap_groups: &mut Option<SnapGroups>,
 ) -> usize {
   if near_miss_snaps.is_empty() {
     let cx = (point.x / cell).floor() as i64;
@@ -1170,17 +1280,35 @@ fn vertex_index(
     return index;
   }
 
-  if let Some(index) = vertices.iter().position(|vertex| {
-    vertex.point.is_near(point, tolerance)
-      || points_identified(vertex.point, point, near_miss_snaps, allowed)
-  }) {
-    return index;
+  let cx = (point.x / cell).floor() as i64;
+  let cy = (point.y / cell).floor() as i64;
+  let mut near: Option<usize> = None;
+  for dx in -1..=1 {
+    for dy in -1..=1 {
+      if let Some(bucket) = vertex_grid.get(&(cx + dx, cy + dy)) {
+        for &index in bucket {
+          if vertices[index].point.is_near(point, tolerance) {
+            near = Some(match near {
+              Some(prev) if prev < index => prev,
+              _ => index,
+            });
+          }
+        }
+      }
+    }
   }
-  // Defensive: spatial nearness wins even if the snap/identification search above somehow missed it.
-  if let Some(index) = vertices
-    .iter()
-    .position(|vertex| vertex.point.is_near(point, tolerance))
-  {
+  let component = snap_groups.as_ref().and_then(|groups| groups.component(point));
+  // The linear scan returned the first vertex that was near or identified, which is the smallest of
+  // these two indices. The component's first vertex is exactly the first identified one in vertex
+  // order, and the grid gives the first spatially near one.
+  let identified = component
+    .and_then(|root| snap_groups.as_ref().and_then(|groups| groups.first_vertex(root)));
+  if let Some(index) = match (near, identified) {
+    (Some(a), Some(b)) => Some(a.min(b)),
+    (Some(a), None) => Some(a),
+    (None, Some(b)) => Some(b),
+    (None, None) => None,
+  } {
     return index;
   }
   let index = vertices.len();
@@ -1188,8 +1316,11 @@ fn vertex_index(
     point,
     ends: Vec::new(),
   });
-  let cx = (point.x / cell).floor() as i64;
-  let cy = (point.y / cell).floor() as i64;
+  if let Some(root) = component {
+    if let Some(groups) = snap_groups.as_mut() {
+      groups.record_vertex(root, index);
+    }
+  }
   vertex_grid.entry((cx, cy)).or_default().push(index);
   index
 }
@@ -1205,11 +1336,14 @@ fn filter_valid_snaps(pieces: &[Segment], snaps: &[(Point2, Point2)]) -> Vec<(Po
     .collect();
   let mut current = snaps.to_vec();
   loop {
-    // Find a piece whose endpoints would be identified by the current snap set.
+    // Find a piece whose endpoints would be identified by the current snap set. The index is rebuilt
+    // from `current` on every iteration because removing a snap changes the relation; it is never
+    // carried across a mutation, so a dropped snap cannot leave a stale component behind.
+    let groups = SnapGroups::build(&current, &allowed);
     let collapse = pieces.iter().find_map(|piece| {
       let s = piece.start_point();
       let e = piece.end_point();
-      if points_identified_transitive(s, e, &current, &[], &allowed) {
+      if groups.identified(s, e, &current, &allowed) {
         Some((s, e))
       } else {
         None
@@ -1335,17 +1469,6 @@ fn points_identified_transitive(
     }
   }
   false
-}
-
-/// Whether two points are the same junction via a near-miss snap pair, restricted to paths
-/// through surviving endpoints.
-fn points_identified(
-  a: Point2,
-  b: Point2,
-  snaps: &[(Point2, Point2)],
-  allowed: &[Point2],
-) -> bool {
-  points_identified_transitive(a, b, snaps, &[], allowed)
 }
 
 /// The unique id of a piece end: pieces are pairs of ends, so the low bit is the end.
@@ -1586,11 +1709,115 @@ struct IndexedSeg {
   bounds: Bounds,
 }
 
+/// A balanced chain index that answers a contour's winding number without walking every segment.
+///
+/// [`winding_number_of_segments`] sums one angle per segment, so every membership probe walks the
+/// whole boundary and the arrangement is quadratic in its segments. An open chain whose bounding box
+/// does not contain the query point cannot wind around it, so the sum of its angles is exactly the
+/// principal signed angle from its start direction to its end direction — one `atan2` for the whole
+/// chain, however many segments it holds. The tree stores each contiguous chain's bounding box, start
+/// and end; a query descends only into chains whose box contains the point and takes one segment's
+/// exact contribution at the leaves.
+///
+/// The tree is immutable once built and shares [`BoundaryIndex::segments`], so there is no second copy
+/// of the geometry and nothing to invalidate: a mutation rebuilds the index that reads it. The result
+/// is rounded exactly where the angle sum rounds, and a point on (or within
+/// [`WINDING_FALLBACK_BAND`] of) the boundary is answered by the original angle sum instead — see
+/// `classify_boundary` and the skipped boundary in `RegionIndex::enclosed_by` — which is the only
+/// place the two can disagree.
+#[derive(Clone, Debug, Default)]
+struct ChainWinding {
+  root: Option<Box<ChainWindingNode>>,
+}
+
+#[derive(Clone, Debug)]
+struct ChainWindingNode {
+  bounds: Bounds,
+  start: Point2,
+  end: Point2,
+  leaf: Option<usize>,
+  left: Option<Box<ChainWindingNode>>,
+  right: Option<Box<ChainWindingNode>>,
+}
+
+impl ChainWinding {
+  fn build(segments: &[Segment]) -> Self {
+    fn node(segments: &[Segment], ids: &[usize]) -> Option<Box<ChainWindingNode>> {
+      if ids.is_empty() {
+        return None;
+      }
+      let mut bounds = Bounds::empty();
+      for &id in ids {
+        bounds = bounds.union(segments[id].bounds());
+      }
+      let start = segments[ids[0]].start_point();
+      let end = segments[*ids.last().expect("a non-empty chain")].end_point();
+      if ids.len() == 1 {
+        return Some(Box::new(ChainWindingNode {
+          bounds,
+          start,
+          end,
+          leaf: Some(ids[0]),
+          left: None,
+          right: None,
+        }));
+      }
+      let middle = ids.len() / 2;
+      Some(Box::new(ChainWindingNode {
+        bounds,
+        start,
+        end,
+        leaf: None,
+        left: node(segments, &ids[..middle]),
+        right: node(segments, &ids[middle..]),
+      }))
+    }
+    Self {
+      root: node(segments, &(0..segments.len()).collect::<Vec<_>>()),
+    }
+  }
+
+  fn winding_number(&self, segments: &[Segment], point: Point2) -> Option<i32> {
+    let root = self.root.as_deref()?;
+    fn walk(node: &ChainWindingNode, segments: &[Segment], point: Point2, total: &mut f64) {
+      if !point_inside_bounds(node.bounds, point, 0.0) {
+        // The chain lies in a box that does not contain the point, so it cannot have wound around it:
+        // the sum of its segment angles is the principal angle between its two end directions.
+        *total += winding_contribution(Segment::Line(LineSeg::new(node.start, node.end)), point);
+        return;
+      }
+      if let Some(id) = node.leaf {
+        *total += winding_contribution(segments[id], point);
+        return;
+      }
+      if let Some(left) = node.left.as_deref() {
+        walk(left, segments, point, total);
+      }
+      if let Some(right) = node.right.as_deref() {
+        walk(right, segments, point, total);
+      }
+    }
+    let mut total = 0.0;
+    walk(root, segments, point, &mut total);
+    Some((total / TAU).round() as i32)
+  }
+}
+
 /// All segments of one boundary, precomputed once so membership probes need no contour rebuilds.
 #[derive(Clone, Debug)]
 struct BoundaryIndex {
   segments: Vec<Segment>,
   bounds: Bounds,
+  winding: Option<ChainWinding>,
+}
+
+impl BoundaryIndex {
+  fn winding_number(&self, point: Point2) -> Option<i32> {
+    self
+      .winding
+      .as_ref()
+      .and_then(|winding| winding.winding_number(&self.segments, point))
+  }
 }
 
 /// Uniform grid over operand segments, local to a single boolean operation.
@@ -1685,9 +1912,11 @@ impl RegionIndex {
           bounds,
         });
       }
+      let winding = Some(ChainWinding::build(&segs));
       boundaries.push(BoundaryIndex {
         segments: segs,
         bounds: b_bounds,
+        winding,
       });
     }
     if overall.is_empty() {
@@ -1775,7 +2004,17 @@ impl RegionIndex {
         if !point_inside_bounds(boundary.bounds, point, 0.0) {
           return Ok(());
         }
-        if winding_number_of_segments(&boundary.segments, point).rem_euclid(2) == 1 {
+        // A point essentially on the boundary is the one case where the chain index and the angle sum
+        // can disagree (there is no side to count from), so that case keeps the original angle sum.
+        // Every other point is away from the boundary and the chain index is the same integer.
+        let winding = if self.near_boundary(index, point, WINDING_FALLBACK_BAND) {
+          winding_number_of_segments(&boundary.segments, point)
+        } else {
+          boundary
+            .winding_number(point)
+            .unwrap_or_else(|| winding_number_of_segments(&boundary.segments, point))
+        };
+        if winding.rem_euclid(2) == 1 {
           enclosed += 1;
         }
         return Ok(());
@@ -1842,7 +2081,13 @@ impl RegionIndex {
     if !in_tight {
       return Membership::Outside;
     }
-    if winding_number_of_segments(&boundary.segments, point) == 0 {
+    // The near-boundary case returned above, so the point is away from this boundary and the chain index
+    // is the same integer the angle sum would report. A boundary the chain tree cannot answer falls
+    // back to the angle sum.
+    let winding = boundary
+      .winding_number(point)
+      .unwrap_or_else(|| winding_number_of_segments(&boundary.segments, point));
+    if winding == 0 {
       Membership::Outside
     } else {
       Membership::Inside
@@ -3771,5 +4016,90 @@ mod near_miss_candidate_tests {
       !acts_on(segment, foreign_parallel_edge(), tolerance),
       "and the rule rejects it, so returning it changes nothing"
     );
+  }
+}
+
+#[cfg(test)]
+mod arrangement_index_tests {
+  //! The two structures task 122 T2 added are exact re-expressions of the walks they replace, not
+  //! approximations: the snap graph is the same transitive closure and the chain tree returns the same
+  //! winding integer. These tests compare both against the original walks on cases the corpus does not
+  //! pin, so a speed-up cannot buy a different arrangement quietly.
+
+  use super::*;
+
+  #[test]
+  fn the_snap_groups_are_the_same_transitive_relation() {
+    // A small grid with gaps: some neighbours are snapped, some are not, and two snaps leave the
+    // allowed set so the "only surviving endpoints are intermediate" rule is exercised.
+    let allowed: Vec<Point2> = (0..24)
+      .map(|index| Point2::new((index % 6) as f64, (index / 6) as f64))
+      .collect();
+    let mut snaps: Vec<(Point2, Point2)> = Vec::new();
+    for index in 0..allowed.len() - 1 {
+      if index % 3 != 0 {
+        snaps.push((allowed[index], allowed[index + 1]));
+      }
+    }
+    snaps.push((allowed[2], Point2::new(9.0, 9.0)));
+    snaps.push((Point2::new(-1.0, -1.0), allowed[7]));
+
+    let groups = SnapGroups::build(&snaps, &allowed);
+    for &a in &allowed {
+      for &b in &allowed {
+        assert_eq!(
+          groups.identified(a, b, &snaps, &allowed),
+          points_identified_transitive(a, b, &snaps, &[], &allowed),
+          "the index and the walk disagree about {a:?} and {b:?}"
+        );
+      }
+    }
+    let outside = Point2::new(9.0, 9.0);
+    assert_eq!(
+      groups.identified(allowed[2], outside, &snaps, &allowed),
+      points_identified_transitive(allowed[2], outside, &snaps, &[], &allowed),
+      "a point outside the allowed set keeps the walk's answer"
+    );
+  }
+
+  fn star(vertices: usize) -> Vec<Segment> {
+    let points: Vec<Point2> = (0..vertices)
+      .map(|index| {
+        let angle = index as f64 * std::f64::consts::TAU / vertices as f64;
+        let radius = if index % 2 == 0 { 10.0 } else { 3.0 };
+        Point2::new(radius * angle.cos(), radius * angle.sin())
+      })
+      .collect();
+    Contour::from_points(&points, true)
+      .expect("the star is a closed contour")
+      .segments()
+  }
+
+  #[test]
+  fn the_chain_index_returns_the_angle_sums_winding_number() {
+    let segments = star(17);
+    let index = ChainWinding::build(&segments);
+    let mut state = 0x122D_1A6E_u64;
+    let mut next = || {
+      state ^= state << 13;
+      state ^= state >> 7;
+      state ^= state << 17;
+      (state as f64) / (u64::MAX as f64 + 1.0)
+    };
+    for _ in 0..4000 {
+      let point = Point2::new(-11.0 + next() * 22.0, -11.0 + next() * 22.0);
+      // A point on the boundary has no side to count from; the production path answers those with the
+      // original angle sum, so they are not part of this equivalence.
+      if segments.iter().any(|segment| segment.distance_to_point(point) <= 1.0e-9) {
+        continue;
+      }
+      assert_eq!(
+        index.winding_number(&segments, point),
+        Some(winding_number_of_segments(&segments, point)),
+        "the chain index and the segment walk disagree at ({}, {})",
+        point.x,
+        point.y
+      );
+    }
   }
 }
