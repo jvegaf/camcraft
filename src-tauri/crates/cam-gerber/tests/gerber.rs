@@ -1,6 +1,6 @@
 //! Behaviour tests for the Gerber RS-274X reader.
 
-use cam_geom::Point2;
+use cam_geom::{Arc, Point2, Segment};
 use cam_gerber::{
   parse, Command, Format, GerberError, MacroPrimitive, Polarity, Units, ZeroSuppression,
 };
@@ -1416,10 +1416,128 @@ fn a_region_with_an_arc_whose_centre_cannot_be_derived_is_skipped_whole_and_repo
 }
 
 #[test]
-fn an_arc_stroke_outside_a_region_is_skipped_and_the_rest_of_the_layer_imports() {
-  // An arc outside a region is a stroked arc, which this reader does not sweep. What is lost is
-  // that arc; the file names the point it ends on, so the position after it is not in doubt and the
-  // two flashes still land where the file says.
+fn an_arc_stroke_outside_a_region_contributes_geometry_and_the_rest_of_the_layer_imports() {
+  // An arc outside a region is a stroked arc: the round aperture dragged along it is material, the
+  // same way a straight stroke is. The two flashes still land where the file says and nothing is
+  // skipped, so nothing in this layer is left unmeasured.
+  let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\n\
+     X000000000Y000000000D03*\nX010000000Y000000000D02*\nG75*\nG03*\n\
+     X000000000Y010000000I-010000000J000000000D01*\n\
+     X030000000Y000000000D03*\nM02*\n";
+  let gerber = parse(file).expect("fixture parses");
+
+  let (image, skipped) = gerber.image_reporting(TOLERANCE).expect("image builds");
+
+  assert!(
+    skipped.is_empty(),
+    "the arc stroke builds, so nothing is skipped: {skipped:?}"
+  );
+  assert_eq!(
+    image.boundaries.len(),
+    3,
+    "both flashes and the arc's stroke are geometry: {:?}",
+    image.boundaries
+  );
+  assert!(
+    image.contains(cam_geom::Point2::new(30.0, 0.0), TOLERANCE),
+    "the flash after the arc is still placed where the file says"
+  );
+  assert!(
+    image.contains(cam_geom::Point2::new(0.0, 0.0), TOLERANCE),
+    "the flash before the arc is still placed where the file says"
+  );
+  assert!(
+    image.contains(cam_geom::Point2::new(7.0, 7.0), TOLERANCE),
+    "the quarter turn is material along its whole sweep"
+  );
+}
+
+#[test]
+fn the_arc_stroke_the_reader_builds_matches_the_analytic_tube() {
+  // Only the arc: a quarter turn of radius 10 from (10, 0) to (0, 10) around the origin, dragged by
+  // a 1mm aperture. The swept set is every point within 0.5mm of the arc, so its area is the quarter
+  // annulus between radii 9.5 and 10.5 plus the two semicircular caps, which is
+  // 0.5 * (10.5^2 - 9.5^2) * pi/2 + pi * 0.5^2. Its caps reach exactly 0.5mm past each end, so the
+  // bounds are (-0.5, -0.5) to (10.5, 10.5).
+  let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\n\
+     X010000000Y000000000D02*\nG75*\nG03*\n\
+     X000000000Y010000000I-010000000J000000000D01*\nM02*\n";
+  let gerber = parse(file).expect("fixture parses");
+  let (image, skipped) = gerber.image_reporting(TOLERANCE).expect("image builds");
+
+  assert!(skipped.is_empty(), "nothing is skipped: {skipped:?}");
+  assert_eq!(
+    image.boundaries.len(),
+    1,
+    "the stroke is the whole image: {:?}",
+    image.boundaries
+  );
+  let boundary = &image.boundaries[0];
+  let expected = std::f64::consts::FRAC_PI_2 / 2.0 * (10.5f64.powi(2) - 9.5f64.powi(2))
+    + std::f64::consts::PI * 0.5f64.powi(2);
+  let area = boundary.signed_area().abs();
+  assert!(
+    (area - expected).abs() < 1.0e-9,
+    "area {area} is the exact tube {expected}, not a chord approximation"
+  );
+  let bounds = boundary.bounds();
+  assert!(
+    (bounds.min.x + 0.5).abs() < 1.0e-9
+      && (bounds.min.y + 0.5).abs() < 1.0e-9
+      && (bounds.max.x - 10.5).abs() < 1.0e-9
+      && (bounds.max.y - 10.5).abs() < 1.0e-9,
+    "the caps reach the aperture's radius past each end: {bounds:?}"
+  );
+}
+
+#[test]
+fn an_arc_stroke_with_a_non_round_aperture_is_skipped_by_name_and_the_rest_imports() {
+  // The dialect only ever strokes an arc with a round aperture. A rectangle dragged along a curve is
+  // a different shape, so it is refused by name rather than swept as something it is not; the flash
+  // after it still lands.
+  let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10R,1.0X1.0*%\n%ADD11C,1.0*%\nD10*\n\
+     X010000000Y000000000D02*\nG75*\nG03*\n\
+     X000000000Y010000000I-010000000J000000000D01*\n\
+     D11*\nX030000000Y000000000D03*\nM02*\n";
+  let gerber = parse(file).expect("fixture parses");
+  let arc_index = gerber
+    .commands
+    .iter()
+    .position(|command| matches!(command, Command::Arc { .. }))
+    .expect("the fixture has an arc");
+
+  let (image, skipped) = gerber.image_reporting(TOLERANCE).expect("image builds");
+
+  assert_eq!(
+    image.boundaries.len(),
+    1,
+    "the refused arc contributes no geometry; only the flash does: {:?}",
+    image.boundaries
+  );
+  assert!(
+    image.contains(cam_geom::Point2::new(30.0, 0.0), TOLERANCE),
+    "the flash after the arc is still placed where the file says"
+  );
+  assert_eq!(skipped.len(), 1, "one arc is skipped: {skipped:?}");
+  assert_eq!(skipped[0].construct, "an arc");
+  assert_eq!(skipped[0].location, format!("command {arc_index}"));
+  assert!(
+    skipped[0].reason.contains("template R"),
+    "the reason names the aperture's template: {}",
+    skipped[0].reason
+  );
+  assert!(
+    skipped[0].reason.contains("round aperture"),
+    "the reason says an arc stroke is only built for a round aperture: {}",
+    skipped[0].reason
+  );
+}
+
+#[test]
+fn an_arc_stroke_wider_than_half_a_turn_is_skipped_with_arc_strokes_own_reason() {
+  // A three-quarter turn: the offset boundaries would cross each other, so there is no exact form to
+  // build and `arc_stroke` refuses it. The reader reports that refusal as it is, unwrapped, so an
+  // operator reads the same words the builder says; the two flashes still land.
   let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\n\
      X000000000Y000000000D03*\nX000000000Y000000000D02*\nG75*\nG03*\n\
      X010000000Y010000000I010000000J000000000D01*\n\
@@ -1436,7 +1554,7 @@ fn an_arc_stroke_outside_a_region_is_skipped_and_the_rest_of_the_layer_imports()
   assert_eq!(
     image.boundaries.len(),
     2,
-    "both flashes are geometry: {:?}",
+    "the refused arc contributes no geometry; both flashes do: {:?}",
     image.boundaries
   );
   assert!(
@@ -1446,6 +1564,27 @@ fn an_arc_stroke_outside_a_region_is_skipped_and_the_rest_of_the_layer_imports()
   assert_eq!(skipped.len(), 1, "one arc is skipped: {skipped:?}");
   assert_eq!(skipped[0].construct, "an arc");
   assert_eq!(skipped[0].location, format!("command {arc_index}"));
+
+  // The same arc, built the same way, says exactly what the reader reports.
+  let arc = Arc::new(
+    Point2::new(10.0, 0.0),
+    10.0,
+    std::f64::consts::PI,
+    1.5 * std::f64::consts::PI,
+  )
+  .expect("a three-quarter turn of radius 10 is an arc");
+  let own = cam_gerber::arc_stroke(arc, 1.0, arc_index).expect_err("the sweep is refused");
+  let GerberError::Unsupported { what, .. } = own else {
+    panic!("the refusal is unsupported, not invalid: {own}");
+  };
+  assert!(
+    what.contains("wider than half a turn"),
+    "the reason names the reason: {what}"
+  );
+  assert_eq!(
+    skipped[0].reason, what,
+    "the reader passes arc_stroke's own refusal through unwrapped"
+  );
 }
 
 #[test]
@@ -1707,6 +1846,219 @@ fn a_refusal_in_a_dark_batch_names_the_command_it_came_from() {
   assert!(
     !message.contains("command 0:"),
     "the refusal does not blame the first command: {message}"
+  );
+}
+
+#[test]
+fn an_arc_swept_by_a_circular_aperture_is_the_exact_tube_with_round_caps() {
+  // A quarter turn of radius 10 dragged by a 1mm aperture. The swept set is every point within the
+  // aperture's radius of the arc: the quarter annulus between radii 9.5 and 10.5 plus the two
+  // semicircular caps, so its area is that annulus plus one full aperture disc.
+  let arc = Arc::new(
+    Point2::new(0.0, 0.0),
+    10.0,
+    0.0,
+    std::f64::consts::FRAC_PI_2,
+  )
+  .expect("a quarter turn of radius 10 is an arc");
+  let region = cam_gerber::arc_stroke(arc, 1.0, 0).expect("the swept arc builds");
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "the stroke is one closed contour: {:?}",
+    region.boundaries
+  );
+  let boundary = &region.boundaries[0];
+
+  let quarter_annulus = std::f64::consts::FRAC_PI_2 / 2.0 * (10.5f64.powi(2) - 9.5f64.powi(2));
+  let caps = std::f64::consts::PI * 0.5f64.powi(2);
+  let expected = quarter_annulus + caps;
+  let area = boundary.signed_area().abs();
+  assert!(
+    (area - expected).abs() < 1.0e-9,
+    "area {area} is the exact tube {expected}, not a chord approximation"
+  );
+
+  let segments = boundary.segments();
+  assert_eq!(segments.len(), 4, "four arcs close the tube: {segments:?}");
+  let mut radii: Vec<f64> = segments
+    .iter()
+    .map(|segment| match segment {
+      Segment::Arc(arc) => arc.radius(),
+      Segment::Line(_) => panic!("a boundary segment is a curve, not a line: {segment:?}"),
+    })
+    .collect();
+  radii.sort_by(|a, b| a.partial_cmp(b).expect("finite radii"));
+  assert!(
+    [0.5, 0.5, 9.5, 10.5]
+      .iter()
+      .zip(&radii)
+      .all(|(want, got)| (want - got).abs() < 1.0e-9),
+    "the boundary is the outer arc, the inner arc and the two round caps: {radii:?}"
+  );
+
+  // Each cap is a semicircle around the point the arc ends on, so the shape reaches exactly the
+  // aperture's radius past both ends: below (10, 0) and to the left of (0, 10).
+  let bounds = boundary.bounds();
+  assert!(
+    (bounds.min.x + 0.5).abs() < 1.0e-9
+      && (bounds.min.y + 0.5).abs() < 1.0e-9
+      && (bounds.max.x - 10.5).abs() < 1.0e-9
+      && (bounds.max.y - 10.5).abs() < 1.0e-9,
+    "the caps reach the aperture's radius past each end: {bounds:?}"
+  );
+  assert!(
+    region.contains(Point2::new(10.0, -0.499), TOLERANCE),
+    "material reaches the round cap below the arc's start: {:?}",
+    region.boundaries
+  );
+  assert!(
+    !region.contains(Point2::new(10.0, -0.51), TOLERANCE),
+    "the cap is round, not square: nothing extends past the aperture's radius"
+  );
+}
+
+#[test]
+fn a_clockwise_arc_sweeps_the_same_tube_the_other_way_round() {
+  let arc = Arc::new(
+    Point2::new(0.0, 0.0),
+    10.0,
+    0.0,
+    -std::f64::consts::FRAC_PI_2,
+  )
+  .expect("a clockwise quarter turn is an arc");
+  let region = cam_gerber::arc_stroke(arc, 1.0, 0).expect("the swept arc builds");
+  let boundary = &region.boundaries[0];
+
+  let expected = std::f64::consts::FRAC_PI_2 / 2.0 * (10.5f64.powi(2) - 9.5f64.powi(2))
+    + std::f64::consts::PI * 0.5f64.powi(2);
+  let area = boundary.signed_area();
+  assert!(
+    area > 0.0 && (area - expected).abs() < 1.0e-9,
+    "area {area} is the same tube {expected}, wound counter-clockwise"
+  );
+
+  let caps: Vec<Arc> = boundary
+    .segments()
+    .iter()
+    .filter_map(|segment| segment.as_arc())
+    .filter(|arc| (arc.radius() - 0.5).abs() < 1.0e-9)
+    .collect();
+  assert_eq!(caps.len(), 2, "two round caps: {caps:?}");
+  assert!(
+    caps
+      .iter()
+      .any(|cap| close_point(cap.center(), (10.0, 0.0)))
+      && caps
+        .iter()
+        .any(|cap| close_point(cap.center(), (0.0, -10.0))),
+    "the caps sit on the arc's own ends: {caps:?}"
+  );
+}
+
+#[test]
+fn an_arc_stroke_of_exactly_half_a_turn_builds() {
+  // Half a turn is the widest sweep the corpus carries (substitute-altium silk-top), so it is the
+  // supported set's boundary: it must build, not be refused.
+  let arc = Arc::new(Point2::new(0.0, 0.0), 0.2, 0.0, std::f64::consts::PI)
+    .expect("half a turn of radius 0.2 is an arc");
+  let region =
+    cam_gerber::arc_stroke(arc, 0.127, 0).expect("a half turn is within the supported set");
+  let boundary = &region.boundaries[0];
+
+  let expected = std::f64::consts::PI / 2.0 * (0.2635f64.powi(2) - 0.1365f64.powi(2))
+    + std::f64::consts::PI * 0.0635f64.powi(2);
+  let area = boundary.signed_area().abs();
+  assert!(
+    (area - expected).abs() < 1.0e-12,
+    "area {area} is the exact half-turn tube {expected}"
+  );
+  assert_eq!(
+    boundary.segments().len(),
+    4,
+    "the half turn still closes with four arcs: {:?}",
+    boundary.segments()
+  );
+}
+
+#[test]
+fn an_arc_stroke_wider_than_half_a_turn_is_refused_by_name() {
+  // Four radians is more than a half turn: the offset boundaries would cross each other, so there
+  // is no four-arc form to build and the stroke is refused instead of approximated.
+  let arc =
+    Arc::new(Point2::new(0.0, 0.0), 10.0, 0.0, 4.0).expect("a sweep of four radians is an arc");
+  let Err(error) = cam_gerber::arc_stroke(arc, 1.0, 12) else {
+    panic!("a sweep wider than half a turn produced geometry");
+  };
+  let message = error.to_string();
+  assert!(
+    matches!(error, GerberError::Unsupported { .. }),
+    "the stroke is unsupported, not invalid: {message}"
+  );
+  assert!(
+    message.contains("wider than half a turn"),
+    "the refusal names the reason: {message}"
+  );
+  assert!(
+    message.contains("command 12"),
+    "the refusal names the construct it came from: {message}"
+  );
+}
+
+#[test]
+fn an_arc_stroke_no_wider_than_the_aperture_is_refused_by_name() {
+  // The arc's radius equals the aperture's: the inner boundary would collapse onto the centre and
+  // the tube folds over itself, so the stroke is refused instead of approximated.
+  let arc = Arc::new(Point2::new(0.0, 0.0), 0.5, 0.0, std::f64::consts::FRAC_PI_2)
+    .expect("a quarter turn of radius 0.5 is an arc");
+  let Err(error) = cam_gerber::arc_stroke(arc, 1.0, 3) else {
+    panic!("an arc no wider than the aperture produced geometry");
+  };
+  let message = error.to_string();
+  assert!(
+    matches!(error, GerberError::Unsupported { .. }),
+    "the stroke is unsupported, not invalid: {message}"
+  );
+  assert!(
+    message.contains("not wider than the aperture"),
+    "the refusal names the reason: {message}"
+  );
+  assert!(
+    message.contains("command 3"),
+    "the refusal names the construct it came from: {message}"
+  );
+}
+
+#[test]
+fn a_tiny_arc_stroke_is_still_built_from_arcs() {
+  // Three micrometres of radius with a two micrometre aperture: three orders of magnitude below
+  // the corpus's smallest arc, and still the same four exact arcs.
+  let arc = Arc::new(
+    Point2::new(0.0, 0.0),
+    3.0e-3,
+    0.0,
+    std::f64::consts::FRAC_PI_2,
+  )
+  .expect("a tiny quarter turn is an arc");
+  let region = cam_gerber::arc_stroke(arc, 2.0e-3, 0).expect("a tiny arc stroke still builds");
+  let boundary = &region.boundaries[0];
+
+  let expected = std::f64::consts::FRAC_PI_2 / 2.0 * (4.0e-3f64.powi(2) - 2.0e-3f64.powi(2))
+    + std::f64::consts::PI * 1.0e-3f64.powi(2);
+  let area = boundary.signed_area().abs();
+  assert!(
+    (area - expected).abs() < 1.0e-14,
+    "area {area} is the exact tube {expected}"
+  );
+  let segments = boundary.segments();
+  assert_eq!(
+    segments.len(),
+    4,
+    "four arcs close the tiny tube: {segments:?}"
+  );
+  assert!(
+    segments.iter().all(|segment| segment.as_arc().is_some()),
+    "every boundary segment is an arc: {segments:?}"
   );
 }
 
