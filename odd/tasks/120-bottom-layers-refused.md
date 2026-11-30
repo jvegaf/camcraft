@@ -173,3 +173,23 @@ Estado: `open`.
   **Deuda documental reportada y no tocada:** el comentario de
   `kicad_corpus_folder_groups_all_fabrication_roles_by_name` afirma que la detección por contenido depende de
   W2a/W2b, y los tests de detección por contenido del mismo archivo muestran que ya no es cierto.
+- **L9 (verificación independiente: la 120 NO se cierra; un defecto medium en el camino de «no hay sonda»).**
+  `Risk: medium`. Lo verificado: los tres mecanismos están atacados en la raíz y **ninguna banda, sonda, guarda
+  ni default se ensanchó** (`tolerance.rs` sin diff; `PROBE_STEP`, `PROBE_FLOOR`, `PROBE_TRIES`,
+  `COINCIDENCE_BAND` intactos); la paridad pasa con **cero pines movidos** (`git diff 2e83601^..05ff3f4 --
+  fixtures/` vacío); las cuatro capas sanas dan lo mismo en las dos tolerancias.
+  **El defecto, medido por el verificador con casos propios, no con el corpus:** el camino de `Ok(None)`
+  contribuye la pieza tal cual y confía en lo que venga después, y eso **no siempre se niega**. Caso B: una
+  pieza de 20 nm sin sonda, no plegable (20 nm > 2 nm de soldadura) y no cubierta, contra una brecha de 0,5 nm,
+  produce **un contorno único cerrado** cruzando la brecha; el cierre es sub-resolución (0,5 nm < 1 nm) pero el
+  código no distingue ese caso de uno resoluble. Caso A, más grave: un solape de 3 nm devuelve **intersección
+  vacía**, o sea material perdido en silencio, cuando corresponde una tira de ~3e-9 mm². La conclusión del
+  verificador, textual: el contrato es «conservar y esperar que lo de abajo se niegue», más débil de lo que la
+  spec afirma.
+  **Lo que exige antes de cerrar:** (1) un test de invariante que demuestre que un caso sin sonda, no plegable,
+  no cubierto y **resoluble** o se niega o se clasifica bien — o una guarda que limite el «conservar tal cual» a
+  las piezas dentro de la banda numérica y lo pruebe; (2) el techo de tiempo de S6 pineado en el test, no sólo
+  en este log; (3) correr la aceptación una vez en HEAD y confirmar los 172,22 s.
+  **Defectos menores:** el fixture del test de atribución de `cam-gerber` se apoya en el comportamiento de
+  `PROBE_STEP` y puede dejar de negarse (la atribución en sí está intacta); y
+  `the_fine_tolerance_composes_the_pair_of_discs` sólo afirma «no vacío», que pasaría con una salida equivocada.
