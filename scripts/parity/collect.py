@@ -15,7 +15,7 @@ splits into one `parity.json` per board (a board's golden is stored next to the 
 one board is a diff over one file):
 
     {
-      "flatten_tolerance_mm": 0.001,
+      "flatten_tolerance_mm": 0.01,
       "timeout_seconds": 30,
       "boards": {
         "<slug>": {
@@ -41,7 +41,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-FLATTEN_TOLERANCE_MM = 0.001
+FLATTEN_TOLERANCE_MM = 0.01
+
+# The chord error the goldens record, and it is `cam_geom::DEFAULT_CHORD` — the kernel's floor, which is
+# also what `parity-measure` flattens at (`TolerancePolicy::standard()`, one policy for the image, the
+# chord and the dedup band alike). It sat at `0.001` while the harness measured below the floor by a
+# declared exception (task 121 S5); task 114's owner decision retired that exception, so the recorded
+# number moves with the measurement and a re-pin writes `0.01`. Unlike every other number here it is
+# **not** derived from the measurer, so the day `DEFAULT_CHORD` moves, this literal has to move with it
+# in the same commit — the cross-check in `crates/cam-geom/tests/parity.rs` is what catches the split.
 
 # The bound an artefact gets before it is recorded as `timeout` instead of hanging the job.
 #

@@ -30,16 +30,16 @@ Per artefact: `status` (`parsed`, `refused`, `timeout`, `skipped` or `error`), `
 - `points` is the length of every boundary after flattening — the sum of
   `Contour::tessellate(flatten_tolerance_mm)` over the boundaries — and it is decided by **two**
   numbers, only one of which the golden records. The chord error is the recorded
-  `flatten_tolerance_mm` (`0.001`). The other is the policy's comparison tolerance, which
-  `Contour::tessellate` hands to `dedup_near` (`crates/cam-geom/src/contour.rs`) as the band it drops
-  samples within, and uses again for the closing-point check at the end of a contour. The harness
-  builds the flatten policy as `TolerancePolicy::with_default_epsilon(flatten_tolerance_mm)`, so that
+  `flatten_tolerance_mm` (`0.01`, the kernel's `DEFAULT_CHORD`). The other is the policy's comparison
+  tolerance, which `Contour::tessellate` hands to `dedup_near` (`crates/cam-geom/src/contour.rs`) as
+  the band it drops samples within, and uses again for the closing-point check at the end of a contour.
+  The harness evaluates the image and flattens the contours with `TolerancePolicy::standard()`, so that
   band is `DEFAULT_EPSILON` — `0.01` mm since task 118 — and no golden carries it. `points` is
   therefore **not** a function of the one tolerance the golden records: at a fixed
-  `flatten_tolerance_mm = 0.001`, a band of `0.01` mm keeps fewer samples than a band of `0.001` mm.
-  That is not hypothetical — it is the move task 118 T3 re-pinned on four artefacts, `points` only,
-  with the artefact-by-artefact detail in the doc comment on `IMAGE_TOLERANCE_MM` in
-  `crates/cam-geom/tests/parity.rs`.
+  `flatten_tolerance_mm`, a coarser band keeps fewer samples. That is not hypothetical — it is the move
+  task 118 T3 re-pinned on four artefacts, `points` only. Until task 114's re-pin landed the harness ran
+  below the floor by a declared exception (task 121 S5); the note on the measured policy in
+  `crates/cam-geom/tests/parity.rs` is where that exception and its retirement are written down.
 
 The comparison is: counts exactly, `contour_area_mm2` with a **relative epsilon of 1e-9**, `status` and
 the tolerances exactly. That epsilon is E0.4's and it is relative because the area of a whole layer is a
@@ -50,20 +50,21 @@ one.
 
 `fixtures/corpus/<slug>/parity.json` is one board's golden. It records exactly two header keys:
 
-| key                    | value   | what it pins                                                  |
-| ---------------------- | ------- | ------------------------------------------------------------- |
-| `flatten_tolerance_mm` | `0.001` | the chord error `points` is flattened at                      |
-| `timeout_seconds`      | `30`    | the bound an artefact gets before it is recorded as `timeout` |
+| key                    | value  | what it pins                                                  |
+| ---------------------- | ------ | ------------------------------------------------------------- |
+| `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)     |
+| `timeout_seconds`      | `30`   | the bound an artefact gets before it is recorded as `timeout` |
 
 and, under `artefacts`, one object per artefact: `status` always;
 `polygons`/`contour_area_mm2`/`points` for a Gerber layer; `tools`/`features` for an Excellon file.
 
 It does **not** record:
 
-- **the comparison tolerance the layer's image is evaluated at** — `IMAGE_TOLERANCE_MM = 1e-6`, in
-  `measure/src/main.rs` and again, as its own literal, in `crates/cam-geom/tests/parity.rs`. Both sit
-  **below** the kernel's floor on purpose; the exception is declared at both constants, and the
-  reason is that the corpus was measured there. No field of any golden pins it.
+- **the comparison tolerance the layer's image is evaluated at** — it is not a number of the harness'
+  own any more: both halves build `TolerancePolicy::standard()`, so it is `cam_geom::DEFAULT_EPSILON`
+  (`0.01` mm), the kernel's floor, and it moves only when the kernel does. It used to be `1e-6`, a
+  declared exception below the floor (task 121 S5), retired by task 114's owner decision; no field of
+  any golden pins either value.
 - **the rest of the flatten policy beyond its chord** — the dedup band (which is `DEFAULT_EPSILON`,
   see the `points` bullet above), the computational resolution (`DEFAULT_RESOLUTION`), the arc policy
   (preserved) and simplification (off). Those are code, not fixture.
@@ -143,29 +144,23 @@ A golden is one measurement compared against another, so it means nothing unless
 their numbers under the same policy. They do, and the reason is worth stating because it is derived
 rather than enforced:
 
-- **image**: `TolerancePolicy::uniform(IMAGE_TOLERANCE_MM)` on both sides — chord = epsilon = `1e-6`,
-  resolution `DEFAULT_RESOLUTION`. Same construction, and the literal is written twice (`measure_gerber`
-  in `measure/src/main.rs`, `measure_artefact` in `crates/cam-geom/tests/parity.rs`).
-- **flatten**: `TolerancePolicy::with_default_epsilon(FLATTEN_TOLERANCE_MM)` in the measurer — chord
-  `0.001`, epsilon `DEFAULT_EPSILON` — against
-  `TolerancePolicy::standard().with_chord(flatten_tolerance_mm)` in the workspace test — chord taken
-  from the golden, epsilon `DEFAULT_EPSILON`.
+- **image**: `TolerancePolicy::standard()` on both sides — chord and epsilon both `DEFAULT_EPSILON` /
+  `DEFAULT_CHORD` (`0.01` mm), resolution `DEFAULT_RESOLUTION`.
+- **flatten**: `TolerancePolicy::standard()` in both — chord `DEFAULT_CHORD` (`0.01` mm), epsilon
+  `DEFAULT_EPSILON`.
 
-The two flatten constructions are different spellings of one policy, and they land on the same one
-because both take the dedup band from the kernel rather than from a literal of their own:
-`with_default_epsilon` sets `epsilon: DEFAULT_EPSILON`, and `standard()` sets
-`epsilon: DEFAULT_EPSILON` while `with_chord` replaces only the chord (both `const fn`s in
-`crates/cam-geom/src/tolerance.rs`). Both also leave `resolution` at `DEFAULT_RESOLUTION`, arcs
-preserved and simplification off.
+The two constructions are now the *same expression* in both halves, so the invariant is enforced by the
+kernel rather than by two literals agreeing. It was not always that way: until task 114 the measurer
+built `with_default_epsilon(FLATTEN_TOLERANCE_MM)` against the workspace test's
+`standard().with_chord(flatten_tolerance_mm)`, two spellings of one policy that had to be read to be
+believed, and the image was evaluated at a `1e-6` literal written twice (task 121 S5). What catches a
+split is still the cross-check the harness runs — every artefact a golden pins as `parsed` is measured
+again by the in-workspace half and compared field by field against a golden the measurer wrote — but
+there is nothing left to split: `standard()` is one place.
 
-The agreement is **derived, not enforced**: `IMAGE_TOLERANCE_MM` is written twice with no shared
-constant, and nothing fails if somebody edits `standard()`'s epsilon and not
-`with_default_epsilon`'s. What catches a split is the cross-check the harness already runs — every
-artefact a golden pins as `parsed` is measured again by the in-workspace half and compared field by
-field against a golden the measurer wrote, so two different flatten policies show up as a `points`
-mismatch there. To check the invariant rather than trust it, read the two constructions named above, or
-run `cargo test -p cam-geom --test parity`: it is the same corpus measured by the other half, under the
-policy the bullets above describe.
+`flatten_tolerance_mm` stays in the golden because it records the policy the numbers were taken under;
+`collect.py` carries the literal `0.01` for it, so a move of `DEFAULT_CHORD` still has to be repeated
+there by hand, in the same commit, or the recorded header lies about the measurement.
 
 ### The measurer's own lock file
 

@@ -269,41 +269,24 @@ fn a_refused_artefact_is_pinned_without_geometry() {
   }
 }
 
-/// The comparison tolerance a layer's image is evaluated at, matching
-/// `scripts/parity/measure/src/main.rs`: the corpus was measured at `1e-6` and this stays at `1e-6`, so
-/// the image half of the pin keeps comparing against the measurement it was recorded against even
-/// though the shipped default ([`cam_geom::DEFAULT_EPSILON`]) is now the owner's floor.
+/// The policy a layer's image is evaluated at and its contours are flattened at, on both halves of the
+/// harness: `cam_geom::TolerancePolicy::standard()`, the kernel's floor, with no tolerance of this
+/// file's own.
 ///
-/// **The declared exception (task 121 S5), and the same one the measurer writes down:** `1e-6` sits
-/// below the floor of `0.01` mm on purpose, not because the sweep that raised every other geometric
-/// tolerance missed this file. It is tied to the committed goldens — measured here, with this value,
-/// before task 118 — and to the identical literal in `measure/src/main.rs`; the two move together, and
-/// only as part of a re-pin of the whole corpus with every moved number classified, because **no golden
-/// records this tolerance** and a change to it is therefore invisible in the fixture.
+/// **The declared exception this replaces is retired** (task 121 S5, retired by task 114's owner
+/// decision, L-decisión). This file and `scripts/parity/measure/src/main.rs` used to carry `1e-6` for
+/// the image and `1e-3` for the chord as a deliberate exception *below* the floor, because every golden
+/// in `fixtures/corpus/` had been measured there and comparing at the floor would have compared this
+/// tree against a different history. The owner decided the corpus is measured at the tolerance the app
+/// ships, and re-pinned once to what that measures. Both halves now build `standard()` itself rather
+/// than a literal each, so the invariant the README states is enforced and not merely derived: chord
+/// `cam_geom::DEFAULT_CHORD` (`0.01` mm), comparison tolerance `DEFAULT_EPSILON` (`0.01` mm), resolution
+/// `DEFAULT_RESOLUTION`, arcs preserved, no simplification.
 ///
-/// `points`, though, is not only a function of the flatten tolerance the golden records: the flatten
-/// policy carries the comparison tolerance too, and `Contour::tessellate` drops a sample within it of
-/// the sample before (`contour.rs`'s `dedup_near`). Task 118 T3 moved the shipped defaults to the floor
-/// and re-pinned the four artefacts that band had bought, `points` only — `polygons`, `contour_area_mm2`,
-/// `tools`, `features` and every `status` are untouched across all 24 pinned-`parsed` artefacts, and
-/// every dropped sample lies within `0.01` mm of the one kept before it:
-///
-/// | artefact | points | samples dropped | gaps |
-/// | --- | --- | --- | --- |
-/// | `kicad-large-pours/silk-top` | 13649 → 13639 | 10 on 7 boundaries | 4.6e-5 … 7.47e-3 mm |
-/// | `substitute-easyeda/silk-top` | 22603 → 22601 | 2 on 2 boundaries | 7.47e-3 mm |
-/// | `substitute-eagle/mask-top` | 2094 → 2092 | 2 on 1 boundary | 5.0e-3, 1.0e-2 mm |
-/// | `substitute-eagle/outline` | 472 → 468 | 4 on 2 boundaries | 1.27e-5 mm |
-///
-/// The seven boundaries of the two `silk-top` layers are the same `0.7112` mm circle flash, each losing
-/// the short final step of its arc; `eagle/mask-top` loses two samples of a `10` µm edge detail, one of
-/// them exactly on the band; `eagle/outline` loses a duplicated vertex pair and a closing point per
-/// polygon. The layer's material did not move: only its sampled representation did. The kernel's
-/// computational resolution is not set here — it is the kernel's own number, not a knob of the
-/// measurement.
-const IMAGE_TOLERANCE_MM: f64 = 1e-6;
-
-/// The relative epsilon E0.4 asks for, matching `scripts/parity/compare.py`.
+/// Until the goldens are re-pinned, this test disagrees with them on every layer it measures — `points`
+/// on all of them, and `polygons`/`contour_area_mm2` wherever the arc stroke of task 114 came back. That
+/// diff is the re-pin's scope and not a regression; `scripts/parity/run.sh` lists it artefact by
+/// artefact.
 const RELATIVE_EPSILON: f64 = 1e-9;
 
 fn artefact_path(board: &Path, role: &str) -> PathBuf {
@@ -329,7 +312,7 @@ fn close(left: f64, right: f64) -> bool {
 }
 
 /// Measure one artefact exactly as the harness does, and return its JSON object.
-fn measure_artefact(artefact: &Path, flatten_tolerance_mm: f64) -> serde_json::Value {
+fn measure_artefact(artefact: &Path) -> serde_json::Value {
   let text = std::fs::read_to_string(artefact)
     .unwrap_or_else(|error| panic!("cannot read {}: {error}", artefact.display()));
   let where_ = artefact.display();
@@ -347,7 +330,7 @@ fn measure_artefact(artefact: &Path, flatten_tolerance_mm: f64) -> serde_json::V
   let gerber = cam_gerber::parse(&text)
     .unwrap_or_else(|error| panic!("{where_} is pinned as parsed and is refused now: {error}"));
   let image = gerber
-    .image(cam_geom::TolerancePolicy::uniform(IMAGE_TOLERANCE_MM))
+    .image(cam_geom::TolerancePolicy::standard())
     .unwrap_or_else(|error| {
       panic!("{where_} is pinned as parsed and no longer evaluates: {error}")
     });
@@ -355,14 +338,12 @@ fn measure_artefact(artefact: &Path, flatten_tolerance_mm: f64) -> serde_json::V
   let mut points = 0;
   for boundary in &image.boundaries {
     area += boundary.signed_area().abs();
-    // The halves of the harness compare apples to apples only while both build this policy:
-    // `standard()` supplies `epsilon = DEFAULT_EPSILON` and `.with_chord(..)` replaces only the chord,
-    // which is exactly what `measure/src/main.rs` gets from
-    // `TolerancePolicy::with_default_epsilon(FLATTEN_TOLERANCE_MM)`. The goldens compared here were
-    // written by that half, so a drift between the two constructions surfaces as a `points` mismatch
-    // here instead of as a silent pass.
+    // The halves of the harness compare apples to apples because both build this policy: the measurer
+    // evaluates the image and flattens the contours with `standard()` too. The chord this flattens at
+    // is therefore `DEFAULT_CHORD` and no longer the golden's `flatten_tolerance_mm`, which the golden
+    // keeps recording for the re-pin to set.
     points += boundary
-      .tessellate(cam_geom::TolerancePolicy::standard().with_chord(flatten_tolerance_mm))
+      .tessellate(cam_geom::TolerancePolicy::standard())
       .len();
   }
   serde_json::json!({
@@ -386,9 +367,6 @@ fn every_artefact_pinned_as_parsed_measures_the_same_in_the_workspace_suite() {
       .expect("a Unicode board name")
       .to_owned();
     let golden = read_json(&board.join("parity.json"));
-    let flatten = golden["flatten_tolerance_mm"]
-      .as_f64()
-      .expect("a recorded flatten tolerance");
     let artefacts = golden["artefacts"]
       .as_object()
       .unwrap_or_else(|| panic!("{slug}: no artefacts object"));
@@ -397,7 +375,7 @@ fn every_artefact_pinned_as_parsed_measures_the_same_in_the_workspace_suite() {
       if pinned["status"].as_str() != Some("parsed") {
         continue;
       }
-      let measured = measure_artefact(&artefact_path(&board, role), flatten);
+      let measured = measure_artefact(&artefact_path(&board, role));
       let where_ = format!("{slug}/{role}");
 
       for field in ["polygons", "points", "tools", "features"] {
