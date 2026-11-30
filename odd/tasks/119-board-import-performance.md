@@ -3,7 +3,9 @@
 La importación de carpeta de `fixtures/corpus/kicad-2l-simple` con la tolerancia de la app
 (`ImportOptions::default()`, ε = 0,01 mm) tarda **119 s** y termina rechazando cuatro de sus seis capas. El
 tiempo es independiente de que el rechazo sea correcto: una app que tarda dos minutos en decirte que no
-puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`.
+puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `delivered` — la placa completa pasa de **176,62 s a 32,30 s en release** (5,5×) sin perder una capa, con
+techo release-only de 40,38 s en la aceptación, pines por capa y un gate `perf` que demuestra que puede fallar.
+Los detalles en L4-L10.
 
 - `src-tauri/crates/cam-import/src/`
 - `src-tauri/crates/cam-import/tests/`
@@ -249,3 +251,15 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   (42,3 s; 32–44 s según la corrida) · `bash scripts/tests/ci-workflow.sh` (31 ok, 0 fail) · `cargo check -p
   cam-geom -p cam-import --tests` (sin warnings nuevos). Ningún comando pasa de 120 s y **la aceptación en
   debug no se corrió** (140 s).
+- **L10 (cierre de la ficha).** Entregado `e04b917`. Estado de cada spec:
+  **S1** registrada; **S2** cubierta por `FolderImport::layer_timings`, que mide también las capas rechazadas —
+  con una salvedad honesta: hoy **ninguna capa del corpus se rechaza al piso**, así que el camino de rechazo no
+  tiene muestra en esta placa y el instrumento queda listo para medirlo cuando aparezca; **S3** con la referencia
+  medida (FlatCAM 4,68 s en `top`, nosotros 13,15 s) y el objetivo declarado; **S4** tratada igual: el techo de
+  rechazo no tiene caso que medir hoy, y se dice en vez de inventar un número; **S5** con el gate `perf`
+  (dispatch-only, sin `continue-on-error`, falla si `cargo test` sale 0 sin medir) demostrado en rojo con el
+  factor apretado a 0,5; **S6** con los pines de contornos, vértices, área y firma idénticos en cada corrida, o
+  sea que el gate fija velocidad sin aflojar lo que las capas deben ser.
+  **Lo que esta tarea NO arregló y queda visible:** `top` importa con **82 constructos saltados** y `bottom` con
+  **99** — trazos en arco que el lector todavía rechaza por estar revertido el barrido (`b532cff`, geometría en
+  `8ca9450`). Es el próximo defecto con más impacto: no cuesta segundos, cuesta cobre.
