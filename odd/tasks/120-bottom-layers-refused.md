@@ -95,3 +95,34 @@ Estado: `open`.
 - **L5 (dependencia de orden).** Esta ficha toca `boolean.rs`, que la unidad en curso de la
   [tarea 118](118-arrangement-closure.md) está modificando para `top`. Arranca cuando esa unidad cierre, no en
   paralelo: dos writers en el mismo archivo es cómo se pierde trabajo.
+- **L5 (T1: dos mecanismos distintos, y una corrección de L2).** Reproducidas las dos en segundos, con ventanas
+  que son subsecuencias fieles del flujo de comandos y sus gemelas verdes:
+  `bottom` comandos `[623,641)` al piso → rechazo en **0,05 s** («command 16»); la misma ventana a 1e-6 compone
+  5 contornos; `[623,633)` al piso compone 3. `silk-bottom` comandos `[4145,4152)+[4575,4582)` a 1e-6 → rechazo
+  en **0,00 s** («command 13»); `[4145,4152)` compone 1 contorno en las dos tolerancias.
+  **Corrección:** `bottom` **no se rechaza a ε=1e-6** en HEAD: compone la capa entera en 86,35 s (152
+  contornos, 102 constructos saltados), y el árbol de unión de la propia capa lo confirma (81 s). Los 226,6 s y
+  el command 1936 de L2 son una medición **previa a `d0d6c2e`**, el mismo arrastre que L9 encontró para `top`.
+  Lo que sí se rechaza es `bottom` **al piso**, que es lo que la app entrega.
+  **Mecanismo 1 — `silk-bottom`, dos tapas colineales duplicadas.** La decisión es `drop_doubled_edges`
+  (`boolean.rs:2914`), con test de descarte `covered(...) && on_material_side(...)` (`:2955-2958`); el lado se
+  decide con `(end - start).cross(point - start) > 0.0` (`:2975`). Dos copias de un paralelogramo de
+  0,70×0,15 mm, la segunda desplazada `(1e-6, -1e-6)` mm: `|v| = 1,414213558802549e-6`, y `v` es **paralelo**
+  a las aristas cortas, así que `cross = 0.0` **exacto** en los dos sentidos y `> 0.0` es falso para ambas:
+  las dos tapas sobreviven. Los extremos que quedan están a **0,149999615 mm** — 150 000 bandas de soldadura,
+  3,7e7 ventanas de reparación: ninguna banda los empareja y `assemble` se niega en `:1018`.
+  **Mecanismo 2 — `bottom` al piso, dos discos coincidentes cortados distinto.** El trazo del command 639 mide
+  **1 nm**, así que su contorno es la misma tapa de inicio dibujada otra vez, con centros a **0,5 nm**. Los dos
+  círculos son la misma arista según la banda (2 nm) pero están **cortados distinto**: el primero por los otros
+  trazos de su red (arcos de 45°/135° más un arco de 325 nm), el segundo en arcos de 90°. `covered` compara
+  **piezas enteras** (`:2937-2942`), así que no puede reconciliar los dos conjuntos de cortes: descarta un arco
+  de 325 nm de la primera copia y conserva el de 90° de la segunda. Queda un grado 1 a **325 nm** y un grado 3
+  a **0,5 nm** (dos puntos soldados por la banda de 1 nm); la reparación cerraría los 325 nm sin esfuerzo, pero
+  `:2239` la condiciona a `d3 == 0 && d4p == 0` y el grado 3 la apaga.
+  **Por qué sobreviven a `d0d6c2e`:** no son de la familia ε-vs-resolución. A `1e-6` ε _es_ la resolución, así
+  que re-escalar cualquiera de los siete sitios de L5 no cambia la respuesta; al piso las bandas ya están
+  desacopladas (2 nm, sondas 1 nm). `d0d6c2e` arregló una guarda que vetaba una reparación; acá la reparación
+  es imposible por distancia (mecanismo 1) o no se pide nunca (mecanismo 2).
+  **Defecto adicional detectado y no corregido:** el comentario de `boolean.rs:110-113` afirma que la banda es
+  2 µm en la resolución y 20 µm en el piso; `2 * 1e-6` mm son **2 nm** en los dos casos. Otra afirmación sin su
+  código, y va en T2.
