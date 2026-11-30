@@ -131,3 +131,27 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   **El objetivo de S3, entonces, no es igualar los 8 s** —eso exigiría dejar de importar dos capas— **sino
   bajar de 176 s sin perder ninguna**, con la referencia en 4,7 s para la capa grande como vara de lo
   alcanzable.
+- **L6 (atribución interna de los 62,8 s, y dos correcciones al marco).** Instrumentación temporal por fase en
+  `Gerber::compose` y en `combine`, medida sobre la capa real a 0,01 mm y retirada después (árbol byte a byte
+  igual a HEAD).
+  **Debug:** compose **61,05 s** = construir constructos 2,93 s (4,8 %) + árbol de uniones **58,12 s (95,2 %)**.
+  Dentro del kernel: `classify` **32,61 s** (53 %), `cuts` 15,33 s (25 %), `assemble` 8,94 s, `dedup_pieces`
+  2,80 s. **Release: 20,12 s** (classify 12,69, cuts 6,03, assemble 0,97).
+  **Corrección 1 al marco:** el build de debug es **3,0–3,1×** del release, así que de los 13,4× contra FlatCAM,
+  tres son de compilación y **la comparación real en release es 4,3×**, no 13,4×.
+  **Corrección 2, el defecto real:** **4 combines de 4.244 (0,09 %) son el 36 % del tiempo** (22,1 s debug, 8,5 s
+  release). La ruta de reintento recorre los hermanos **sin índice** (`detect_near_misses` itera `own.segments`
+  por segmento), o sea O(n²) justo donde n es máximo, y recomputa el combine entero. Sus cortes cuestan
+  **1,55 ms por pieza** contra **4,8 µs** de la ruta indexada — 320× por pieza. Estimación derivada: con la ruta
+  indexada, la capa queda en ~46 s debug / **~14 s release**.
+  **Escalado:** no es por constructos (892→898 constructos, ×1,01, cuesta ×5,7). Es por segmentos y no lineal:
+  hasta 1.024 segmentos de entrada el costo es plano (102–140 µs/seg); de ahí salta a 891 µs/seg en [2048,4096)
+  y 1.413 µs/seg en [4096,8192). El combine más grande pasó de 3.096 entradas / 0,99 s a 5.906 / 4,75 s: ×1,91
+  entrada, ×4,8 tiempo, o sea **cuadrático**. Los 4.232 combines chicos son lineales y suman 8,0 s; los **12
+  merges de la cima del árbol son el 86,5 %** del tiempo, y un árbol balanceado no los puede evitar porque los
+  últimos niveles unen dos operandos que ya contienen la imagen entera.
+  **Contra la referencia, por fase:** construir constructos (el equivalente a su buffering) nos cuesta
+  **0,46 s release**, paridad o mejor con los 4,68 s que FlatCAM tarda en todo el archivo. El resto es el
+  arrangement: classify 2,7× el total de la referencia, cuts 1,3×, assemble 0,2×.
+  **Prioridad que fija la medición:** arreglar el reintento indexado (36 % del tiempo, 0,09 % de las llamadas) y
+  después mirar la clasificación, que es la arquitectura y no un defecto.
