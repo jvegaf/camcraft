@@ -4,7 +4,10 @@ La [tarea 118](118-arrangement-closure.md) entregó el piso: `DEFAULT_EPSILON` y
 los caminos de importación, UI, CLI y ops lo usan. Pero la spec [S11](117-arc-tolerance-procedure.md) dice algo
 más fuerte —«ningún literal geométrico por debajo de una centésima, sin excepción»— y eso no está barrido: el
 verificador independiente del piso inventarió las construcciones de política del workspace y encontró sitios
-por debajo, algunos claramente geométricos. Estado: `open`.
+por debajo, algunos claramente geométricos. Estado: `delivered` — 68 filas inventariadas y clasificadas, las 8 que violaban el piso subidas con su test, tres
+correcciones al inventario hechas por medición, una regresión de 3,5× introducida y atrapada por el techo de la
+tarea 119, y las dos decisiones riesgosas verificadas por un tercero con sondas que quedaron como tests del repo.
+Los detalles en L5-L9.
 
 - `src-tauri/crates/cam-geom/src/`
 - `src-tauri/crates/cam-import/src/svg.rs`
@@ -395,3 +398,17 @@ por debajo, algunos claramente geométricos. Estado: `open`.
   [tarea 119](119-board-import-performance.md) sí corre en su job, y por eso atrapó la regresión de `bottom` en
   minutos; la paridad no tiene ese respaldo. Queda como deuda registrada, no arreglada: cablearla exige decidir
   qué corre en cada PR y cuánto dura (medido: 71,84 s la comparación, más el build del medidor).
+- **L9 (cierre).** Entregado. Las sondas del verificador quedaron como tests: `cam-post/tests/emit_precision.rs` (tres
+  tests de cadena exacta más 114 repeticiones de la propiedad de precisión) y
+  `the_pour_band_ends_at_the_floor_on_both_sides` en `cam-ops`. **Los cuatro tests de cadena exacta y el de la banda
+  fallan contra el código anterior**, o sea son guardias de regresión y no documentación; la propiedad de precisión
+  de emisión **pasa en el árbol base también**, y se dice: guarda el plomería de decimales, no la banda de plunge.
+  Su sensibilidad se probó con dos mutaciones en scratch (ensanchar `is_plunge` al piso, y pedir cinco decimales a
+  un post de tres) en vez de afirmarla.
+  **Balance de la ficha:** el inventario se equivocó en tres filas, el arreglo de una de ellas rompió `bottom`, y
+  quien lo detectó no fue el autor ni el verificador: fue el techo de tiempo puesto dos horas antes. Ese es el
+  argumento para que cada cambio de geometría tenga un número que pueda fallar.
+  **Deudas que quedan con nombre:** (a) el job `parity` de CI no corre —dispatch-only, paso placeholder— así que
+  el arnés del corpus depende de que alguien lo corra (L8); (b) `[F]`/`[FP]` se rastrean como claves separadas en
+  `cam-post`, previo a esta tarea, y puede dejar un corte de avance a velocidad de plunge (verificador, Q1);
+  (c) `region_offset` y el barrido de literales fuera de `cam-geom/src` no se corrieron por el techo de 120 s.

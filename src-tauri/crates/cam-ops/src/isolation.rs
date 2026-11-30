@@ -901,6 +901,39 @@ mod tests {
   }
 
   #[test]
+  fn the_pour_band_ends_at_the_floor_on_both_sides() {
+    // The band edge itself, where the test above pins one point inside the band. A hole whose first
+    // vertex sits `offset` inside the pour's boundary asks one question — is that vertex inside the
+    // pour? — and the floor answers it at 0.01 mm: nearer than the floor the vertex is *on* the
+    // boundary and not material, past the floor it is inside. Both sides are measured, so moving the
+    // band in either direction fails here.
+    for offset in [1.0e-7, 1.0e-4, 0.005, 0.0099, 0.009_999] {
+      let copper = Region::new(vec![
+        boundary(0.0, 0.0, 10.0, 10.0, false),
+        boundary(offset, offset, 2.0, 2.0, true),
+      ])
+      .expect("two boundaries");
+      assert!(
+        pour_regions(&copper).is_empty(),
+        "a hole vertex {offset} mm inside the boundary is on it, not inside it"
+      );
+    }
+
+    for offset in [0.010_1, 1.0] {
+      let copper = Region::new(vec![
+        boundary(0.0, 0.0, 10.0, 10.0, false),
+        boundary(offset, offset, 2.0, 2.0, true),
+      ])
+      .expect("two boundaries");
+      assert_eq!(
+        pour_regions(&copper).len(),
+        1,
+        "a hole vertex {offset} mm inside the boundary marks a pour"
+      );
+    }
+  }
+
+  #[test]
   fn pass_distance_matches_the_roadmap_formula() {
     let d = 1.0;
     let overlap = 0.5;

@@ -118,4 +118,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | —             |
 | 119 | [board-import-performance](119-board-import-performance.md)                         | delivered                     | 2026-11-29 | `e04b917`     |
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
-| 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | open                          | 2026-11-29 | —             |
+| 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | delivered                     | 2026-11-29 | `7997b71`     |
