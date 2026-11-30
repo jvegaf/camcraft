@@ -99,6 +99,31 @@ const COINCIDENCE_SAMPLES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// unresolvable layer — so it is named here and handled by folding, never propagated as fatal.
 const UNRESOLVABLE: &str = "the arrangement is finer than the tolerance can resolve";
 
+/// The farthest a near miss may be from the segment it is a miss for, in comparison tolerances.
+///
+/// [`near_miss_fraction`] rejects a miss beyond this, so it is also the absolute bound of what the
+/// near-miss rule can reach. It is not a tuning knob: it is the number the rule compares against, and
+/// [`near_miss_radius`] derives the index query's window from it.
+const NEAR_MISS_MAX: f64 = 1.0e4;
+
+/// How close a miss must be to the segment's *own* geometry, as a fraction of the distance from its
+/// projection to the nearer end.
+///
+/// A junction is where two boundaries genuinely meet, so the miss is a thousandth of the piece on each
+/// side of it: that is what tells "trying to meet in the middle" apart from "a distant point that
+/// happens to project here". The projection splits the segment, so those two distances sum to its
+/// length — each chord never exceeds the part of the arc it spans — and the smaller is at most half of
+/// it. That is what turns this ratio into the length-dependent window of [`near_miss_radius`].
+const NEAR_MISS_RATIO: f64 = 1.0e-3;
+
+/// The distance within which an endpoint and a segment *end* are the same junction, in comparison
+/// tolerances.
+///
+/// [`push_fractions`] records a tip-to-tip snap at this distance: farther than a crossing, which the
+/// intersection logic has already handled, and no farther than this. It is the floor under
+/// [`near_miss_radius`].
+const NEAR_MISS_TOUCH: f64 = 2.0;
+
 /// The distance within which two boundaries of the arrangement are the same edge.
 ///
 /// It is `COINCIDENCE_BAND` times the arrangement's **numerical band** — [`numerical_band`], the finer
@@ -472,10 +497,10 @@ fn push_fractions(
       // (beyond epsilon but within a small multiple), forming a tip-to-tip junction that
       // vertex welding missed. Record a direct snap between the two endpoints.
       let eps = tolerance.epsilon;
-      if projection_distance > eps && projection_distance <= eps * 2.0 {
+      if projection_distance > eps && projection_distance <= eps * NEAR_MISS_TOUCH {
         for seg_end in [segment.start_point(), segment.end_point()] {
           let d = endpoint.distance_to(seg_end);
-          if d > eps && d <= eps * 2.0 {
+          if d > eps && d <= eps * NEAR_MISS_TOUCH {
             near_miss_snaps.push((endpoint, seg_end));
           }
         }
@@ -543,7 +568,7 @@ fn near_miss_fraction(
     return None;
   }
   // Absolute cap: avoid welding legitimate clearances far above tolerance on long edges.
-  if distance > eps * 1.0e4 {
+  if distance > eps * NEAR_MISS_MAX {
     return None;
   }
   if projection.is_near(segment.start_point(), tolerance)
@@ -556,11 +581,37 @@ fn near_miss_fraction(
   // fall inside.
   let to_start = projection.distance_to(segment.start_point());
   let to_end = projection.distance_to(segment.end_point());
-  if distance < to_start * 1.0e-3 && distance < to_end * 1.0e-3 {
+  if distance < to_start * NEAR_MISS_RATIO && distance < to_end * NEAR_MISS_RATIO {
     Some((fraction, projection))
   } else {
     None
   }
+}
+
+/// The distance within which another segment can still be a near miss for `segment`.
+///
+/// This is the window the indexed query uses where the linear scan used "every sibling": a candidate
+/// contributes nothing at all unless one of *its* ends is close enough to `segment` for
+/// [`near_miss_fraction`] to take it, and that rule has three bounds, all of them here:
+///
+/// * the miss is no more than `epsilon * NEAR_MISS_MAX`;
+/// * the miss is under `NEAR_MISS_RATIO` of the distance from its projection to *each* end, and those
+///   two distances sum to the segment's length (each chord never exceeds the part of the arc it
+///   spans), so the smaller is at most half of it and the miss is under
+///   `length * NEAR_MISS_RATIO / 2`;
+/// * the tip-to-tip branch of [`push_fractions`] needs the other end within `epsilon * NEAR_MISS_TOUCH`
+///   of one of this segment's ends, which is the floor under both.
+///
+/// So the window is `min(epsilon * NEAR_MISS_MAX, length * NEAR_MISS_RATIO / 2)`, floored at
+/// `epsilon * NEAR_MISS_TOUCH`. Every term is a number the rule itself compares against, which is what
+/// makes this a superset of the linear scan rather than a guess: a candidate outside the window cannot
+/// be acted on by the rule, and one inside it that the rule rejects — parallel, too far from the
+/// projection, too near an end — is returned and filtered exactly as it was before.
+fn near_miss_radius(segment: Segment, tolerance: crate::TolerancePolicy) -> f64 {
+  let eps = tolerance.epsilon;
+  (eps * NEAR_MISS_MAX)
+    .min(segment.length() * NEAR_MISS_RATIO / 2.0)
+    .max(eps * NEAR_MISS_TOUCH)
 }
 
 /// Where along `segment` a point sits, if it sits *on* it and away from both of its ends.
@@ -1969,88 +2020,64 @@ fn combine_with_indexed(
     for seg in &own.segments {
       let segment = seg.segment;
       let mut fractions = vec![0.0_f64, 1.0];
+      // The window the index is asked with. Near-miss detection reaches farther than a crossing does,
+      // by exactly what the near-miss rule can accept — [`near_miss_radius`] derives it from the rule's
+      // own numbers — so one query answers both halves of the scan and the O(n²) sibling walk is gone.
+      // Only the radius differs.
+      let query = segment.bounds().expand(if detect_near_misses {
+        near_miss_radius(segment, tolerance)
+      } else {
+        tolerance.epsilon
+      });
 
       // Cut against siblings in the same region, excluding the segment itself.
-      if detect_near_misses {
-        for other in &own.segments {
-          if other.boundary == seg.boundary && other.index == seg.index {
-            continue;
-          }
-          push_fractions(
-            &mut fractions,
-            segment,
-            std::iter::once(other.segment),
-            tolerance,
-            &mut re_cut,
-            &mut near_miss_snaps,
-            detect_near_misses,
-          );
-        }
-      } else {
-        stamp = stamp.wrapping_add(1);
-        if stamp == 0 {
-          own_stamp.fill(0);
-          stamp = 1;
-        }
-        let query = segment.bounds().expand(tolerance.epsilon);
-        own.grid.query_bounds(query, |id| {
-          if own_stamp[id] == stamp {
-            return;
-          }
-          own_stamp[id] = stamp;
-          let other = own.segments[id];
-          if other.boundary == seg.boundary && other.index == seg.index {
-            return;
-          }
-          push_fractions(
-            &mut fractions,
-            segment,
-            std::iter::once(other.segment),
-            tolerance,
-            &mut re_cut,
-            &mut near_miss_snaps,
-            detect_near_misses,
-          );
-        });
+      stamp = stamp.wrapping_add(1);
+      if stamp == 0 {
+        own_stamp.fill(0);
+        stamp = 1;
       }
+      own.grid.query_bounds(query, |id| {
+        if own_stamp[id] == stamp {
+          return;
+        }
+        own_stamp[id] = stamp;
+        let other = own.segments[id];
+        if other.boundary == seg.boundary && other.index == seg.index {
+          return;
+        }
+        push_fractions(
+          &mut fractions,
+          segment,
+          std::iter::once(other.segment),
+          tolerance,
+          &mut re_cut,
+          &mut near_miss_snaps,
+          detect_near_misses,
+        );
+      });
 
       // Cut against every segment of the other region.
-      if detect_near_misses {
-        for other in &foreign.segments {
-          push_fractions(
-            &mut fractions,
-            segment,
-            std::iter::once(other.segment),
-            tolerance,
-            &mut re_cut,
-            &mut near_miss_snaps,
-            detect_near_misses,
-          );
-        }
-      } else {
-        stamp = stamp.wrapping_add(1);
-        if stamp == 0 {
-          foreign_stamp.fill(0);
-          stamp = 1;
-        }
-        let query = segment.bounds().expand(tolerance.epsilon);
-        foreign.grid.query_bounds(query, |id| {
-          if foreign_stamp[id] == stamp {
-            return;
-          }
-          foreign_stamp[id] = stamp;
-          let other = foreign.segments[id];
-          push_fractions(
-            &mut fractions,
-            segment,
-            std::iter::once(other.segment),
-            tolerance,
-            &mut re_cut,
-            &mut near_miss_snaps,
-            detect_near_misses,
-          );
-        });
+      stamp = stamp.wrapping_add(1);
+      if stamp == 0 {
+        foreign_stamp.fill(0);
+        stamp = 1;
       }
+      foreign.grid.query_bounds(query, |id| {
+        if foreign_stamp[id] == stamp {
+          return;
+        }
+        foreign_stamp[id] = stamp;
+        let other = foreign.segments[id];
+        push_fractions(
+          &mut fractions,
+          segment,
+          std::iter::once(other.segment),
+          tolerance,
+          &mut re_cut,
+          &mut near_miss_snaps,
+          detect_near_misses,
+        );
+      });
 
       let fractions = dedup(&mut fractions, segment, tolerance);
       for piece in split_at(segment, &fractions)? {
@@ -2062,7 +2089,6 @@ fn combine_with_indexed(
       }
     }
   }
-
   // Pieces are classified first and contracted afterwards, in that order, exactly as before: folding
   // a piece *before* the decision would record a snap for slivers the classification would have
   // dropped, and those snaps would identify junctions that are not one junction. What is new is only
@@ -3277,6 +3303,448 @@ mod angular_key_tests {
       angular_order(&pieces, &owners, left, right),
       Ordering::Less,
       "the counter-clockwise bend comes first"
+    );
+  }
+}
+
+#[cfg(test)]
+mod near_miss_candidate_tests {
+  //! Task 119 T2: the near-miss retry asks the index for its candidates instead of scanning every
+  //! sibling, so the query must return a **superset** of what the linear scan found; the rule then
+  //! filters, exactly as it did before.
+  //!
+  //! The risk this module exists for: a query that returns *fewer* candidates repairs fewer ends, the
+  //! arrangement changes, and nothing about the timing would notice. So the property is proved here and
+  //! not by inspection — for every segment of a small arrangement, and for each of the awkward
+  //! placements, the candidates the rule actually acts on are compared between the linear scan and the
+  //! index.
+  //!
+  //! Every number below is derived at `TolerancePolicy::uniform(0.01)`, the policy the app imports at.
+  use super::*;
+
+  /// The policy the app imports at: `cam_import::folder` applies `uniform(0.01)`.
+  fn shipped() -> crate::TolerancePolicy {
+    crate::TolerancePolicy::uniform(0.01)
+  }
+
+  /// The segment under test: the 400 mm top edge of a 400 x 99.9 mm rectangle.
+  ///
+  /// The rectangle is that size for two reasons, both of them properties of the index and not taste:
+  /// its area over its eight segments puts [`SegmentGrid`]'s cell at its 50 mm maximum, and its top edge
+  /// lands 0.1 mm below the `y = 0` cell boundary — so the awkward candidate, the one in the *next* grid
+  /// row, is one row and 0.15 mm away at the same time.
+  fn long_edge() -> Segment {
+    Segment::Line(LineSeg::new(
+      Point2::new(400.0, -0.1),
+      Point2::new(0.0, -0.1),
+    ))
+  }
+
+  /// A closed rectangle, listed counter-clockwise from `(min_x, min_y)`: bottom, right, top, left.
+  fn rect(min_x: f64, min_y: f64, max_x: f64, max_y: f64) -> Contour {
+    Contour::from_points(
+      &[
+        Point2::new(min_x, min_y),
+        Point2::new(max_x, min_y),
+        Point2::new(max_x, max_y),
+        Point2::new(min_x, max_y),
+      ],
+      true,
+    )
+    .expect("a rectangle closes on itself")
+  }
+
+  fn region(contours: Vec<Contour>) -> Region {
+    Region::new(contours).expect("closed contours are a region")
+  }
+
+  /// The region `long_edge()` belongs to: the big rectangle, plus a sibling whose short vertical edge
+  /// is a near miss too — the same-region half of the scan, which has its own loop.
+  fn own_region() -> Region {
+    region(vec![
+      rect(0.0, -100.0, 400.0, -0.1),
+      rect(220.0, 0.05, 220.5, 0.55),
+    ])
+  }
+
+  /// The same-region candidate: 0.15 mm above a point 180 mm from the long edge's end, so the rule's
+  /// thousandth-of-the-piece bound reaches it.
+  fn sibling_vertical_edge() -> Segment {
+    Segment::Line(LineSeg::new(
+      Point2::new(220.0, 0.55),
+      Point2::new(220.0, 0.05),
+    ))
+  }
+
+  /// The other-region awkward pair: a short vertical edge whose lower end is 0.15 mm above the long
+  /// edge, and the horizontal edge it shares that end with — close in the index's metric, and rejected
+  /// by the rule for being parallel to the segment it is near.
+  fn foreign_region() -> Region {
+    region(vec![rect(200.0, 0.05, 200.5, 0.55)])
+  }
+
+  /// The near-miss contributor of [`foreign_region`]: 0.15 mm above the long edge, in the next row.
+  fn foreign_vertical_edge() -> Segment {
+    Segment::Line(LineSeg::new(
+      Point2::new(200.0, 0.55),
+      Point2::new(200.0, 0.05),
+    ))
+  }
+
+  /// The candidate that is close in the index's metric and *not* a near miss: parallel to the long
+  /// edge, 0.15 mm from it.
+  fn foreign_parallel_edge() -> Segment {
+    Segment::Line(LineSeg::new(
+      Point2::new(200.0, 0.05),
+      Point2::new(200.5, 0.05),
+    ))
+  }
+
+  /// A region whose near end sits at *exactly* the window measured from [`long_edge`], so the query's
+  /// reach is tested at its own boundary and not only inside it.
+  fn at_radius_region(touching: f64) -> Region {
+    region(vec![rect(200.0, touching, 200.5, touching + 0.5)])
+  }
+
+  /// The candidate of [`at_radius_region`] that reaches exactly the window: it hangs off the point
+  /// [`touching`] away from the long edge.
+  fn at_radius_vertical_edge(touching: f64) -> Segment {
+    Segment::Line(LineSeg::new(
+      Point2::new(200.0, touching + 0.5),
+      Point2::new(200.0, touching),
+    ))
+  }
+
+  /// The one segment of `index` running from `from` to `to`.
+  fn id_between(index: &RegionIndex, from: Point2, to: Point2) -> usize {
+    let hits: Vec<usize> = (0..index.segments.len())
+      .filter(|id| {
+        let segment = index.segments[*id].segment;
+        segment.start_point() == from && segment.end_point() == to
+      })
+      .collect();
+    assert_eq!(hits.len(), 1, "exactly one segment runs {from:?} -> {to:?}");
+    hits[0]
+  }
+
+  /// The id of [`long_edge`] in `own`.
+  fn long_edge_id(own: &RegionIndex) -> usize {
+    id_between(own, Point2::new(400.0, -0.1), Point2::new(0.0, -0.1))
+  }
+
+  /// What [`push_fractions`] contributes when `segment` is offered `others`, near-miss detection on.
+  ///
+  /// The two outputs are kept apart on purpose: a fraction is a cut the arrangement must make anyway,
+  /// a snap is a junction the near-miss rule decided exists, and the superset property is about both.
+  fn contributions(
+    segment: Segment,
+    others: &[Segment],
+    tolerance: crate::TolerancePolicy,
+  ) -> (Vec<f64>, Vec<(Point2, Point2)>) {
+    let mut fractions = vec![0.0_f64, 1.0];
+    let mut re_cut = false;
+    let mut snaps: Vec<(Point2, Point2)> = Vec::new();
+    push_fractions(
+      &mut fractions,
+      segment,
+      others.iter().copied(),
+      tolerance,
+      &mut re_cut,
+      &mut snaps,
+      true,
+    );
+    (fractions, snaps)
+  }
+
+  /// Whether the rule acts on `other` at all, when `other` is the only candidate offered.
+  fn acts_on(segment: Segment, other: Segment, tolerance: crate::TolerancePolicy) -> bool {
+    let (fractions, snaps) = contributions(segment, &[other], tolerance);
+    fractions.len() > 2 || !snaps.is_empty()
+  }
+
+  /// `f64` keys that compare as a set: `x + 0.0` folds `-0.0` into `0.0`, and both sides of every
+  /// comparison here come from the same arithmetic, so equal results have equal bits.
+  fn key(value: f64) -> u64 {
+    (value + 0.0).to_bits()
+  }
+
+  /// The fractions as an order-free multiset: the order they were pushed in is not part of the rule.
+  fn fraction_multiset(fractions: &[f64]) -> Vec<u64> {
+    let mut keys: Vec<u64> = fractions.iter().map(|value| key(*value)).collect();
+    keys.sort_unstable();
+    keys
+  }
+
+  /// The snaps, likewise.
+  fn snap_multiset(snaps: &[(Point2, Point2)]) -> Vec<[u64; 4]> {
+    let mut keys: Vec<[u64; 4]> = snaps
+      .iter()
+      .map(|(from, to)| [key(from.x), key(from.y), key(to.x), key(to.y)])
+      .collect();
+    keys.sort_unstable();
+    keys
+  }
+
+  /// Every candidate the *linear* scan offers: each sibling except the segment itself, then every
+  /// segment of the other region. Ids below `own.segments.len()` are siblings, the rest foreign.
+  fn linear_candidates(own: &RegionIndex, foreign: &RegionIndex, id: usize) -> Vec<usize> {
+    let segment = own.segments[id];
+    let mut ids: Vec<usize> = (0..own.segments.len())
+      .filter(|other| {
+        *other != id
+          && !(own.segments[*other].boundary == segment.boundary
+            && own.segments[*other].index == segment.index)
+      })
+      .collect();
+    ids.extend(own.segments.len()..own.segments.len() + foreign.segments.len());
+    ids
+  }
+
+  /// Every candidate the *indexed* query offers at `radius`, deduplicated the way the grid's stamp
+  /// does, with the same self-skip the linear scan makes.
+  fn indexed_candidates(
+    own: &RegionIndex,
+    foreign: &RegionIndex,
+    id: usize,
+    radius: f64,
+  ) -> Vec<usize> {
+    let segment = own.segments[id];
+    let query = segment.bounds.expand(radius);
+    let mut ids: Vec<usize> = Vec::new();
+    let mut seen = vec![false; own.segments.len()];
+    own.grid.query_bounds(query, |candidate| {
+      if seen[candidate] {
+        return;
+      }
+      seen[candidate] = true;
+      let other = own.segments[candidate];
+      if other.boundary == segment.boundary && other.index == segment.index {
+        return;
+      }
+      ids.push(candidate);
+    });
+    let mut seen = vec![false; foreign.segments.len()];
+    foreign.grid.query_bounds(query, |candidate| {
+      if seen[candidate] {
+        return;
+      }
+      seen[candidate] = true;
+      ids.push(own.segments.len() + candidate);
+    });
+    ids.sort_unstable();
+    ids
+  }
+
+  /// The segment a candidate id names.
+  fn candidate_segment(own: &RegionIndex, foreign: &RegionIndex, id: usize) -> Segment {
+    if id < own.segments.len() {
+      own.segments[id].segment
+    } else {
+      foreign.segments[id - own.segments.len()].segment
+    }
+  }
+
+  fn candidates_as_segments(
+    own: &RegionIndex,
+    foreign: &RegionIndex,
+    ids: &[usize],
+  ) -> Vec<Segment> {
+    ids
+      .iter()
+      .map(|id| candidate_segment(own, foreign, *id))
+      .collect()
+  }
+
+  /// The property the whole change rests on: for every segment of the arrangement, every candidate the
+  /// near-miss rule acts on is a candidate the index returns, and the two candidate sets contribute the
+  /// same cuts and the same snaps — so the wider window costs lookups, not results.
+  #[test]
+  fn the_index_offers_every_candidate_the_rule_acts_on() {
+    let tolerance = shipped();
+    let own = RegionIndex::build(&own_region(), tolerance);
+    let radius = near_miss_radius(long_edge(), tolerance);
+    let foreign = [
+      RegionIndex::build(&foreign_region(), tolerance),
+      RegionIndex::build(&at_radius_region(-0.1 + radius), tolerance),
+    ];
+
+    let mut acted_on_total = 0_usize;
+    for other in &foreign {
+      for id in 0..own.segments.len() {
+        let segment = own.segments[id].segment;
+        let linear = linear_candidates(&own, other, id);
+        let indexed = indexed_candidates(&own, other, id, radius);
+
+        for candidate in &linear {
+          let acts = acts_on(
+            segment,
+            candidate_segment(&own, other, *candidate),
+            tolerance,
+          );
+          if !acts {
+            continue;
+          }
+          acted_on_total += 1;
+          assert!(
+            indexed.contains(candidate),
+            "the index missed a candidate the near-miss rule acts on: segment {id} {:?} -> {:?}, \
+             candidate {candidate} {:?} -> {:?}, window {radius}",
+            segment.start_point(),
+            segment.end_point(),
+            candidate_segment(&own, other, *candidate).start_point(),
+            candidate_segment(&own, other, *candidate).end_point()
+          );
+        }
+
+        let (linear_fractions, linear_snaps) = contributions(
+          segment,
+          &candidates_as_segments(&own, other, &linear),
+          tolerance,
+        );
+        let (indexed_fractions, indexed_snaps) = contributions(
+          segment,
+          &candidates_as_segments(&own, other, &indexed),
+          tolerance,
+        );
+        assert_eq!(
+          fraction_multiset(&linear_fractions),
+          fraction_multiset(&indexed_fractions),
+          "segment {id} cuts at the same places through the index"
+        );
+        assert_eq!(
+          snap_multiset(&linear_snaps),
+          snap_multiset(&indexed_snaps),
+          "segment {id} records the same snaps through the index"
+        );
+      }
+    }
+    assert!(
+      acted_on_total >= 2,
+      "the awkward geometry has to exercise the rule, or this proves nothing"
+    );
+  }
+
+  /// Where the window comes from, measured: a candidate one comparison tolerance away is *not* enough,
+  /// a candidate in the next grid row is, the candidate exactly at the window is still returned, and
+  /// the candidates the rule rejects inside the window are returned and filtered.
+  #[test]
+  fn the_window_is_the_rule_reach_and_not_the_crossing_window() {
+    let tolerance = shipped();
+    let radius = near_miss_radius(long_edge(), tolerance);
+    let own = RegionIndex::build(&own_region(), tolerance);
+    let foreign = RegionIndex::build(&foreign_region(), tolerance);
+    let segment = long_edge();
+    let id = long_edge_id(&own);
+    assert_eq!(own.segments[id].segment, segment, "the edge under test");
+
+    // The window is the rule's own reach, and it is wider than the crossing window by four decades of
+    // tolerance: `length * NEAR_MISS_RATIO / 2` for a 400 mm edge is 0.2 mm against an epsilon of 0.01.
+    assert_eq!(
+      radius,
+      400.0 * NEAR_MISS_RATIO / 2.0,
+      "the window is the length-dependent bound of the near-miss rule"
+    );
+    assert!(
+      radius > tolerance.epsilon * 10.0,
+      "a crossing window would not be this"
+    );
+
+    // The awkward placement is a grid cell away: the index's own grid is 50 mm — the maximum, because
+    // the region's area over its eight segments is far above it — with its origin at the region's
+    // corner, so the edge is in row 1 and the candidate is in row 2. A window of one tolerance covers
+    // row 1 only, which is what makes the window load-bearing rather than decorative.
+    let (_, edge_row) = own.grid.cell(0.0, segment.start_point().y);
+    let sibling = id_between(
+      &own,
+      sibling_vertical_edge().start_point(),
+      sibling_vertical_edge().end_point(),
+    );
+    let sibling_bounds = own.segments[sibling].bounds;
+    let (_, candidate_low) = own.grid.cell(sibling_bounds.min.x, sibling_bounds.min.y);
+    let (_, candidate_high) = own.grid.cell(sibling_bounds.max.x, sibling_bounds.max.y);
+    assert_eq!(edge_row, 1, "the long edge's row in the index's own grid");
+    assert_eq!(
+      (candidate_low, candidate_high),
+      (2, 2),
+      "the candidate lies in the next row, not the edge's"
+    );
+    let crossing = segment.bounds().expand(tolerance.epsilon);
+    let (_, crossing_low) = own.grid.cell(crossing.min.x, crossing.min.y);
+    let (_, crossing_high) = own.grid.cell(crossing.max.x, crossing.max.y);
+    assert_eq!(
+      (crossing_low, crossing_high),
+      (1, 1),
+      "a window of one comparison tolerance is the edge's own row and nothing else"
+    );
+
+    // The rule acts on it, and the index returns it — which the crossing window does not.
+    assert!(
+      acts_on(segment, sibling_vertical_edge(), tolerance),
+      "the near-miss rule records a junction for the same-region candidate"
+    );
+    let found = indexed_candidates(&own, &foreign, id, radius);
+    assert!(
+      found.contains(&sibling),
+      "the index returns the same-region candidate in the next row"
+    );
+    assert!(
+      !indexed_candidates(&own, &foreign, id, tolerance.epsilon).contains(&sibling),
+      "a window of one comparison tolerance would have missed it"
+    );
+    assert!(
+      !found.contains(&id),
+      "and never the segment itself, which it would otherwise meet along its whole length"
+    );
+
+    // The other-region half of the scan: its grid is finer (0.5 mm, the minimum, because that region
+    // has four segments), so the same tolerance reaches it; the candidate is still the rule's.
+    let straddler = id_between(
+      &foreign,
+      foreign_vertical_edge().start_point(),
+      foreign_vertical_edge().end_point(),
+    );
+    assert!(
+      acts_on(segment, foreign_vertical_edge(), tolerance),
+      "the near-miss rule records a junction for the other-region candidate"
+    );
+    let found = indexed_candidates(&own, &foreign, id, radius);
+    assert!(
+      found.contains(&(own.segments.len() + straddler)),
+      "the index returns the other-region candidate"
+    );
+
+    // A candidate at exactly the window is still returned: the reach is closed at its own bound. Only
+    // one kind of candidate can sit that far and be a near miss at all, so it is tested where the
+    // bounds, not the rule, decide.
+    let touching = segment.start_point().y + radius;
+    let at_radius = RegionIndex::build(&at_radius_region(touching), tolerance);
+    let edge = at_radius_vertical_edge(touching);
+    let candidate = id_between(&at_radius, edge.start_point(), edge.end_point());
+    let found = indexed_candidates(&own, &at_radius, id, radius);
+    assert!(
+      found.contains(&(own.segments.len() + candidate)),
+      "a candidate exactly at the window is returned"
+    );
+    assert!(
+      !acts_on(segment, edge, tolerance),
+      "and the rule is what decides: at exactly the window the miss is no longer under a thousandth \
+       of the piece, so it records nothing"
+    );
+
+    // Close in the index's metric, not a near miss: parallel to the edge it is near.
+    let parallel = id_between(
+      &foreign,
+      foreign_parallel_edge().start_point(),
+      foreign_parallel_edge().end_point(),
+    );
+    let found = indexed_candidates(&own, &foreign, id, radius);
+    assert!(
+      found.contains(&(own.segments.len() + parallel)),
+      "the parallel candidate is inside the window and is returned"
+    );
+    assert!(
+      !acts_on(segment, foreign_parallel_edge(), tolerance),
+      "and the rule rejects it, so returning it changes nothing"
     );
   }
 }

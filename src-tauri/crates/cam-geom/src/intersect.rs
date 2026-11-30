@@ -414,12 +414,26 @@ fn angle_apart(first: f64, second: f64) -> f64 {
   ((second - first + PI).rem_euclid(TAU) - PI).abs()
 }
 
+/// Whether a parameter along a line lies within that line's own length.
+///
+/// `parameter` is a distance from the line's start, in millimetres, along its unit direction, and
+/// `length` is the line's length, in millimetres — so the slack that forgives a parameter just past an
+/// end is a **distance** too: the kernel's numerical band, the same number [`line_arc`] compares the
+/// line-to-circle gap against.
+///
+/// It is deliberately not `band / length`. That is a fraction, and comparing a distance in millimetres
+/// against it makes the forgiveness depend on the segment's length: at the shipped policy
+/// (`TolerancePolicy::uniform(0.01)`, numerical band `1e-6` mm) a 2 µm segment is read as spanning
+/// `0.45` mm of its own extension, so a circle `0.4` mm away is reported as crossing it. Task 119 T2
+/// measured eight such pairs in `kicad-2l-simple`'s copper — two-to-four-micrometre segments of doubled
+/// strokes against 0.25 mm cap circles — and those only ever surfaced through a caller that scanned
+/// far enough to ask; the same defect produced closer false crossings too, which is why fixing this
+/// comparison removes four vertices from `top` and eighteen from `bottom`.
+///
+/// The other end test in this file, [`line_line`]'s, was already in the right units: its parameters are
+/// fractions of the two segments and so is its slack, `band / length`, a fraction against a fraction.
 fn param_inside(parameter: f64, length: f64, tolerance: crate::TolerancePolicy) -> bool {
-  let slack = if length > 0.0 {
-    eps_of(tolerance) / length
-  } else {
-    0.0
-  };
+  let slack = if length > 0.0 { eps_of(tolerance) } else { 0.0 };
   parameter >= -slack && parameter <= length + slack
 }
 

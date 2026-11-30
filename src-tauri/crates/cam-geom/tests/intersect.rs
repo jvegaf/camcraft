@@ -634,3 +634,86 @@ fn same_circle_pairs_are_decided_by_their_sweeps_not_their_circles() {
     }
   }
 }
+
+/// The policy the app imports at: its numerical band is the kernel's resolution, `1.0e-6` mm.
+const SHIPPED: cam_geom::TolerancePolicy = cam_geom::TolerancePolicy::uniform(0.01);
+
+/// A micro-segment is a segment whose length is a few times the numerical band, and that is where
+/// `line_arc`'s end test used to stop comparing like with like. The end test asks whether a parameter
+/// along the line lies within the segment; the parameter and the length are both distances in
+/// millimetres, and the slack that forgives a parameter just past an end must be one too. It used to
+/// be `eps / length`, a *fraction*, compared against that distance: for a 2 µm segment at the shipped
+/// policy the band is `1e-6` mm, so the forgiveness came out as `0.45` **mm** — the segment was read as
+/// lying anywhere along a half-millimetre of its own extension, and a circle that far away was
+/// reported as crossing it.
+///
+/// The pair below is one of the eight the arrangement hit on `kicad-2l-simple`'s copper (three on
+/// `top`, five on `bottom`): a 2.2 µm segment of a doubled stroke and a 0.25 mm cap circle whose rim
+/// it comes nowhere near. Both coordinates are the layer's own.
+#[test]
+fn a_micro_segment_does_not_reach_a_circle_far_from_it() {
+  let micro = line(144.56145, -99.754666, 144.561448, -99.754665);
+  let cap = arc(Point2::new(144.925, -100.2), 0.25, 0.0, PI / 2.0);
+
+  let distance = segment_to_segment(micro, cap, SHIPPED);
+  assert!(
+    distance > 1.0e-3,
+    "the pair is more than a micrometre apart by construction: {distance} mm"
+  );
+  assert_eq!(
+    intersect::intersect(micro, cap, SHIPPED),
+    Intersections::None,
+    "two segments {distance} mm apart do not meet, whatever direction the short one points in"
+  );
+
+  // The same defect on a synthetic pair, stated as the property rather than as one layer's luck: a
+  // 2 µm segment that ends 0.2 mm outside a circle of radius 1, pointing back at it.
+  let tangent_wards = line(1.2, 0.0, 1.2 + 2.0e-6, 1.0e-6);
+  let unit_circle = circle(Point2::new(0.0, 0.0), 1.0);
+  let distance = segment_to_segment(tangent_wards, unit_circle, SHIPPED);
+  assert!(
+    distance > 1.0e-3,
+    "still apart by construction: {distance} mm"
+  );
+  assert_eq!(
+    intersect::intersect(tangent_wards, unit_circle, SHIPPED),
+    Intersections::None,
+    "a circle {distance} mm from a segment is not crossed by it"
+  );
+}
+
+/// The forgiveness the end test exists for, which the units must not take away: a segment that stops
+/// within the numerical band *inside* the circle is still crossed by it, at the rim, half a band past
+/// its own end.
+#[test]
+fn an_end_within_the_band_of_the_circle_still_meets_it() {
+  let almost = line(0.0, 0.0, 1.0 - 5.0e-7, 0.0);
+  let unit_circle = circle(Point2::new(0.0, 0.0), 1.0);
+  match intersect::intersect(almost, unit_circle, SHIPPED) {
+    Intersections::Point(point) => {
+      assert!(
+        (point.x - 1.0).abs() < 1.0e-9,
+        "the rim, not the end: {point:?}"
+      );
+      assert!(point.y.abs() < 1.0e-9, "{point:?}");
+    }
+    other => panic!("an end inside the band meets the circle, got {other:?}"),
+  }
+}
+
+/// And a crossing well inside the segment is untouched, which is what most of the corpus is.
+#[test]
+fn a_line_through_a_circle_still_crosses_it_twice() {
+  let through = line(-2.0, 0.0, 2.0, 0.0);
+  let unit_circle = circle(Point2::new(0.0, 0.0), 1.0);
+  match intersect::intersect(through, unit_circle, SHIPPED) {
+    Intersections::Points(first, second) => {
+      let points = sorted(vec![first, second]);
+      assert!((points[0].0 - -1.0).abs() < 1.0e-9, "{points:?}");
+      assert!((points[0].1 - 0.0).abs() < 1.0e-9, "{points:?}");
+      assert!((points[1].0 - 1.0).abs() < 1.0e-9, "{points:?}");
+      assert!((points[1].1 - 0.0).abs() < 1.0e-9, "{points:?}");
+    }
+    other => panic!("a line through a circle crosses it twice, got {other:?}"),
+  }
+}
