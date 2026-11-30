@@ -90,3 +90,24 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
   (`kicad-4l-pours/silk-top` 79 arcos, `substitute-eagle/silk-bottom` 357, `substitute-eagle/top` 22,
   `substitute-eagle/bottom` 16, `substitute-altium/silk-top` 18, `kicad-2l-simple/mask-bottom` 14,
   `kicad-4l-pours/silk-bottom` 12, `kicad-2l-simple/silk-bottom` 4).
+- **L-diagnóstico (los dos bloqueos son de la tolerancia del arnés, no de la app).** Atribuido el timeout y
+  corregido un dato de L-medición:
+  **(b) el timeout es el fallback, disparado por un solo rechazo.** `kicad-large-pours/silk-top` tiene tres
+  arcos de los 35 que terminan a **170 nm** del extremo del trazo anterior (KiCad redondea el extremo del `D01`:
+  el arco 4111 termina en `(157.5,-75.92517)` y la línea 4109 en `(157.5,-75.925)`). Unir dos tapas de radio
+  0,075 con centros a 170 nm se rechaza a 1e-7/1e-6/1e-5 y **compone** a 1e-4/1e-3/1e-2. Ese rechazo hace que
+  `flush_pending_unions` descarte el árbol balanceado y aplique **2.214 constructos uno por uno**: 1300 de 2214 a
+  los 91,4 s, extrapolado ~265 s, contra **3,44 s** con el barrido apagado. El árbol cuesta 2,66 s en los dos
+  casos: la geometría extra cuesta **+0,06 s**; el resto es el fallback.
+  **(b′) Reordenar el fallback no es el arreglo, medido:** un fallback por bisección aplica el lote en 5,47 s y
+  después **rechaza igual**, en el command 4111. El rechazo se mueve con el orden.
+  **(corrección de L-medición)** al piso, `uniform(0.01)`, la capa **compone con el barrido en 3,51 s**
+  (395 contornos, 7340 vértices, 8662,348502 mm², 2 saltados) y sus cuatro rechazos de árbol los repara el
+  reintento en 0,00 s cada uno. El «>110 s al piso» no reproduce: el timeout es **sólo** la fila de 1e-6.
+  **(a) el rechazo de `substitute-eagle/outline` a 1e-6** y éste son la misma clase: par de tapas de igual radio
+  casi coincidentes, que en la imagen acumulada no encadenan, y que el reintento de near-miss no repara a 1e-6
+  aunque sí a 0,01.
+  **Conclusión que decide la ficha:** los dos bloqueos existen **únicamente a ε=1e-6**, la tolerancia que el
+  arnés de paridad usa por excepción declarada (121 S5), no la que la app usa. Al piso, el barrido compone.
+  La decisión de mover el corpus a la tolerancia real del producto —con su re-pin completo— es del owner, no
+  de esta ficha.
