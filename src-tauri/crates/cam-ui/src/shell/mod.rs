@@ -294,6 +294,10 @@ pub struct Shell {
   /// operator's reading of how close a flattened curve has to be, not a fact about one file. Only an accepted
   /// re-parse writes it back — a refusal leaves the field on the number the report above it was parsed at.
   ///
+  /// One hundredth of a millimetre, [`cam_geom::DEFAULT_CHORD`], is the floor: a chord tolerance below it is a
+  /// representation finer than the kernel may use, so [`Self::set_import_tolerance`] refuses one and every path
+  /// that reads this number raises it to the floor before it reaches an import or a join.
+  ///
   /// Public and flat the way every other parameter of this shell is, because a `DragValue` can only be edited
   /// from inside a frame and a field no test can set is a field nothing pins.
   pub import_tolerance: f64,

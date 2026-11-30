@@ -7,7 +7,7 @@ use cam_geom::trim::{self, TrimOutcome};
 use cam_geom::{primitive, Contour, GeomError, Point2};
 use std::f64::consts::PI;
 
-const TOL: cam_geom::TolerancePolicy = cam_geom::TolerancePolicy::uniform(1.0e-9);
+const TOL: cam_geom::TolerancePolicy = cam_geom::TolerancePolicy::standard();
 
 fn line(ax: f64, ay: f64, bx: f64, by: f64) -> Contour {
   primitive::line(Point2::new(ax, ay), Point2::new(bx, by)).expect("valid line")
@@ -102,6 +102,33 @@ fn a_cutter_that_crosses_four_times_is_refused() {
   let cutter = primitive::rectangle(Point2::new(-5.0, -5.0), 20.0, 20.0).expect("rectangle");
   let error = trim::trim(&target, &cutter, TOL).expect_err("four cuts leave the choice open");
   assert!(matches!(error, GeomError::EditRefused { .. }), "{error:?}");
+}
+
+#[test]
+fn a_cut_within_the_floor_of_a_vertex_is_refused() {
+  // The floor is one hundredth of a millimetre, so a cut five micrometres from a corner is the
+  // corner: it would leave a piece below the floor, and this module refuses every trim whose span
+  // is a guess rather than guessing (task 121 S3, row A6).
+  let target = primitive::rectangle(Point2::ORIGIN, 10.0, 10.0).expect("rectangle");
+  let too_close = line(-5.0, 0.005, 15.0, 0.005);
+  let error = trim::trim(&target, &too_close, TOL).expect_err("a 5 µm stub is below the floor");
+  assert!(matches!(error, GeomError::EditRefused { .. }), "{error:?}");
+  assert!(
+    error.to_string().contains("segment boundary"),
+    "the refusal names the boundary, got {error}"
+  );
+
+  // Eleven micrometres past the floor is a cut: the same rectangle, cut a floor and a bit above the
+  // corner, trims.
+  let past_the_floor = line(-5.0, 0.011, 15.0, 0.011);
+  let TrimOutcome { kept, removed } =
+    trim::trim(&target, &past_the_floor, TOL).expect("a cut past the floor divides the rectangle");
+  assert_close(
+    kept.iter().map(Contour::perimeter).sum::<f64>() + removed.perimeter(),
+    target.perimeter(),
+    1.0e-9,
+    "nothing is lost or invented",
+  );
 }
 
 #[test]

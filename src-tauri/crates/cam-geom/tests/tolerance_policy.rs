@@ -161,6 +161,9 @@ fn no_public_geom_operation_creates_its_own_tolerance_literal() {
     "chord_tolerance: 0.001",
     "OFFSET_CHORD_TOLERANCE",
     "const DEFAULT_TOLERANCE: f64 = 1.0e-6",
+    // Task 121 S3: the shrink guard's clamp used to *permit* a chord of one nanometre instead of
+    // enforcing the floor, which is the one kernel line a sub-floor caller passed through.
+    "chord.max(1.0e-6)",
   ];
   let mut violations = Vec::new();
   for entry in std::fs::read_dir(&src).expect("read cam-geom/src") {

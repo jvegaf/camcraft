@@ -215,7 +215,7 @@ impl<'a> Writer<'a> {
             }
           }
           Move::Feed { .. } => {
-            if is_plunge(from, to) {
+            if self.is_plunge(from, to) {
               BlockKind::PlungeMove
             } else if first_feed_of_segment {
               first_feed_of_segment = false;
@@ -604,6 +604,47 @@ impl<'a> Writer<'a> {
     }
   }
 
+  /// True when the move descends without changing the XY **the file writes**, which the dialect calls
+  /// a plunge.
+  ///
+  /// The question this answers is not a geometric one, so its band is not the kernel's floor: it is
+  /// what the post is able to write. `VAR X_POSITION = [X|C|X|1.4]` writes four decimals, so an XY
+  /// delta smaller than half of `1e-4` mm produces the same X and Y words as the position the tool
+  /// is already at — the file shows a pure Z descent, and a pure Z descent is what the plunge block
+  /// is for. A delta the file *can* show leaves the move an XY move and keeps the feed block, which
+  /// is what a coarser band would break: at the one-hundredth-millimetre floor every sub-10 µm delta
+  /// would become a plunge, the plunge block carries no `[X][Y]`, and that motion would leave the
+  /// program (task 121 S4, row D4).
+  fn is_plunge(&self, from: Point3, to: Point3) -> bool {
+    to.z.mm() < from.z.mm() && self.writes_same_xy(from.xy(), to.xy())
+  }
+
+  /// Whether two X/Y positions produce the same written words under this post's own precision.
+  fn writes_same_xy(&self, from: cam_geom::Point2, to: cam_geom::Point2) -> bool {
+    self.writes_same("X", from.x, to.x) && self.writes_same("Y", from.y, to.y)
+  }
+
+  /// Whether two millimetre values format to the same text in `field`'s declaration.
+  ///
+  /// Decimal count and scale are the declaration's, exactly as [`Self::resolve`] applies them, and the
+  /// output-unit conversion is [`Self::numeric_source`]'s. A post that declares no `X` or `Y` at all
+  /// cannot emit one, so the fallback matches [`Self::format_z`]'s.
+  fn writes_same(&self, field: &str, a: f64, b: f64) -> bool {
+    let (decimals, scale) = self
+      .by_source
+      .get(field)
+      .map_or((3, 1.0), |spec| (spec.decimals, spec.scale));
+    let format = Format::fixed(decimals);
+    let written = |mm: f64| {
+      let output = match self.post.units {
+        PostUnits::Millimetres => mm,
+        PostUnits::Inches => mm / MM_PER_INCH,
+      };
+      format.round(output * scale)
+    };
+    written(a) == written(b)
+  }
+
   fn finish(self) -> Emitted {
     Emitted {
       text: self.out,
@@ -627,18 +668,162 @@ fn index_by_source(post: &PostProcessor) -> BTreeMap<String, VarSpec> {
   index
 }
 
-/// True when the move descends without changing XY, which the dialect calls a plunge.
-fn is_plunge(from: Point3, to: Point3) -> bool {
-  let same_xy = from
-    .xy()
-    .is_near(to.xy(), cam_geom::TolerancePolicy::uniform(1.0e-9));
-  to.z.mm() < from.z.mm() && same_xy
-}
-
 /// A `VarSpec`'s effective decimal count, exposed for documentation and tests.
 impl VarSpec {
   /// Decimals actually applied, after the dialect's `1.N` spelling is decoded.
   pub fn effective_decimals(&self) -> u8 {
     self.decimals
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::parse_post;
+  use cam_move::{Move, MoveStream, Segment, ToolShape};
+  use cam_units::Length;
+
+  /// A post that writes four decimals of X and Y, like the shipped millimetre post, and that has
+  /// distinct plunge and feed blocks: the plunge block carries no `[X][Y]`, which is what makes the
+  /// decision visible in the bytes.
+  const POST: &str = "\
+VAR X_POSITION = [X|C|X|1.4]
+VAR Y_POSITION = [Y|C|Y|1.4]
+VAR Z_POSITION = [Z|C|Z|1.4]
+VAR FEED_RATE = [F|C|F|1.1]
+VAR PLUNGE_RATE = [FP|C|F|1.1]
+begin HEADER
+\"( test )\"
+begin INITIAL_RAPID_MOVE
+\"G00[X][Y]\"
+begin RAPID_MOVE
+\"G00[X][Y]\"
+begin PLUNGE_MOVE
+\"G01[Z][FP]\"
+begin FIRST_FEED_MOVE
+\"G01[X][Y][Z][F]\"
+begin FEED_MOVE
+\"G01[X][Y][Z]\"
+begin RETRACT_MOVE
+\"G00[Z]\"
+begin FOOTER
+\"M30\"
+";
+
+  fn program(moves: Vec<Move>) -> String {
+    program_with(POST, moves)
+  }
+
+  fn program_with(post_text: &str, moves: Vec<Move>) -> String {
+    let post = parse_post(post_text).expect("the test post parses");
+    let mut stream = MoveStream::new(Length::from_mm(5.0), cam_geom::Point2::new(0.0, 0.0));
+    stream.segments.push(Segment {
+      name: "part".to_owned(),
+      tool_number: 1,
+      tool: ToolShape::cylinder(Length::from_mm(3.0)),
+      feed_rate: 100.0,
+      plunge_rate: 30.0,
+      spindle_speed: 12_000,
+      moves,
+    });
+    emit(&post, &stream, &ProgramMeta::default())
+      .expect("the program emits")
+      .text
+  }
+
+  fn descending(dx: f64) -> String {
+    program(vec![
+      Move::Rapid {
+        to: Point3::new(10.0, 10.0, 5.0),
+      },
+      Move::Feed {
+        to: Point3::new(10.0 + dx, 10.0, -1.0),
+      },
+    ])
+  }
+
+  /// The line that carries the descent, whichever block produced it.
+  fn descent_line(text: &str) -> String {
+    text
+      .lines()
+      .find(|line| line.contains("Z-1.0000"))
+      .expect("a descent line")
+      .to_owned()
+  }
+
+  #[test]
+  fn the_shipped_grbl_post_writes_a_floating_descent_at_the_plunge_rate() {
+    // What this row is worth in the product. GRBL writes three decimals of X and Y, so a descent
+    // whose XY delta is below `5e-4` mm produces the same X and Y words the tool is already at. With
+    // the old `1e-9` band that move went through the feed block and the file read
+    // `G1Z-1.000F100.0` — the *cutting* rate; the plunge block, which is what a pure Z descent is,
+    // writes `G1Z-1.000F30.0`. One number in the file, and the machine is told how fast to drive the
+    // tool into the material (task 121 S4, row D4).
+    let text = program_with(
+      crate::GRBL_POST,
+      vec![
+        Move::Rapid {
+          to: Point3::new(10.0, 10.0, 5.0),
+        },
+        Move::Feed {
+          to: Point3::new(10.000_000_1, 10.0, -1.0),
+        },
+      ],
+    );
+    let line = text
+      .lines()
+      .find(|line| line.contains("Z-1.000"))
+      .expect("a descent line");
+    assert_eq!(
+      line, "G1Z-1.000F30.0",
+      "the descent is a plunge, at the plunge rate"
+    );
+  }
+
+  #[test]
+  fn a_descent_whose_xy_delta_the_file_cannot_show_is_a_plunge() {
+    // Four decimals cannot show 0.0000001 mm, so the file's own X and Y words are unchanged and the
+    // move it describes is a pure Z descent: the plunge block, with the plunge feed rate and no XY
+    // words that would repeat the position (task 121 S4, row D4).
+    let line = descent_line(&descending(1.0e-7));
+    assert_eq!(
+      line, "G01Z-1.0000F30.0",
+      "the descent is a plunge, at the plunge rate"
+    );
+  }
+
+  #[test]
+  fn a_descent_the_file_can_show_stays_a_feed_move() {
+    // 0.001 mm is ten times what four decimals can write, so `X` changes and the move is an XY move:
+    // emitting it through the plunge block would drop that motion from the program. This is what a
+    // floor-wide (0.01 mm) band would have broken.
+    let line = descent_line(&descending(0.001));
+    assert_eq!(line, "G01X10.0010Z-1.0000F100.0", "the descent keeps X");
+  }
+
+  #[test]
+  fn a_descent_with_no_xy_change_is_still_a_plunge() {
+    let line = descent_line(&descending(0.0));
+    assert_eq!(line, "G01Z-1.0000F30.0");
+  }
+
+  #[test]
+  fn a_lateral_move_at_the_same_depth_is_not_a_plunge() {
+    let text = program(vec![
+      Move::Rapid {
+        to: Point3::new(10.0, 10.0, -1.0),
+      },
+      Move::Feed {
+        to: Point3::new(20.0, 10.0, -1.0),
+      },
+    ]);
+    let line = text
+      .lines()
+      .find(|line| line.contains("X20.0000"))
+      .expect("the lateral move line");
+    assert!(
+      line.contains("Z-1.0000"),
+      "a move that does not descend keeps its own block, got {line}"
+    );
   }
 }

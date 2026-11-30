@@ -875,8 +875,19 @@ fn material_side(
     if is_adjacent_to_snap && matches!(side, Side::Left | Side::Right) {
       // Probe close to detect a thin sliver. Try smaller distances if a close probe suggests a
       // sliver, to avoid misclassifying a narrow valid feature that the probe stepped past.
-      let mut probe = PROBE_FLOOR * PROBE_GROWTH.powi(2);
+      //
+      // The walk starts at its own floor and never below it (task 121, row B16). It used to start at
+      // `PROBE_FLOOR * PROBE_GROWTH^2`, 2.56e-7 mm, and only ever step *down* — while `min_probe` is
+      // `max(2 * PROBE_FLOOR, epsilon)`. At every policy whose comparison tolerance exceeds 2.56e-7 mm,
+      // which is every policy this kernel ships, the first `probe >= min_probe` test was therefore
+      // false and the guard could not run at all, though it is written for normal scale ("a boundary
+      // at normal scale may straddle a thin sliver"). Flooring the start keeps the sub-floor walk
+      // exactly as it was — below 2.56e-7 mm the start is still the constant, and
+      // `boolean_corpus::micro_edge_one_micron_combine_preserves_area_identity` answers through it —
+      // and lets the guard ask its question at the floor instead of never asking it. Deleting it is
+      // not equivalent: that corpus case fails without it.
       let min_probe = (PROBE_FLOOR * 2.0).max(tolerance.epsilon);
+      let mut probe = (PROBE_FLOOR * PROBE_GROWTH.powi(2)).max(min_probe);
       let mut sliver: Option<bool> = None;
       while probe * 2.0 <= length && probe >= min_probe {
         if let Some((left_point, right_point)) = probe_points(segment, probe) {
@@ -2305,15 +2316,24 @@ fn combine_with_indexed(
         .map(|(p, _)| *p)
         .collect();
       // A degree-1 end is repaired by pairing it with the nearest other degree-1 end. The window is
-      // the welding distance — the same distance at which two ends are one junction everywhere else —
-      // and never narrower than a few of them: a repair that can only close what the welder already
-      // closed repairs nothing. It is `JOIN_LIMIT` resolutions, four micrometres at the canonical
-      // resolution, which is the number in machine terms and not a tolerance: the finest feature this
-      // kernel has to keep apart is `4.7e-5` mm (task 115), so a four-micrometre window can never pair
-      // two ends the caller asked to keep distinct, and the gaps it does close are the arithmetic of a
-      // crossing, not geometry the board contains. Taken from `epsilon` it is forty micrometres at the
-      // floor — the same size as that finest feature — which is a minimum feature size wearing a
-      // numerical guard's name, and it is what vetoed the cut in task 118 L5.
+      // `max(epsilon, JOIN_LIMIT * numerical_band)`: the welding distance — the same distance at which
+      // two ends are one junction everywhere else — and never narrower than a few of them, because a
+      // repair that can only close what the welder already closed repairs nothing. The two terms are
+      // not the same size, and the code is where they are read:
+      //
+      // * the second is `JOIN_LIMIT` resolutions, four micrometres at the canonical resolution (one
+      //   micrometre). That is the number in machine terms and not a tolerance: the finest feature this
+      //   kernel has to keep apart is `4.7e-5` mm (task 115), so a four-micrometre window cannot pair
+      //   two ends the caller asked to keep distinct, and the gaps it does close are the arithmetic of a
+      //   crossing, not geometry the board contains.
+      // * the first is the caller's comparison tolerance, and at the floor it is the term that binds:
+      //   `max(0.01, 4e-6)` is **0.01 mm**, ten micrometres and not four. A window taken from `epsilon`
+      //   alone is the size of that finest feature, which is a minimum feature size wearing a numerical
+      //   guard's name — the argument task 118 L5 made, and the reason this `epsilon` term is the
+      //   disputed half of the expression rather than a settled one. It is inventoried as class (c),
+      //   row B15 of task 121, and it closes with a measurement of every pair the repair actually
+      //   closes under the two windows, which task 121 T4 owes. Until then this comment describes what
+      //   runs and does not claim the window is four micrometres when it is ten.
       let join_limit = tolerance.epsilon.max(numerical_band(tolerance) * JOIN_LIMIT) + 1e-12;
       let mut changed = false;
       for (i, &p1) in d1_points.iter().enumerate() {
@@ -2774,8 +2794,12 @@ fn decide_indexed(
     if is_adjacent_to_snap && matches!(decision, Decision::Keep | Decision::Reverse) {
       // Probe close to detect a thin sliver. Try smaller distances if a close probe suggests a
       // sliver, to avoid misclassifying a narrow valid feature that the probe stepped past.
-      let mut probe = PROBE_FLOOR * PROBE_GROWTH.powi(2);
+      //
+      // The start is floored at the walk's own `min_probe`; see the note in [`classify`] for why the
+      // unfloored start made this guard unreachable at every policy the kernel ships, and why deleting
+      // it instead is not equivalent (task 121, row B16).
       let min_probe = (PROBE_FLOOR * 2.0).max(tolerance.epsilon);
+      let mut probe = (PROBE_FLOOR * PROBE_GROWTH.powi(2)).max(min_probe);
       let mut drop_as_sliver = false;
       while probe * 2.0 <= length && probe >= min_probe {
         if let Some((left, right)) = probe_points(segment, probe) {

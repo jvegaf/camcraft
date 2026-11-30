@@ -180,7 +180,11 @@ fn isolation_runs(
   flags: &Flags,
   diameter: f64,
 ) -> Result<(Vec<IsolationRun>, usize), Failure> {
-  let tolerance = cam_geom::TolerancePolicy::uniform(1.0e-6);
+  // The floor, the same policy this command already hands the travel routing above: the whole
+  // machining pipeline compares at the policy's tolerance, so a sub-floor band here is a geometric
+  // decision taken at a resolution no machine can hold, and it reaches the program (task 121 S4,
+  // row D3). It shipped at `uniform(1.0e-6)`.
+  let tolerance = cam_geom::TolerancePolicy::default();
   let mut runs = Vec::new();
   let mut total = 0usize;
 
@@ -318,5 +322,129 @@ fn emit_program(
         .and_then(|()| stdout.flush())
         .map_err(|error| Failure::input(format!("cannot write the program: {error}")))
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use cam_model::{
+    BoardSideUp, EntityKind, IsolationKind, IsolationParams, Job, Layer, LayerRole,
+    MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
+  };
+
+  fn document(contours: Vec<cam_geom::Contour>) -> Document {
+    let mut document = Document::new(Job {
+      width: Length::from_mm(100.0),
+      height: Length::from_mm(80.0),
+      thickness: Length::from_mm(1.6),
+      origin: OriginCorner::BottomLeft,
+      side_up: BoardSideUp::Top,
+    });
+    let entities: Vec<cam_model::Entity> = contours
+      .into_iter()
+      .enumerate()
+      .map(|(index, contour)| cam_model::Entity {
+        id: format!("E{index}"),
+        kind: EntityKind::Contour { contour },
+        source: Provenance::default(),
+      })
+      .collect();
+    let entity_ids: Vec<String> = entities.iter().map(|entity| entity.id.clone()).collect();
+    document.layers.push(Layer {
+      id: "L1".to_owned(),
+      role: LayerRole::CopperTop,
+      side: Side::Top,
+      color: "#cc0000".to_owned(),
+      visible: true,
+      source: Provenance::default(),
+      entities,
+    });
+    document.toolpaths.push(Toolpath {
+      id: "TP1".to_owned(),
+      name: "Top isolation".to_owned(),
+      entity_ids,
+      tool_id: None,
+      tool_number: 1,
+      operation: Operation::Isolation(IsolationParams {
+        passes: 1,
+        overlap: 0.0,
+        direction: MillingDirection::Climb,
+        kind: IsolationKind::Full,
+        cut_depth: Length::from_mm(0.1),
+        keep_pours: false,
+      }),
+    });
+    document
+  }
+
+  fn flags() -> Flags {
+    Flags {
+      document: None,
+      post: None,
+      out: None,
+      tool_number: 1,
+      diameter: Some(0.2),
+      feed: 100.0,
+      plunge: 30.0,
+      spindle: 18_000,
+      vbit_angle: None,
+      vbit_tip: None,
+    }
+  }
+
+  fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> cam_geom::Contour {
+    cam_geom::Contour::from_points(
+      &[
+        Point2::new(x0, y0),
+        Point2::new(x1, y0),
+        Point2::new(x1, y1),
+        Point2::new(x0, y1),
+      ],
+      true,
+    )
+    .expect("a closed rectangle")
+  }
+
+  #[test]
+  fn the_isolation_pipeline_is_not_a_second_policy_below_the_floor() {
+    // What this pins, measured. The copper the importer hands over can carry a five-micrometre
+    // collinear split on a boundary. At the floor that split is still refused — and *not* because of
+    // the comparison tolerance: `assemble` welds piece ends at the arrangement's resolution (one
+    // micrometre) and this piece is five, so the walk sees a piece it cannot chain and the command
+    // refuses by name instead of emitting a program that misses it. That is the same refusal at
+    // `uniform(1e-6)`, which is why raising the CLI's policy to the floor cannot quietly swallow
+    // geometry: the band that decides this case is the welding band, and it did not move (task 121
+    // S4, row D3; task 118's split between comparison and resolution).
+    let healed = document(vec![rectangle(10.0, 10.0, 30.0, 30.0)]);
+    let (clean, total) =
+      isolation_runs(&healed, &flags(), 0.2).expect("the healed copper isolates");
+    assert_eq!(clean.len(), 1);
+    assert!(
+      total > 0,
+      "the isolation toolpath of a plain rectangle is not empty"
+    );
+
+    let split_top_edge = document(vec![cam_geom::Contour::from_points(
+      &[
+        Point2::new(10.0, 10.0),
+        Point2::new(30.0, 10.0),
+        Point2::new(30.0, 30.0),
+        Point2::new(20.000_005, 30.0),
+        Point2::new(20.0, 30.0),
+        Point2::new(10.0, 30.0),
+      ],
+      true,
+    )
+    .expect("a closed contour with a five-micrometre split")]);
+    let error = match isolation_runs(&split_top_edge, &flags(), 0.2) {
+      Ok(_) => panic!("a piece below the welding band is refused, not approximated"),
+      Err(error) => error,
+    };
+    assert!(
+      error.message.contains("arrangement"),
+      "the refusal names the arrangement, got {}",
+      error.message
+    );
   }
 }

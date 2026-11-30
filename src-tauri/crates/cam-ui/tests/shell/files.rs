@@ -560,8 +560,8 @@ fn smoothing_drops_vertices_within_the_flattening_tolerance() {
 }
 
 #[test]
-fn a_finer_flattening_tolerance_keeps_the_vertices_smoothing_would_drop() {
-  let directory = scratch("import-smooth-fine");
+fn a_sub_floor_flattening_tolerance_is_refused_and_the_floor_still_parses() {
+  let directory = scratch("import-tolerance-floor");
   let path = write_wavy_dxf(&directory);
   let mut app = AppState::new(document_with_rectangle());
   let mut shell = Shell::new();
@@ -571,14 +571,57 @@ fn a_finer_flattening_tolerance_keeps_the_vertices_smoothing_would_drop() {
       path: path.display().to_string(),
     },
   );
-  shell
+  let at_the_floor = parsed_vertices(&shell);
+
+  // A sub-floor tolerance is refused before the file is read: the kernel may not flatten at a chord finer
+  // than one hundredth of a millimetre, so the field may not offer one (task 121 S4, row D5). The sentence is
+  // the shell's own and carries both numbers.
+  let refusal = shell
     .set_import_tolerance(0.0001)
-    .expect("a finer tolerance re-parses the same file");
+    .expect_err("a sub-floor tolerance is not a flattening tolerance");
+  assert!(refusal.contains("at least 0.01 mm"), "{refusal}");
+  assert!(
+    refusal.contains("0.0001"),
+    "the refusal repeats the number it refused: {refusal}"
+  );
+  assert_eq!(
+    shell.import_tolerance,
+    cam_import::DEFAULT_TOLERANCE,
+    "the field keeps the last usable number instead of being left unusable"
+  );
+  assert_eq!(
+    parsed_vertices(&shell),
+    at_the_floor,
+    "the parse the modal is showing survives the refusal"
+  );
+  assert_eq!(shell.import_error.as_deref(), Some(refusal.as_str()));
+  assert_eq!(shell.status, format!("refused: {refusal}"));
+
+  // The floor itself is a tolerance the field accepts, and accepting it re-parses: the report echoes the
+  // number the parse used and the refusal is cleared, so the field does something rather than only refusing.
+  let report = shell
+    .set_import_tolerance(cam_import::DEFAULT_TOLERANCE)
+    .expect("the floor is a usable tolerance");
+  assert!(
+    report
+      .note
+      .as_deref()
+      .unwrap_or_default()
+      .contains("tolerance 0.01 mm"),
+    "the report echoes the floor, got {:?}",
+    report.note
+  );
+  assert!(
+    shell.import_error.is_none(),
+    "an accepted number clears the refusal"
+  );
+
+  // And the floor is a real tolerance: the wavy DXF's 0.001 mm drift is inside it, so smoothing drops the
+  // vertices a sub-floor tolerance used to keep.
   shell.import_smooth = true;
   shell
     .confirm_import(&mut app)
-    .expect("the finely smoothed file imports");
-
+    .expect("the file imports at the floor");
   let contour = app
     .document()
     .entities()
@@ -587,8 +630,8 @@ fn a_finer_flattening_tolerance_keeps_the_vertices_smoothing_would_drop() {
     .expect("the file holds one contour");
   assert_eq!(
     contour.len(),
-    5,
-    "the 0.001 mm drift is above a 0.0001 mm tolerance, so nothing is dropped"
+    2,
+    "the 0.001 mm drift is inside a 0.01 mm tolerance, so only the two ends survive"
   );
   std::fs::remove_dir_all(&directory).ok();
 }

@@ -168,7 +168,7 @@ impl Shell {
       join: self.import_join,
       smooth: self.import_smooth,
       center: self.import_center,
-      tolerance: self.import_tolerance,
+      tolerance: self.usable_import_tolerance(),
       adjust_material: self.import_adjust_material,
     };
     match import_into_document(app, &parsed, self.import_path.as_deref(), settings) {
@@ -193,13 +193,26 @@ impl Shell {
   ///
   /// The parse is the same file read again with `ImportOptions { tolerance, ..default }`, so the report above
   /// the field, the geometry `Import` will write and the number beside it are one parse by construction. A
-  /// refusal — a number that is not a usable distance, or a file that has gone away since the modal opened —
-  /// leaves [`Self::import_tolerance`] and [`Self::import_parsed`] exactly as they were, so the modal goes on
-  /// describing something `Import` can still write, and [`Self::import_error`] carries the sentence.
+  /// refusal — a number that is not a usable distance, a number below the flattening floor, or a file that has
+  /// gone away since the modal opened — leaves [`Self::import_tolerance`] and [`Self::import_parsed`] exactly as
+  /// they were, so the modal goes on describing something `Import` can still write, and
+  /// [`Self::import_error`] carries the sentence.
+  ///
+  /// The floor is [`cam_geom::DEFAULT_CHORD`], one hundredth of a millimetre, and it is refused here rather
+  /// than clamped: a tolerance the kernel may not use is not a setting, and silently replacing the number the
+  /// operator typed with one they did not is the same defect as offering the sub-floor value at all (task 121
+  /// S4, row D5). The sentence is `flattening tolerance must be at least 0.01 mm, got 0.0001 mm`, built from the
+  /// floor so the two cannot disagree.
   pub fn set_import_tolerance(&mut self, tolerance: f64) -> Result<ActionReport, String> {
     if !(tolerance.is_finite() && tolerance > 0.0) {
       return Err(self.import_refused(format!(
         "flattening tolerance must be a positive number of millimetres, got {tolerance} mm"
+      )));
+    }
+    if tolerance < cam_geom::DEFAULT_CHORD {
+      return Err(self.import_refused(format!(
+        "flattening tolerance must be at least {} mm, got {tolerance} mm",
+        cam_geom::DEFAULT_CHORD
       )));
     }
     let Some(path) = self.import_path.clone() else {
@@ -223,6 +236,16 @@ impl Shell {
     };
     self.status = report.message();
     Ok(report)
+  }
+
+  /// [`Self::import_tolerance`] as this shell may actually use it, in millimetres.
+  ///
+  /// The field is public and flat so a frame and a test can edit it, and a public number can be written past
+  /// any setter: this is where the floor is enforced for every path that reaches geometry, not just for
+  /// [`Self::set_import_tolerance`]. A value below [`cam_geom::DEFAULT_CHORD`] is raised to it, so no import and
+  /// no join can be parsed or composed at a sub-floor chord (task 121 S4, row D5).
+  fn usable_import_tolerance(&self) -> f64 {
+    self.import_tolerance.max(cam_geom::DEFAULT_CHORD)
   }
 
   /// Record a refusal of one of the modal's options, and keep the report it is showing.
@@ -255,7 +278,7 @@ impl Shell {
   fn open_import(&mut self, path: &str) -> Result<ActionReport, String> {
     let path = PathBuf::from(path);
     let options = cam_import::ImportOptions {
-      tolerance: self.import_tolerance,
+      tolerance: self.usable_import_tolerance(),
     };
     let parsed = cam_import::import_path(&path, &options).map_err(|error| error.to_string())?;
     self.import_path = Some(path);

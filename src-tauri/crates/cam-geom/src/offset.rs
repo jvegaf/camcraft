@@ -21,7 +21,7 @@ use crate::contour::{Contour, Vertex};
 use crate::point::{Point2, Vec2};
 use crate::region::Region;
 use crate::segment::Segment;
-use crate::{GeomError, TolerancePolicy};
+use crate::{GeomError, TolerancePolicy, DEFAULT_CHORD};
 
 /// Tuning for [`offset_contour`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -153,9 +153,17 @@ pub fn offset_contour(
   //
   // This is a safety guard, not a topological solution: a full arrangement-based offset with
   // skeleton handling is future work, and refusing loudly is the correct M0 behaviour.
+  //
+  // The guard measures distances against the original boundary, so the tessellation it measures
+  // against is a representation of the part and belongs to the floor. The clamp only ever raises the
+  // caller's chord to it: a caller finer than one hundredth of a millimetre buys nothing here (the
+  // distance is compared against half the offset distance) and can ask for more steps than
+  // `MAX_TESSELLATION_STEPS` allows, which tessellates coarser than it was asked to and turns the
+  // guard's answer into an artefact of the cap. A caller coarser than the floor keeps its own chord,
+  // because then it is the caller's own representation of its boundary (task 121 S3, row B1).
   if signed < 0.0 {
     let guard = TolerancePolicy::standard()
-      .with_chord(options.tolerance.chord.max(1.0e-6))
+      .with_chord(options.tolerance.chord.max(DEFAULT_CHORD))
       .with_epsilon(options.tolerance.epsilon);
     let boundary = contour.tessellate(guard);
     let threshold = signed.abs() * 0.5;

@@ -11,11 +11,9 @@ use crate::contour::{Contour, Vertex};
 use crate::point::Point2;
 use crate::segment::Segment;
 use crate::GeomError;
+use crate::TolerancePolicy;
 
 use std::f64::consts::TAU;
-
-/// How close to an endpoint a projected insertion may land before it is refused as degenerate.
-const ENDPOINT_EPSILON: f64 = 1.0e-9;
 
 /// Move vertex `index` to `point`, leaving every bulge untouched.
 ///
@@ -50,6 +48,22 @@ pub fn insert_vertex(
   segment_index: usize,
   point: Point2,
 ) -> Result<Contour, GeomError> {
+  insert_vertex_with(contour, segment_index, point, TolerancePolicy::standard())
+}
+
+/// [`insert_vertex`] under an explicit policy: how close to an endpoint is the policy's business.
+///
+/// The distance a projected insertion may land from an endpoint before it is refused as degenerate
+/// is the policy's `epsilon`, **in millimetres**: `point.distance_to(endpoint)` on a straight
+/// segment and `travelled * radius` on an arc, because the same click is a length in one and an
+/// angle in the other. It is a geometric decision — it decides whether the part has a vertex there —
+/// so it is the floor and not a fraction of the segment (task 121 S3, row A5).
+pub fn insert_vertex_with(
+  contour: &Contour,
+  segment_index: usize,
+  point: Point2,
+  tolerance: TolerancePolicy,
+) -> Result<Contour, GeomError> {
   let segments = contour.segments();
   let segment = segments.get(segment_index).ok_or(GeomError::EditRefused {
     reason: "the contour has no segment at that index",
@@ -65,7 +79,12 @@ pub fn insert_vertex(
         });
       }
       let parameter = (point - line.start).dot(direction) / length_squared;
-      if parameter <= ENDPOINT_EPSILON || parameter >= 1.0 - ENDPOINT_EPSILON {
+      // Distances from the two ends, in millimetres. A parameter outside `0..=1` makes one of them
+      // negative, so the segment's extent is refused by the same comparison.
+      let length = length_squared.sqrt();
+      let from_start = parameter * length;
+      let from_end = length - from_start;
+      if from_start <= tolerance.epsilon || from_end <= tolerance.epsilon {
         return Err(GeomError::EditRefused {
           reason: "the insertion point falls on the segment's ends, not inside it",
         });
@@ -73,7 +92,7 @@ pub fn insert_vertex(
       (0.0, 0.0, line.point_at(parameter))
     }
     Segment::Arc(arc) => {
-      let (first, second, inserted) = split_arc(*arc, point)?;
+      let (first, second, inserted) = split_arc(*arc, point, tolerance)?;
       (first, second, inserted)
     }
   };
@@ -129,7 +148,11 @@ fn rebuild(contour: &Contour, vertices: Vec<Vertex>) -> Result<Contour, GeomErro
 /// The projection is radial, so the two halves share the original centre and radius; only the angles
 /// change. A projection that lands on either end of the sweep is refused, because one of the halves
 /// would be a zero-length arc.
-fn split_arc(arc: Arc, point: Point2) -> Result<(f64, f64, Point2), GeomError> {
+fn split_arc(
+  arc: Arc,
+  point: Point2,
+  tolerance: TolerancePolicy,
+) -> Result<(f64, f64, Point2), GeomError> {
   let offset = point - arc.center();
   let unit = offset.normalized().ok_or(GeomError::EditRefused {
     reason: "the insertion point sits exactly on the arc's centre",
@@ -145,7 +168,11 @@ fn split_arc(arc: Arc, point: Point2) -> Result<(f64, f64, Point2), GeomError> {
     (start - angle).rem_euclid(TAU)
   };
   let span = sweep.abs();
-  let slack = ENDPOINT_EPSILON.max(1.0e-12 * arc.radius());
+  // The refusal band is a length, so it is the floor converted to the angle it spans on this arc:
+  // `epsilon / radius` radians is `epsilon` millimetres of arc. Comparing a length against radians
+  // is what the old `1.0e-12 * radius` did, and it meant the band shrank with the radius instead of
+  // measuring the part.
+  let slack = tolerance.epsilon / arc.radius();
   if travelled <= slack || span - travelled <= slack {
     return Err(GeomError::EditRefused {
       reason: "the insertion point falls on the arc's ends, not inside it",

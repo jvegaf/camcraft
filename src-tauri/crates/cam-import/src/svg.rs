@@ -64,7 +64,14 @@ const PX_MM: f64 = 25.4 / 96.0;
 const QUARTER_TURN_BULGE: f64 = 0.414_213_562_373_095_1;
 
 /// How close two output points must be to be the same point, in millimetres.
-const POINT_EPSILON: f64 = 1.0e-9;
+///
+/// The kernel's floor, not a literal: which of two imported points are one point is a question about
+/// the part, and it gets the same answer [`cam_geom::Point2::is_near`], `dedup_near` and the boolean
+/// arrangement give — one hundredth of a millimetre (task 121 S4, row D1). It shipped at one
+/// nanometre, seven decades finer than the machine that cuts the part, so a duplicate five
+/// micrometres away survived import as a micro-edge that every stage downstream then had to weld or
+/// refuse: this is the first stage, and everything composed inherits what it decides here.
+const POINT_EPSILON: f64 = cam_geom::DEFAULT_EPSILON;
 
 /// Deepest adaptive subdivision, a guard against a pathological tolerance.
 const MAX_SUBDIVISION_DEPTH: usize = 32;
@@ -1939,4 +1946,63 @@ fn quadratic_samples(
   let midpoint = first_half.lerp(second_half, 0.5);
   quadratic_samples(from, first_half, midpoint, tolerance, depth + 1, out);
   quadratic_samples(midpoint, second_half, to, tolerance, depth + 1, out);
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// A page whose user space is millimetres, so shape coordinates and millimetres are one number.
+  const PAGE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">"#;
+
+  fn import_body(body: &str) -> crate::Imported {
+    crate::import_bytes(
+      "drawing.svg",
+      format!("{PAGE}{body}</svg>").as_bytes(),
+      &crate::ImportOptions::default(),
+    )
+    .expect("the drawing imports")
+  }
+
+  fn only_contour(imported: &crate::Imported) -> &cam_geom::Contour {
+    let contours = &imported.layers[0].contours;
+    assert_eq!(contours.len(), 1, "expected exactly one contour");
+    &contours[0]
+  }
+
+  #[test]
+  fn a_closing_point_within_the_floor_of_the_first_is_the_same_point() {
+    // The last point of the ring is five micrometres above the first: inside the one-hundredth
+    // millimetre floor those are one point, so the ring closes on four vertices. At the one-nanometre
+    // band this shipped with, the duplicate survived as a five-micrometre edge (task 121 S4, row D1).
+    let imported = import_body(r#"<path d="M 10 10 L 40 10 L 40 40 L 10 40 L 10 10.005 Z"/>"#);
+    let contour = only_contour(&imported);
+    assert_eq!(
+      contour.len(),
+      4,
+      "a sub-floor duplicate is the same point: {:?}",
+      contour.vertices()
+    );
+  }
+
+  #[test]
+  fn a_line_shorter_than_the_floor_is_not_geometry() {
+    // Five micrometres of line is below the floor: its two ends are one point, so it is a
+    // zero-length line and the import says so instead of handing the arrangement a micro-edge it can
+    // only refuse later.
+    let error = crate::import_bytes(
+      "drawing.svg",
+      format!("{PAGE}<line x1=\"10\" y1=\"10\" x2=\"10.005\" y2=\"10\"/></svg>").as_bytes(),
+      &crate::ImportOptions::default(),
+    )
+    .expect_err("a sub-floor line is not geometry");
+    assert!(
+      error.to_string().contains("every construct was skipped"),
+      "the import has no geometry left, got {error}"
+    );
+    assert!(
+      error.to_string().contains("<line>"),
+      "the refusal names the line, got {error}"
+    );
+  }
 }

@@ -163,7 +163,11 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
 }
 
 fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), Failure> {
-  let tolerance = cam_geom::TolerancePolicy::uniform(1.0e-6);
+  // The floor, the same policy this command already hands the travel routing above: the whole
+  // machining pipeline compares at the policy's tolerance, so a sub-floor band here is a geometric
+  // decision taken at a resolution no machine can hold, and it reaches the program (task 121 S4,
+  // row D3). It shipped at `uniform(1.0e-6)`.
+  let tolerance = cam_geom::TolerancePolicy::default();
   let mut runs = Vec::new();
   let mut total = 0usize;
 

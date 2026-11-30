@@ -528,6 +528,15 @@ fn select_boundary_for_kind(contour: &Contour, kind: IsolationKind) -> bool {
 
 /// Identify copper pour regions: outer copper boundaries that contain at least one hole boundary.
 ///
+/// "Contains" is asked at the policy's floor, not at a nanometre (task 121 S4, row D2): whether a
+/// hole boundary lies inside a pour is a question about the part, so it gets the same answer every
+/// other geometric comparison gets. At the one-nanometre band this shipped with, two edges the
+/// machine cannot distinguish were told apart — the defect in the opposite direction from a literal
+/// that is too coarse, and the same defect: it is not the floor's answer. The observable difference
+/// is at the floor's own scale and only there: a vertex within one hundredth of a millimetre of the
+/// boundary is *on* it ([`cam_geom::winding::classify`] answers `OnBoundary`, which is not material),
+/// while a vertex a millimetre inside is inside at either band.
+///
 /// A copper area with interior clearances is treated as a pour to preserve when `keep_pours` is
 /// enabled, so interior isolation paths inside it are omitted.
 fn pour_regions(copper: &Region) -> Vec<Region> {
@@ -544,7 +553,7 @@ fn pour_regions(copper: &Region) -> Vec<Region> {
         other
           .vertices()
           .first()
-          .is_some_and(|v| outer.contains(v.point, TolerancePolicy::uniform(1.0e-9)))
+          .is_some_and(|v| outer.contains(v.point, TolerancePolicy::default()))
       });
       if has_hole_inside {
         pours.push(outer);
@@ -563,7 +572,7 @@ fn contour_inside_any_pour(contour: &Contour, pours: &[Region]) -> bool {
   };
   pours
     .iter()
-    .any(|pour| pour.contains(v.point, TolerancePolicy::uniform(1.0e-9)))
+    .any(|pour| pour.contains(v.point, TolerancePolicy::default()))
 }
 
 /// The offset distance of pass `i` (0-based), in millimetres.
@@ -845,6 +854,51 @@ pub fn check_isolation_anti_gouge(
 #[cfg(test)]
 mod tests {
   use super::*;
+  use cam_geom::Point2;
+
+  /// A closed rectangle wound counter-clockwise, i.e. positive signed area.
+  fn boundary(x0: f64, y0: f64, x1: f64, y1: f64, reversed: bool) -> Contour {
+    let points = if reversed {
+      vec![
+        Point2::new(x0, y0),
+        Point2::new(x0, y1),
+        Point2::new(x1, y1),
+        Point2::new(x1, y0),
+      ]
+    } else {
+      vec![
+        Point2::new(x0, y0),
+        Point2::new(x1, y0),
+        Point2::new(x1, y1),
+        Point2::new(x0, y1),
+      ]
+    };
+    Contour::from_points(&points, true).expect("a closed rectangle")
+  }
+
+  #[test]
+  fn a_pour_is_detected_by_containment_at_the_floor() {
+    // A hole well inside the outer boundary marks a pour at either band: this half is preservation.
+    let outer = boundary(0.0, 0.0, 10.0, 10.0, false);
+    let hole = boundary(4.0, 4.0, 6.0, 6.0, true);
+    let copper = Region::new(vec![outer.clone(), hole]).expect("two boundaries");
+    assert_eq!(
+      pour_regions(&copper).len(),
+      1,
+      "a hole inside the outer boundary is a pour"
+    );
+
+    // And the half the floor decides: the hole's first vertex sits five micrometres inside the pour's
+    // own boundary, so at one hundredth of a millimetre it is *on* that boundary — `OnBoundary` is
+    // not material — and the hole does not mark a pour. At the one-nanometre band this shipped with
+    // the point was "inside", so the question was answered at a resolution no machine can hold.
+    let hole_at_the_edge = boundary(0.005, 0.005, 2.0, 2.0, true);
+    let copper = Region::new(vec![outer, hole_at_the_edge]).expect("two boundaries");
+    assert!(
+      pour_regions(&copper).is_empty(),
+      "a hole vertex within the floor of the boundary is on the boundary, not inside it"
+    );
+  }
 
   #[test]
   fn pass_distance_matches_the_roadmap_formula() {

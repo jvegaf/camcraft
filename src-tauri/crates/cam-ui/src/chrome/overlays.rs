@@ -48,7 +48,14 @@ const IMPORT_ADJUST_MATERIAL_NOTE: &str =
 /// The importer falls back to its own default for a distance it cannot use, and the shell refuses one here
 /// before the file is read ([`crate::Shell::set_import_tolerance`]): a number the parse cannot honour is not an
 /// option, it is a stale report.
-const IMPORT_TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = 0.001..=10.0;
+///
+/// The lower bound is the flattening floor, [`cam_geom::DEFAULT_CHORD`], and not a smaller round number: one
+/// hundredth of a millimetre is the finest chord the kernel may use, so a field that offers a thousandth offers a
+/// value the shell then refuses — a control whose range advertises what its handler rejects. The field is not the
+/// guard (a `DragValue`'s range is a hint and [`crate::Shell::import_tolerance`] is a public number), which is why
+/// the floor is also enforced in [`crate::Shell::set_import_tolerance`] and again where the tolerance reaches the
+/// parse and the join. It shipped at `0.001` until task 121 T2, row D5.
+const IMPORT_TOLERANCE_RANGE: std::ops::RangeInclusive<f64> = cam_geom::DEFAULT_CHORD..=10.0;
 
 impl Shell {
   /// The script modal (M10 T4b, S4): the panel's own row and its report, over the canvas.
@@ -417,5 +424,27 @@ impl Shell {
         }
       });
     self.show_shortcuts = open;
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn the_tolerance_field_offers_nothing_below_the_floor() {
+    // The field's range is a hint and the shell's handler is the guard, but a hint that advertises a value
+    // the handler refuses is the defect this row is about, so the two are pinned to one number (task 121
+    // S4, row D5).
+    assert_eq!(
+      *IMPORT_TOLERANCE_RANGE.start(),
+      cam_geom::DEFAULT_CHORD,
+      "the field may not offer a chord below the flattening floor"
+    );
+    assert!(
+      *IMPORT_TOLERANCE_RANGE.end() >= 1.0,
+      "the field still accepts a coarser tolerance, got {}",
+      IMPORT_TOLERANCE_RANGE.end()
+    );
   }
 }

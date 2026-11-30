@@ -99,7 +99,7 @@ pub const DEFAULT_EPSILON: f64 = 0.01;
 /// height, until task 118 T2.
 pub const DEFAULT_CHORD: f64 = 0.01;
 
-/// The kernel's canonical computational resolution, in millimetres (one nanometre).
+/// The kernel's canonical computational resolution, in millimetres (one micrometre).
 ///
 /// Not a precision target: it is the granularity at which the arrangement tells pieces apart, and it
 /// exists so that a coarse [`DEFAULT_EPSILON`] cannot double as a minimum feature size. It is
