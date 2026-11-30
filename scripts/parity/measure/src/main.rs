@@ -1,13 +1,18 @@
 //! Measure one corpus artefact, for the parity harness in `scripts/parity/`.
 //!
-//! This is deliberately a separate, standalone crate rather than a test inside the workspace: the
-//! parity harness has to read Gerber and Excellon, and `crates/cam-geom/Cargo.toml` — where those two
-//! would have to be added as dev-dependencies — belongs to another task of the same wave. Keeping the
-//! harness out of the workspace also keeps its cost out of `cargo test --workspace`.
+//! This is deliberately a separate, standalone crate rather than a test inside the workspace, and the
+//! reason is the process bound rather than the dependency: the two readers are dev-dependencies of
+//! `crates/cam-geom` since task 044/W1c, which is what lets the in-workspace half measure real layers,
+//! but keeping the measurer out of the workspace also keeps its cost out of `cargo test --workspace`.
 //!
-//! One artefact per process, on purpose. Some layers of the corpus take an unbounded time in the
-//! geometry kernel today, and a process can be bounded by `timeout(1)` where a function call cannot;
-//! the harness records that bound as `status: "timeout"` instead of hanging CI.
+//! One artefact per process, on purpose. At the 2026-11-16 pin, 22 layers of the corpus took an
+//! unbounded time in the geometry kernel; they are pinned `skipped` since E1.4's budget closure, so
+//! nothing measures them right now — but un-skipping one is a one-line golden change, and the bound has
+//! to exist before it is made. A process can be bounded by `timeout(1)` where a function call cannot,
+//! so the harness records that bound as `status: "timeout"` instead of hanging CI.
+//!
+//! The two tolerances below the kernel's floor in this file are a declared exception to that floor, not
+//! a survivor of the sweep that set it: task 121 S5.
 //!
 //! Usage: `parity-measure <artefact>` where the artefact is a `.gbr` or a `.drl`.
 //! Output: one JSON object, on stdout, in the shape the goldens store under `<board>.<role>`.
@@ -18,22 +23,46 @@ use serde_json::{Map, Number, Value};
 
 /// The comparison tolerance the image of a layer is evaluated at, in millimetres.
 ///
-/// It is the kernel's canonical value (`cam_geom::DEFAULT_EPSILON`) and the one the goldens pin: the
-/// image of a layer is a function of this tolerance, so a golden that does not say which tolerance
-/// produced it cannot be compared against anything.
+/// **A declared exception to the kernel's floor, not a value the floor missed** (task 121 S5). The
+/// kernel's comparison tolerance is `cam_geom::DEFAULT_EPSILON`, `0.01` mm since task 118, and this
+/// harness evaluates the image below it on purpose: every golden in `fixtures/corpus/` was measured at
+/// `1e-6`, which is what `DEFAULT_EPSILON` shipped as before task 118, so comparing at the floor today
+/// would be comparing this tree against a different history instead of against what it measured.
 ///
-/// Measuring the owner's floor is a change of *this one number* to `0.01`, and it moves every golden
-/// whose geometry is decided below it — which is why it is a deliberate edit with a re-pin, not a knob.
+/// What it is tied to: the committed goldens, and the identical literal in
+/// `crates/cam-geom/tests/parity.rs`. What would have to happen for it to move: a re-pin of the whole
+/// corpus in one reviewed commit — all 54 artefacts, each moved number classified by the README's
+/// "When a golden moves" — because the image of every layer is a function of this number. It is *not*
+/// recorded in the golden: a golden carries `flatten_tolerance_mm` and `timeout_seconds` and nothing
+/// else, so a commit that moves this number has to say so in prose, or the next reader meets a large
+/// unexplained diff. See "What a golden records, and what it does not" in `scripts/parity/README.md`.
+///
 /// The kernel's computational resolution is deliberately not set here: it is the kernel's own number,
 /// not a knob of the measurement.
 const IMAGE_TOLERANCE_MM: f64 = 1e-6;
 
 /// The tolerance the contours are flattened at, in millimetres.
 ///
-/// `points` counts points after flattening, so the count is a function of this number. It is a
-/// separate constant from [`IMAGE_TOLERANCE_MM`] because they answer different questions: the first
-/// decides how finely the boolean engine treats a curve while it works, the second how finely the
-/// resulting contour is walked. Both are recorded in the golden, and both sit at the floor.
+/// `points` counts the samples after flattening, so the count is a function of this number — and of the
+/// policy's comparison tolerance, which is the band `Contour::tessellate` dedups within. That second
+/// number is `cam_geom::DEFAULT_EPSILON`, not this one; the README section named on
+/// [`IMAGE_TOLERANCE_MM`] is where that is spelled out, and it is why `points` is not recoverable from
+/// the one tolerance the golden records. It is a separate constant from [`IMAGE_TOLERANCE_MM`] because
+/// they answer different questions: the first decides how finely the boolean engine treats a curve
+/// while it works, the second how finely the resulting contour is walked.
+///
+/// The **second half of the declared exception**: `0.001` was the kernel's chord floor
+/// (`cam_geom::DEFAULT_CHORD`) until task 118 moved it to `0.01`, and the goldens were measured here,
+/// so it stays here until the corpus is re-pinned as a whole. The golden does record it, as
+/// `flatten_tolerance_mm`, so moving it alone is visible in the fixture diff; the dedup band that also
+/// shapes `points` is not.
+///
+/// The policy actually built is `TolerancePolicy::with_default_epsilon(FLATTEN_TOLERANCE_MM)`: chord
+/// error `0.001`, comparison tolerance `DEFAULT_EPSILON` (`0.01`), resolution `DEFAULT_RESOLUTION`,
+/// arcs preserved, no simplification. `crates/cam-geom/tests/parity.rs` builds the same policy as
+/// `TolerancePolicy::standard().with_chord(flatten_tolerance_mm)`; the two halves of the harness
+/// compare apples to apples only while those stay equal, which is what the README's section on that
+/// invariant says to check.
 const FLATTEN_TOLERANCE_MM: f64 = 1e-3;
 
 fn main() {
@@ -123,6 +152,10 @@ fn measure_gerber(path: &Path) -> Result<Map<String, Value>, String> {
   let mut points = 0usize;
   for boundary in &image.boundaries {
     area += boundary.signed_area().abs();
+    // `with_default_epsilon` takes the dedup band from `DEFAULT_EPSILON` and the chord error from
+    // `FLATTEN_TOLERANCE_MM`; `crates/cam-geom/tests/parity.rs` asks for the same policy as
+    // `TolerancePolicy::standard().with_chord(..)`. Both halves of the harness have to keep building
+    // one policy, or `points` stops being comparable between the goldens and the workspace test.
     points += boundary
       .tessellate(cam_geom::TolerancePolicy::with_default_epsilon(
         FLATTEN_TOLERANCE_MM,

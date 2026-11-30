@@ -274,6 +274,13 @@ fn a_refused_artefact_is_pinned_without_geometry() {
 /// the image half of the pin keeps comparing against the measurement it was recorded against even
 /// though the shipped default ([`cam_geom::DEFAULT_EPSILON`]) is now the owner's floor.
 ///
+/// **The declared exception (task 121 S5), and the same one the measurer writes down:** `1e-6` sits
+/// below the floor of `0.01` mm on purpose, not because the sweep that raised every other geometric
+/// tolerance missed this file. It is tied to the committed goldens — measured here, with this value,
+/// before task 118 — and to the identical literal in `measure/src/main.rs`; the two move together, and
+/// only as part of a re-pin of the whole corpus with every moved number classified, because **no golden
+/// records this tolerance** and a change to it is therefore invisible in the fixture.
+///
 /// `points`, though, is not only a function of the flatten tolerance the golden records: the flatten
 /// policy carries the comparison tolerance too, and `Contour::tessellate` drops a sample within it of
 /// the sample before (`contour.rs`'s `dedup_near`). Task 118 T3 moved the shipped defaults to the floor
@@ -348,6 +355,12 @@ fn measure_artefact(artefact: &Path, flatten_tolerance_mm: f64) -> serde_json::V
   let mut points = 0;
   for boundary in &image.boundaries {
     area += boundary.signed_area().abs();
+    // The halves of the harness compare apples to apples only while both build this policy:
+    // `standard()` supplies `epsilon = DEFAULT_EPSILON` and `.with_chord(..)` replaces only the chord,
+    // which is exactly what `measure/src/main.rs` gets from
+    // `TolerancePolicy::with_default_epsilon(FLATTEN_TOLERANCE_MM)`. The goldens compared here were
+    // written by that half, so a drift between the two constructions surfaces as a `points` mismatch
+    // here instead of as a silent pass.
     points += boundary
       .tessellate(cam_geom::TolerancePolicy::standard().with_chord(flatten_tolerance_mm))
       .len();
