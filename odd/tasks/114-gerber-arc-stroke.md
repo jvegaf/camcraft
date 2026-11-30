@@ -40,3 +40,16 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
 - **L3 (la trampa del corpus).** Las dos capas que ejercitan arcos están pineadas `"status": "skipped"` (`fixtures/corpus/kicad-2l-simple/parity.json:7` y la de altium), y `scripts/parity/compare.py:6-11` no mide una capa pineada como skipped. Arreglar el arco sin des-pinear habría dejado la paridad verde sin haber probado nada; el owner eligió el cierre medido.
 - **L4 (decisiones).** (a) El barrido vive en `cam-gerber` junto a `capsule` (`lib.rs:1278`) y `swept_rectangle` (`:1229`), que es donde el lector ya construye formas barridas: el lector es el único consumidor y no se inventa un módulo nuevo. (b) `Risk: item 3` — el trazo en arco cambia lo que `cam-import`/`cam-cli import` y el preview reciben, y re-pinea dos capas del corpus que estaban declaradas «no medidas»; la ficha lleva verificador independiente. (c) La ficha 036 no se reabre: su trabajo está entregado y lo que queda es de esta.
 - **L5 (parked, 2026-11-28).** The exact swept arc was built and tested (`8ca9450`, `7e2ccde`), and then the reader half was reverted in `b532cff`. The reason is not the geometry: composing the stroke into a layer hits a classification failure in the set kernel. `substitute-eagle/outline.gbr:175-178` draws an arc whose trajectory centre sits 47 nm from the shared Gerber point, the near-tangent cap leaves a 4.7e-6 mm sliver in (104.263553, −50.87) whose probes all fall inside the coincident cap band of the other stroke, and `decide_indexed` refuses with «finer than the tolerance can resolve». A prototype that skips the coincident boundary while probing and widens the retry join fixed eagle but turned `kicad-4l-pours/bottom` from refused into a timeout, so it was reverted and nothing of it survives but the reproduction. That reproduction is the ignored test `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs`, and the remaining scope is written down in 115's T6 and L8. T3 and T4 stay `pendiente`: no corpus layer was un-pinned, so G1.1 stays open and this document is parked, not delivered.
+- **L-reapertura (2026-11-29, mandato del owner).** Parqueda cuando el kernel rechazaba el barrido; el owner
+  ordena retomarla («1»), y el bloqueo cambió de lado: la parte de kernel de la
+  [tarea 115](115-kernel-tangent-composition.md) quedó resuelta por la [120](120-bottom-layers-refused.md) —la
+  testigo de las tapas compartidas a 4,7 nm pasa y está des-ignorada— y la
+  [121](121-tolerance-floor-sweep.md) dejó el piso barrido. La geometría exacta del barrido sigue en `8ca9450`
+  y el revert en `b532cff`.
+  **Lo que se gana, medido y no supuesto:** hoy `top` importa con **82 constructos saltados** y `bottom` con
+  **99** — trazos en arco que el lector rechaza. Son cobre real que falta en la placa.
+  **Qué tiene que probar esta reapertura:** que las capas siguen componiendo **con el barrido puesto** (es la
+  razón por la que se revirtió), cuánta geometría aparece por capa, qué le pasa al tiempo y a los pines de
+  paridad —que se mueven por construcción, y se re-pinean una sola vez con número viejo y nuevo—, y qué dicen
+  las firmas de vértices de `board_compose_time`. Si una capa vuelve a rechazarse, se para y se reporta: no se
+  entrega un árbol donde una capa verde se rompe.
