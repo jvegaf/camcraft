@@ -87,3 +87,27 @@ piso una guarda numérica. Estado: `open`.
 - **L4 (lo que NO es el arreglo, medido).** Un fallback por bisección aplicado como prototipo: 5,47 s y después
   **rechaza igual**, en el comando siguiente. El rechazo se mueve con el orden, así que reordenar puede ponerlo
   sobre una aplicación individual. Sirve como defensa en profundidad, no como arreglo.
+- **L5 (T1: el reparto anterior no reproduce, y hay cuatro formas, no una).** Instrumentado el árbol actual, de los
+  12 artefactos que no terminan **sólo 5 llegan a un rechazo**; **7 nunca lo alcanzan** en 100 s y están dominados
+  por el costo del árbol/combine. Formas distintas dentro de los 12:
+  **A (2)** par de tapas casi coincidentes: `kicad-4l-pours/silk-top` comandos 50422+50423 con extremos a
+  **142,33 nm** y radios 5 µm; `silk-bottom` 36765+36766, 141,89 nm. Es la clase de L3, y es el primer rechazo.
+  **B (3)** operando que **se auto-toca** al combinarse con una región vacía: `substitute-altium/top` (4618+4636,
+  «revisits a piece» con el operando solo), `substitute-eagle/bottom` (15700+15804, el índice nombra el subárbol y
+  no el culpable) y `eagle/inner1` (5505+5604).
+  **C (2)** coincidencia exacta → eslora irresoluble: `eagle/silk-bottom` (17658+17666, distancia **exactamente 0**
+  en `(109.850,-112.320)`) y `easyeda/top` (481+679, exactamente 0 en `(115.2398,-126.238)`).
+  **D (7)** costo del árbol/combine, sin rechazo en 100 s: `kicad-4l-pours/top`, `kicad-large-pours/bottom`,
+  `substitute-altium/{bottom,inner1,inner2}`, `eagle/inner2`, `easyeda/bottom`.
+  **El S4, medido con exponente:** región de `kicad-4l-pours/inner1` truncada a 249/499/999/1999/3999/7999
+  segmentos → 22,3 ms / 84,2 ms / 389,7 ms / 1,71 s / 9,54 s / 59,76 s. Pendiente en log-log: **2,27**; en
+  `inner2`, **2,50**. Crece en los segmentos de la región (no en constructos), dentro de
+  `points_identified_transitive`/`vertex_index` (el grafo de snaps y su clausura transitiva) y de
+  `winding_number_of_segments`/`enclosed_by` (un barrido de la frontera entera por sonda).
+  **Ningún arreglo cubre los dos:** indexar la estructura acelera el reintento dentro de A/B/C pero no hace O(n) el
+  fallback ni elimina el rechazo; el fallback barato no ayuda a los 7 que nunca lo alcanzan; y B y C son reglas de
+  corrección distintas en la misma familia de funciones.
+  **Corrección de L-clasificación (114):** `kicad-large-pours/silk-top` **no** es uno de los 18; al piso compone
+  (395 contornos, 8662,348502 mm², 3,484 s). El par de 170 nm de L3 es la misma clase pero no es lo que dispara
+  primero en el árbol actual: a 1e-6 dispara en 4119/4121 con 32,0147 µm de separación de extremos y 201,95 nm de
+  vertex-to-segment.
