@@ -386,3 +386,12 @@ por debajo, algunos claramente geométricos. Estado: `open`.
   cuando el pin registra 22, y que el medidor «lo compila `just check`» cuando ese paso se fue con el gate raíz
   (`63bf811`). **El hallazgo de fondo: el job `parity` de CI es un placeholder que hace eco**, así que el arnés
   que sostiene todo el corpus depende de que alguien lo corra a mano. Queda registrado como deuda, no arreglado.
+- **L8 (verificado por el padre: el arnés de paridad no corre en CI, y es peor que un placeholder).** `.github/workflows/ci.yml`
+  declara el job `parity` con `if: github.event_name == 'workflow_dispatch'` y su único paso se llama
+  «Parity gate (migration placeholder)». O sea: no corre por push ni por PR, **sólo si alguien lo dispara a mano**,
+  y aunque lo dispare no compara nada. Todo lo que este proyecto afirma sobre el corpus —24 artefactos pineados
+  como `parsed`, 30 `skipped`, los cuatro valores de `points` que el piso movió, las firmas de vértices por
+  capa— descansa en que un humano se acuerde de correr `cargo test -p cam-geom --test parity`. El techo de la
+  [tarea 119](119-board-import-performance.md) sí corre en su job, y por eso atrapó la regresión de `bottom` en
+  minutos; la paridad no tiene ese respaldo. Queda como deuda registrada, no arreglada: cablearla exige decidir
+  qué corre en cada PR y cuánto dura (medido: 71,84 s la comparación, más el build del medidor).
