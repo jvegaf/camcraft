@@ -7,8 +7,11 @@
 //! two tests are the instrument that measured it, layer by layer, before and after.
 //!
 //! They are `#[ignore]`d because each composes a whole copper layer — 18 s and 23 s in release before
-//! T2 — which does not belong in a suite that runs on every change; task 119 T3 owns the regression
-//! gate with a committed baseline. Run one at a time:
+//! T2, 13 s and 15 s after — which does not belong in a suite that runs on every change. Task 119 T3
+//! wired them as the `perf` regression gate instead of writing a second instrument:
+//! `scripts/perf-board-compose.sh` (`just perf`, and the dispatch-only `perf` job in
+//! `.github/workflows/ci.yml`) runs both and fails when a layer composes past
+//! `baseline × ALLOWED_FACTOR`, with the baseline pinned in this file. Run one at a time:
 //!
 //! ```text
 //! cargo test -p cam-geom --release --test board_compose_time -- --ignored --nocapture top_layer
@@ -76,6 +79,50 @@ const BOTTOM_SKIPPED: usize = 99;
 const BOTTOM_AREA: f64 = 896.192_640_179_231_603;
 const BOTTOM_SIGNATURE: u64 = 0xe575_5043_7495_44a7;
 
+/// What each copper layer cost to compose in **release** on 2026-11-29, the run that closed task 119
+/// T2 (`cargo test --release`, `TolerancePolicy::uniform(0.01)`): 13.15 s for `top`, 14.96 s for
+/// `bottom`, measured at the app path, so 32.30 s for the whole eight-layer board (L8). Earlier runs
+/// of this instrument came out 13.14–13.55 s and 15.16–15.43 s, which is the band the pin sits in.
+/// The ratio below is stated against these two numbers and nothing else.
+const TOP_COMPOSE_BASELINE: f64 = 13.15;
+const BOTTOM_COMPOSE_BASELINE: f64 = 14.96;
+
+/// What a layer may cost before this gate fails: **1.25×** the baseline above — 16.44 s for `top`,
+/// 18.70 s for `bottom`.
+///
+/// S5 proposed 2×, adjustable if the measurement shows more noise. It shows less, and 2× sits on the
+/// wrong side of the thing this gate exists to catch, so the factor is tighter and this is the whole
+/// of the argument:
+///
+/// - **The band, measured.** Five release runs of `top` on 2026-11-29 ranged 12.64–14.01 s, and the
+///   release runs taken while this gate was written spread `top` 12.86–14.70 s and `bottom` 14.81–
+///   17.15 s. Two things are in there: run-to-run jitter of about ±5 %, and a machine-state drift of
+///   ~16 % on `bottom` across one session of ten heavy runs, the later ones on a hot CPU. The widest
+///   run measured is therefore 14.6 % over its pin (17.15 s of `bottom` against 14.96 s).
+/// - **What it must catch, measured.** Undoing T2 means putting the unindexed near-miss scan back,
+///   which measured 18.0 s for `top` and 23.2 s for `bottom` in release (L7) — 1.37× and 1.55× of
+///   these pins. A 2× ceiling (26.3 s / 29.9 s) lets the entire undoing of this task through, so it
+///   would pin the shape of the fix without pinning the fix. 1.25 fails on it.
+/// - **Why 1.25 and not 1.2 or 1.4.** The two constraints squeeze from both sides: the ceiling has to
+///   clear the widest run measured on this host (1.15× the pin) and sit under the cheapest undo
+///   measured (1.37× the pin). 1.25 is the middle of that window — 8 % above the widest run, and the
+///   `top` undo lands 9.5 % past it — so it is as tight as a single wall-clock run can be while still
+///   being the factor that fails on the regression this task removed. Loosening it moves the ceiling
+///   off the undo before it moves it off the noise.
+/// - **What it costs, said plainly.** A run 8 % slower than the widest measured reds out with no code
+///   change. That is the width of this window, not an oversight. Two things keep it from being a
+///   gate that reds for nothing: the baseline was measured on a rested machine and a dispatch run
+///   starts on one, and the job prints its host. A uniform shift on another CPU class is an honest
+///   red, resolved by measuring on the reference host or re-pinning the baseline there — never by
+///   widening the factor, which would put it back above the undo.
+///
+/// What it does **not** claim: `top` alone, at 1.37×, clears 1.25 by 9.5 % — about the width of the
+/// observed band, so a `top`-only regression is caught most of the time and not every time. `bottom`
+/// (1.55×, 23.2 s against 18.70 s) and any coarser regression are outside the band by enough to
+/// fail. Correctness has its own pins: `param_inside`'s phantom intersections are caught by the
+/// signatures above, not here.
+const ALLOWED_FACTOR: f64 = 1.25;
+
 /// The policy `cam_import::folder` applies: `TolerancePolicy::uniform(DEFAULT_TOLERANCE)`, and
 /// `DEFAULT_TOLERANCE` is the kernel's floor.
 fn shipped() -> TolerancePolicy {
@@ -109,6 +156,23 @@ fn signature(region: &cam_geom::region::Region) -> u64 {
     }
   }
   hash
+}
+
+/// The ceiling task 119 S5 asks for: fail when a layer costs more than the declared factor over its
+/// pinned release time. The budget is printed on the way through so the log of a passing run says
+/// what the run was measured against, not only the log of a failing one.
+fn assert_within_gate(layer: &str, seconds: f64, baseline: f64) {
+  let ceiling = baseline * ALLOWED_FACTOR;
+  eprintln!(
+    "{layer}: {seconds:.2} s against a {ceiling:.2} s ceiling ({baseline:.2} s pinned in release on \
+     2026-11-29 x {ALLOWED_FACTOR})"
+  );
+  assert!(
+    seconds < ceiling,
+    "{layer} composes in {seconds:.2} s, past the {ceiling:.2} s ceiling: {baseline:.2} s measured in \
+     release on 2026-11-29 x {ALLOWED_FACTOR}, the factor task 119 S5 allows (the constants above say \
+     why 1.25 and not 2)"
+  );
 }
 
 /// Compose one layer at the shipped policy, print what it cost, and answer what it came to.
@@ -165,10 +229,7 @@ fn top_layer_composes_within_the_bound() {
     signature, TOP_SIGNATURE,
     "top composes to the same vertices, to the bit, as before the near-miss scan was indexed"
   );
-  assert!(
-    seconds < 60.0,
-    "top composes in tens of seconds, not minutes: {seconds:.2} s"
-  );
+  assert_within_gate("top", seconds, TOP_COMPOSE_BASELINE);
 }
 
 #[test]
@@ -188,8 +249,5 @@ fn bottom_layer_composes_within_the_bound() {
     signature, BOTTOM_SIGNATURE,
     "bottom composes to the same vertices, to the bit, as before the near-miss scan was indexed"
   );
-  assert!(
-    seconds < 60.0,
-    "bottom composes in tens of seconds, not minutes: {seconds:.2} s"
-  );
+  assert_within_gate("bottom", seconds, BOTTOM_COMPOSE_BASELINE);
 }

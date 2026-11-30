@@ -73,6 +73,12 @@ test-rust:
 test-rust-workspace:
   cargo test --workspace --exclude cam-ui --exclude cam-desktop
 
+# Gate de rendimiento de importación de placa (tarea 119 S5): compone las dos capas de cobre en
+# release y falla si alguna pasa el techo declarado en `cam-geom/tests/board_compose_time.rs`. El
+# primer build de release tarda minutos; la medición, ~30 s. Es el mismo gate del job `perf` de CI.
+perf:
+  ./scripts/perf-board-compose.sh
+
 # Worktrees / ODD
 worktree N:
   #!/usr/bin/env bash

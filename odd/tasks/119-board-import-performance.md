@@ -190,3 +190,62 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   productos distintos.
   **S3/S4/S6 quedan con base medida:** el techo ya no se inventa — se declara sobre 32,30 s medidos el
   2026-11-29 en release, con el margen que se elija y dicho como tal.
+- **L9 (T3 entregado: el techo de S6, el gate de S5, y la prueba de que el gate falla).** Tres piezas, y el
+  factor de las dos primeras se argumenta con la banda medida.
+  **El techo, en el test de aceptación** (`cam-import/tests/folder.rs`): `MEASURED_BOARD_SECONDS = 32.30` y
+  `ALLOWED_BOARD_FACTOR = 1.25` → falla por encima de **40,38 s**, y **sólo en release**
+  (`#[cfg(not(debug_assertions))]`, que es también lo que impide que los warnings de código muerto aparezcan
+  en el build de debug). En debug no se afirma nada porque los 140,21 s de L8 son el compilador, no el
+  producto: un techo ahí mediría el build y lo primero que hace cualquiera con una aserción así es borrarla.
+  **El gate de S5, en la forma de la 112:** `scripts/perf-board-compose.sh` corre las dos mediciones
+  `#[ignore]` de `cam-geom/tests/board_compose_time.rs` en release y falla si alguna pasa su techo
+  (`TOP_COMPOSE_BASELINE = 13.15` / `BOTTOM_COMPOSE_BASELINE = 14.96` × `ALLOWED_FACTOR = 1.25` → 16,44 s y
+  18,70 s), más `just perf` para correrlo a mano y el job `perf` en `.github/workflows/ci.yml`
+  (dispatch-only, imprime host, `timeout-minutes: 30`). Es el mismo instrumento que midió T2: un segundo
+  medidor del mismo trabajo habría dado dos números que mantener.
+  **Por qué 1,25 y no el 2× propuesto, con los números delante.** Las dos restricciones aprietan desde lados
+  opuestos. Por abajo, el ruido: cinco corridas release de `top` el 2026-11-29 dieron 12,64–14,01 s, y las de
+  hoy dieron `top` **12,86–14,70 s** y `bottom` **14,81–17,15 s**. Ahí hay dos cosas distintas: jitter entre
+  corridas de ±5 %, y una **deriva de estado de máquina de ~16 %** en `bottom` a lo largo de una sesión de
+  diez corridas pesadas, las últimas con la CPU caliente (14,81 → 17,15 s, mismo código). La corrida más
+  ancha medida queda **14,6 % sobre su pin** (17,15 contra 14,96). Por arriba, lo que el gate tiene que
+  atrapar: deshacer T2 (volver el scan lineal de hermanos) medía **18,0 s `top` / 23,2 s `bottom`** en release
+  (L7), **1,37× y 1,55×** de los pines. Un techo de 2× (26,3 s / 29,9 s) deja pasar el deshacer entero:
+  pincharía la forma del arreglo sin pinchar el arreglo.
+  La ventana útil es entonces **[1,15×, 1,37×]** y 1,25 es su medio: **8 % sobre la corrida más ancha** medida
+  en este host y **9,5 % por debajo del deshacer de `top`**. Ese margen del 8 % es el ancho real de la ventana,
+  no un descuido, y es la razón por la que el gate es dispatch-only, imprime su host y arranca en frío (el pin
+  se midió en máquina descansada): un desplazamiento uniforme en otra clase de CPU es un rojo honesto, y se
+  resuelve midiendo en el host de referencia o re-pineando ahí — nunca ensanchando el factor, que lo dejaría
+  otra vez por encima del deshacer. Lo que **no** afirma, dicho: `top` solo (1,37×) supera el techo por 9,5 %,
+  del orden de la banda, así que un deshacer de sólo `top` falla casi siempre y no siempre; `bottom` (1,55×,
+  23,2 contra 18,70) y cualquier regresión más gruesa quedan fuera por margen suficiente.
+  **Desvíos del job `bench`, dichos:** (a) no usa Criterion, porque el instrumento ya existe y es el de T2 —
+  Criterion habría pedido un segundo arnés del mismo trabajo; (b) corre en **release**, no en el perfil por
+  defecto, porque el número del producto es el de release y el de debug es 4,3×; (c) `bench` corre dos
+  arneses de crate distintos y `perf` uno, así que el script es uno y no dos. El resto es la misma forma:
+  dispatch-only, host impreso antes de medir, sin `continue-on-error` y sin `|| true` — y
+  `scripts/tests/ci-workflow.sh` ahora pina las tres cosas del job `perf` igual que las de `bench`
+  (existe, conserva el nombre, es dispatch-only, corre el script y no lo silencia). El script además falla si
+  el instrumento **no imprimió** su medición: `cargo test` sale 0 cuando un filtro no matchea nada, así que
+  un gate cuyos tests se renombren pasaría sin medir, que es cómo sobrevivió la regresión de NCC de la 112.
+  **La prueba de que el gate falla, y no es decoración.** Con `ALLOWED_FACTOR`/`ALLOWED_BOARD_FACTOR`
+  bajados temporalmente a **0,5** (evidencia, restaurado a 1,25 después):
+  `./scripts/perf-board-compose.sh` → `top: 12,86 s` contra techo 6,58 s y `bottom: 14,81 s` contra 7,48 s,
+  `test result: FAILED. 0 passed; 2 failed`, **exit 101** (14,9 s de reloj). Y el techo de aceptación:
+  `cargo test -p cam-import --release --test folder a_corpus_board_imports_through_the_folder_import_at_the_floor`
+  → `board: 31,69 s` contra 16,15 s, **exit 101** (31,8 s). Restaurado el factor real, los dos pasan: gate
+  `top 14,51 s / bottom 16,58 s`, `2 passed`, exit 0 (25,2 s de `just perf`, incluido rebuild); aceptación
+  `board: 33,03 s` contra 40,38 s, `1 passed`, exit 0 (42,3 s).
+  **La medición en release de esta sesión, con su dispersión** (host de 16 CPUs, `uniform(0.01)`): `top`
+  12,86–14,70 s contra un pin de 13,15 s (−2,2 % a +11,8 %); `bottom` 14,81–17,15 s contra 14,96 s (−1,0 % a
+  +14,6 %); placa entera 31,69–34,41 s contra 32,30 s (−1,9 % a +6,5 %). La deriva es térmica y se midió: las
+  primeras corridas de `bottom` dieron 14,81 s y las últimas, con la misma máquina caliente, 17,15 s. Ninguna
+  corrida movió los pines de corrección: `top` 109
+  contornos / 5032 vértices / firma `0x5ca9b981d7eb6c68`, `bottom` 152 / 5462 / `0xe575_5043_7495_44a7`, área
+  y constructos saltados idénticos — S6 sostenido durante todo el pinneado.
+  **Comandos, con lo observado:** `just perf` (25,2 s, y 23–25 s en cada corrida) · `cargo test -p cam-import
+  --release --test folder a_corpus_board_imports_through_the_folder_import_at_the_floor -- --nocapture`
+  (42,3 s; 32–44 s según la corrida) · `bash scripts/tests/ci-workflow.sh` (31 ok, 0 fail) · `cargo check -p
+  cam-geom -p cam-import --tests` (sin warnings nuevos). Ningún comando pasa de 120 s y **la aceptación en
+  debug no se corrió** (140 s).

@@ -650,6 +650,45 @@ fn import_folder_groups_by_content_when_names_are_generic() {
   let _ = fs::remove_dir_all(&dir);
 }
 
+/// What the eight layers of `kicad-2l-simple` cost to import at the app's floor, measured in
+/// **release** on 2026-11-29 (task 119 L8): `top` 13.15 s, `bottom` 14.96 s, `silk-bottom` 2.40 s,
+/// `silk-top` 0.70 s, `mask-bottom` 0.68 s, `mask-top` 0.40 s, `outline` and `drill` 0.00 s. The same
+/// import started this task at 176.62 s in debug (L4) and at 119 s in the suite that reported it (L2).
+///
+/// The sum is of `layer_timings`, which the folder import records per layer, both layers that import
+/// and layers it refuses: the document build after them costs 0.01 s on this board (176.62 s of layers
+/// against 176.63 s of test, L4), so this is the whole of the import's cost.
+///
+/// The constants and the assertion are release-only for the reason the previous paragraph gives: in
+/// debug they do not exist, so nothing warns about them.
+#[cfg(not(debug_assertions))]
+const MEASURED_BOARD_SECONDS: f64 = 32.30;
+
+/// What the board may cost before this test fails: **1.25×** the measurement above — 40.38 s.
+///
+/// S5 proposed 2×, adjustable when the measurement shows more noise than that. It shows less, and 2×
+/// is looser than the change this pin has to catch:
+///
+/// - **The band, measured.** One run of a layer lands within about ±5 % of another and the machine
+///   can drift ~16 % across a session of heavy runs: `top` ranged 12.64–14.01 s over the five release
+///   runs of 2026-11-29 and 12.86–14.70 s over the runs taken while writing this ceiling, `bottom`
+///   14.81–17.15 s. The board itself measured 31.69–34.41 s against the 32.30 s pin — 6.5 % over at
+///   worst, because the two copper layers are 88 % of it and inherit their spread.
+/// - **What it must catch, measured.** Re-introducing the unindexed near-miss scan — the regression
+///   task 119 T2 removed — measured 18.0 s for `top` and 23.2 s for `bottom` in release (L7), 1.37×
+///   and 1.55× of their pins. Those two alone put the board at ~45 s, 12 % past this ceiling; at 2×
+///   (64.6 s for the board) the whole regression passes and the pin says nothing.
+/// - **Why 1.25.** It is the middle of the window between the widest run measured on this host
+///   (1.15× the pin) and the cheapest undo measured (1.37×), the same factor and the same window as
+///   the per-layer gate in `cam-geom/tests/board_compose_time.rs`, which argues it at length.
+/// - **What it costs, said plainly.** A board 15 % slower than the slowest run measured (34.41 s
+///   against a 40.38 s ceiling) reds out with no code change. That is why the assertion is
+///   release-only and why the CI gate next to it (`scripts/perf-board-compose.sh`) is dispatch-only
+///   and prints its host: a uniform shift on another CPU class is an honest red, and the answer is
+///   to measure on the reference host, never to widen the factor.
+#[cfg(not(debug_assertions))]
+const ALLOWED_BOARD_FACTOR: f64 = 1.25;
+
 #[test]
 fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
   let dir = corpus_dir("kicad-2l-simple");
@@ -680,6 +719,26 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
     eprintln!(
       "  {:>10.2} s  {:?}/{:<6?}  {}",
       timing.seconds, timing.role.role, timing.role.side, timing.file_name
+    );
+  }
+
+  // Task 119 S6: the import may not get slower than the release measurement plus the declared factor,
+  // whatever it does to get there. Release only, and the constants above say why both numbers hold.
+  // In debug the same import takes 140.21 s (L8) because that build is not the one that ships; a
+  // ceiling there would measure the compiler, and an assertion that fails for that reason is the
+  // first one anyone deletes.
+  #[cfg(not(debug_assertions))]
+  {
+    let ceiling = MEASURED_BOARD_SECONDS * ALLOWED_BOARD_FACTOR;
+    eprintln!(
+      "board: {measured:.2} s against a {ceiling:.2} s ceiling ({MEASURED_BOARD_SECONDS:.2} s measured \
+       in release on 2026-11-29 x {ALLOWED_BOARD_FACTOR})"
+    );
+    assert!(
+      measured < ceiling,
+      "kicad-2l-simple imports in {measured:.2} s of layer time, past the {ceiling:.2} s ceiling: \
+       {MEASURED_BOARD_SECONDS:.2} s measured in release on 2026-11-29 x {ALLOWED_BOARD_FACTOR}, the \
+       factor task 119 S5 allows (the constants above say why 1.25 and not 2)"
     );
   }
 

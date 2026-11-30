@@ -5,11 +5,11 @@ name: CI
 # documental/claim completo queda para `scripts/check.sh` en local; acá costaría minutos que una
 # integración no tiene por qué gastar.
 #
-# `parity` y `bench` miden el corpus y cuestan minutos, así que no se disparan solos: corren sólo
-# por `workflow_dispatch`, a pedido. Los nombres de job `gate`, `parity` y `bench` se mantienen
-# porque el nombre del job es el status context: renombrar uno borra en silencio cualquier requisito
-# futuro construido sobre él. Hoy no hay ningún check requerido, y `parity`/`bench` no pueden
-# requerirse mientras sean dispatch-only.
+# `parity`, `bench` y `perf` miden el corpus y cuestan minutos, así que no se disparan solos: corren
+# sólo por `workflow_dispatch`, a pedido. Los nombres de job `gate`, `parity`, `bench` y `perf` se
+# mantienen porque el nombre del job es el status context: renombrar uno borra en silencio cualquier
+# requisito futuro construido sobre él. Hoy no hay ningún check requerido, y `parity`/`bench`/`perf`
+# no pueden requerirse mientras sean dispatch-only.
 
 on:
   push:
@@ -167,3 +167,43 @@ jobs:
 
       - name: Regression gate cam-ops (incluye ops/ncc_unite_corpus_large_plate)
         run: bash src-tauri/crates/cam-ops/benches/check_regression.sh
+
+  # Gate de rendimiento de importación de placa (tarea 119 S5), hermano de `bench` y por las mismas
+  # razones: mide, cuesta minutos y compara un tiempo absoluto medido en un host concreto, así que
+  # sólo corre a pedido.
+  #
+  # Dos diferencias con `bench`, dichas: no usa Criterion, porque el instrumento que midió el arreglo
+  # ya existe y es este (`cam-geom/tests/board_compose_time.rs`, `#[ignore]`, release) — escribir un
+  # segundo medidor del mismo trabajo habría dado dos números que mantener; y corre en release, no en
+  # el perfil por defecto, porque el número del producto es el de release y el de debug es 4,3× (L8).
+  # El techo y el factor que lo justifica viven en el archivo del instrumento, no acá.
+  perf:
+    name: perf
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+
+      # El host es parte de la medición: el baseline es un tiempo absoluto, igual que en `bench`.
+      - name: Record host identity
+        run: |
+          echo "nproc: $(nproc)"
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core|Socket' || true
+          rustc --version
+          cargo --version
+
+      # Falla si una capa compone más allá del techo declarado, y también si el instrumento no imprimió
+      # su medición: un gate que no corre es como el de NCC de la 112.
+      - name: Board composition gate, release (task 119 S5)
+        run: bash scripts/perf-board-compose.sh

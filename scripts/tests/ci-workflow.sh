@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The workflow has one trunk: push and pull requests target `master`, and `parity`/`bench` only run
-# when a human dispatches them. The job names stay because a job name is the status context: renaming
-# one would silently drop any future requirement built on it. No check is required today, and
-# `parity`/`bench` cannot be required while they are dispatch-only.
+# The workflow has one trunk: push and pull requests target `master`, and `parity`/`bench`/`perf`
+# only run when a human dispatches them. The job names stay because a job name is the status context:
+# renaming one would silently drop any future requirement built on it. No check is required today, and
+# `parity`/`bench`/`perf` cannot be required while they are dispatch-only.
 set -uo pipefail
 # shellcheck source=scripts/tests/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -202,7 +202,7 @@ expect_no_dead_branch push
 expect_no_dead_branch pull_request
 
 echo "== los nombres de job son status contexts: un rename rompería un requisito futuro =="
-for job in gate parity bench; do
+for job in gate parity bench perf; do
   if grep -Fxq "job=$job" "$PARSED"; then
     pass "job $job exists"
   else
@@ -211,10 +211,10 @@ for job in gate parity bench; do
   expect_equal "job $job keeps its name" "$job" "$(value "${job}_name")"
 done
 
-echo "== parity y bench sólo a pedido =="
+echo "== parity, bench y perf sólo a pedido =="
 expect_equal "the workflow can be dispatched by hand" "workflow_dispatch" \
   "$(value trigger_workflow_dispatch)"
-for job in parity bench; do
+for job in parity bench perf; do
   expect_equal "job $job runs only on workflow_dispatch" "github.event_name == 'workflow_dispatch'" \
     "$(value "${job}_if")"
 done
@@ -250,6 +250,26 @@ else
     "deshabilitados durante"
   expect_missing "bench does not run the GAPS states gate" "$WORK/bench-job.txt" \
     "check-gaps-states.sh"
+fi
+
+echo "== el job perf corre el gate de la placa en release y falla con la regresión =="
+awk '
+  /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
+    if ($0 == "  perf:") { inside = 1; next }
+    if (inside) { exit }
+  }
+  inside { print }
+' "$CI" >"$WORK/perf-job.txt"
+
+if [ ! -s "$WORK/perf-job.txt" ]; then
+  fail "the perf job could not be read from the workflow"
+else
+  expect_contains "perf runs the board composition gate" "$WORK/perf-job.txt" \
+    "bash scripts/perf-board-compose.sh"
+  expect_missing "perf does not swallow a regression with continue-on-error" "$WORK/perf-job.txt" \
+    "continue-on-error"
+  expect_no_swallow_on "the board composition gate line does not swallow its failure" \
+    "$WORK/perf-job.txt" "scripts/perf-board-compose.sh"
 fi
 
 # El job `gate` corre los chequeos baratos del repositorio, entre ellos el gate de estados de los
