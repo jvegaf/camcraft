@@ -111,7 +111,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 111 | [gaps-states-gate](111-gaps-states-gate.md)                                         | delivered                     | 2026-11-28 | `e35a4f8`     |
 | 112 | [ncc-performance-regression](112-ncc-performance-regression.md)                     | delivered                     | 2026-11-28 | `b428ea3`     |
 | 113 | [gaps-g52-generate-gcode](113-gaps-g52-generate-gcode.md)                           | delivered                     | 2026-11-28 | `6321fa8`     |
-| 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | parked (blocked on 115)       | 2026-11-28 | `b532cff`     |
+| 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | delivered                     | 2026-11-28 | `bc704bc`     |
 | 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (merged into 118)      | 2026-11-28 | `b4c1553`     |
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
 | 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor blocked on 118) | 2026-11-29 | `9c05307`     |

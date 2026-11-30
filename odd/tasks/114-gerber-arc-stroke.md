@@ -2,7 +2,7 @@
 
 Cerrar la parte medida del hallazgo G1.1 de `docs/GAPS_CAMCRAFT.md`: el lector Gerber rechaza por nombre el trazo de un `D01` a lo largo de un arco (`cam-gerber/src/lib.rs:410-421`), que es cómo KiCad dibuja pistas y contornos curvos. Este cambio lo construye como geometría exacta y des-pinea las dos capas del corpus que hoy están `skipped` para que la paridad mida lo construido.
 
-Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y el lector volvió a rechazar el arco (`b532cff`), porque componerlo en una capa llega a un rechazo de clasificación del motor de conjuntos; ese alcance restante vive en la T6 y la L8 de [115](115-kernel-tangent-composition.md). T3 y T4 quedan `pendiente`: no se des-pinneó nada y G1.1 sigue abierto.
+Estado: `delivered` — retomada y entregada el 2026-11-29: el barrido exacto está de vuelta en el lector, el corpus se midió a la tolerancia real y se re-pineó con número viejo al lado, y los techos de rendimiento se re-derivaron sobre la nueva realidad. Los detalles en L-reapertura a L-cierre. (Antes: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y el lector volvió a rechazar el arco (`b532cff`), porque componerlo en una capa llega a un rechazo de clasificación del motor de conjuntos; ese alcance restante vive en la T6 y la L8 de [115](115-kernel-tangent-composition.md). T3 y T4 quedan `pendiente`: no se des-pinneó nada y G1.1 sigue abierto.
 
 ## Surfaces
 
@@ -211,3 +211,19 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
   de 100 s (403 s de pared). Bisección del rechazo: 5 tandas de extractos en `/tmp` (10 s, 9 s, 9 s, 1 s, 9 s de
   pared), todas con `timeout 60`. Repeticiones en solitario para las capas que terminan: `kicad-2l-simple/bottom`
   24 s, `substitute-altium/silk-top` 21 s (29 s con carga), `kicad-2l-simple/top` 18 s (26 s con carga).
+- **L-cierre (2026-11-29).** Entregado. El barrido de arcos vuelve al lector (`80768c5`) y el cobre recuperado queda
+  pineado (`bc704bc`): `kicad-4l-pours/outline` **35,354 → 16 790,592 mm²**, `substitute-eagle/outline`
+  **37,718 → 13 410,712**, `kicad-2l-simple/outline` **10,261 → 1 210,594**, `substitute-easyeda/silk-top`
+  1322,341 → 1760,227, `kicad-large-pours/silk-top` 8020,472 → 8662,349. **Ningún artefacto perdió material**: 43
+  áreas iguales, 5 ganan, 0 pierden, 0 cambios de estado.
+  **El corpus se mide al piso**: las dos mitades de la paridad construyen `TolerancePolicy::standard()`
+  (`d92418e`), la excepción de 1e-6 que la 121 había declarado queda retirada y escrito dónde se declaraba.
+  **Rendimiento:** el barrido por sí solo había llevado la placa a 48 s contra el techo de 40,38; con el índice de
+  snaps de la [tarea 122](122-arrangement-fallback-cost.md) (`d4be18f`, exponente 2,27 → 1,24, imágenes bit a bit
+  idénticas) la placa queda en **15,62 s** y luego **9,86–14,15 s** en las corridas del re-pin. Los techos se
+  re-derivan: `top` 4,60 × 1,25 y `bottom` 4,89 × 1,25, placa **17,30 s** (`6735032`), y se demuestra que siguen
+  fallando al apretarlos a 0,5.
+  **Lo que NO queda resuelto y vive en la 122:** los 30 artefactos del corpus que siguen `skipped`. El índice y el
+  barrido mejoraron mucho, pero **nadie los midió desde el arreglo**, y el diagnóstico de la 122 L5 dice que
+  cuatro formas distintas los frenan: tapas casi coincidentes a 142 nm, operandos que se auto-tocan, coincidencias
+  exactas y el costo del fallback. Un `timeout` en un golden no es la respuesta — está escrito por qué.
