@@ -126,3 +126,22 @@ Estado: `open`.
   **Defecto adicional detectado y no corregido:** el comentario de `boolean.rs:110-113` afirma que la banda es
   2 µm en la resolución y 20 µm en el piso; `2 * 1e-6` mm son **2 nm** en los dos casos. Otra afirmación sin su
   código, y va en T2.
+- **L6 (T2 entregado y la importación de placa medida: seis de siete, y un tercer mecanismo).** `ed4eb84` arregla
+  los dos mecanismos de L5 en su raíz: la decisión de arista doble pasa a ser identidad (misma curva en la banda
+  - mismo sentido de recorrido + quién contribuyó primero) en vez de un signo que en el empate vale cero, y el
+    test de un solo círculo de `arc_arc` lleva el holgura propia de la aritmética (16 ULP de la magnitud de la
+    coordenada) para que un par a 0,5 nm con banda de 1 nm no se lea como dos círculos que se cruzan por 1,2e-14
+    mm de redondeo. Medido y **rechazado** el atajo de ensanchar la condición `d3 == 0` de la reparación: cierra
+    los 325 nm y deja el grado 3 rompiendo la caminata.
+    **Importación de placa por el camino de la app, medida sin el corte de 30 s (350,49 s, la primera vez que se
+  corre hasta el final):** falla **una sola capa**, `top.gbr`, `command 1529`, y con un mensaje distinto:
+    `the arrangement is finer than the tolerance can resolve`. Cero ocurrencias de `revisits a piece` en toda la
+    importación: los dos mecanismos de L5 están cerrados también por el camino de la app, y `bottom` y
+    `silk-bottom` **sí** importan.
+    **El tercer mecanismo es el de 118 L10**, el que se había registrado como «no evidenciado como necesario para
+    el piso»: una pieza junto a la cual no se puede colocar ninguna sonda no se puede clasificar nunca, porque
+    las sondas laterales están topadas a `length / 2` y la banda de respuesta es la numérica (1 µm); toda pieza
+    ≤ 2 µm es irresoluble y `decide_indexed` se niega antes de que la contracción corra. Ahora **sí** está
+    evidenciado como el último bloqueo del camino de la app.
+    **Y el tiempo, medido por primera vez con este instrumento:** 350,49 s para una placa de dos capas que
+    termina en rechazo. Es el dato de partida real de la [tarea 119](119-board-import-performance.md).
