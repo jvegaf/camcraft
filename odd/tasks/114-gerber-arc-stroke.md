@@ -53,3 +53,40 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
   paridad —que se mueven por construcción, y se re-pinean una sola vez con número viejo y nuevo—, y qué dicen
   las firmas de vértices de `board_compose_time`. Si una capa vuelve a rechazarse, se para y se reporta: no se
   entrega un árbol donde una capa verde se rompe.
+- **L-medición (el barrido re-aplicado: recupera el cobre y frena en dos bloqueos).** Re-aplicado desde
+  `8ca9450`/`7e2ccde` (geometría byte a byte igual; el lector sólo agrega los dos `&mut folds` que aterrizaron
+  después de `b532cff`): **494 inserciones, 15 borrados** en los dos archivos de `cam-gerber`, y `cargo test -p
+  cam-gerber` en **68 passed**. Medición en release, al piso de la app:
+
+  | capa                                            | saltados | contornos | vértices | área mm²                   | tiempo s |
+  | ----------------------------------------------- | -------- | --------- | -------- | -------------------------- | -------- |
+  | `kicad-2l-simple/top` antes                     | 82       | 109       | 5032     | 477,738490824570420        | 14,54    |
+  | `kicad-2l-simple/top` con barrido               | **0**    | 35        | 5104     | **482,196871963207457**    | 18,30    |
+  | `kicad-2l-simple/bottom` antes                  | 99       | 152       | 5462     | 896,192640179231603        | 16,30    |
+  | `kicad-2l-simple/bottom` con barrido            | **1**    | 64        | 5543     | **901,413463803437935**    | 23,59    |
+  | `kicad-4l-pours/outline` antes                  | 12       | 8         | 40       | 35,353549552912028         | 0,00     |
+  | `kicad-4l-pours/outline` con barrido            | **0**    | 2         | 53       | **16 790,592263578284474** | 0,01     |
+  | `substitute-eagle/outline` antes                | 20       | 20        | 156      | 37,718399121736233         | 0,02     |
+  | `substitute-eagle/outline` con barrido, al piso | **0**    | 2         | 161      | **13 410,711935235562123** | 0,04     |
+
+  El residuo de `bottom` está identificado y **no es un arco**: `command 879: a draw with aperture 35 … revisits
+  a piece`, pre-existente por aritmética (el archivo tiene exactamente 98 `G02/G03`; antes 98 arcos + éste, ahora
+  0 arcos + éste).
+  **Dos bloqueos, y por eso no se movió ningún pin:**
+  (a) **`substitute-eagle/outline` se rechaza a ε=1e-6** —la tolerancia declarada del corpus— con
+  `command 109 … revisits a piece`, que es el arco de 47 nm de la testigo de la
+  [tarea 115](115-kernel-tangent-composition.md). **La testigo pasa aislada y la capa que contiene el mismo
+  comando se rechaza**: la imagen acumulada cambia la decisión. A 1e-5, 1e-4, 1e-3 y al piso compone idéntico
+  (2 contornos, 161 vértices, 0 saltados). Pinearlo como `refused` sería hacerle perder todo el material.
+  (b) **`kicad-large-pours/silk-top` (35 arcos) pasa de `parsed` a timeout**: >30 s a 1e-6 y >110 s al piso,
+  contra su golden `parsed`.
+  **Tiempo:** `top`+`bottom` solos = 41,89 s, ya por encima del techo de placa de 40,38 s antes de las otras
+  seis capas; por capa, `top` 18,30 contra 16,44 y `bottom` 23,59 contra 18,70.
+  **Ganancias medidas en el resto del corpus:** `kicad-2l-simple/outline` 10,26 → 1210,59 mm² y
+  `substitute-easyeda/silk-top` 1322,34 → 1760,23. Paridad con el barrido: 24 → 22 parseados, 17 divergencias;
+  de vuelta en HEAD, «the corpus matches its goldens», que es lo que prueba que todas las divergencias eran el
+  barrido.
+  **No medido y con riesgo alto:** las ocho capas con arcos cuyos goldens están `skipped`
+  (`kicad-4l-pours/silk-top` 79 arcos, `substitute-eagle/silk-bottom` 357, `substitute-eagle/top` 22,
+  `substitute-eagle/bottom` 16, `substitute-altium/silk-top` 18, `kicad-2l-simple/mask-bottom` 14,
+  `kicad-4l-pours/silk-bottom` 12, `kicad-2l-simple/silk-bottom` 4).
