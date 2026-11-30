@@ -2070,6 +2070,9 @@ fn combine_with_indexed(
   let weld = coincidence_band(tolerance);
   let mut folded = 0_usize;
   let mut survivors: Vec<(Segment, bool, bool)> = Vec::with_capacity(pieces.len());
+  // Where in `survivors` the pieces nobody could classify landed, so the envelope below can ask about
+  // them once the classify-away pieces are known: see [`unclassified_nobody_carries`].
+  let mut unclassified: Vec<usize> = Vec::new();
   for piece in &pieces {
     match decide_indexed(*piece, ia, ib, op, tolerance, &near_miss_snaps)? {
       Some((Decision::Keep, far_flip_boundary)) => {
@@ -2082,11 +2085,12 @@ fn combine_with_indexed(
       None => {
         // No probe could be placed beside this piece: every distance the piece has room for landed
         // inside some boundary's band, so there is no side to be asked about. That is a fact about
-        // the arrangement and not a failure of it, and it is not a reason to refuse the layer: a
-        // piece nobody can put a probe beside is a piece the arrangement cannot see the *sides* of,
-        // which is what a sliver thinner than the band is. So the answer the missing probe leaves is
-        // the piece itself, contributed as it arrived, and every later rule asks the questions that
-        // do not need a side:
+        // the arrangement and not a failure of it, and it is not by itself a reason to refuse the
+        // layer: a piece nobody can put a probe beside is a piece the arrangement cannot see the
+        // *sides* of, which is what a sliver thinner than the band is. So the piece itself is
+        // contributed as it arrived — nothing was observed to reverse it, and `far_flip` records an
+        // observation about far probes, of which there are none — subject to the envelope the next
+        // paragraph states and [`unclassified_nobody_carries`] enforces:
         //
         // * the contraction below folds it if it is no longer than the welding distance — the same
         //   rule that already folds every *classifiable* piece of that length, on the same snap list
@@ -2098,15 +2102,15 @@ fn combine_with_indexed(
         // * the walk still refuses if the result cannot close, so a piece kept where it should have
         //   been dropped fails loudly instead of quietly.
         //
-        // Contributing it as it arrived is the least the arrangement can commit to: nothing was
-        // observed to reverse it, and `far_flip` records an observation about far probes, of which
-        // there are none. Dropping it here instead would discard real boundary the walk has no other
-        // copy of, and folding it here would identify two ends regardless of their distance — which
-        // for a piece *longer* than the weld is the one thing the contraction is careful never to do.
+        // Dropping it here instead would discard real boundary the walk has no other copy of, and
+        // folding it here would identify two ends regardless of their distance — which for a piece
+        // *longer* than the weld is the one thing the contraction is careful never to do.
+        unclassified.push(survivors.len());
         survivors.push((piece.segment, piece.from_a, false));
       }
     }
   }
+  unclassified_nobody_carries(&survivors, &unclassified, tolerance)?;
   // A doubled edge is not a boundary: crossing it flips parity twice, so a region that kept both
   // copies would enclose nothing at all while its boundaries still summed to a nonzero area. Two
   // inputs that share a boundary produce exactly that -- identical regions, or a hole touching the
@@ -2940,6 +2944,101 @@ fn dedup_pieces(
   kept
 }
 
+/// Refuse the pieces no probe could classify that no surviving boundary carries.
+///
+/// `decide_indexed` answers `None` when every probe distance the piece has room for lands inside some
+/// boundary's band, and the caller contributes the piece as it arrived. That is the right answer for
+/// the two things such a piece can be, and the wrong answer for the third:
+///
+/// * **It is not an edge yet.** A piece no longer than the welding distance has no representable
+///   length: its two ends weld into one vertex, so the contraction below folds it — on the same snap
+///   list and under the same `folded` counter as every classifiable piece of that length. Nothing was
+///   lost by not asking about its sides, so this case never refuses.
+/// * **It is an edge something else already carries.** A piece lying within the coincidence band of
+///   another surviving piece along its whole length is the same curve as that piece: the arrangement
+///   owns the edge, and [`dedup_pieces`] and [`drop_doubled_edges`] ask the identity question that
+///   decides it. Measured: two 1 µm squares that overlap by 3 nm contribute the overlap strip's short
+///   edges twice each, the copies lie exactly on one another, and both are unclassifiable — the union
+///   composes to the correct `2e-6` mm² and this envelope must not touch it.
+/// * **It is an edge nobody carries, and it is longer than the weld.** Then nothing in the arrangement
+///   can say whether the material is on its left or its right, and nothing folds it. Contributing it
+///   leaves the walk to close the arrangement by itself, and the walk *does* close it: the retry repair
+///   pairs degree-1 ends within `JOIN_LIMIT` welds of each other, and the two long edges of a 3 nm
+///   strip are 3 nm apart. Measured: an intersection of two 1 µm squares overlapping by 3 nm returned
+///   a closed contour of `1.5e-9` mm² where the strip is `3e-9`, with no message. That is the case this
+///   function refuses, and it is reachable only at the width where one of the two short strip edges is
+///   cut out and the other is not: measured at exactly three welds (3 nm), where the cut veto turns on
+///   the `f64` residue of the corner subtraction. Narrower overlaps have both cuts vetoed and so no
+///   strip edge to classify at all; that loss is a band decision recorded in task 120's log, and this
+///   envelope cannot see it.
+///
+/// The threshold is the piece's own length against the **welding** distance and never the numerical
+/// band alone, and that is a measurement and not a preference: the piece that makes
+/// `kicad-2l-simple/top.gbr` import at the shipped policy is a `5.5356e-6` mm crescent — 5.5 numerical
+/// bands, and still 2.8 welding distances, so an envelope that refused everything above the band would
+/// re-break the layer `af3de1e` fixed. What separates it from the strip's edge is not its length but
+/// that the neighbouring cap circle carries it: the two circles are `0.31` nm apart, well inside the
+/// band, so it is the second case above and is contributed as it always was.
+///
+/// # Errors
+///
+/// [`UNRESOLVABLE`] when a piece above the welding distance is unclassifiable and nothing carries it.
+fn unclassified_nobody_carries(
+  survivors: &[(Segment, bool, bool)],
+  unclassified: &[usize],
+  tolerance: crate::TolerancePolicy,
+) -> Result<(), GeomError> {
+  if unclassified.is_empty() {
+    return Ok(());
+  }
+  let weld = coincidence_band(tolerance);
+  for &index in unclassified {
+    let piece = survivors[index].0;
+    // Folding is the answer for a piece with no representable length; see the contraction below.
+    if piece.length() <= weld {
+      continue;
+    }
+    let start = piece.start_point();
+    let end = piece.end_point();
+    let carried = survivors
+      .iter()
+      .enumerate()
+      .any(|(other_index, (other, _, _))| {
+        if other_index == index {
+          return false;
+        }
+        // Cheap refusal first: a piece whose box both of this piece's ends fall inside is the only
+        // kind that can carry it at the coincidence band, so the five-sample distance test never has
+        // to run for the rest.
+        let bounds = other.bounds().expand(weld);
+        let inside = |point: Point2| {
+          point.x >= bounds.min.x
+            && point.x <= bounds.max.x
+            && point.y >= bounds.min.y
+            && point.y <= bounds.max.y
+        };
+        inside(start) && inside(end) && covers(*other, piece, weld)
+      });
+    if !carried {
+      return Err(GeomError::EditRefused {
+        reason: UNRESOLVABLE,
+      });
+    }
+  }
+  Ok(())
+}
+
+/// Whether every sample of `inner` lies within `band` of `outer` — the two pieces are the same curve.
+///
+/// A curve and not an edge: whether they are one edge or two boundaries facing each other across a gap
+/// is [`runs_the_same_way`]'s question, and it needs no band. [`drop_doubled_edges`] and
+/// [`unclassified_nobody_carries`] ask this one, so it is answered in one place.
+fn covers(outer: Segment, inner: Segment, band: f64) -> bool {
+  COINCIDENCE_SAMPLES
+    .iter()
+    .all(|fraction| outer.distance_to_point(point_at(inner, *fraction)) <= band)
+}
+
 /// Drop the pieces that are a doubly contributed edge: their whole length lies within the
 /// coincidence band of a piece of the other region and they run the same way along it, so the other
 /// one already carries the same edge.
@@ -2987,11 +3086,7 @@ fn drop_doubled_edges(
     return pieces;
   }
   let grid = SegmentGrid::build(&indexed, overall, band);
-  let covered = |outer: Segment, inner: Segment| {
-    COINCIDENCE_SAMPLES
-      .iter()
-      .all(|fraction| outer.distance_to_point(point_at(inner, *fraction)) <= band)
-  };
+  let covered = |outer: Segment, inner: Segment| covers(outer, inner, band);
   let mut keep = vec![true; pieces.len()];
   for seg in &indexed {
     let mut doubled = false;

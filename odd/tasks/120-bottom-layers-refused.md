@@ -193,3 +193,35 @@ Estado: `open`.
   **Defectos menores:** el fixture del test de atribución de `cam-gerber` se apoya en el comportamiento de
   `PROBE_STEP` y puede dejar de negarse (la atribución en sí está intacta); y
   `the_fine_tolerance_composes_the_pair_of_discs` sólo afirma «no vacío», que pasaría con una salida equivocada.
+- **L10 (la guarda, y dos atribuciones de L9 corregidas por medición).** El writer midió los dos casos del
+  verificador y **ninguno era del camino de no-sonda**:
+  (a) **Union, 0,5 nm:** la pieza de 20 nm **sí** se clasifica —el peldaño de sonda de 4,096e-6 mm está
+  disponible a esa longitud y cae dentro de B, respuesta `Drop`—, y el contorno único lo produce la **banda**:
+  0,5 nm es media banda de 1 nm. Controles: brecha de 1 nm → 1 contorno, 1,5 nm → 2. El umbral es la banda, no
+  una sonda faltante.
+  (b) **Intersección, 3 nm:** no es el camino de no-sonda sino `interior_fraction`, cuyo veto `SLIVER_GUARD`
+  (3 × banda numérica = 3 nm) impide los cortes que crearían los bordes cortos de la tira, y después
+  `JOIN_LIMIT` (4 soldaduras) empareja los extremos de grado 1 que quedan. Tabla medida de solapes:
+  0,5 / 1 / 1,5 nm → `Empty`; 2 / 2,5 nm → un contorno de **área cero**; 3 nm → 1,5e-9 donde corresponde 3e-9;
+  3,5 nm en adelante → correcto.
+  **La guarda implementada** (`unclassified_nobody_carries`, entre la clasificación y `dedup_pieces`): una pieza
+  que ninguna sonda pudo clasificar (i) se deja a la contracción cuando su longitud ≤ la soldadura —se pliega
+  como cualquier pieza clasificable de esa longitud—, (ii) se contribuye sin cambios cuando **otra** pieza
+  superviviente la cubre dentro de la banda de coincidencia (`covers`, extraído para que «misma curva» se
+  conteste una sola vez), y (iii) en cualquier otro caso **se niega** con el mensaje existente. Con eso el solape
+  de 3 nm deja de devolver media tira en silencio y pasa a rechazo ruidoso.
+  **El sobre que había sugerido el verificador («rechazar por encima de la banda numérica») es medible y está
+  mal:** habría rechazado la media luna de **5,5356e-6 mm** que hoy hace importar `top.gbr` al piso. Por eso el
+  criterio es la soldadura y la cobertura, no la banda sola.
+  **Invariante, en una frase:** una pieza que ninguna sonda puede clasificar se pliega cuando no supera la
+  distancia de soldadura, o se contribuye cuando otra frontera superviviente dentro de la banda ya la carga, y en
+  cualquier otro caso se niega — nunca produce un resultado cuyo material dependa de una pieza que nada pudo
+  clasificar y nadie posee.
+  **Decisión de sobre que queda abierta y que asumo yo:** los solapes ≤ 2,5 nm siguen perdiendo material en
+  silencio (vacío o área cero). Cerrarlo exige mover `SLIVER_GUARD` y/o `JOIN_LIMIT`, o sea cambiar qué tan fino
+  promete resolver el arrangement. No se mueven: con la repetibilidad de 0,05–0,2 mm que fijó el owner, un
+  solape de 2,5 nm está **20 000 veces por debajo** de lo que la máquina puede repetir, y bajar la guarda
+  prometería una resolución que el kernel no puede sostener — que es exactamente la sobre-ingeniería que el
+  owner rechazó en S9. Queda medido y escrito como límite del sobre, no como pendiente.
+  **Riesgo de alcance:** el camino compartido (`covers`) lo atraviesan otras operaciones booleanas; se corrieron
+  once suites de `cam-geom` sobre ellas (59 tests, 0 fallos) y la paridad sin mover un pin.
