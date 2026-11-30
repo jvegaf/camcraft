@@ -2071,14 +2071,40 @@ fn combine_with_indexed(
   let mut folded = 0_usize;
   let mut survivors: Vec<(Segment, bool, bool)> = Vec::with_capacity(pieces.len());
   for piece in &pieces {
-    let (decision, far_flip_boundary) =
-      decide_indexed(*piece, ia, ib, op, tolerance, &near_miss_snaps)?;
-    match decision {
-      Decision::Keep => survivors.push((piece.segment, piece.from_a, far_flip_boundary)),
-      Decision::Reverse => {
-        survivors.push((piece.segment.reversed(), piece.from_a, far_flip_boundary))
+    match decide_indexed(*piece, ia, ib, op, tolerance, &near_miss_snaps)? {
+      Some((Decision::Keep, far_flip_boundary)) => {
+        survivors.push((piece.segment, piece.from_a, far_flip_boundary));
       }
-      Decision::Drop => {}
+      Some((Decision::Reverse, far_flip_boundary)) => {
+        survivors.push((piece.segment.reversed(), piece.from_a, far_flip_boundary));
+      }
+      Some((Decision::Drop, _)) => {}
+      None => {
+        // No probe could be placed beside this piece: every distance the piece has room for landed
+        // inside some boundary's band, so there is no side to be asked about. That is a fact about
+        // the arrangement and not a failure of it, and it is not a reason to refuse the layer: a
+        // piece nobody can put a probe beside is a piece the arrangement cannot see the *sides* of,
+        // which is what a sliver thinner than the band is. So the answer the missing probe leaves is
+        // the piece itself, contributed as it arrived, and every later rule asks the questions that
+        // do not need a side:
+        //
+        // * the contraction below folds it if it is no longer than the welding distance — the same
+        //   rule that already folds every *classifiable* piece of that length, on the same snap list
+        //   and under the same counter, so a piece the band swallows is folded exactly once and
+        //   reported;
+        // * `dedup_pieces` and `drop_doubled_edges` still ask whether it is the same edge as another
+        //   piece, by identity and within the coincidence band, which is the question a piece lying
+        //   inside that band is actually the answer to;
+        // * the walk still refuses if the result cannot close, so a piece kept where it should have
+        //   been dropped fails loudly instead of quietly.
+        //
+        // Contributing it as it arrived is the least the arrangement can commit to: nothing was
+        // observed to reverse it, and `far_flip` records an observation about far probes, of which
+        // there are none. Dropping it here instead would discard real boundary the walk has no other
+        // copy of, and folding it here would identify two ends regardless of their distance — which
+        // for a piece *longer* than the weld is the one thing the contraction is careful never to do.
+        survivors.push((piece.segment, piece.from_a, false));
+      }
     }
   }
   // A doubled edge is not a boundary: crossing it flips parity twice, so a region that kept both
@@ -2516,6 +2542,10 @@ pub fn combine(
 }
 
 /// Decide where a piece goes by asking the predicate on both of its sides.
+///
+/// `None` is the answer "no probe can be placed beside this piece": the arrangement cannot see a side
+/// of it, which the caller turns into the sliver rule the rest of the arrangement already applies.
+/// See [`combine_with_indexed`].
 fn decide_indexed(
   piece: Piece,
   a: &RegionIndex,
@@ -2523,7 +2553,7 @@ fn decide_indexed(
   op: BooleanOp,
   tolerance: crate::TolerancePolicy,
   near_miss_snaps: &[(Point2, Point2)],
-) -> Result<(Decision, bool), GeomError> {
+) -> Result<Option<(Decision, bool)>, GeomError> {
   let segment = piece.segment;
   let length = segment.length();
   if length <= 0.0 {
@@ -2777,7 +2807,7 @@ fn decide_indexed(
             let _ = writeln!(f, "---");
           }
         }
-        return Ok((Decision::Drop, false));
+        return Ok(Some((Decision::Drop, false)));
       }
     }
     if trace_063 {
@@ -2799,10 +2829,10 @@ fn decide_indexed(
         let _ = writeln!(f, "---");
       }
     }
-    return Ok((
+    return Ok(Some((
       decision,
       far_flip && matches!(decision, Decision::Keep | Decision::Reverse),
-    ));
+    )));
   }
   if trace_063 {
     use std::io::Write as _;
@@ -2814,13 +2844,14 @@ fn decide_indexed(
       for line in &trace_lines {
         let _ = writeln!(f, "{}", line);
       }
-      let _ = writeln!(f, "  FINAL=Err(finer than tolerance)");
+      let _ = writeln!(f, "  FINAL=NoProbe");
       let _ = writeln!(f, "---");
     }
   }
-  Err(GeomError::EditRefused {
-    reason: UNRESOLVABLE,
-  })
+  // No probe escaped a boundary's band at any distance the piece has room for, so the piece has no
+  // side to be asked about. That is the caller's decision to make, because it is a question about
+  // the piece and not about the probes: see the `None` arm in [`combine_with_indexed`].
+  Ok(None)
 }
 
 /// Keep one copy of each geometrically identical piece.

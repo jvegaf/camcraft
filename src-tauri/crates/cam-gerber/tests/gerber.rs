@@ -1638,18 +1638,53 @@ fn a_batched_dark_union_that_cannot_be_merged_is_applied_one_at_a_time() {
   );
 }
 
+/// A dark square, 10 mm on a side, drawn as one region.
+const SQUARE: &str = "G36*\nX000000000Y000000000D02*\nX010000000Y000000000D01*\n\
+                      X010000000Y010000000D01*\nX000000000Y010000000D01*\n\
+                      X000000000Y000000000D01*\nG37*\n";
+
+/// The head of every fixture here: millimetres, one round aperture, dark polarity, linear.
+const HEAD: &str = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,0.100*%\n%LPD*%\nG01*\n";
+
 #[test]
 fn a_refusal_in_a_dark_batch_names_the_command_it_came_from() {
-  // Two dark regions are batched. One of them is a rectangle far finer than the tolerance can
-  // resolve, so both the batched union and the one-at-a-time application refuse it. The refusal
-  // must name the construct that caused it, not `command 0`.
-  let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,0.100*%\n%LPD*%\nG01*\n\
-     G36*\nX000000000Y000000000D02*\nX010000000Y000000000D01*\n\
-     X010000000Y010000000D01*\nX000000000Y010000000D01*\nX000000000Y000000000D01*\nG37*\n\
-     G36*\nX005000000Y009999999D02*\nX005000003Y009999999D01*\n\
-     X005000003Y010000000D01*\nX005000000Y010000000D01*\nX005000000Y009999999D01*\nG37*\n\
-     M02*\n";
-  let gerber = parse(file).expect("fixture parses");
+  // Two dark regions are batched, and the second one unites with the first into an arrangement the
+  // walk cannot chain closed, so both the batched union and the one-at-a-time application refuse.
+  // The refusal must name the construct that caused it, not `command 0`.
+  //
+  // This fixture was a 3 nm x 1 nm rectangle until task 120's last mechanism was fixed: a piece no
+  // probe can be placed beside used to refuse the union, and it is a decision now, so the sliver
+  // *composes* (see `a_dark_sliver_region_composes_into_the_edge_it_sits_on`, and the geometry is
+  // unchanged from the old fixture). The subject of this test is unchanged and still matters — the
+  // error has to name the command, which `4463324` added — so only the fixture moved.
+  //
+  // The fixture that replaced it is a **20 nm wide, 20 mm tall** spike standing on the square's top
+  // edge, where the arrangement is one decision away from closing and gets it wrong. Measured, piece
+  // by piece:
+  //
+  // * the 20 nm of the square's top edge that the spike stands on, and the spike's own bottom edge
+  //   that lies on it, are both classified **Drop** — material of the square below, material of the
+  //   spike above — which is right: an edge shared by two dark regions is not the union's boundary;
+  // * the spike's two 20 mm sides are classified **Drop** too, and that is a limit of the probe:
+  //   `PROBE_STEP` is relative to the *piece*, so the first try steps `2.0e4 * 1.0e-5` = **200 nm**
+  //   out, ten times the spike's own width, and both probes land outside the spike. Every farther try
+  //   lands farther outside, so the side reads "nothing on either side" and goes with it.
+  //
+  // What survives is the square's outline with a 20 nm gap in its top edge plus the spike's 20 nm
+  // tip: 6 pieces, 8 vertices, and **four** ends of degree 1 — `(5,10)`, `(5.00002,10)` from the gap
+  // and `(5,30)`, `(5.00002,30)` from the tip — which is what the walk refuses. Nothing in that is
+  // task 120's mechanism, so this fixture is not a witness of it.
+  //
+  // It is a fixture and not a guarantee: if that probe step is ever measured against the feature
+  // instead of the piece, this stops refusing and the fixture has to move again. What must not move
+  // is the assertion below, which is about the *message*, and needs some construct that refuses.
+  let file = format!(
+    "{HEAD}{SQUARE}\
+     G36*\nX005000000Y010000000D02*\nX005000020Y010000000D01*\n\
+     X005000020Y030000000D01*\nX005000000Y030000000D01*\nX005000000Y010000000D01*\nG37*\n\
+     M02*\n"
+  );
+  let gerber = parse(&file).expect("fixture parses");
   let last_region_end = gerber
     .commands
     .iter()
@@ -1658,8 +1693,13 @@ fn a_refusal_in_a_dark_batch_names_the_command_it_came_from() {
 
   let error = gerber
     .image(TOLERANCE)
-    .expect_err("a region finer than the tolerance is refused");
+    .expect_err("an arrangement that cannot close is refused");
   let message = error.to_string();
+  assert!(
+    message.contains("the arrangement revisits a piece")
+      || message.contains("the arrangement does not close"),
+    "the fixture refuses because the arrangement cannot close: {message}"
+  );
   assert!(
     message.contains(&format!("command {last_region_end}")),
     "the refusal names the construct it came from ({last_region_end}): {message}"
@@ -1667,5 +1707,73 @@ fn a_refusal_in_a_dark_batch_names_the_command_it_came_from() {
   assert!(
     !message.contains("command 0:"),
     "the refusal does not blame the first command: {message}"
+  );
+}
+
+#[test]
+fn a_dark_sliver_region_composes_into_the_edge_it_sits_on() {
+  // The old fixture of the test above: a 3 nm x 1 nm dark rectangle sitting on the square's top edge
+  // (its top edge *is* the square's top edge; its bottom edge is 1 nm below it). It used to be
+  // refused as `the arrangement is finer than the tolerance can resolve`, and task 120's last
+  // mechanism is why: every piece it contributes is a nanometre or less, no probe can be placed
+  // beside one, and a missing answer was an error. It is a decision now, so this composes — and the
+  // image has to be the square, because 3 nm of copper on a 10 mm edge is not copper.
+  let file = format!(
+    "{HEAD}{SQUARE}\
+     G36*\nX005000000Y009999999D02*\nX005000003Y009999999D01*\n\
+     X005000003Y010000000D01*\nX005000000Y010000000D01*\nX005000000Y009999999D01*\nG37*\n\
+     M02*\n"
+  );
+  let gerber = parse(&file).expect("fixture parses");
+  let image = gerber
+    .image(TOLERANCE)
+    .expect("a sliver region is a decision, not a refusal");
+  assert_eq!(
+    image.boundaries.len(),
+    1,
+    "the square and the sliver it carries are one boundary: {:?}",
+    image.boundaries
+  );
+
+  // The area is the square's, to the last bit: the sliver's own 3e-6 mm^2 is five decades below the
+  // comparison tolerance, and no material may be gained or lost by folding it.
+  let area: f64 = image
+    .boundaries
+    .iter()
+    .map(|boundary| boundary.signed_area())
+    .sum::<f64>()
+    .abs();
+  assert_eq!(area, 100.0, "the image is the square's area exactly: {area}");
+
+  // Two vertices survive on the top edge that the square alone does not have, at the two points
+  // where the sliver's 1 nm sides met it: `(5.000003,10)` and `(5,10)`. They are **collinear** with
+  // the edge they sit on and enclose nothing, so they are not a defect and not a rounding: they are
+  // the arrangement refusing to invent a boundary. The sliver's own edges were folded (1 nm is inside
+  // the 2 nm welding distance) or dropped as interior, and folding identifies ends, so the edge is
+  // recorded as meeting itself at those two points. Deleting them would be the reader smoothing away
+  // a junction it was told about; keeping them costs two vertices and changes no area.
+  let points: Vec<Point2> = image.boundaries[0]
+    .vertices()
+    .iter()
+    .map(|vertex| vertex.point)
+    .collect();
+  assert_eq!(
+    points.len(),
+    6,
+    "the square's four corners and the sliver's two junctions: {points:?}"
+  );
+  let on_the_top_edge: Vec<Point2> = points
+    .iter()
+    .copied()
+    .filter(|point| {
+      point.y == 10.0
+        && *point != Point2::new(0.0, 10.0)
+        && *point != Point2::new(10.0, 10.0)
+    })
+    .collect();
+  assert_eq!(
+    on_the_top_edge,
+    vec![Point2::new(5.000003, 10.0), Point2::new(5.0, 10.0)],
+    "the two junctions are on the top edge, collinear with it: {points:?}"
   );
 }
