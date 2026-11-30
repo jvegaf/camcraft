@@ -595,6 +595,49 @@ fn import_folder_groups_by_content_when_names_are_generic() {
 }
 
 #[test]
+fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
+  let dir = corpus_dir("kicad-2l-simple");
+  assert!(
+    dir.is_dir(),
+    "fixtures/corpus is part of the repository: {} is missing",
+    dir.display()
+  );
+  let options = ImportOptions::default();
+  assert_eq!(
+    options.tolerance, 0.01,
+    "the app path runs at the floor; this test is about that number and not another"
+  );
+  let result = import_folder(&dir, &options)
+    .expect("a corpus board is a folder this reader imports at the floor");
+
+  let skipped: Vec<&String> = result
+    .warnings
+    .iter()
+    .filter(|warning| warning.contains("but skipped"))
+    .collect();
+  assert!(
+    skipped.is_empty(),
+    "no layer of this board is refused at the floor: {skipped:#?}"
+  );
+  for (role, side) in [
+    (LayerRole::CopperTop, Side::Top),
+    (LayerRole::CopperBottom, Side::Bottom),
+    (LayerRole::Silk, Side::Top),
+  ] {
+    let layer = result
+      .document
+      .layers
+      .iter()
+      .find(|layer| layer.role == role && layer.side == side)
+      .unwrap_or_else(|| panic!("{role:?}/{side:?} is built from the folder"));
+    assert!(
+      !layer.entities.is_empty(),
+      "{role:?}/{side:?} carries the board's geometry, not an empty layer"
+    );
+  }
+}
+
+#[test]
 fn kicad_corpus_folder_groups_all_fabrication_roles_by_name() {
   // Real KiCad corpus folders may contain gerber/excellon constructs the current parsers cannot yet
   // fully evaluate (parsing content depends on W2a/W2b; see waves.md). Grouping/detection is the
@@ -605,7 +648,6 @@ fn kicad_corpus_folder_groups_all_fabrication_roles_by_name() {
     "fixtures/corpus is part of the repository: {} is missing",
     dir.display()
   );
-  let options = ImportOptions::default();
   let mut entries: Vec<_> = fs::read_dir(&dir)
     .unwrap()
     .map(|e| e.unwrap().path())
@@ -659,7 +701,6 @@ fn kicad_corpus_folder_groups_all_fabrication_roles_by_name() {
     has(LayerRole::Drill, Side::Both),
     "drill not detected: {roles:?}"
   );
-  let _ = options;
 }
 
 fn layer_summary(doc: &cam_model::Document) -> Vec<(String, LayerRole, Side, usize)> {

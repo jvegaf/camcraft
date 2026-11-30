@@ -145,3 +145,31 @@ Estado: `open`.
     evidenciado como el último bloqueo del camino de la app.
     **Y el tiempo, medido por primera vez con este instrumento:** 350,49 s para una placa de dos capas que
     termina en rechazo. Es el dato de partida real de la [tarea 119](119-board-import-performance.md).
+- **L7 (la placa importa: aceptación medida y pasada).** `af3de1e` cierra el tercer mecanismo: `decide_indexed`
+  dejó de devolver error cuando no entra ninguna sonda junto a una pieza y ahora contesta «no hay sonda»; el
+  llamador contribuye la pieza tal como llegó y deciden las reglas que ya existían (la contracción la pliega si
+  es más corta que la soldadura, `drop_doubled_edges` la descarta si otra frontera es dueña de la arista, la
+  caminata se niega si el resultado no cierra). **Ninguna banda, piso, distancia de sonda ni guarda se movió**;
+  el único comportamiento que cambia es el conjunto de entradas que antes abortaban.
+  **Aceptación del camino de la app, medida en background sin el corte de 30 s:**
+  `a_corpus_board_imports_through_the_folder_import_at_the_floor` → **ok**, `import took 172,22 s`, las siete
+  capas de `kicad-2l-simple` importadas al piso. Antes de esta tanda: 350,49 s y una capa rechazada.
+  **Efecto colateral grande: se desparquea la parte de kernel de la [tarea 115](115-kernel-tangent-composition.md).**
+  La testigo `a_stroke_joining_a_shared_cap_off_its_centre_still_composes` —un trazo cuya curva interior es casi
+  tangente a la tapa de 0,15 mm que comparte, con cruces a 4,7 nm— **falla en el árbol base** con
+  `the arrangement is finer than the tolerance can resolve` y **pasa** con este cambio; está des-ignorada, así
+  que la suite falla si ese rechazo vuelve. Lo que sigue parqueado en 115 es sólo el **lector** de arcos
+  (`b532cff`), no esta pregunta del kernel.
+  **Deuda menor registrada:** el test de aceptación traía un `eprintln!("DIAGTIME …")` de quien lo midió; se
+  retira antes de commitear, porque un test que imprime tiempos en cada corrida es scratch y el número va en
+  esta ficha, no en stdout.
+- **L8 (estado de cierre y la cláusula de escape de S6, usada a conciencia).** El test de aceptación entra sin
+  el diagnóstico y sin sus bindings de tiempo; el resto del test es idéntico. **S6 pedía un techo de tiempo
+  declarado y justificado, y el test no lo tiene**: se usa la cláusula de escape de la propia spec —«si ese
+  techo no se puede cumplir sin la [tarea 119](119-board-import-performance.md), se dice»— y se dice acá: el
+  número real es **172,22 s** para las siete capas de `kicad-2l-simple` al piso, medido el 2026-11-29. El techo
+  no se inventa en esta ficha porque fijarlo exige la medición de la 119, y un techo puesto a ojo se cumple o se
+  rompe por razones que nadie midió. Queda pendiente para esa tarea.
+  **Deuda documental reportada y no tocada:** el comentario de
+  `kicad_corpus_folder_groups_all_fabrication_roles_by_name` afirma que la detección por contenido depende de
+  W2a/W2b, y los tests de detección por contenido del mismo archivo muestran que ya no es cierto.
