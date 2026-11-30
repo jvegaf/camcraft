@@ -320,6 +320,43 @@ fn a_single_point_result_is_reported_as_a_point() {
   );
 }
 
+/// Two caps of one stroke, half a nanometre apart, are *one circle* and never two crossing ones.
+///
+/// This is the task-120 pair: `kicad-2l-simple/bottom.gbr` command 625 draws a 0.15 mm stroke and
+/// command 639 draws a stroke of length one nanometre, so the same cap is drawn twice with its centres
+/// at `(144.497130,-96.903984)` and `(144.497130,-96.903985)`. At `uniform(1e-6)` those centres are
+/// exactly the band apart, and the difference of two coordinates near `96.9` carries `f64` rounding:
+/// it computes `1.0000000116860974e-06`, a whisker over the band. A comparison that loses to its own
+/// rounding answered "two circles", and two equal circles a nanometre apart have two roots — the two
+/// *seam* points, `0.15` mm apart — so the arrangement never cut either copy at the other's ends, the
+/// two cut sets stayed unreconciled, and the layer was refused with `the arrangement revisits a piece`
+/// (task 120 L5). `Coincident` is what one circle with two cut sets needs, because it is the answer the
+/// cut stage reconciles the two splits from.
+#[test]
+fn one_circle_that_differs_by_its_own_rounding_is_one_circle() {
+  let band = cam_geom::TolerancePolicy::uniform(1.0e-6);
+  // The first copy's cap as the layer cuts it, and the second copy's into 90° arcs: the same circle,
+  // and the sweeps share 90° of it.
+  let first = arc(Point2::new(144.497130, -96.903984), 0.075, PI, PI * 0.75);
+  let second = arc(Point2::new(144.497130, -96.903985), 0.075, PI, PI / 2.0);
+  assert_eq!(
+    intersect::intersect(first, second, band),
+    Intersections::Coincident
+  );
+  assert_eq!(
+    intersect::intersect(second, first, band),
+    Intersections::Coincident
+  );
+
+  // A whole band apart is two circles, and the slack must not reach it: the comparison above is
+  // allowed the arithmetic's own noise, not a looser band.
+  let further = arc(Point2::new(144.497130, -96.903982), 0.075, PI, PI / 2.0);
+  assert!(
+    !intersect::intersect(first, further, band).is_coincident(),
+    "two nanometres apart is two circles"
+  );
+}
+
 proptest! {
   /// Intersection is symmetric: swapping the arguments gives the same points and the same kind.
   #[test]

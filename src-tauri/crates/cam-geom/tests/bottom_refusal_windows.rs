@@ -13,11 +13,11 @@
 //! 86.35 s into 152 boundaries with 102 constructs skipped (measured, once, by this author with a
 //! 118 s bound). The 226.6 s / command 1936 refusal that task 120 L2 quotes was measured before
 //! `d0d6c2e`, which fixed the repair's rewrite guard; the same fix that moved `top` (118 L9) moved this
-//! layer, and the stale measurement was carried forward exactly as L9 found for `top`. What still
-//! refuses is `bottom` **at the floor** (`uniform(0.01)`, the tolerance the app ships), and that is the
-//! window this file pins.
+//! layer, and the stale measurement was carried forward exactly as L9 found for `top`. What refused was
+//! `bottom` **at the floor** (`uniform(0.01)`, the tolerance the app ships), and that is the window this
+//! file pins.
 //!
-//! `silk-bottom` still refuses at `uniform(1e-6)`, in a window of fourteen commands.
+//! `silk-bottom` refused at `uniform(1e-6)` too, in a window of fourteen commands.
 //!
 //! Both refusals are reproduced below from a sub-sequence of the layer's own command stream — the same
 //! discipline as `arrangement_closure.rs` — and each is paired with the same geometry minus one
@@ -43,23 +43,42 @@
 //!   cap of a 0.15-aperture stroke at command 625, and the near-zero-length stroke at command 639 —
 //!   whose centres are **0.5 nm** apart, `(144.497130,-96.903984)` and
 //!   `(144.497130,-96.9039845)`. The two circles are cut at *different* angles (the first by the other
-//!   strokes of its net, the second into 90° arcs), so `drop_doubled_edges` keeps 359.75° of the
-//!   360.25° available: it drops one 325 nm arc between `(144.550163009,-96.957017009)` and
-//!   `(144.550392797,-96.956787220)` (`covered` at `boolean.rs:2937`, band 2 nm at `:112`) and keeps
-//!   the 90° arc of the second copy that ends at the same point. The arrangement is left with a
-//!   degree-1 end at `(144.550163009,-96.957017009)` and a degree-3 end at
-//!   `(144.422130,-96.903984)` — a 325 nm gap the repair would close (its window is 0.01 mm at the
-//!   floor) but cannot be asked to, because `boolean.rs:2239` gates the repair on `d3 == 0`.
+//!   strokes of its net, the second into 90° arcs), so `covered` (`boolean.rs:2937`, band 2 nm at
+//!   `:112`) cannot line the two cut sets up piece for piece: it drops the 325 nm arc of the first copy
+//!   between `(144.550163009,-96.957017009)` and `(144.550392797,-96.956787220)` against a 90° arc of
+//!   the *second* copy, and the first copy's 135° cap stays uncut, because `arc_arc`'s one-circle test
+//!   compared the two centres with a bare `<= eps` and lost to its own rounding by `2.9e-14` mm — so the
+//!   same pair was reported as two *crossing* circles and never as one circle with two cut sets. What is
+//!   left is the 90° arc of the second copy ending `0.5 nm` from the first copy's vertex: a degree-3 end
+//!   at `(144.422130,-96.903984)`, which is what `boolean.rs:2239` gates the retry repair on (`d3 == 0`),
+//!   and a 325 nm gap between the two copies' ends that the repair would otherwise close.
 //!
 //! Neither is the ε-versus-resolution family `d0d6c2e` fixed: at `uniform(1e-6)` every band in the
 //! arrangement is already `1e-6`, and the `bottom` refusal is at the floor where the bands are 2 nm and
-//! the probes 1 nm. What fails is not *which number* answers "are these the same edge" but the shape of
-//! the answer: a per-piece side test for collinear duplicates, and a piece-granular coverage test for
-//! coincident boundaries cut differently.
+//! the probes 1 nm. What failed is not *which number* answers "are these the same edge" but the shape of
+//! the answer: a per-piece side test for collinear duplicates, and a band test that a rounding error at
+//! its own boundary turns into the opposite decision for coincident circles cut differently.
 //!
-//! These tests are the RED of task 120 T2. The two `#[ignore]`d ones assert that the window composes;
-//! they fail today with the message task 120 quotes and are the acceptance test for the fix. The three
-//! unignored ones are the companions that make the refusal attributable, and must stay green.
+//! These tests were the RED of task 120 T2, and its acceptance test: the two composition tests failed
+//! with the message task 120 quotes before the fix and pass after it. The three companions make the
+//! refusal attributable — the same geometry minus one construct composes — and stayed green throughout.
+//!
+//! # What T2 changed, in one line each
+//!
+//! * **Collinear duplicates**: `drop_doubled_edges` no longer asks a cross-product sign whether one of
+//!   two copies is on the other's material side. Two pieces that lie on one curve and run the same way
+//!   along it are *one edge contributed twice* — a sign, not a distance — and a piece that both spans
+//!   the shared curve is dropped by identity (the earlier contribution keeps the edge). A pair that
+//!   runs opposite ways is a gap between two edges and is left to the material-side distance, which
+//!   the two curves' positions do decide.
+//! * **Coincident circles cut differently**: `arc_arc`'s one-circle test compared two centres with a
+//!   bare `<= eps`, and for these two caps — `0.5e-6` mm apart at a `1e-6` mm band — the computed
+//!   distance came out `2.9e-14` mm over, so the pair was read as two *crossing* circles. The two
+//!   roots it then reported are the two seam points `0.15` mm apart, no cut set was reconciled, and
+//!   the second copy's 90° arc stayed while the first copy's cap stayed uncut: one degree-3 vertex and
+//!   a 325 nm gap no repair may close. The test now carries the arithmetic's own slack, so a pair the
+//!   band calls one circle is one circle, both copies are cut at each other's ends, and the duplicates
+//!   fall to the rule above.
 
 use std::path::Path;
 use std::time::Instant;
@@ -146,7 +165,7 @@ fn floor() -> TolerancePolicy {
 #[test]
 fn the_fine_tolerance_composes_the_pair_of_discs() {
   // Measured: 5 boundaries, 1 construct skipped (the arc stroke the reader does not sweep), 0.02 s.
-  // The same window refuses at the floor — see the ignored witness below — so this is what makes that
+  // The floor refused this window before T2 and composes it now; this companion is what made the
   // refusal a question about the floor and not about the window.
   let gerber = cam_gerber::parse(&corpus("kicad-2l-simple/bottom.gbr")).expect("the layer parses");
   let window = window(&gerber, &BOTTOM_DISC_PAIR);
@@ -207,28 +226,32 @@ fn one_of_the_two_overlapping_quads_composes() {
 }
 
 #[test]
-#[ignore = "task 120 T2: the arrangement must compose these two copies, not refuse them"]
 fn the_disc_pair_composes_at_the_floor() {
-  // Task 120 T1, measured at HEAD: `command 16: polarity could not be applied: edit refused: the
-  // arrangement revisits a piece, so its pieces cannot be chained closed`, in 0.05 s. Two degree odd
-  // vertices: one degree-1 end at `(144.550163009,-96.957017009)` whose continuation — a 325 nm arc —
-  // `drop_doubled_edges` took as a doubled edge, and one degree-3 end at `(144.422130,-96.903984)`
-  // where the second copy's 90° arc starts 0.5 nm from the first copy's vertex. The retry repair would
-  // close 325 nm (its window at the floor is 0.01 mm) but `boolean.rs:2239` lets it run only when no
-  // vertex has degree 3.
+  // Before T2 this refused in 0.05 s with `command 16: polarity could not be applied: edit refused: the
+  // arrangement revisits a piece, so its pieces cannot be chained closed`. Two copies of a 0.15 mm disc
+  // `0.5 nm` apart, cut at different angles, left one degree-1 piece end and one degree-3 vertex: the
+  // duplicate cap arc survived `drop_doubled_edges` because `arc_arc` read the pair as two crossing
+  // circles, so the first copy's cap was never cut at the second copy's ends, and the degree-3 vertex
+  // switched the retry repair off before it could close the 325 nm gap at
+  // `(144.550163009,-96.957017009)`..`(144.550392797,-96.956787220)`.
+  //
+  // Measured after T2: 5 boundaries, nothing skipped, 0.03 s — the same five pieces the fine-tolerance
+  // companion above composes, so the floor answers the same question the same way.
   let gerber = cam_gerber::parse(&corpus("kicad-2l-simple/bottom.gbr")).expect("the layer parses");
   let window = window(&gerber, &BOTTOM_DISC_PAIR);
 
   let started = Instant::now();
-  let (region, _) = compose(&window, floor()).unwrap_or_else(|refusal| {
+  let (region, skipped) = compose(&window, floor()).unwrap_or_else(|refusal| {
     panic!("the floor must compose two copies of one disc: {refusal}")
   });
   let elapsed = started.elapsed();
 
-  assert!(
-    !region.boundaries.is_empty(),
-    "the composed image carries the window's material"
+  assert_eq!(
+    region.boundaries.len(),
+    5,
+    "the same five boundaries the fine tolerance composes"
   );
+  assert_eq!(skipped, 0, "nothing in the window is skipped");
   assert!(
     elapsed.as_secs_f64() < 5.0,
     "the window answers in seconds, not minutes: {elapsed:?}"
@@ -236,31 +259,99 @@ fn the_disc_pair_composes_at_the_floor() {
 }
 
 #[test]
-#[ignore = "task 120 T2: the arrangement must compose two overlapping copies of one quad"]
 fn the_two_overlapping_quads_compose() {
-  // Task 120 T1, measured at HEAD: `command 13: polarity could not be applied: edit refused: the
-  // arrangement revisits a piece, so its pieces cannot be chained closed`, in 0.00 s, at `1e-6` and at
-  // the floor (the coincidence band is the resolution's, 2 nm, in both). Five pieces survive, four
-  // ends have degree 1: two of them 1.414213559 nm apart — the pair the repair closes — and two
-  // `0.149999615 mm` apart, the outer ends of the two collinear cap edges `on_material_side` kept
-  // because each midpoint lies exactly on the other's line.
+  // Before T2 this refused in 0.00 s with `command 13: polarity could not be applied: edit refused: the
+  // arrangement revisits a piece, so its pieces cannot be chained closed`, at `1e-6` and at the floor
+  // (the coincidence band is 2 nm in both). The two copies' 0.15 mm cap edges are *collinear* with the
+  // translation between the copies, so each midpoint lay exactly on the other's line, the cross product
+  // was exactly zero, `> 0.0` answered "not on the material side" for both, both caps survived, and
+  // their outer ends were left `0.149999615 mm` apart — 150 000 bands, which no repair pairs.
+  //
+  // Measured after T2: 1 boundary, nothing skipped, 0.002 s at both tolerances. One boundary is the
+  // whole answer and not just "not a refusal": two copies of one edge leave one edge, and a second
+  // contour here would mean the duplicate was kept somewhere else.
   let gerber =
     cam_gerber::parse(&corpus("kicad-2l-simple/silk-bottom.gbr")).expect("the layer parses");
   let window = window(&gerber, &SILK_BOTTOM_QUAD_PAIR);
 
   for tolerance in [fine(), floor()] {
     let started = Instant::now();
-    let (region, _) = compose(&window, tolerance).unwrap_or_else(|refusal| {
+    let (region, skipped) = compose(&window, tolerance).unwrap_or_else(|refusal| {
       panic!("the arrangement must compose two copies of one quad: {refusal}")
     });
     let elapsed = started.elapsed();
-    assert!(
-      !region.boundaries.is_empty(),
-      "the composed image carries the window's material"
-    );
+    assert_eq!(region.boundaries.len(), 1, "two copies of one quad are one boundary");
+    assert_eq!(skipped, 0, "nothing in the window is skipped");
     assert!(
       elapsed.as_secs_f64() < 5.0,
       "the window answers in seconds, not minutes: {elapsed:?}"
+    );
+  }
+}
+/// The four layers of `kicad-2l-simple` that composed identically at both tolerances before task 120,
+/// with what they composed to: boundaries, constructs skipped, and the sum of absolute contour areas.
+///
+/// The numbers are task 118 L8's and they are the layer's own, not this task's: `mask-top` `126` and
+/// `140.736904126` and `outline` `8` and `10.260685835` are the two the parity golden pins, and
+/// `mask-bottom` `163` / `85.259667824` and `silk-top` `152` / `36.961021767` are the two it does not.
+const HEALTHY_LAYERS: [(&str, usize, usize, f64); 4] = [
+  ("mask-top", 126, 0, 140.736_904_126),
+  ("mask-bottom", 163, 14, 85.259_667_824),
+  ("silk-top", 152, 0, 36.961_021_767),
+  ("outline", 8, 8, 10.260_685_835),
+];
+
+/// A layer that composed before task 120 composes exactly the same afterwards, at either tolerance.
+///
+/// Task 120 S4: "las cuatro capas … conservan estado, contornos, área y tiempo". The change this test
+/// guards is in the arrangement every layer goes through — `drop_doubled_edges`'s decision and
+/// `arc_arc`'s one-circle band — so the four layers that were already answered correctly are the
+/// measurement that says the two fixes did not gain the two refused layers by moving anything else.
+///
+/// Both directions are asserted, because they fail differently. Equality between the tolerances says
+/// the floor still answers what the one-nanometre reference answered; equality with the pinned numbers
+/// says no tolerance moved the answer at all, so a regression that moved both would still be caught.
+///
+/// Measured after task 120 (debug, one composition each): `mask-top` 2.6 s and 2.6 s, `mask-bottom`
+/// 4.2 s and 4.2 s, `silk-top` 4.1 s and 4.1 s, `outline` 0.04 s and 0.04 s — the same times task 118
+/// L8 recorded, so the fix costs these layers nothing (task 120 S5).
+#[test]
+fn the_four_healthy_layers_answer_the_same_at_both_tolerances() {
+  for (layer, boundaries, skipped_constructs, pinned_area) in HEALTHY_LAYERS {
+    let gerber =
+      cam_gerber::parse(&corpus(&format!("kicad-2l-simple/{layer}.gbr"))).expect("the layer parses");
+    let mut answered = Vec::new();
+    for tolerance in [fine(), floor()] {
+      let started = Instant::now();
+      let (region, skipped) = compose(&gerber, tolerance)
+        .unwrap_or_else(|refusal| panic!("{layer} composes at {}: {refusal}", tolerance.epsilon));
+      let elapsed = started.elapsed();
+      assert!(
+        elapsed.as_secs_f64() < 30.0,
+        "{layer} answers in seconds at {}: {elapsed:?}",
+        tolerance.epsilon
+      );
+      let area: f64 = region
+        .boundaries
+        .iter()
+        .map(|boundary| boundary.signed_area().abs())
+        .sum();
+      assert_eq!(
+        (region.boundaries.len(), skipped),
+        (boundaries, skipped_constructs),
+        "{layer} is the layer it was at {}",
+        tolerance.epsilon
+      );
+      assert!(
+        (area - pinned_area).abs() <= 1.0e-9,
+        "{layer} covers the copper it covered at {}: {area} against {pinned_area}",
+        tolerance.epsilon
+      );
+      answered.push(area.to_bits());
+    }
+    assert_eq!(
+      answered[0], answered[1],
+      "{layer} answers the floor bit for bit as it answers one nanometre"
     );
   }
 }

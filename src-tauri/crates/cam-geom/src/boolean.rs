@@ -101,14 +101,19 @@ const UNRESOLVABLE: &str = "the arrangement is finer than the tolerance can reso
 
 /// The distance within which two boundaries of the arrangement are the same edge.
 ///
-/// It is `COINCIDENCE_BAND` times the arrangement's computational **resolution**, and the resolution is
-/// the right scale on purpose. The band answers "can this arrangement tell these two boundaries apart
-/// at all" — a question about the arithmetic it just did — and not "is the caller willing to call these
-/// one edge", which is what the comparison tolerance answers. Scaled from `epsilon` the band is a
-/// minimum feature size: at the `0.01` mm floor it is 20 µm, which swallows the 12–150 µm copper the
-/// corpus is made of and drops the pieces as doubled edges (task 117 L17 measured 61 % of one layer
-/// gone). At the resolution it is 2 µm — below the finest copper in the corpus, above the arithmetic
-/// noise — and no caller's comparison tolerance can move it.
+/// It is `COINCIDENCE_BAND` times the arrangement's **numerical band** — [`numerical_band`], the finer
+/// of the computational resolution and the comparison tolerance — and the resolution is the right
+/// scale on purpose. The band answers "can this arrangement tell these two boundaries apart at all"
+/// — a question about the arithmetic it just did — and not "is the caller willing to call these one
+/// edge", which is what the comparison tolerance answers. At the kernel's `1.0e-6` mm resolution the
+/// band is **2 nm** (`2 * 1.0e-6` mm), four decades below the finest copper the corpus is made of
+/// (12 µm) and seven above the `~1.0e-13` mm of `f64` noise at job-scale coordinates, so it is
+/// neither geometry nor rounding. Scaled from `epsilon` instead it would be a minimum feature size:
+/// 20 µm at the `0.01` mm floor — the arithmetic of the same factor, not the band this function
+/// returns — which swallows the 12–150 µm copper the corpus is made of and drops the pieces as
+/// doubled edges (task 117 L17 measured 61 % of one layer gone). Because it is taken from the
+/// numerical band it is 2 nm at every tolerance the kernel ships, and no caller's comparison
+/// tolerance can move it.
 fn coincidence_band(tolerance: crate::TolerancePolicy) -> f64 {
   numerical_band(tolerance) * COINCIDENCE_BAND
 }
@@ -2905,12 +2910,29 @@ fn dedup_pieces(
 }
 
 /// Drop the pieces that are a doubly contributed edge: their whole length lies within the
-/// coincidence band of a piece of the other region **and** on that piece's material side, so the
-/// other one already carries the edge.
+/// coincidence band of a piece of the other region and they run the same way along it, so the other
+/// one already carries the same edge.
 ///
-/// The material side is what separates a doubled edge from a gap: two facing boundaries a band apart
-/// are traversed in opposite directions (each has the material between them on its own left), so
-/// neither lies on the other's material side and both stay. See [`on_material_side`].
+/// Three questions decide a pair, the first two about the geometry and the last about identity:
+///
+/// * **Is it the same curve?** — `covered`: every sample of one piece lies within the band of the
+///   other. The band is the arithmetic's, not the caller's: below it the arrangement has already
+///   declared that it cannot tell the two curves apart.
+/// * **Is it the same edge, or a gap between two edges?** — the direction the two pieces traverse
+///   the shared curve, which is a sign and needs no band: a doubled edge is one edge contributed
+///   twice, so both copies run the same way, while two boundaries facing each other across a gap run
+///   opposite ways. This is what has to be asked instead of a distance, because the perpendicular
+///   distance between two copies is a residue of the arithmetic — exactly zero for collinear pieces,
+///   sub-band for any pair the band calls one edge — and reading that residue as a decision kept both
+///   copies of a doubled cap and refused the layer (task 120 L5). See [`runs_the_same_way`].
+/// * **Which copy owns it?** — identity, and never the geometry: pieces that both span the shared
+///   curve are the same edge twice over, and the only thing that tells them apart is the order the
+///   arrangement contributed them (the earlier piece keeps the edge); a piece whose span the other's
+///   covers is the copy that carries less of the edge and is dropped.
+///
+/// A pair that runs opposite ways is left to [`on_material_side`], which asks a different question —
+/// is this piece running through the *other's* material at all — and is a sign the two curves'
+/// positions really do decide.
 fn drop_doubled_edges(
   pieces: Vec<(Segment, bool, bool)>,
   tolerance: crate::TolerancePolicy,
@@ -2950,9 +2972,17 @@ fn drop_doubled_edges(
       if other.boundary == seg.boundary {
         return;
       }
-      if covered(other.segment, seg.segment)
-        && on_material_side(other.segment, point_at(seg.segment, 0.5))
-      {
+      if !covered(other.segment, seg.segment) {
+        return;
+      }
+      let middle = point_at(seg.segment, 0.5);
+      if runs_the_same_way(seg.segment, other.segment, middle) {
+        // One edge, contributed twice: the piece that spans less of it is the copy, and two pieces
+        // that span the same stretch are told apart by which one the arrangement contributed first.
+        // Neither answer is a measurement, which is the point — a collinear pair has no side to
+        // measure from (task 120 L5).
+        doubled = !covered(seg.segment, other.segment) || other.index < seg.index;
+      } else if on_material_side(other.segment, middle) {
         doubled = true;
       }
     });
@@ -2970,6 +3000,13 @@ fn drop_doubled_edges(
 /// Whether `point` lies on the material side of `segment`, which survives with its material on its
 /// left: the left of a line's direction, the inside of a counter-clockwise arc, the outside of a
 /// clockwise one.
+///
+/// This is a distance with its sign thrown away, and the sign is the whole answer only when the two
+/// pieces are on opposite sides of each other: two copies of one edge lie *on* each other's curve by
+/// construction, so the distance is exactly zero for a collinear pair and inside the band for any pair
+/// the band calls one edge, and `false` then means "not on that side" as much as "not measurable". The
+/// copies are told apart by [`runs_the_same_way`] and identity before this test is reached — see
+/// [`drop_doubled_edges`].
 fn on_material_side(segment: Segment, point: Point2) -> bool {
   match segment {
     Segment::Line(line) => (line.end - line.start).cross(point - line.start) > 0.0,
@@ -2981,6 +3018,33 @@ fn on_material_side(segment: Segment, point: Point2) -> bool {
         radial > arc.radius()
       }
     }
+  }
+}
+
+/// Whether two pieces that lie on one curve traverse it the same way.
+///
+/// A doubled edge is one edge contributed twice, so both copies run the same way along it; two
+/// boundaries facing each other across a gap run opposite ways. That difference is a sign and it
+/// needs no band: the two tangents are taken at `point`, which the caller has already established
+/// lies on both curves, so the answer does not depend on how far apart the curves are.
+fn runs_the_same_way(segment: Segment, other: Segment, point: Point2) -> bool {
+  let tangent = |piece: Segment| -> Option<Vec2> {
+    match piece {
+      Segment::Line(line) => line.direction(),
+      Segment::Arc(arc) => {
+        let radial = point - arc.center();
+        let counter_clockwise = radial.perp_ccw();
+        Some(if arc.sweep() >= 0.0 {
+          counter_clockwise
+        } else {
+          -counter_clockwise
+        })
+      }
+    }
+  };
+  match (tangent(segment), tangent(other)) {
+    (Some(one), Some(two)) => one.dot(two) > 0.0,
+    _ => false,
   }
 }
 

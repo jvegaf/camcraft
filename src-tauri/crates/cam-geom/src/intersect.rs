@@ -250,8 +250,28 @@ fn arc_arc(first: Arc, second: Arc, tolerance: crate::TolerancePolicy) -> Inters
   // tangency has always been decided at, and never coarser than `eps`.
   let near = tolerance.resolution;
 
-  if distance <= eps {
-    if (r1 - r2).abs() > eps {
+  // Two centres this close are one centre, and this comparison must not lose to its own rounding: a
+  // difference of two coordinates near `100` carries a few units in the last place of absolute noise
+  // (`f64::EPSILON * 100` is `2.2e-14`), so a pair separated by exactly the band can compute a whisker
+  // more than it and be read as two crossing circles instead of one. That is not hypothetical: two
+  // caps `0.5e-6` mm apart at `uniform(1e-6)` did it by `2.9e-14` mm, so `arc_arc` answered `Points`
+  // with the two **seam** points `0.15` mm apart, no cut set was ever reconciled, and the layer was
+  // refused with `the arrangement revisits a piece` (task 120 L5). The other band tests here do not
+  // need the slack: a tangency that slips past `near` by a rounding error comes back as two roots
+  // within the band, which the `a.distance_to(b) <= eps` collapse below folds back into one point,
+  // while the one-circle misanswer comes back as two points a diameter apart.
+  let slack = 16.0
+    * f64::EPSILON
+    * first
+      .center()
+      .x
+      .abs()
+      .max(first.center().y.abs())
+      .max(second.center().x.abs())
+      .max(second.center().y.abs())
+      .max(1.0);
+  if distance <= eps + slack {
+    if (r1 - r2).abs() > eps + slack {
       return Intersections::None;
     }
     // One circle: the answer is entirely a question about the two sweeps.
