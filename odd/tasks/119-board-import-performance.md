@@ -177,3 +177,16 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   **Instrumento nuevo permanente:** `cam-geom/tests/board_compose_time.rs`, con cuatro pines por capa (contornos,
   constructos saltados, área y firma de vértices) y `#[ignore]` para medir en release. Existe porque los goldens
   de paridad pinean `top` y `bottom` como `skipped`: es el único lugar que fija esas dos capas a 0,01 mm.
+- **L8 (el número del producto, en release, y la base del techo de S6).** Aceptación en **release**:
+  **32,30 s** para las ocho capas (`top` 13,15, `bottom` 14,96, `silk-bottom` 2,40, `silk-top` 0,70,
+  `mask-bottom` 0,68, `mask-top` 0,40, `outline` y `drill` 0,00). **Debug: 140,21 s** — el mismo código, 4,3×
+  por compilación; la app se distribuye en release, así que **32,3 s es la experiencia del usuario** y 140,2 s es
+  el costo del gate.
+  **Progreso total de la tarea: 176,62 → 32,30 s en release, 5,5×**, sin perder ninguna capa y sin mover una
+  banda ni una tolerancia (el único cambio de comportamiento fue el bug de `param_inside`, que se arregló, no se
+  compensó).
+  **Contra la referencia, con la salvedad de siempre:** FlatCAM-Plus hace la placa en ~8 s pero **rechaza
+  `bottom` y `mask-bottom`**; nosotros importamos las ocho en 32,3 s. Comparar 32,3 contra 8 es comparar dos
+  productos distintos.
+  **S3/S4/S6 quedan con base medida:** el techo ya no se inventa — se declara sobre 32,30 s medidos el
+  2026-11-29 en release, con el margen que se elija y dicho como tal.
