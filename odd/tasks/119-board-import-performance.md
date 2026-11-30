@@ -109,3 +109,25 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   (150,65 s) porque son las más grandes, no porque una operación concreta se dispare. Eso cambia la pregunta de
   «¿dónde está el bug?» a «¿cuánto cuesta por unidad de geometría, comparado con qué?», que es exactamente lo
   que S3 pide fijar contra una referencia medida.
+- **L5 (la referencia medida: FlatCAM-Plus 1.3.6, la misma placa, mismo corpus).** `BASELINE_BOARDS=kicad-2l-simple
+  scripts/baseline/run.sh` (1m 26s, un proceso por artefacto, `boot: median 6,27 s` descontado de toda medición):
+
+  | capa              | FlatCAM-Plus         | camcraft | razón                    |
+  | ----------------- | -------------------- | -------- | ------------------------ |
+  | `top`             | 4,68 s               | 62,83 s  | **13,4×**                |
+  | `silk-bottom`     | 1,10 s               | 14,19 s  | 12,9×                    |
+  | `silk-top`        | 0,51 s               | 4,42 s   | 8,7×                     |
+  | `mask-top`        | 0,48 s               | 2,81 s   | 5,9×                     |
+  | `outline`         | 0,33 s               | 0,04 s   | **0,1× (camcraft gana)** |
+  | `bottom`          | 0,49 s **rechazada** | 87,82 s  | no comparable            |
+  | `mask-bottom`     | 0,39 s **rechazada** | 4,52 s   | no comparable            |
+  | **total 8 capas** | ~8 s                 | 176,62 s | ~22×                     |
+
+  **Salvedades que el número exige, y que no son excusas sino el marco:** (a) FlatCAM **rechaza** `bottom` y
+  `mask-bottom`, que camcraft sí importa: no hacemos lo mismo más lento, hacemos más; (b) en `outline` le
+  ganamos 8×, así que el arrangement exacto no es lento por naturaleza sino en geometría densa; (c) la
+  «DIVERGENCE» que reporta el script es la cadena de entorno (`python 3.14.10` contra el golden `3.14.4`), no
+  una medición distinta: el número es válido.
+  **El objetivo de S3, entonces, no es igualar los 8 s** —eso exigiría dejar de importar dos capas— **sino
+  bajar de 176 s sin perder ninguna**, con la referencia en 4,7 s para la capa grande como vara de lo
+  alcanzable.
