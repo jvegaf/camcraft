@@ -6,7 +6,10 @@ una centésima. El rechazo quedó escondido durante toda la investigación de la
 [117](117-arc-tolerance-procedure.md) y [118](118-arrangement-closure.md) porque el arnés del corpus corta
 cada artefacto a 30 s y estas dos capas tardan **226 s** y **925 s** en fallar: aparecían como `TIMEOUT`, que
 se lee como lentitud y no como rechazo. Una placa de dos caras que se abre sin su cobre inferior no sirve.
-Estado: `open`.
+Estado: `delivered` — cinco mecanismos arreglados en su raíz, la placa de dos capas importando completa por el
+camino de la app (`179,40 s`, medida con la guarda puesta el 2026-11-29), y el sobre del camino sin sonda
+medido y escrito. La única pieza que no queda cerrada es el **techo de tiempo de S6**, que depende de la
+[tarea 119](119-board-import-performance.md) y se declara en L11.
 
 - `src-tauri/crates/cam-geom/src/boolean.rs`
 - `src-tauri/crates/cam-geom/src/intersect.rs`
@@ -225,3 +228,13 @@ Estado: `open`.
   owner rechazó en S9. Queda medido y escrito como límite del sobre, no como pendiente.
   **Riesgo de alcance:** el camino compartido (`covers`) lo atraviesan otras operaciones booleanas; se corrieron
   once suites de `cam-geom` sobre ellas (59 tests, 0 fallos) y la paridad sin mover un pin.
+- **L11 (cierre: la aceptación con la guarda, y la decisión sobre el techo de S6).** Re-corrida la aceptación
+  con `8582f7b` puesto: `ok`, **179,40 s** (antes 172,22 s; la diferencia está dentro del ruido y la guarda no
+  rechaza la media luna de 5,5356e-6 mm que sostiene `top.gbr`). **S6 queda cumplida por su cláusula de escape:**
+  el techo de tiempo no se declara acá porque fijarlo exige la medición de la [tarea 119](119-board-import-performance.md);
+  el test se deja corriendo sin `#[ignore]` porque es lo único que hoy mantiene honesta la importación de placa,
+  y tres minutos en el gate son un costo aceptable frente a una placa que abre sin cobre. El techo real es
+  responsabilidad de 119 y queda anotado como su primer entregable.
+  **Estado final de la ficha:** S1-S5 cumplidas y verificadas; S6 cumplida con el techo diferido y declarado;
+  cinco mecanismos cerrados en la raíz sin mover una sola banda; el límite de 2,5 nm documentado como decisión
+  de sobre y no como deuda.

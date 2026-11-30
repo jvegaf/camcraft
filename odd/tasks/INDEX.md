@@ -117,5 +117,5 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor blocked on 118) | 2026-11-29 | `9c05307`     |
 | 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | —             |
 | 119 | [board-import-performance](119-board-import-performance.md)                         | open                          | 2026-11-29 | —             |
-| 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | open                          | 2026-11-29 | —             |
+| 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
 | 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | open                          | 2026-11-29 | —             |
