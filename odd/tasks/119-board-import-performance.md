@@ -155,3 +155,25 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   arrangement: classify 2,7× el total de la referencia, cuts 1,3×, assemble 0,2×.
   **Prioridad que fija la medición:** arreglar el reintento indexado (36 % del tiempo, 0,09 % de las llamadas) y
   después mirar la clasificación, que es la arquitectura y no un defecto.
+- **L7 (T2 entregado: 1,37× y 1,53× por capa, más un bug de corrección que apareció al hacerlo).** `054feaf`
+  indexa el reintento con la grilla que el kernel ya tenía, con la ventana derivada de los propios números de
+  la regla (`NEAR_MISS_MAX`, `NEAR_MISS_RATIO`, `NEAR_MISS_TOUCH` compartidos con el predicado para que no
+  deriven). Release, `uniform(0.01)`: **`top` 18,0 → 13,1 s**, **`bottom` 23,2 → 15,1 s**, y los cortes del
+  reintento **5,34 → 0,048 s** y **8,88 → 0,053 s**. `top` baja de 4 reintentos a 3.
+  **El arreglo destapó un defecto de corrección:** `intersect::param_inside` comparaba un parámetro **en
+  milímetros** contra `eps/length`, una fracción, así que un segmento de 2 µm se trataba como si abarcara
+  ±0,45 mm y fabricaba cruces fantasma. El recorrido lineal los alcanzaba; una consulta acotada no. Arreglado a
+  parámetro contra parámetro con la banda que `line_arc` ya usa, con tres tests: el par medido de `top.gbr` más
+  uno sintético (`None` a 0,41 mm), el extremo dentro de la banda (sigue habiendo encuentro) y un cruce ordinario
+  (sigue habiendo dos raíces).
+  **Con el defecto fuera, el índice es un no-op estricto, medido:** `top` 550 pares contribuyentes y `bottom`
+  1302, **0 perdidos por el índice**, mismo número de piezas por reintento, e **imagen bit a bit idéntica** en los
+  dos modos (firmas de vértices `0x5ca9b981d7eb6c68` y `0xe5755043749544a7`). Pines de paridad sin moverse, las
+  cuatro capas sanas iguales en las dos tolerancias.
+  **Placa entera, medida con el instrumento por capa:** **176,62 → 140,21 s en build de debug** (`top` 46,59,
+  `bottom` 67,42, `silk-bottom` 14,33, resto 11,88). El factor 3× entre debug y release ya estaba medido en L6:
+  la app se distribuye en release, así que **140 s no es el número del usuario**; la medición en release está
+  corriendo y es la que vale para S4 y para el techo de S6.
+  **Instrumento nuevo permanente:** `cam-geom/tests/board_compose_time.rs`, con cuatro pines por capa (contornos,
+  constructos saltados, área y firma de vértices) y `#[ignore]` para medir en release. Existe porque los goldens
+  de paridad pinean `top` y `bottom` como `skipped`: es el único lugar que fija esas dos capas a 0,01 mm.
