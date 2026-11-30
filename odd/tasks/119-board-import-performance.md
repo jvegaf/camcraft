@@ -87,3 +87,25 @@ puede abrir una placa está rota aunque la respuesta sea honesta. Estado: `open`
   en cualquier orden, pero medirlas juntas es cómo se termina atribuyendo a la corrección un costo que era de
   la implementación. La [tarea 112](112-ncc-performance-regression.md) dejó el precedente completo: medir,
   localizar, arreglar sin cambiar la salida, y dejar un bench que falle si vuelve.
+- **L4 (T1, primera mitad: el costo por capa, medido con el instrumento nuevo).** `8fd6144` agrega
+  `FolderImport::layer_timings` (archivo, rol, segundos por capa intentada, **incluidas las rechazadas**, que es
+  la separación que pide S2). Corrida de la placa a la tolerancia de la app (0,01 mm, `--nocapture`):
+
+  ```
+  kicad-2l-simple: 176,62 s de importación de capas en 8 archivos
+          87,82 s  CopperBottom/Bottom   bottom.gbr
+          62,83 s  CopperTop/Top         top.gbr
+          14,19 s  Silk/Bottom           silk-bottom.gbr
+           4,52 s  Mask/Bottom           mask-bottom.gbr
+           4,42 s  Silk/Top              silk-top.gbr
+           2,81 s  Mask/Top              mask-top.gbr
+           0,04 s  Outline/Both          outline.gbr
+           0,00 s  Drill/Both            drill.drl
+  ```
+
+  **Dos conclusiones que ordenan el resto.** (a) **El armado del documento no cuesta nada**: 176,62 s de capas
+  contra 176,63 s de test completo, así que traducir y validar son irrelevantes y todo el tiempo está en
+  componer geometría. (b) **No hay una etapa patológica aislada**: las dos capas de cobre se llevan el **85 %**
+  (150,65 s) porque son las más grandes, no porque una operación concreta se dispare. Eso cambia la pregunta de
+  «¿dónde está el bug?» a «¿cuánto cuesta por unidad de geometría, comparado con qué?», que es exactamente lo
+  que S3 pide fijar contra una referencia medida.
