@@ -52,7 +52,7 @@ one.
 
 | key                    | value  | what it pins                                                  |
 | ---------------------- | ------ | ------------------------------------------------------------- |
-| `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)     |
+| `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)    |
 | `timeout_seconds`      | `30`   | the bound an artefact gets before it is recorded as `timeout` |
 
 and, under `artefacts`, one object per artefact: `status` always;
@@ -149,7 +149,7 @@ rather than enforced:
 - **flatten**: `TolerancePolicy::standard()` in both — chord `DEFAULT_CHORD` (`0.01` mm), epsilon
   `DEFAULT_EPSILON`.
 
-The two constructions are now the *same expression* in both halves, so the invariant is enforced by the
+The two constructions are now the _same expression_ in both halves, so the invariant is enforced by the
 kernel rather than by two literals agreeing. It was not always that way: until task 114 the measurer
 built `with_default_epsilon(FLATTEN_TOLERANCE_MM)` against the workspace test's
 `standard().with_chord(flatten_tolerance_mm)`, two spellings of one policy that had to be read to be

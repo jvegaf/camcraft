@@ -25,20 +25,20 @@
     },
     "mask-bottom": {
       "contour_area_mm2": 427.89801403766705,
-      "points": 8490,
+      "points": 2866,
       "polygons": 144,
       "status": "parsed"
     },
     "mask-top": {
       "contour_area_mm2": 938.9684290776262,
-      "points": 18994,
+      "points": 8136,
       "polygons": 567,
       "status": "parsed"
     },
     "outline": {
-      "contour_area_mm2": 35.35354955291203,
-      "points": 144,
-      "polygons": 8,
+      "contour_area_mm2": 16790.592263578284,
+      "points": 156,
+      "polygons": 2,
       "status": "parsed"
     },
     "silk-bottom": {
@@ -60,6 +60,6 @@
       "status": "skipped"
     }
   },
-  "flatten_tolerance_mm": 0.001,
+  "flatten_tolerance_mm": 0.01,
   "timeout_seconds": 30
 }

@@ -122,3 +122,92 @@ Estado: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y 
   placa tienen que re-pinearse **explicando que el delta es geometría recuperada**, no una regresión.
   El defecto del kernel a 1e-6 (tapas de igual radio a 170 nm y a 47 nm que no encadenan en imagen acumulada)
   queda como **deuda de corrección**: hoy ningún usuario lo ve porque al piso el reintento lo repara.
+- **L-clasificación (los 18, medidos con más reloj: 15 no terminan, 3 se rechazan, ninguno es «lento»).**
+  Antes de re-pinear se midió **cada artefacto por separado**, un proceso por artefacto con su propio bound
+  (`scripts/parity/measure`, política del piso): primero a los **30 s** del arnés para reproducir la lista, y
+  después a **110 s** cada uno. La atribución no se hace con el reloj. El _fallback_ de
+  `flush_pending_unions` (`cam-gerber/src/lib.rs:781-785`) aplica los constructos **de uno en uno**, así que se
+  contaron con `gdb` las llamadas a `cam_gerber::apply_region` contra las de `cam_gerber::flush_pending_unions`:
+  `apply ≫ flush` **es** el árbol balanceado abandonado tras un rechazo del kernel; `apply = 0, flush = 1` es
+  el árbol trabajando todavía. La pila dice dónde, cuando no es el fallback.
+
+  | artefacto                      | 30 s      | 110 s                | arcos | firma (`apply`/`flush` a los 100 s)      |
+  | ------------------------------ | --------- | -------------------- | ----- | ---------------------------------------- |
+  | `kicad-4l-pours/top`           | timeout   | sigue a los 110 s    | 0     | fallback, 2736/1                         |
+  | `kicad-4l-pours/bottom`        | timeout   | sigue a los 110 s    | 0     | árbol, 0/1                               |
+  | `kicad-4l-pours/inner1`        | timeout   | sigue a los 110 s    | 0     | árbol, 0/1                               |
+  | `kicad-4l-pours/inner2`        | timeout   | sigue a los 110 s    | 0     | árbol, 0/1                               |
+  | `kicad-4l-pours/silk-top`      | timeout   | sigue a los 110 s    | 79    | fallback, 706/1                          |
+  | `kicad-4l-pours/silk-bottom`   | timeout   | sigue a los 110 s    | 12    | fallback, 777/1                          |
+  | `kicad-large-pours/bottom`     | timeout   | sigue a los 110 s    | 0     | fallback, 695/1                          |
+  | `substitute-altium/top`        | timeout   | sigue a los 110 s    | 0     | fallback, 5653/1                         |
+  | `substitute-altium/bottom`     | timeout   | sigue a los 110 s    | 0     | fallback, 279/1                          |
+  | `substitute-altium/inner1`     | timeout   | sigue a los 110 s    | 0     | fallback, 27/1                           |
+  | `substitute-altium/inner2`     | timeout   | sigue a los 110 s    | 0     | fallback, 27/1                           |
+  | `substitute-eagle/top`         | timeout   | **78 s → `refused`** | 22    | fallback, 844; rechaza en `command 8627` |
+  | `substitute-eagle/bottom`      | timeout   | sigue a los 110 s    | 16    | fallback, 1098/1                         |
+  | `substitute-eagle/silk-bottom` | timeout   | sigue a los 110 s    | 357   | fallback, 504/1                          |
+  | `substitute-eagle/inner1`      | timeout   | **49 s → `refused`** | 0     | fallback, 631; rechaza en `command 5505` |
+  | `substitute-eagle/inner2`      | timeout   | sigue a los 110 s    | 0     | fallback, 493/1                          |
+  | `substitute-easyeda/bottom`    | timeout   | sigue a los 110 s    | 0     | fallback, 369/1                          |
+  | `substitute-easyeda/top`       | `refused` | `refused` a los 7 s  | 0     | fallback, 776; rechaza en `command 837`  |
+
+  **(1) Qué hacen con más bound.** Quince de los 18 **no terminan** ni con 110 s (tres veces el bound del
+  arnés): un bound mayor no los clasifica, sólo tarda más. Tres **sí** terminan: `substitute-eagle/top` en
+  78 s, `substitute-eagle/inner1` en 49 s y `substitute-easyeda/top` en 7 s.
+  **(2) Si lo que termina es correcto.** No: los tres terminan **rechazados** — 0 contornos, 0 mm², 0 puntos,
+  todo el material perdido. Ninguno de los 18 termina con geometría. (El único «lento pero correcto» de la
+  medición es `kicad-2l-simple/bottom`, que **no** está entre los 18: 24 s en solitario / 32 s con cuatro
+  procesos, `parsed` con 64 contornos y 901,4134638034379 mm², área y contornos idénticos a los de L-medición
+  — mide lo mismo que antes del re-pin de 118, y `folded` 87; el medidor no cuenta saltos, así que la identidad
+  del área y de los contornos es la prueba de que no perdió material. Ese sí es lento, no roto, y su tiempo cae
+  **dentro** del ruido del bound de 30 s: 24 s en solitario contra 32 s con carga, o sea que flamea. Es también
+  el artefacto que el barrido de 30 s de esta medición contó como `timeout` —de ahí 11 `parsed` en vez de 12—:
+  flapeo bajo carga, no un cambio de estado.)
+  **(3) Los que no terminan.** Doce de los 15 son **exactamente la forma ya diagnosticada dos veces**: un rechazo
+  del kernel hace que `flush_pending_unions` abandone el árbol balanceado y aplique los constructos uno por uno
+  —O(n²)—; la prueba es el conteo (`apply` en los miles contra `flush = 1`), y en los tres rechazados el
+  fallback se ve entero antes de caer (`substitute-eagle/top` 844 aplicaciones y después `command 8627: …
+  revisits a piece`; `substitute-eagle/inner1` 631 y `command 5505`; `substitute-easyeda/top` 776 y
+  `command 837`). Los otros **tres no son esa forma** y merecen nombre propio: `kicad-4l-pours/bottom`,
+  `inner1` e `inner2` siguen a los 100 s con `apply = 0, flush = 1`, es decir **dentro del primer `union_all`**,
+  en un único `combine` cuyo tiempo se va en `points_identified_transitive` ← `vertex_index` ← `assemble` ←
+  `combine_with_indexed` (y en `winding_number_of_segments` ← `enclosed_by` en `bottom`): un coste superlineal
+  **dentro de un solo combine** de capas de plano, no el fallback. Pinear cualquiera de los dos como `timeout`
+  esconde dos defectos distintos, que es lo que esta sesión ya pagó tres veces.
+  **(4) El rechazo de `substitute-easyeda/top` (`command 837`).** No es el camino de las tapas casi coincidentes
+  y no es nada nuevo: es el camino del **_sliver_ no clasificable** (`unclassifiable sliver`), por debajo de la
+  banda, con bordes rectos y sin ninguna tapa. El fichero **no tiene ni un comando de arco** (0 `G02`/`G03`), así
+  que el barrido no participa en este rechazo. Aislado por bisección de recortes: con el fichero hasta la línea 779 el
+  extracto compone; añadiendo **una sola línea**, la 781 (`X114935000Y-94996000D01*`, un trazo de
+  `(114,935, −96,266)` a `(114,935, −94,996)` con D36 = `C,0.6096`, radio 0,3048), el mismo extracto se rechaza.
+  Las dos paredes de la cápsula de ese trazo caen en **x = 114,630200 y x = 115,239800**, que son exactamente las
+  x de los vértices extremos del contorno de la región de las líneas 940-967: `(114630198, −94996002)` →
+  `(114630200, −94996000)`, un codo de **2,8 nm**, y `(115239800, −94995999)` → `(115239800, −94996000)`, un codo
+  de **1 nm**, los dos sobre la pared de la cápsula. La región **sola** compone (1 contorno, 1,3317579559670776
+  mm²); el rechazo necesita la imagen acumulada, como el de la 115.
+  **(5) Qué debe hacer el re-pin, con estos números.** **Ninguno de los 18 se pinea como `timeout`**: un `timeout`
+  registra un bound, no el artefacto, y aquí hay **dos** defectos con nombre detrás (12 artefactos el fallback
+  O(n²), 3 artefactos el combine superlineal) más tres rechazos. Los 15 que no terminan y los dos que sólo se
+  rechazan **a través del fallback** (`substitute-eagle/top` 78 s, `inner1` 49 s) se quedan **`skipped`**, byte a
+  byte como hoy, con el motivo nombrado en `scripts/parity/README.md` junto al cierre de presupuesto de E1.4 —no
+  en el golden, que no tiene campo de motivo y donde un campo nuevo es cambio de esquema a revisar aparte—.
+  `substitute-easyeda/top` **sí** se pinea **`refused`**: termina en 7 s, dentro de cualquier bound, y un rechazo
+  es una medición, no un bound. El bound **sube de 30 a 60 s** porque la capa que más tarda en terminar es ahora
+  `kicad-2l-simple/bottom` con 24 s (32 s con cuatro procesos) y la regla que el propio bound documenta es el
+  doble de la capa lenta que termina; no cuesta nada en el run porque los 15 que no terminan están `skipped` y
+  no se miden. Literalmente, los goldens quedan: cabecera `"timeout_seconds": 60`; los 17 sin medición
+  `{"status": "skipped", "polygons": 0, "contour_area_mm2": 0.0, "points": 0}`;
+  `substitute-easyeda/top` `{"status": "refused", "polygons": 0, "contour_area_mm2": 0.0, "points": 0}`;
+  `kicad-2l-simple/bottom` `{"status": "parsed", "polygons": 64, "contour_area_mm2": 901.4134638034379,
+  "points": 5086}` (y `folded`, que no se pinea).
+  **(6) Comandos y resultados observados.** Construcción del medidor:
+  `CARGO_TARGET_DIR=target/parity cargo build --manifest-path scripts/parity/measure/Cargo.toml --locked
+  --release --quiet` → fresco, binario sin cambios. Barrido de los 30 artefactos antes `skipped`, uno por proceso
+  con `timeout 30` (ocho a la vez, 126 s de pared) → 11 `parsed`, 18 `timeout`, 1 `refused`. Sondas de 110 s, una
+  por artefacto y por comando: los 15 de la tabla «sigue a los 110 s», más `substitute-eagle/top` 78 s,
+  `substitute-eagle/inner1` 49 s y `substitute-easyeda/top` 7 s (medidos también en solitario, 78/49/7 s).
+  Atribución: `gdb -batch` con contadores sobre `apply_region`/`flush_pending_unions` y `bt` al corte, 18 sesiones
+  de 100 s (403 s de pared). Bisección del rechazo: 5 tandas de extractos en `/tmp` (10 s, 9 s, 9 s, 1 s, 9 s de
+  pared), todas con `timeout 60`. Repeticiones en solitario para las capas que terminan: `kicad-2l-simple/bottom`
+  24 s, `substitute-altium/silk-top` 21 s (29 s con carga), `kicad-2l-simple/top` 18 s (26 s con carga).
