@@ -155,3 +155,12 @@ piso una guarda numérica. Estado: `open`.
   **R2-001 / R3-002**, `:139-151`: el rustdoc del helper `bend` dice que su argumento es el segundo trazo, pero la
   implementación lo trata como el primero (`first-1`, `first`, `first+1`); quien siga la documentación mediría otro
   par en silencio. **R2-003**, `:281-296`: `turn_nm` guarda **grados** junto a campos en nanómetros.
+- **L9 (pausa del 2026-11-29, pedido del owner: «en cuanto se pueda pausamos»).** S2 **no está empezado en `master`**.
+  La unidad que lo arrancaba se canceló al pedir la pausa, y su trabajo a medio hacer quedó preservado en la rama
+  **`wip/122-fallback`** (`c669d37`): un helper `combine_into` que arrastra el conteo de pliegues y nombra el
+  constructo al que se refería un rechazo, más el instrumento de costo sobre el stream truncado. **No es
+  entregable ni está revisado**: la propiedad de S2 —que recuperarse de un rechazo cueste del orden de la unión y
+  que la imagen quede bit a bit idéntica— no se alcanzó.
+  **Estado de la ficha al pausar:** forma **D** resuelta (`d4be18f`, exponente 2,27 → 1,24); forma **A**
+  diagnosticada al picómetro y su ensanche **revertido por medición** (L7); **B**, **C** y **S2** abiertas.
+  El corpus mide **36 parsed / 11 refused / 7 skipped** de 54, y los 7 cuelgues son lo que S2 desbloquearía.
