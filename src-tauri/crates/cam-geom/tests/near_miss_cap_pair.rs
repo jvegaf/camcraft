@@ -138,8 +138,9 @@ fn strokes(
 
 /// The three points a pair of consecutive draws runs through, taken from the layer's own commands.
 ///
-/// `index` is the second draw; the first is the command before it and the points are the current
-/// points those draws move from and to.
+/// `first` is the **first** draw of the pair; the second is the command after it. The pair therefore
+/// runs from the endpoint of the draw before `first`, through `first`'s endpoint, to the second
+/// draw's endpoint.
 fn bend(
   layer: &cam_gerber::Gerber,
   first: usize,
@@ -272,13 +273,13 @@ fn each_stroke_of_the_pair_composes_alone() {
 /// wide, against the 2.000 nm edge band the kernel answers "are these one edge" with.
 #[test]
 fn the_bend_leaves_a_turn_a_corner_gap_and_a_sliver_of_the_measured_size() {
-  // `COINCIDENCE_BAND` in `boolean.rs` times the numerical band, which is `DEFAULT_RESOLUTION` at the
-  // floor. `COINCIDENCE_BAND` is private there, so the product is written out: two resolutions. The
-  // margin below is the whole decision — at three resolutions the sliver would be inside the band and
-  // the pair would compose, which is what the board-level measurement in the module docs rejected.
-  let band = 2.0 * cam_geom::DEFAULT_RESOLUTION;
+  // The production edge band at the floor, read from the kernel rather than copied: `COINCIDENCE_BAND`
+  // times the numerical band in `boolean.rs`. The margin below is the whole decision — at three
+  // resolutions the sliver would be inside the band and the pair would compose, which is what the
+  // board-level measurement in the module docs rejected.
+  let band = cam_geom::boolean::coincidence_band(floor());
 
-  for (layer, first, turn_nm, gap_nm, sliver_nm) in [
+  for (layer, first, turn_deg, gap_nm, sliver_nm) in [
     ("kicad-4l-pours/silk-top.gbr", 50422, 1.631, 142.328, 2.026),
     (
       "kicad-4l-pours/silk-bottom.gbr",
@@ -293,8 +294,8 @@ fn the_bend_leaves_a_turn_a_corner_gap_and_a_sliver_of_the_measured_size() {
     let turn = turn(from, middle, to);
 
     assert!(
-      (turn.to_degrees() - turn_nm).abs() < 0.0005,
-      "{layer} commands {first}/{firstn}: the bend is {turn_nm}°",
+      (turn.to_degrees() - turn_deg).abs() < 0.0005,
+      "{layer} commands {first}/{firstn}: the bend is {turn_deg}°",
       firstn = first + 1
     );
     let gap = corner_gap(turn);

@@ -161,7 +161,7 @@ const NEAR_MISS_TOUCH: f64 = 2.0;
 
 /// The distance within which two boundaries of the arrangement are the same edge.
 ///
-/// It is `COINCIDENCE_BAND` times the arrangement's **numerical band** — [`numerical_band`], the finer
+/// It is `COINCIDENCE_BAND` times the arrangement's **numerical band** — `numerical_band`, the finer
 /// of the computational resolution and the comparison tolerance — and the resolution is the right
 /// scale on purpose. The band answers "can this arrangement tell these two boundaries apart at all"
 /// — a question about the arithmetic it just did — and not "is the caller willing to call these one
@@ -174,7 +174,10 @@ const NEAR_MISS_TOUCH: f64 = 2.0;
 /// doubled edges (task 117 L17 measured 61 % of one layer gone). Because it is taken from the
 /// numerical band it is 2 nm at every tolerance the kernel ships, and no caller's comparison
 /// tolerance can move it.
-fn coincidence_band(tolerance: crate::TolerancePolicy) -> f64 {
+///
+/// Exposed so the witness in `tests/near_miss_cap_pair.rs` asserts against the band this function
+/// returns rather than a copy of its factors (task 122 review, R3-001/R2-002).
+pub fn coincidence_band(tolerance: crate::TolerancePolicy) -> f64 {
   numerical_band(tolerance) * COINCIDENCE_BAND
 }
 
