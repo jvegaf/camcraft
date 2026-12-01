@@ -144,3 +144,14 @@ piso una guarda numérica. Estado: `open`.
   destraba ninguna capa**, porque el costo de las siete es el **fallback** y el árbol. La palanca angosta (banda 2
   general, 3 sólo para las dos colas de una curvatura; o darle a una pieza de 71 nm una sonda que pueda usar en vez
   de ensanchar qué cuenta como una arista) queda **detrás de S2**: sin el fallback arreglado, no tiene valor probado.
+- **L8 (revisión nativa de `9b0dc17`: aprobada, con cinco hallazgos no bloqueantes).** Linaje
+  `review-42054804ddfb48fd`, tier `medium`, lentes `readability` + `reliability`, dos corridas de modelo
+  (`pi_host_relay`), autoridad quemada con `gentle-ai.review-acknowledged/v1`. Los cinco son **informativos**: no
+  abrieron corrección ni reabren la revisión. Dos importan y quedan como trabajo aparte:
+  **R3-001 (reliability, WARNING)** y **R2-002 (readability, WARNING)**, `near_miss_cap_pair.rs:275-279`: la
+  aserción de banda fija `2.0 * DEFAULT_RESOLUTION` porque `COINCIDENCE_BAND` es privada, así que **si la banda se
+  ensanchara a 3 —el intercambio que este mismo archivo documenta— la testigo seguiría pasando**: la decisión de
+  mantenerla en 2 no tiene guardia activa. Arreglarlo exige exponer la constante o un accesor de test.
+  **R2-001 / R3-002**, `:139-151`: el rustdoc del helper `bend` dice que su argumento es el segundo trazo, pero la
+  implementación lo trata como el primero (`first-1`, `first`, `first+1`); quien siga la documentación mediría otro
+  par en silencio. **R2-003**, `:281-296`: `turn_nm` guarda **grados** junto a campos en nanómetros.
