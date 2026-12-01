@@ -8,9 +8,18 @@ of them, and that fails when the answer changes.
 ```bash
 scripts/parity/run.sh            # measure the corpus, compare against the goldens, non-zero on divergence
 scripts/parity/run.sh --update   # re-pin the goldens to what the tree measures now (review the diff)
+scripts/parity/run.sh --update <board>...   # re-pin only those boards' goldens
 scripts/parity/export.sh         # regenerate fixtures/corpus/ from the KiCad demo boards
 scripts/parity/export.sh --check # prove the committed corpus is what the plotter produces now
 ```
+
+`--update` is the only path that moves a golden, and it is the only one that measures artefacts a
+golden pins `skipped`: a plain run carries those through without running the measurer, so it can never
+discover that one of them works now. That blind spot is why 23 working artefacts of this corpus stayed
+invisible until task 114 L-cierre. A re-pin cannot turn a `skipped` artefact into `timeout` either —
+one that still does not finish keeps its skip and the run names it (see "What the corpus measures
+today"). Board names narrow an update because the bound is per artefact: a whole-corpus pass can be as
+long as the slowest board times six.
 
 `cargo test -p cam-geom --test parity` runs the part that needs no parser: the corpus is whole (six
 roles, provenance, a golden that pins exactly the files the board carries, refusals pinned without
@@ -53,7 +62,7 @@ one.
 | key                    | value  | what it pins                                                  |
 | ---------------------- | ------ | ------------------------------------------------------------- |
 | `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)    |
-| `timeout_seconds`      | `30`   | the bound an artefact gets before it is recorded as `timeout` |
+| `timeout_seconds`      | `60`   | the bound an artefact gets before it is recorded as `timeout` |
 
 and, under `artefacts`, one object per artefact: `status` always;
 `polygons`/`contour_area_mm2`/`points` for a Gerber layer; `tools`/`features` for an Excellon file.
@@ -119,8 +128,8 @@ writes down instead of making.
 `cargo test` runs the half it can bound: every artefact the goldens pin as _parsed_ is measured again in
 `crates/cam-geom/tests/parity.rs` and compared with the same rules, plus the corpus-integrity assertions.
 That half needs no external process, but it is not cheap: the three integrity tests are instant, and
-measuring the 24 `parsed` artefacts through an unoptimised kernel took **71.8 s** here
-(`cargo test -p cam-geom --test parity`, debug build).
+measuring the 36 `parsed` artefacts through an unoptimised kernel took **262–281 s** here (two runs,
+`cargo test -p cam-geom --test parity`, debug build, 16 cores).
 
 `scripts/parity/measure` is the other half: a standalone cargo project (its own `[workspace]`, path
 dependencies on `crates/cam-gerber`, `crates/cam-excellon` and `crates/cam-geom`) that measures **one
@@ -178,14 +187,26 @@ cargo update --manifest-path scripts/parity/measure/Cargo.toml
 ## What the corpus measures today
 
 The W2 importers changed what the tree makes of the corpus, so the goldens were re-pinned; E1.7 then
-changed it again and they were re-pinned a second time. The committed goldens pin **54 artefacts**: 24
-are `parsed` today and the other 30 are **`skipped`** — none is `refused` or `timeout`. The skip is
-E1.4's budget closure (`957692c`): it turned 29 `timeout` records and one `parsed` one
-(`substitute-altium/top`) into "not checked now", so the harness measures what it can and says out loud
-what it is not checking. The historical state this history starts from — the 2026-11-16 pin
-(`e63d8db`), 17 `parsed`, 15 `refused`, 22 `timeout` — is what the paragraphs below argue, because that
-is where the 30 s bound and the E1.7 classification were decided: the bound is still what
-`timeout_seconds` records, and the classification is still the rule a re-pin has to apply.
+changed it again and they were re-pinned a second time. The committed goldens pin **54 artefacts**: 36
+are `parsed`, 11 are `refused` and the other 7 are **`skipped`** — none is `timeout`. The `skipped`
+seven are the layers whose composition still keeps the kernel busy past the bound; task 122 names the
+defects behind them (L5 and L-clasificación attribute the four shapes) and that is where the reason
+lives, not in the golden. `collect.py` prints the seven and that pointer on every run that measures
+them. The `refused` eleven are measurements, not decisions: the reader terminates and says no, which is
+why the goldens pin them instead of hiding them behind a skip.
+
+**The 23 artefacts that were invisible until task 114 L-cierre.** The skip was E1.4's budget closure
+(`957692c`): it turned 29 `timeout` records and one `parsed` one (`substitute-altium/top`) into "not
+checked now", so the harness measured what it could and said out loud what it was not checking. What
+it could not say was the other half of the same defect: because a `skipped` artefact was never
+measured again, nothing in the harness could discover that one of them had started to work. `--update`
+now measures them, and the 2026-12-01 re-pin found 23 of the 30 to be measurable — 12 `parsed` with
+real geometry and 11 `refused` — and 7 still hanging. Those 23 are the whole diff of that re-pin: no
+artefact that was already `parsed` moved a single number, and the seven skips are byte-identical.
+
+The historical state this history starts from — the 2026-11-16 pin (`e63d8db`), 17 `parsed`, 15
+`refused`, 22 `timeout` — is what the paragraphs below argue, because that is where the bound and the
+E1.7 classification were decided: the classification is still the rule a re-pin has to apply.
 
 **What the E1.7 re-pin changed, and why it was not a regression.** The diff was classified with the
 rules below, and nothing that was already `parsed` moved a single number. Five `outline` layers went
@@ -197,21 +218,25 @@ refused whole over a construct it could not build (an arc whose centre cannot be
 that is not a valid region) now imports the rest, so the reader accepts the layer (`parsed`) or hands
 it to a kernel that does not finish (`timeout`). The cost is honest and visible: four more 30 s bounds.
 
-Those 22 (now pinned `skipped`) are the important line. They are not the layers the reader rejects:
-they are layers the reader now _accepts_ and hands to the geometry kernel, which does not finish
-evaluating them inside the harness' **30 s bound** (the `timeout_seconds` every golden records, set by
-`collect.py`). Thirty, not twenty, and the reason is stability rather than patience: two
-`substitute-easyeda` layers (mask-top, mask-bottom) terminate in roughly twenty seconds, so a
-twenty-second bound flips them between `parsed` and `timeout` from run to run — the goldens then
-disagree with the tree on a measurement nobody changed.
-Ten seconds is faster still and loses those two outright. The eighteen that never terminate dominate the
-run either way, so the honest saving is not a lower bound but not measuring when a push cannot move the
-measurement — a scope step that lived in the `parity` job before it became the migration placeholder it
-is today in `.github/workflows/ci.yml`, and that returns with the measurement. Before those waves the
-same artefacts were `refused` — cheaply and instantly — so the pin moved from "the reader says no" to
-"the kernel does not finish", and `timeout` is the harness recording that honestly instead of hanging
-CI. Their measurement is zeroed and the status is compared, so the day one of them finishes, the
-divergence says so in a single line.
+Those 22 (pinned `skipped` at that pin) are the important line. They are not the layers the reader
+rejects:
+they are layers the reader now _accepts_ and hands to the geometry kernel, which at that pin did not
+finish evaluating them inside the harness' bound (the `timeout_seconds` every golden records, set by
+`collect.py`). The reason is stability rather than patience: two `substitute-easyeda` layers
+(mask-top, mask-bottom) terminated in roughly twenty seconds, so a twenty-second bound flipped them
+between `parsed` and `timeout` from run to run — the goldens then disagreed with the tree on a
+measurement nobody changed. The honest saving was not a lower bound but not measuring when a push
+could not move the measurement.
+
+**The bound is 60 s since the 2026-12-01 re-pin, and it is about stability for the same reason.**
+While those layers were `skipped` nobody measured them, so thirty seconds looked generous. Measuring
+them showed two — `kicad-4l-pours/bottom` and `substitute-altium/inner1` — that **refuse** only after
+the whole arrangement fallback has drained: 40,5 s and 27,8 s measured alone. At a thirty-second bound
+they land on either side of the line from run to run, which would record two measurements as hangs —
+nailing down a bound over exactly the defect task 122 S1 is about. Sixty is the double of the slowest
+layer that does terminate (40,5 s), which is the rule this bound has always followed, and it is also
+where the seven that never terminate are separated cleanly from the two that do. Every golden records
+it, so it is a change to review, never a silent retune.
 
 Two consequences worth keeping in view:
 
@@ -272,10 +297,14 @@ A divergence is either progress or a regression, and the diff decides which:
 `refused`: `run.sh` stops on it before comparing or re-pinning (see `guard_errors.py`), and a golden may
 never hold it. A crash is not a measurement, so there is nothing for it to match.
 
-`skipped` is different: it is a deliberate "not checked now" record. An artefact pinned `skipped` is
-carried through without being measured or compared, so CI and local hooks do not spend time on it. It
-records a budget-closure or deferral decision, not a measurement. Changing one back to `timeout` or
-`parsed` is the moment it is checked again.
+`skipped` is different: it is a deliberate "not checked now" record. A plain run carries it through
+without measuring or comparing it, so CI and local hooks do not spend time on it. `run.sh --update`
+measures it, which is the only way one comes back — and that is deliberate, because a skip that is
+never re-measured makes a working artefact invisible (task 114 L-cierre). Two rules bound the re-pin:
+an artefact that still does not finish inside the bound stays `skipped` instead of becoming `timeout`
+(a bound is not a measurement, and pinning one hid a kernel refusal as slowness for three tasks), and
+the seven that hang name their defects in `odd/tasks/122-arrangement-fallback-cost.md` rather than in
+the golden, which has no field for a reason and would go stale behind it.
 
 The board set is fixed too. Both `compare.py` and the workspace test enumerate the six slugs E0.5 names
 and fail if the corpus holds a different set, so a board directory that disappears is a divergence

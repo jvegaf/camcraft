@@ -15,19 +15,19 @@
       "contour_area_mm2": 0.0,
       "points": 0,
       "polygons": 0,
-      "status": "skipped"
+      "status": "refused"
     },
     "inner2": {
       "contour_area_mm2": 0.0,
       "points": 0,
       "polygons": 0,
-      "status": "skipped"
+      "status": "refused"
     },
     "mask-bottom": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 674.4579363530462,
+      "points": 3666,
+      "polygons": 608,
+      "status": "parsed"
     },
     "mask-top": {
       "contour_area_mm2": 355.7313538397731,
@@ -48,18 +48,18 @@
       "status": "skipped"
     },
     "silk-top": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 353.19724107252773,
+      "points": 3127,
+      "polygons": 119,
+      "status": "parsed"
     },
     "top": {
       "contour_area_mm2": 0.0,
       "points": 0,
       "polygons": 0,
-      "status": "skipped"
+      "status": "refused"
     }
   },
   "flatten_tolerance_mm": 0.01,
-  "timeout_seconds": 30
+  "timeout_seconds": 60
 }

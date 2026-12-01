@@ -1,10 +1,10 @@
 {
   "artefacts": {
     "bottom": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 901.4134638034379,
+      "points": 5086,
+      "polygons": 64,
+      "status": "parsed"
     },
     "drill": {
       "features": 88,
@@ -12,10 +12,10 @@
       "tools": 3
     },
     "mask-bottom": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 99.1111774231097,
+      "points": 2196,
+      "polygons": 169,
+      "status": "parsed"
     },
     "mask-top": {
       "contour_area_mm2": 140.7369041260022,
@@ -30,24 +30,24 @@
       "status": "parsed"
     },
     "silk-bottom": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 70.4373078688868,
+      "points": 7032,
+      "polygons": 347,
+      "status": "parsed"
     },
     "silk-top": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 36.961021767405455,
+      "points": 2669,
+      "polygons": 152,
+      "status": "parsed"
     },
     "top": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 482.19687196320746,
+      "points": 4889,
+      "polygons": 35,
+      "status": "parsed"
     }
   },
   "flatten_tolerance_mm": 0.01,
-  "timeout_seconds": 30
+  "timeout_seconds": 60
 }

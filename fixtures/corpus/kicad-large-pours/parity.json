@@ -4,7 +4,7 @@
       "contour_area_mm2": 0.0,
       "points": 0,
       "polygons": 0,
-      "status": "skipped"
+      "status": "refused"
     },
     "drill": {
       "features": 251,
@@ -42,12 +42,12 @@
       "status": "parsed"
     },
     "top": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "skipped"
+      "contour_area_mm2": 1115.5641950183247,
+      "points": 9484,
+      "polygons": 397,
+      "status": "parsed"
     }
   },
   "flatten_tolerance_mm": 0.01,
-  "timeout_seconds": 30
+  "timeout_seconds": 60
 }

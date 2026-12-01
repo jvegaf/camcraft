@@ -286,7 +286,11 @@ fn a_refused_artefact_is_pinned_without_geometry() {
 /// Until the goldens are re-pinned, this test disagrees with them on every layer it measures — `points`
 /// on all of them, and `polygons`/`contour_area_mm2` wherever the arc stroke of task 114 came back. That
 /// diff is the re-pin's scope and not a regression; `scripts/parity/run.sh` lists it artefact by
-/// artefact.
+/// artefact. The re-pin happened (`bc704bc` for the layers that were measured, and the un-skip of the
+/// ones pinned `skipped` since), so this half now measures **36** artefacts: the 24 the corpus always
+/// measured, plus the 12 the re-pin of 2026-12-01 brought back from `skipped` once `run.sh --update`
+/// could measure them at all. The 11 that the reader refuses and the 7 that never terminate stay out —
+/// a test cannot bound a process, which is what `scripts/parity/run.sh` is for.
 const RELATIVE_EPSILON: f64 = 1e-9;
 
 fn artefact_path(board: &Path, role: &str) -> PathBuf {

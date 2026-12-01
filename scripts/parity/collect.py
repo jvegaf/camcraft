@@ -10,13 +10,23 @@ An artefact pinned as `skipped` in its golden is intentionally not measured or c
 budget-closure decision recorded in the golden). The harness carries that status through without
 running the measurer, so CI and local hooks do not spend time on it.
 
+That is the cheap default, and on its own it is a blind spot: if a `skipped` artefact is never
+measured again, nothing can ever discover that it started to work — which is how 23 working artefacts
+of this corpus stayed invisible (task 114 L-cierre). `--measure-skipped` is the way out, and `run.sh
+--update` passes it because a re-pin is exactly the moment an artefact may be un-skipped. It has one
+safety rule: an artefact a golden pins `skipped` that still does not finish within the bound stays
+`skipped` and is not pinned as `timeout`. A bound is not a measurement, and a `timeout` in a golden
+would record the harness' patience instead of the defect that keeps those layers from composing — the
+one named in `odd/tasks/122-arrangement-fallback-cost.md`. Their names and that reason are printed on
+every run that measures them.
+
 The document this prints is what `run.sh` compares against the goldens and, with `--update`, what it
 splits into one `parity.json` per board (a board's golden is stored next to the board, so a diff over
 one board is a diff over one file):
 
     {
       "flatten_tolerance_mm": 0.01,
-      "timeout_seconds": 30,
+      "timeout_seconds": 60,
       "boards": {
         "<slug>": {
           "top":    {"status": "refused", "polygons": 0, "contour_area_mm2": 0.0, "points": 0},
@@ -53,13 +63,16 @@ FLATTEN_TOLERANCE_MM = 0.01
 
 # The bound an artefact gets before it is recorded as `timeout` instead of hanging the job.
 #
-# Thirty seconds, and the number is now known to be about stability rather than about speed: two
-# layers of `substitute-easyeda` (mask-top, mask-bottom) terminate in roughly twenty seconds, so a
-# twenty-second bound flips them between `parsed` and `timeout` from run to run — the goldens then
-# disagree with the tree on a measurement nobody changed. Ten seconds is faster still and loses those
-# two outright. The eighteen that never terminate dominate the run either way; the honest saving is
-# not to lower the bound but to skip the measurement when a push cannot move it (see the `parity` job
-# in `.github/workflows/ci.yml`).
+# Sixty seconds, and the number is about stability rather than about patience. It was thirty while the
+# layers that terminate slowly were `skipped` and nobody measured them; un-skipping them (task 114
+# L-cierre) showed two artefacts — `kicad-4l-pours/bottom` and `substitute-altium/inner1` — that
+# **refuse** only after the whole fallback has drained, in 40,5 s and 27,8 s measured alone. At a
+# thirty-second bound they land on either side of the line from run to run, so the goldens would
+# disagree with the tree on a measurement nobody changed, and the two refusals would be recorded as
+# hangs — the exact mistake task 122 S1 is about. The rule the bound already follows is the double of
+# the slowest layer that does terminate, now 40,5 s, and sixty is where the seven that never terminate
+# are separated cleanly from the two that do, so the split is stable instead of a coin flip. (Task 114
+# L-clasificación decided this raise on the numbers of that measurement; this is where it lands.)
 #
 # The bound is recorded in every golden, so changing it is a change to review, never a silent retune.
 # `CAMCRAFT_PARITY_TIMEOUT_SECONDS` overrides it for local experiments; comparisons against committed
@@ -73,7 +86,7 @@ def timeout_seconds() -> int:
                 return value
         except ValueError:
             pass
-    return 30
+    return 60
 
 
 TIMEOUT_SECONDS = timeout_seconds()
@@ -180,19 +193,39 @@ def assumed_timeout(artefact: Path) -> dict:
     return zero_measurement(artefact, "timeout")
 
 
-def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) -> dict:
+# Where the reason a still-hanging artefact stays `skipped` is written down. A golden has no field for
+# a reason (adding one is a schema change to review on its own), so the harness names the document that
+# carries it instead of leaving a bare `"status": "skipped"` behind.
+SKIP_REASON_DOC = "odd/tasks/122-arrangement-fallback-cost.md L5"
+
+
+def document(
+    corpus: Path,
+    binary: Path,
+    assume_known_timeouts: bool = False,
+    measure_skipped: bool = False,
+    only_boards: list[str] | None = None,
+) -> dict:
     workers = worker_count()
     boards = {}
     not_measured: list[str] = []
+    still_skipped: list[str] = []
+    unskipped: list[str] = []
     # `folded` is how many boundary pieces the kernel contracted into their neighbours (see
     # `cam_gerber::Gerber::image_folding`). It is a diagnostic of the arrangement, not a property of the
     # artefact, so it is reported here and never pinned: a fold flood has to be visible without a
     # golden going stale behind it.
     fold_report: list[str] = []
-    for board in sorted(path for path in corpus.iterdir() if path.is_dir()):
+    for board in sorted(
+        path
+        for path in corpus.iterdir()
+        if path.is_dir() and (not only_boards or path.name in only_boards)
+    ):
         items = list(artefacts_of(board).items())
         pinned_skipped = pinned_skips(board)
-        skipped = dict(pinned_skipped)
+        # `--measure-skipped` measures them instead of carrying them through; everything below then
+        # treats a still-hanging one as skipped again, so the pin cannot record a bound.
+        skipped = {} if measure_skipped else dict(pinned_skipped)
         if assume_known_timeouts:
             for role, artefact in items:
                 if golden_status(board, role) == "timeout":
@@ -219,6 +252,24 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
                     measured[role] = value
                     reasons[role] = (artefact, reason)
 
+        if measure_skipped:
+            for role, artefact in items:
+                if role not in pinned_skipped:
+                    continue
+                status = measured[role].get("status")
+                if status == "timeout":
+                    # Measured, and it still does not finish. It goes back to `skipped` deliberately:
+                    # `timeout` would pin the bound and hide the defect, which is what made a kernel
+                    # refusal look like slowness for three tasks (task 122 S1).
+                    measured[role] = zero_measurement(artefact, "skipped")
+                    reasons[role] = (
+                        artefact,
+                        f"does not finish within {TIMEOUT_SECONDS}s; stays skipped",
+                    )
+                    still_skipped.append(f"{board.name}/{artefact.name}")
+                else:
+                    unskipped.append(f"{board.name}/{artefact.name}: {status}")
+
         ordered = {}
         for role, artefact in items:
             ordered[role] = measured[role]
@@ -239,6 +290,23 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
                     "not measured and not compared, so nothing about it was checked",
                     file=sys.stderr,
                 )
+            elif role in pinned_skipped and ordered[role]["status"] == "skipped":
+                # Measured this run, and it still does not finish. The golden keeps `skipped`, so the
+                # artefact is still not compared; saying that here is the difference between "checked
+                # and fine" and "known not to terminate, reason elsewhere". It is listed once, in the
+                # summary below, and not again as "not measured" — it was measured.
+                print(
+                    f"  advisory: {board.name}/{artefact_path.name}: SKIPPED — measured, {reason} "
+                    f"rather than pinned as `timeout`; the defect behind it is named in "
+                    f"{SKIP_REASON_DOC}, not in the golden",
+                    file=sys.stderr,
+                )
+            elif role in pinned_skipped:
+                print(
+                    f"  {board.name}/{artefact_path.name}: un-skipped — the golden pinned `skipped` "
+                    f"and it measures `{ordered[role]['status']}` now",
+                    file=sys.stderr,
+                )
             elif reason:
                 print(
                     f"  {board.name}/{artefact_path.name}: {ordered[role]['status']} — {reason}",
@@ -254,11 +322,28 @@ def document(corpus: Path, binary: Path, assume_known_timeouts: bool = False) ->
             print(f"  folded: {line}", file=sys.stderr)
     if not_measured:
         print(
-            f"advisory: {len(not_measured)} artefact(s) were not measured or compared this run "
-            "because their golden says so; a crash or a regression in them stays invisible until "
-            "one is un-skipped",
+            f"advisory: {len(not_measured)} artefact(s) are pinned `skipped` and were not compared; "
+            "a crash or a regression in them stays invisible until one is re-measured with "
+            "`run.sh --update`",
             file=sys.stderr,
         )
+    if still_skipped:
+        print(
+            f"advisory: {len(still_skipped)} artefact(s) were measured this run, still do not finish "
+            f"within {TIMEOUT_SECONDS}s, and stay `skipped` instead of being pinned as `timeout`; "
+            f"their defects are named in {SKIP_REASON_DOC}, not in the golden:",
+            file=sys.stderr,
+        )
+        for name in still_skipped:
+            print(f"  still skipped: {name}", file=sys.stderr)
+    if unskipped:
+        print(
+            f"advisory: {len(unskipped)} artefact(s) the goldens pinned `skipped` now measure "
+            "something; they are measurements, not bounds:",
+            file=sys.stderr,
+        )
+        for line in unskipped:
+            print(f"  un-skipped: {line}", file=sys.stderr)
     return {
         "flatten_tolerance_mm": FLATTEN_TOLERANCE_MM,
         "timeout_seconds": TIMEOUT_SECONDS,
@@ -310,18 +395,25 @@ def known_timeouts(board: Path) -> set[str]:
 def main() -> int:
     args = [a for a in sys.argv[1:] if a != "--"]
     assume_known = False
+    measure_pinned_skips = False
     positional = []
+    usage = (
+        "usage: collect.py [--assume-known-timeouts] [--measure-skipped] "
+        "<corpus-root> <parity-measure> [board ...]"
+    )
     for arg in args:
         if arg == "--assume-known-timeouts":
             assume_known = True
+        elif arg == "--measure-skipped":
+            measure_pinned_skips = True
         elif arg.startswith("--"):
-            print(f"usage: collect.py [--assume-known-timeouts] <corpus-root> <parity-measure>", file=sys.stderr)
+            print(usage, file=sys.stderr)
             return 2
         else:
             positional.append(arg)
 
-    if len(positional) != 2:
-        print("usage: collect.py [--assume-known-timeouts] <corpus-root> <parity-measure>", file=sys.stderr)
+    if len(positional) < 2:
+        print(usage, file=sys.stderr)
         return 2
     corpus, binary = Path(positional[0]), Path(positional[1])
     if not corpus.is_dir():
@@ -331,7 +423,21 @@ def main() -> int:
         print(f"ERROR: {binary} is not executable; build it first", file=sys.stderr)
         return 2
 
-    measured = document(corpus, binary, assume_known_timeouts=assume_known)
+    # Re-pinning one board at a time is how an update stays inside a bounded command: the artefact
+    # bound is per artefact, so a whole-corpus pass can be as long as the slowest board times six.
+    only_boards = positional[2:]
+    unknown = sorted(set(only_boards) - {path.name for path in corpus.iterdir() if path.is_dir()})
+    if unknown:
+        print(f"ERROR: {corpus} holds no board named {unknown}", file=sys.stderr)
+        return 2
+
+    measured = document(
+        corpus,
+        binary,
+        assume_known_timeouts=assume_known,
+        measure_skipped=measure_pinned_skips,
+        only_boards=only_boards,
+    )
     print(json.dumps(measured, indent=2, sort_keys=True))
     parsed = sum(
         1

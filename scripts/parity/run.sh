@@ -3,12 +3,20 @@
 #
 #   scripts/parity/run.sh            # measure and compare; non-zero on any divergence
 #   scripts/parity/run.sh --update   # re-pin the goldens to what the tree measures now
+#   scripts/parity/run.sh --update <board>...   # re-pin only those boards
 #
 # What it is for. `fixtures/corpus/` is a fixed set of real fabrication artefacts; a golden per board
 # records what this tree makes of each of them — how many polygons, how much area, how many points after
 # flattening — and the comparison fails when that changes. That is the instrument the roadmap asks for
 # before any PCB operation is judged: the day a layer that used to be refused starts being read, the
 # diff is the proof, and the day a layer that used to be read is refused, it is the alarm.
+#
+# A plain run does not measure artefacts pinned `skipped`: a skip is a "not checked now" record, so
+# measuring it on every push would spend the time nobody asked for. `--update` does measure them, and it
+# is the only path that can un-skip one — before that, a `skipped` golden was never re-measured, so an
+# artefact that had started to work could stay invisible forever (task 114 L-cierre). The one thing a
+# re-pin may not do with them is turn one into `timeout`: an artefact that still does not finish keeps
+# its `skipped` and the run names it, because a bound is not a measurement.
 #
 # It is not a claim of parity with FlatCAM. Comparing against an external oracle is the level D5 asks
 # for and needs an oracle that runs here; what this harness compares against is this tree's own
@@ -24,21 +32,28 @@ trap 'rm -rf "$WORK"' EXIT
 
 UPDATE=0
 ASSUME_KNOWN_TIMEOUTS=0
+BOARDS=()
 # `--update` rewrites the goldens; every other invocation is a check. `--assume-known-timeouts` is a
 # local speedup that skips artefacts already pinned as timeout in the committed goldens: it cannot
-# discover that a layer now finishes, so it must never re-pin goldens.
+# discover that a layer now finishes, so it must never re-pin goldens. Board names narrow an update to
+# those boards' goldens, which is how a re-pin of the whole corpus stays a set of bounded commands.
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE=1 ;;
     --assume-known-timeouts) ASSUME_KNOWN_TIMEOUTS=1 ;;
-    *)
-      echo "usage: scripts/parity/run.sh [--update] [--assume-known-timeouts]" >&2
+    -*)
+      echo "usage: scripts/parity/run.sh [--update [board...]] [--assume-known-timeouts]" >&2
       echo "  no argument measures and compares; --update re-pins the goldens" >&2
       echo "  --assume-known-timeouts skips artefacts already pinned as timeout (local speedup)" >&2
       exit 2
       ;;
+    *) BOARDS+=("$arg") ;;
   esac
 done
+if [ "${#BOARDS[@]}" -gt 0 ] && [ "$UPDATE" != "1" ]; then
+  echo "ERROR: board names only narrow --update; a check measures and compares the whole corpus" >&2
+  exit 2
+fi
 if [ "$UPDATE" = "1" ] && [ "$ASSUME_KNOWN_TIMEOUTS" = "1" ]; then
   echo "ERROR: --assume-known-timeouts cannot be combined with --update" >&2
   exit 2
@@ -69,6 +84,12 @@ echo "== measuring $CORPUS"
 if [ "$ASSUME_KNOWN_TIMEOUTS" = "1" ]; then
   echo "   (assuming artefacts already pinned as timeout; skipping their measurement)"
   python3 "$ROOT/scripts/parity/collect.py" --assume-known-timeouts "$CORPUS" "$MEASURE" >"$WORK/measured.json"
+elif [ "$UPDATE" = "1" ]; then
+  # A re-pin measures the artefacts the goldens pin `skipped` too: that is the only way the harness can
+  # discover that one of them works now. collect.py keeps a still-hanging one `skipped` instead of
+  # pinning a `timeout`, and names it.
+  echo "   (re-pin: measuring artefacts pinned as skipped too, so one can be un-skipped)"
+  python3 "$ROOT/scripts/parity/collect.py" --measure-skipped "$CORPUS" "$MEASURE" "${BOARDS[@]}" >"$WORK/measured.json"
 else
   python3 "$ROOT/scripts/parity/collect.py" "$CORPUS" "$MEASURE" >"$WORK/measured.json"
 fi

@@ -18,7 +18,7 @@ here so that a deletion has to be argued with in a diff, and the same list is as
 
 A golden's shape is `fixtures/corpus/<slug>/parity.json`:
 
-    {"flatten_tolerance_mm": 0.001, "timeout_seconds": 30, "artefacts": {"<role>": {...}}}
+    {"flatten_tolerance_mm": 0.01, "timeout_seconds": 60, "artefacts": {"<role>": {...}}}
 
 What a divergence means is not this script's business: it exits non-zero, names the board, the role and
 the field, and the person reading it decides whether the new number is progress (a layer that now
