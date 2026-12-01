@@ -79,6 +79,34 @@ const PROBE_TRIES: usize = 5;
 /// apart), and at that scale the two curves are indistinguishable. Treating them as two boundaries
 /// leaves a strip no probe can resolve and vertices no walk can chain, so the band decides which
 /// piece owns the edge.
+///
+/// # Measured at three, kept at two (task 122)
+///
+/// **The case for three, measured.** `kicad-4l-pours/silk-top.gbr` commands 50422/50423 are two
+/// consecutive strokes on a 5 µm cap radius whose bend is **1.63°**: by `2 · r · sin(θ/2)` their two cap
+/// corners are **142.328 nm** apart, and the sliver between their bodies' side lines is
+/// `r · θ/2 · sin θ` = **2.026 nm** wide — against a **2.000 nm** band. Every route the kernel has for
+/// that sliver is closed: `drop_doubled_edges` cannot call it the same edge as the other stroke's side
+/// (2.026 > 2.000) and `unclassified_nobody_carries` cannot carry it, so the two 71 nm tails stay, the
+/// two cap corners remain two degree-1 ends, and the walk refuses with «the arrangement revisits a
+/// piece». The band misses the case by **26 pm**. `silk-bottom` commands 36765/36766 are the same shape
+/// at 1.626° / 141.894 nm / 2.013 nm.
+///
+/// **The cost of three, measured — and it is why this constant is still two.** The band is global to
+/// every boolean operation, so task 122 ran it at 3 and re-measured all 54 corpus artefacts, one board
+/// at a time. The witness pair composes (1 boundary, 9 vertices, 0.001181266 and 0.002377660 mm²) and
+/// **two copper layers of `kicad-2l-simple` stop composing**: `top` refuses at command 842 and loses
+/// **482.19687196320746 mm²**, `bottom` refuses at command 5100 and loses **901.4134638034379 mm²** —
+/// both parse today and both refuse at 3, which is a strictly worse answer for the smallest board in
+/// the corpus. At the kernel level `boolean_no_probe_envelope` fails too: an intersection strip exactly
+/// one band wide is **erased** (an empty result for 3e-9 mm²) instead of refused with «the arrangement
+/// is finer than the tolerance can resolve». And **not one** of the seven layers that never finish was
+/// unblocked by it — `kicad-4l-pours/silk-top`, the witness's own layer, still answers nothing in 118 s.
+///
+/// So the 2.026 nm wedge is the right question answered at the wrong scope: a number that decides every
+/// edge identity in every operation cannot be widened to rescue one pair whose layer does not compose
+/// anyway. The decision is recorded in `odd/tasks/122-arrangement-fallback-cost.md`; the witness that
+/// fails below it is `tests/near_miss_cap_pair.rs`, `#[ignore]`d with this measurement as its reason.
 const COINCIDENCE_BAND: f64 = 2.0;
 
 /// How long a piece a cut must leave on each side of itself, in resolutions.

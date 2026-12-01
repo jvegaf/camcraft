@@ -122,3 +122,25 @@ piso una guarda numérica. Estado: `open`.
   formas, la **D** está resuelta (`d4be18f`, exponente 2,27 → 1,24); la **A** (tapas a 142 nm) y la **B**
   (operando auto-tocante) explican los 7 cuelgues; la **C** (coincidencia exacta) y el **costo del fallback**
   siguen abiertos y son los que aparecen primero en los 11 rechazos medidos.
+- **L7 (forma A: diagnosticada al picómetro, la decisión del owner medida y revertida).** El par de tapas a 142,328 nm
+  no es un problema de near-miss: **no debe soldarse**, no falta ninguna unión. Cada trazo compone solo (1 contorno,
+  ~2 ms); juntos rechazan en 8,3 ms. La causa: una curvatura de **1,631°** sobre una tapa de 5 µm deja una cuña cuya
+  lasca mide `r·θ/2·sinθ` = **2,026 nm**, contra una banda de identidad de arista de **2,000 nm** — falla por **26
+  picómetros**. Y como dos de las cuatro sondas caen dentro de la banda, el desempate resuelve «conservar material»:
+  esas dos colas de 71,171 nm quedan como los dos extremos de grado 1 que ninguna caminata puede emparejar.
+  **El reintento sí corre** (dos intentos, el segundo con `detect_near_misses`), pero registra **cero snaps**: el par
+  está dentro del radio (20 µm, 141× la brecha) y lo rechaza su **cota inferior**, porque `near_miss_fraction` y la
+  rama tip-to-tip tratan toda brecha dentro de `epsilon` como ya resuelta — y `epsilon` al piso son 10 µm mientras la
+  soldadura es la banda numérica de 1 nm: **(1 nm, 10 µm] no lo maneja nadie**.
+  **La decisión del owner (opción A: banda 2 → 3) se midió y se revirtió.** A 3 nm la testigo compone con el área
+  analítica exacta (0,001181266 / 0,002377660 mm², 9 vértices) pero el costo es inaceptable: `kicad-2l-simple/top`
+  se rechaza en el command 842 y pierde **482,19687196320746 mm²**; `bottom` en el 5100 y pierde
+  **901,4134638034379**; una tira de intersección de 3 nm se **borra** en vez de rechazarse
+  (`boolean_no_probe_envelope` rojo), y **ninguno de los siete cuelgues se destrabó**. Banda de vuelta en 2 con las
+  dos mitades de la medición escritas en la constante; la testigo queda `#[ignore]`ada **con sus aserciones
+  intactas**, para que una palanca más angosta esté a un borrado de `#[ignore]` de quedar guardada.
+  **La conclusión que reordena esta ficha:** la banda es la **pregunta correcta con el alcance equivocado** — la
+  identidad se pregunta por par de piezas y la contesta un número global. Pero además, medido: **arreglar este par no
+  destraba ninguna capa**, porque el costo de las siete es el **fallback** y el árbol. La palanca angosta (banda 2
+  general, 3 sólo para las dos colas de una curvatura; o darle a una pieza de 71 nm una sonda que pueda usar en vez
+  de ensanchar qué cuenta como una arista) queda **detrás de S2**: sin el fallback arreglado, no tiene valor probado.
