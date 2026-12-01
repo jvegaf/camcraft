@@ -227,3 +227,11 @@ Estado: `delivered` — retomada y entregada el 2026-11-29: el barrido exacto es
   barrido mejoraron mucho, pero **nadie los midió desde el arreglo**, y el diagnóstico de la 122 L5 dice que
   cuatro formas distintas los frenan: tapas casi coincidentes a 142 nm, operandos que se auto-tocan, coincidencias
   exactas y el costo del fallback. Un `timeout` en un golden no es la respuesta — está escrito por qué.
+
+- **L-des-parqueo (2026-11-29, `26519c9`).** El arnés de paridad no podía medir un artefacto pineado `skipped`
+  —por eso 23 que hoy funcionan llevaban tres tareas invisibles—; `collect.py --measure-skipped` lo arregla, con
+  la regla de que un artefacto que sigue colgando se re-graba `skipped` y **nunca** `timeout`. Medidos los 30:
+  **12 parsean, 11 los rechaza el lector y 7 siguen colgando**. El corpus queda en **36 parsed / 11 refused /
+  7 skipped de 54**, y los once rechazos pasan a ser **mediciones** en vez de silencios.
+  El bound sube de 30 a 60 s porque dos capas que **sí** terminan rechazan recién a 40,5 s y 27,8 s: a 30 s
+  flaqueaban y dos rechazos se habrían grabado como cuelgues.

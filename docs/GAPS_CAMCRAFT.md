@@ -178,12 +178,12 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   por nombre la plantilla que no nombra una macro definida. Lo que sigue faltando está
   medido: el trazo de un `D01` **a lo largo de un arco** se rechaza (`:417`), y un trazo con una
   plantilla que no sea `C`, `O` ni una macro definida se rechaza por nombre (`:1150-1153`). El arco se
-  construyó, se midió y quedó **parado**: el barrido exacto con tapas redondas está entregado
-  (`8ca9450`, `7e2ccde`), pero el lector volvió a rechazarlo (`b532cff`) porque componerlo en una capa
-  llega a un rechazo de clasificación del motor de conjuntos. Las dos capas del corpus que lo ejercitan
-  —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y `fixtures/corpus/substitute-altium/silk-top.gbr`—
-  llevan **116** trazos en arco (98 + 18), todos con apertura circular, radio del arco al menos **1,2**
-  veces el de la apertura y barridos de hasta **180°**, y siguen pineadas `"status": "skipped"`. El
+  construyó, se midió, se paró y **se retomó hasta entregar** (2026-11-29): el barrido exacto con tapas
+  redondas volvió al lector (`80768c5`) después de que el motor de conjuntos dejara de rechazar su forma, y
+  las dos capas del corpus que lo ejercitan —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y
+  `fixtures/corpus/substitute-altium/silk-top.gbr`, con **116** trazos en arco entre las dos— **parsean**
+  hoy al piso: el cobre de los contornos que se tiraba pasó de **35,354 a 16 790,592 mm²** en
+  `kicad-4l-pours/outline` y de **37,718 a 13 410,712** en `substitute-eagle/outline`. El
   alcance restante vive en [115](../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8): un desvío de
   47 nm en `fixtures/corpus/substitute-eagle/outline.gbr:175-178` deja una lasca de tapa de 4,7e-6 mm
   cuyas sondas caen todas en la banda de coincidencia y `decide_indexed` rechaza; la reproducción queda
@@ -733,19 +733,19 @@ para lo que impide que una operación PCB produzca geometría, «Adaptar» para 
 que ya existe) y del alcance que el propio hallazgo declara. La única fila BLOQUEANTE que sobrevive es
 la que el §3 sigue llamando «lo que sigue abierto del bloqueante».
 
-| ID   | Gap, como quedó medido en §3                                                                                      | Severidad      | Bloquea                                                                                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G3.2 | El offset de una región que atraviesa la forma se rechaza en vez de devolver geometría (`EditRefused`)            | **BLOQUEANTE** | Isolation y NCC en cobre denso: la pasada multipasada se rechaza, y es el borde que G3.3 hereda                                                                 |
-| G1.3 | El modelo de importación no tiene IR para la semántica Gerber: `ImportedLayer` es nombre y contornos              | **ALTO**       | Las fases 1–2: el importador de carpeta aplana la imagen Gerber a `Vec<EntityKind>` de contornos                                                                |
-| G2.3 | Capa de placa: hay `Board`, `Layer` y `Frame`, faltan stackup y espejado de bottom                                | **ALTO**       | La fase 2: `BoardSideUp` sólo admite `Top` y la cara bottom no tiene espejado de geometría                                                                      |
-| G4.1 | Autolevelling: sin mapa de alturas en el stream ni código que lo intente                                          | **ALTO**       | La fase 4: `Segment` y `MoveStream` no tienen dónde guardarlo; el retrofit que falta es de segmentación                                                         |
-| G0.2 | Primitivas de conjunto: sin clipeo general contra ventana, y las coincidencias siguen siendo caso del arrangement | **MEDIO**      | Paint y panelize (G3.7); no bloquea isolation ni NCC                                                                                                            |
-| G0.3 | Índice espacial: hay grilla propia por operación, no hay índice compartido                                        | **MEDIO**      | Performance fuera de NCC: el hit-testing y el `nearest` de paint no pasan por la grilla                                                                         |
-| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el trazo de un `D01` en arco se rechaza, construido y parado     | **MEDIO**      | Las placas con un `D01` en arco: se rechazan, no se aproximan; el bloqueo medido es del motor ([115](../odd/tasks/115-kernel-tangent-composition.md))           |
-| G3.7 | Sin ejecutor de paint ni de panelize, y sin nester                                                                | **MEDIO**      | La fase 3 tardía: `Paint` y `Panelize` son parámetros sin ejecutor y no hay colocador                                                                           |
-| G6.4 | Empaquetado: andamiaje puesto, ningún release                                                                     | **MEDIO**      | La fase 6: no hay release ni artefacto publicado (`git tag` vacío, ningún job de release)                                                                       |
-| G2.5 | Tools DB: ángulo y punta de V-bit medidos y en uso; falta la relación diámetro/profundidad del drill              | **BAJO**       | Mapear la Tools DB de FlatCAM, que necesita esa decisión de modelo; no bloquea la fase 2                                                                        |
-| G0.1 | Motor booleano: existe y está cerrado, con un límite conocido                                                     | —              | Nada: el §3 lo da por cerrado y su impacto es histórico; el límite —un disco que toca desde adentro el borde— es robustez del arrangement, no ausencia de motor |
+| ID   | Gap, como quedó medido en §3                                                                                          | Severidad      | Bloquea                                                                                                                                                         |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G3.2 | El offset de una región que atraviesa la forma se rechaza en vez de devolver geometría (`EditRefused`)                | **BLOQUEANTE** | Isolation y NCC en cobre denso: la pasada multipasada se rechaza, y es el borde que G3.3 hereda                                                                 |
+| G1.3 | El modelo de importación no tiene IR para la semántica Gerber: `ImportedLayer` es nombre y contornos                  | **ALTO**       | Las fases 1–2: el importador de carpeta aplana la imagen Gerber a `Vec<EntityKind>` de contornos                                                                |
+| G2.3 | Capa de placa: hay `Board`, `Layer` y `Frame`, faltan stackup y espejado de bottom                                    | **ALTO**       | La fase 2: `BoardSideUp` sólo admite `Top` y la cara bottom no tiene espejado de geometría                                                                      |
+| G4.1 | Autolevelling: sin mapa de alturas en el stream ni código que lo intente                                              | **ALTO**       | La fase 4: `Segment` y `MoveStream` no tienen dónde guardarlo; el retrofit que falta es de segmentación                                                         |
+| G0.2 | Primitivas de conjunto: sin clipeo general contra ventana, y las coincidencias siguen siendo caso del arrangement     | **MEDIO**      | Paint y panelize (G3.7); no bloquea isolation ni NCC                                                                                                            |
+| G0.3 | Índice espacial: hay grilla propia por operación, no hay índice compartido                                            | **MEDIO**      | Performance fuera de NCC: el hit-testing y el `nearest` de paint no pasan por la grilla                                                                         |
+| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el barrido de un `D01` en arco entregado, y el corpus medido al piso | **MEDIO**      | Las placas con un `D01` en arco: se rechazan, no se aproximan; el bloqueo medido es del motor ([115](../odd/tasks/115-kernel-tangent-composition.md))           |
+| G3.7 | Sin ejecutor de paint ni de panelize, y sin nester                                                                    | **MEDIO**      | La fase 3 tardía: `Paint` y `Panelize` son parámetros sin ejecutor y no hay colocador                                                                           |
+| G6.4 | Empaquetado: andamiaje puesto, ningún release                                                                         | **MEDIO**      | La fase 6: no hay release ni artefacto publicado (`git tag` vacío, ningún job de release)                                                                       |
+| G2.5 | Tools DB: ángulo y punta de V-bit medidos y en uso; falta la relación diámetro/profundidad del drill                  | **BAJO**       | Mapear la Tools DB de FlatCAM, que necesita esa decisión de modelo; no bloquea la fase 2                                                                        |
+| G0.1 | Motor booleano: existe y está cerrado, con un límite conocido                                                         | —              | Nada: el §3 lo da por cerrado y su impacto es histórico; el límite —un disco que toca desde adentro el borde— es robustez del arrangement, no ausencia de motor |
 
 **Los 19 hallazgos que dejaron de aplicar, y qué los cerró.** Quince tenían fila en la tabla vieja y
 salieron de ésta; los otros cuatro se nombran abajo por primera vez. Dieciséis los cerró el árbol, que ya

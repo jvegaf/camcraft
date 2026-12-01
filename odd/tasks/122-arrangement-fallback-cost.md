@@ -111,3 +111,14 @@ piso una guarda numérica. Estado: `open`.
   (395 contornos, 8662,348502 mm², 3,484 s). El par de 170 nm de L3 es la misma clase pero no es lo que dispara
   primero en el árbol actual: a 1e-6 dispara en 4119/4121 con 32,0147 µm de separación de extremos y 201,95 nm de
   vertex-to-segment.
+
+- **L6 (el corpus ya los mide: 11 rechazos y 7 cuelgues, contados).** Con el des-parqueo del arnés (`26519c9`),
+  de los 30 artefactos que no se medían: **12 parsean**, **11 los rechaza el lector** y **7 siguen colgando**
+  (`kicad-4l-pours/{top,silk-top,silk-bottom}`, `substitute-altium/{top,bottom}`,
+  `substitute-eagle/{bottom,silk-bottom}`). Los 11 rechazos quedan pineados como `refused` —una **medición**, no
+  un bound— y el gate avisará el día que uno empiece a funcionar; los 7 quedan `skipped` y su motivo vive en
+  L5, no en el golden.
+  **Lo que esto cambia para esta ficha:** el reparto de L5 se confirma desde el lado del corpus. De las cuatro
+  formas, la **D** está resuelta (`d4be18f`, exponente 2,27 → 1,24); la **A** (tapas a 142 nm) y la **B**
+  (operando auto-tocante) explican los 7 cuelgues; la **C** (coincidencia exacta) y el **costo del fallback**
+  siguen abiertos y son los que aparecen primero en los 11 rechazos medidos.
