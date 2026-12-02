@@ -1729,11 +1729,13 @@ fn a_d03_flash_inside_a_region_with_a_selected_aperture_is_still_accepted() {
 }
 
 #[test]
-fn a_batched_dark_union_that_cannot_be_merged_is_applied_one_at_a_time() {
+fn a_batched_dark_union_that_cannot_be_merged_is_divided_where_it_refuses() {
   // Three dark regions are batched: the first is flushed into the image by the clear polarity, and
   // the last two are unioned together and merged into it in one step. That batched union cannot be
-  // merged here while applying the same two regions one at a time can, and losing the file over the
-  // faster path is not an answer.
+  // merged here while the same two regions applied on their own can, and losing the file over the
+  // faster path is not an answer. Task 122 S2 divides the pair where the refusal is instead of
+  // abandoning the batch: the same material, the same image, no construct applied into a growing
+  // image one at a time.
   let file = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,0.100*%\n%LPD*%\nG01*\n\
      G36*\nX000000000Y000000000D02*\nX010000000Y000000000D01*\n\
      X010000000Y010000000D01*\nX000000000Y010000000D01*\nX000000000Y000000000D01*\nG37*\n\
@@ -1749,7 +1751,7 @@ fn a_batched_dark_union_that_cannot_be_merged_is_applied_one_at_a_time() {
   let gerber = parse(file).expect("fixture parses");
   let image = gerber
     .image(TOLERANCE)
-    .expect("the batch falls back to applying its regions one at a time");
+    .expect("the batch is divided at the refusal and its regions applied");
 
   assert!(
     image.contains(Point2::new(0.5, 0.5), TOLERANCE),

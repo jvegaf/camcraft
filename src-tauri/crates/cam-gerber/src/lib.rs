@@ -9,6 +9,7 @@ use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::primitive;
 use cam_geom::region::Region;
 use cam_geom::{Arc, Contour, LineSeg, Point2, Segment, TolerancePolicy};
+use std::borrow::Cow;
 use std::f64::consts::TAU;
 
 /// Why a Gerber file could not be read.
@@ -680,8 +681,23 @@ fn apply_region(
     Polarity::Dark => BooleanOp::Union,
     Polarity::Clear => BooleanOp::Difference,
   };
-  // `combine` may legitimately return `Combined::Empty` (an answer, not an error).
-  match combine(image, region, op, tolerance) {
+  combine_into(image, region, op, tolerance, index, folds)
+}
+
+/// One set operation, with the two things every caller owes the layer: the fold count it reports and
+/// a refusal that names the construct whose material the operation was about.
+///
+/// `combine` may legitimately return [`Combined::Empty`] (an answer, not an error), so that case is
+/// the empty region rather than a refusal.
+fn combine_into(
+  a: &Region,
+  b: &Region,
+  op: BooleanOp,
+  tolerance: TolerancePolicy,
+  index: usize,
+  folds: &mut usize,
+) -> Result<Region, GerberError> {
+  match combine(a, b, op, tolerance) {
     Ok(Combined::Empty) => Region::new(Vec::new()).map_err(|error| GerberError::Invalid {
       line: 0,
       what: format!("command {index}: could not represent an empty image: {error}"),
@@ -701,61 +717,189 @@ fn apply_region(
   }
 }
 
+/// A merge the balanced tree refused, named by the run of the batch it was about.
+///
+/// The position is what makes a cheap recovery possible: it says *where* the refusal is, so the run
+/// can be divided there and each part unioned among itself, instead of the whole batch being applied
+/// one construct at a time into the growing image — measured at 2,214 applies against a tree that
+/// costs 2.6 s on `kicad-large-pours/silk-top`, and quadratic in the batch (task 122 S2). `start` and
+/// `middle` meet at the refused pair, `end` closes its two operands, and all three are positions in
+/// the run handed to [`union_all`] — that pair is one level below the merge that refused it.
+struct Refusal {
+  /// Where the refused merge's first operand starts.
+  start: usize,
+  /// Where the two operands that would not join meet.
+  middle: usize,
+  /// Where the second of them ends.
+  end: usize,
+}
+
 /// Union regions in a balanced tree. Pairwise sequential union into a growing accumulator is
 /// quadratic in layer size; combining disjoint/small constructs among themselves first keeps the
 /// operands small for most of the work.
 ///
-/// Each operand carries the command index it came from, so a refusal names a construct the file
-/// actually has rather than `command 0`; a merged pair keeps the earlier of the two, which is the
-/// first construct in the batch whose material the refusal is about.
+/// A merge the kernel refuses is reported with the run it was about rather than as a lost file, so
+/// [`union_run`] can divide the batch where the refusal is. The tree itself is the one this file has
+/// always built, merge for merge, so a run it unions here is the region it always returned.
 fn union_all(
-  regions: Vec<(usize, Region)>,
+  batch: &[(usize, Region)],
   tolerance: TolerancePolicy,
   folds: &mut usize,
-) -> Result<Region, GerberError> {
-  let mut level = regions;
+) -> Result<Region, Refusal> {
+  let mut level: Vec<(usize, Cow<'_, Region>)> = batch
+    .iter()
+    .map(|(index, region)| (*index, Cow::Borrowed(region)))
+    .collect();
+  let mut span = 1_usize;
   while level.len() > 1 {
-    let mut next = Vec::with_capacity(level.len().div_ceil(2));
-    let mut it = level.into_iter();
-    while let Some((index, a)) = it.next() {
+    let mut next: Vec<(usize, Cow<'_, Region>)> = Vec::with_capacity(level.len().div_ceil(2));
+    let mut it = std::mem::take(&mut level).into_iter().enumerate();
+    while let Some((position, (index, a))) = it.next() {
       match it.next() {
-        Some((_, b)) => {
-          let merged = match combine(&a, &b, BooleanOp::Union, tolerance) {
-            Ok(Combined::Empty) => {
-              Region::new(Vec::new()).map_err(|error| GerberError::Invalid {
-                line: 0,
-                what: format!("command {index}: could not represent an empty union: {error}"),
-              })?
-            }
-            Ok(Combined::Region {
-              region,
-              folded: pieces,
-              ..
-            }) => {
-              *folds += pieces;
-              region
-            }
-            Err(error) => {
-              return Err(GerberError::Invalid {
-                line: 0,
-                what: format!("command {index}: polarity could not be applied: {error}"),
-              })
-            }
-          };
-          next.push((index, merged));
+        Some((_, (_, b))) => {
+          let merged = combine_into(&a, &b, BooleanOp::Union, tolerance, index, folds)
+            .map_err(|_| Refusal {
+              // Every operand at this level covers `span` constructs of the batch, so the refused
+              // pair names the constructs it was about exactly.
+              start: position * span,
+              middle: (position + 1) * span,
+              end: ((position + 2) * span).min(batch.len()),
+            })?;
+          next.push((index, Cow::Owned(merged)));
         }
         None => next.push((index, a)),
       }
     }
     level = next;
+    span *= 2;
   }
   Ok(
     level
       .into_iter()
       .next()
-      .map(|(_, region)| region)
+      .map(|(_, region)| region.into_owned())
       .unwrap_or_else(|| Region::new(Vec::new()).expect("an empty region is representable")),
   )
+}
+
+/// One operand of a run: a contiguous slice of the batch, and what that slice unions to.
+///
+/// The slice is kept beside the region so an operand the *image* refuses can be divided the same way
+/// a refusal inside the tree divides it, and so every operand says which construct it stands for.
+struct Operand<'a> {
+  /// Where the run starts in the batch.
+  start: usize,
+  /// Where the run ends in the batch.
+  end: usize,
+  /// The command index the run's first construct came from, which is what a refusal names.
+  index: usize,
+  /// The union of the run; borrowed while the run is still a single construct.
+  region: Cow<'a, Region>,
+}
+
+/// Union a run of the batch as a tree, dividing it only where the kernel refuses a merge.
+///
+/// A batch of thousands of disjoint constructs must not reach the growing image one construct at a
+/// time: that is quadratic in the batch, and measured on `kicad-large-pours/silk-top` at the
+/// one-micrometre comparison tolerance — where a pair of strokes whose ends are 32.0147 µm apart is
+/// refused, 201.95 nm from one's vertex to the other's segment — it was 2,214 applies against a tree
+/// that costs 2.6 s (task 122 L2/L4). So the run is unioned as a tree, and a refusal divides it where
+/// the refusal is: the run before the refused operands, the two refused operands themselves, and the
+/// run after them are each unioned among themselves. Each part
+/// is strictly smaller than the run it came from, so the descent ends at a single construct, which
+/// is the one thing that cannot be divided any further.
+///
+/// What that costs is one tree per part and two trees beyond the one that refused, so recovering
+/// from a refusal costs on the order of the union that was refused and not of the batch.
+///
+/// Every operand is the union of a *contiguous* run of `batch`, in the batch's own order, so what a
+/// construct means never depends on the recovery. `base` is where that run starts in `batch`, and
+/// every operand records its slice in `batch`'s own positions so [`apply_run`] can divide one the
+/// image refuses without having to find it again.
+fn union_run<'a>(
+  batch: &'a [(usize, Region)],
+  base: usize,
+  tolerance: TolerancePolicy,
+  folds: &mut usize,
+  operands: &mut Vec<Operand<'a>>,
+) {
+  if batch.is_empty() {
+    return;
+  }
+  if batch.len() == 1 {
+    operands.push(Operand {
+      start: base,
+      end: base + 1,
+      index: batch[0].0,
+      region: Cow::Borrowed(&batch[0].1),
+    });
+    return;
+  }
+  match union_all(batch, tolerance, folds) {
+    Ok(region) => operands.push(Operand {
+      start: base,
+      end: base + batch.len(),
+      index: batch[0].0,
+      region: Cow::Owned(region),
+    }),
+    Err(refusal) => {
+      let (before, rest) = batch.split_at(refusal.start);
+      let (first, rest) = rest.split_at(refusal.middle - refusal.start);
+      let (second, after) = rest.split_at(refusal.end - refusal.middle);
+      union_run(before, base, tolerance, folds, operands);
+      union_run(first, base + refusal.start, tolerance, folds, operands);
+      union_run(second, base + refusal.middle, tolerance, folds, operands);
+      union_run(after, base + refusal.end, tolerance, folds, operands);
+    }
+  }
+}
+
+/// Apply a run of dark constructs to the image, dividing the run only where the image refuses it.
+///
+/// Batching changes the combination order and can hit a kernel edge case applying the constructs in
+/// order never meets: while unioning the run among themselves ([`union_run`] answers that one) or
+/// while merging an operand of it into the accumulated image. Neither is paid for by the whole batch:
+/// an operand the image refuses is divided the same way and its parts applied in its place, so what
+/// remains of applying a construct at a time is one construct the image refuses, which is a refusal
+/// the file cannot be read past.
+///
+/// The fold count is what the pass *did*, not what the image kept: every union the descent performs
+/// adds its own folds, including the ones a refusal threw away, which is the same rule the
+/// one-construct-at-a-time path it replaces was already counted by.
+fn apply_run(
+  image: Region,
+  batch: &[(usize, Region)],
+  tolerance: TolerancePolicy,
+  folds: &mut usize,
+) -> Result<Region, GerberError> {
+  if batch.is_empty() {
+    return Ok(image);
+  }
+  if let [(index, region)] = batch {
+    return apply_region(&image, region, Polarity::Dark, tolerance, *index, folds);
+  }
+  let mut operands: Vec<Operand<'_>> = Vec::new();
+  union_run(batch, 0, tolerance, folds, &mut operands);
+  let mut current = image;
+  for operand in operands {
+    let region = operand.region.into_owned();
+    match apply_region(&current, &region, Polarity::Dark, tolerance, operand.index, folds) {
+      Ok(merged) => current = merged,
+      Err(error) => {
+        let run = &batch[operand.start..operand.end];
+        if run.len() < 2 {
+          return Err(error);
+        }
+        // The image refused the union of this run, and that union is `operand.region`, so applying
+        // the run again would be the same refusal: divide it and apply its halves where it was.
+        // Halving is the division with nothing to go on — the image says what it refused, not where.
+        let middle = run.len() / 2;
+        current = apply_run(current, &run[..middle], tolerance, folds)?;
+        current = apply_run(current, &run[middle..], tolerance, folds)?;
+      }
+    }
+  }
+  Ok(current)
 }
 
 fn flush_pending_unions(
@@ -768,21 +912,7 @@ fn flush_pending_unions(
     return Ok(image);
   }
   let batch = std::mem::take(pending);
-  let first = batch.first().map_or(0, |(index, _)| *index);
-  // Batching changes the combination order and can hit a kernel edge case the in-order application
-  // never meets: either while unioning the batch among themselves, or while merging that one union
-  // into the accumulated image. Both fall back to applying the regions one at a time, which is
-  // slower but preserves what each construct means on its own instead of losing the file.
-  if let Ok(combined) = union_all(batch.clone(), tolerance, folds) {
-    if let Ok(merged) = apply_region(&image, &combined, Polarity::Dark, tolerance, first, folds) {
-      return Ok(merged);
-    }
-  }
-  let mut current = image;
-  for (index, region) in batch {
-    current = apply_region(&current, &region, Polarity::Dark, tolerance, index, folds)?;
-  }
-  Ok(current)
+  apply_run(image, &batch, tolerance, folds)
 }
 
 fn arc_from_gerber(
