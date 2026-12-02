@@ -2152,6 +2152,59 @@ impl RegionIndex {
     });
     found
   }
+
+  /// Whether the way from a piece to one of its probe points crosses a boundary of this region.
+  ///
+  /// A side probe asks "is material on this side of this piece?" at a distance from the piece, and its
+  /// answer is about the piece's side only while nothing lies in between. Two boundaries closer than
+  /// that distance — and it is a fraction of the *piece's* length, so it can be hundreds of times the
+  /// gap — make the probe answer for the far side of the nearer boundary, so the piece is classified as
+  /// if it stood on the other side of it. Measured (task 123): two discs of radius `0.05` flashed 142 nm
+  /// apart put their 78.5 µm quarter arcs at 0.786 nm, 12.6 nm, 201 nm and 3.2 µm, the 201 nm and 3.2 µm
+  /// probes stepped over the other disc's boundary, both interior quarters were kept instead of dropped,
+  /// and the union was composed as the two crescents of the symmetric difference — `2.839999046e-5` mm²
+  /// against `7.869830559e-3` mm², **99.64 % of the material lost with no refusal**.
+  ///
+  /// `skip` is the boundary the piece belongs to: the piece lies *on* it, so a crossing there is the
+  /// piece itself and is not a crossing to report. A crossing within the numerical band of the probe's
+  /// own start is the same case. Running along a boundary counts, because a probe that cannot leave a
+  /// curve is as far from a free side as one that crosses it.
+  fn crossed_between(
+    &self,
+    piece: Segment,
+    skip: Option<usize>,
+    from: Point2,
+    to: Point2,
+    tolerance: crate::TolerancePolicy,
+  ) -> bool {
+    let band = numerical_band(tolerance);
+    let probe = Segment::Line(LineSeg::new(from, to));
+    let mut crossed = false;
+    self.grid.query_bounds(probe.bounds().expand(band), |id| {
+      if crossed {
+        return;
+      }
+      let candidate = self.segments[id];
+      if candidate.segment == piece || Some(candidate.boundary) == skip {
+        return;
+      }
+      match intersect(probe, candidate.segment, tolerance) {
+        Intersections::Point(point) => {
+          if point.distance_to(from) > band {
+            crossed = true;
+          }
+        }
+        Intersections::Points(first, second) => {
+          if first.distance_to(from) > band || second.distance_to(from) > band {
+            crossed = true;
+          }
+        }
+        Intersections::Coincident => crossed = true,
+        Intersections::None | Intersections::Tangent(_) => {}
+      }
+    });
+    crossed
+  }
 }
 
 /// Point inside (or on edge of) bounds, with an optional outward expansion.
@@ -2966,6 +3019,40 @@ fn decide_indexed(
       (false, true) => Decision::Reverse,
       _ => Decision::Drop,
     };
+    // The two probe points are laid out symmetrically about the piece's midpoint, so their average is
+    // that midpoint — the point on the piece the probes were stepped away from.
+    let middle = Point2::new((left.x + right.x) * 0.5, (left.y + right.y) * 0.5);
+    let crossed = |point: Point2| {
+      a.crossed_between(segment, skip_a, middle, point, tolerance)
+        || b.crossed_between(segment, skip_b, middle, point, tolerance)
+    };
+    // A sample whose way to its probe points crossed a boundary is not about this piece: the probe
+    // answered for the far side of the boundary it stepped over. Task 123: two discs 142 nm apart put
+    // their 78.5 µm quarter arcs at 0.786 nm, 12.6 nm, 201 nm and 3.2 µm, the far two stepped over the
+    // other disc's boundary, the quarter arc *inside* the other disc was kept instead of dropped, and the
+    // union came back as the two crescents of the symmetric difference — 99.64 % of the material gone
+    // with no refusal.
+    //
+    // Only a *disagreement* is adjudicated, and by that test. Samples are taken at growing distances, so
+    // the first is the closest to the piece and the one least likely to have stepped over anything; a
+    // sample that agrees with it changes nothing by being kept, which is why the crossing test only runs
+    // when the two disagree. That keeps two behaviours measured rather than assumed: a piece the probes
+    // already agree on is classified exactly as it was, and a pair closer together than the first probe
+    // has no clear sample at all and keeps the answer every sample gave it. The alternative — treating
+    // such a piece as unclassified — refuses a layer that composes: `kicad-large-pours/silk-top` (395
+    // boundaries, `8662.348502` mm² at the floor) refused at command 3693 with "the arrangement is finer
+    // than the tolerance can resolve", because its dense silk is exactly that case.
+    if let Some((closest, _)) = samples.first().copied() {
+      if decision != closest && (crossed(left) || crossed(right)) {
+        if trace_063 {
+          trace_lines.push(format!(
+            "  attempt={} distance={:.6e} decision={:?} disagrees with {:?} across a boundary => skipped",
+            attempt, distance, decision, closest
+          ));
+        }
+        continue;
+      }
+    }
     if trace_063 {
       trace_lines.push(format!(
         "  attempt={} distance={:.6e} left_a={:?} left_b={:?} right_a={:?} right_b={:?} left_in={} right_in={} => {:?}",
