@@ -278,25 +278,61 @@ fn is_unchainable_error(err: &GeomError) -> bool {
 /// walk sees two degree-1 ends, and every repair keyed on this census then declines to run on a graph it
 /// has just described wrongly (task 118 L5).
 fn odd_degree_points(pieces: &[Segment], tolerance: crate::TolerancePolicy) -> Vec<Point2> {
-  let welding = numerical(tolerance);
-  let mut vertices: Vec<(Point2, usize)> = Vec::new();
-  for piece in pieces {
-    for point in [piece.start_point(), piece.end_point()] {
-      if let Some(idx) = vertices
-        .iter()
-        .position(|(vertex, _)| vertex.is_near(point, welding))
-      {
-        vertices[idx].1 += 1;
-      } else {
-        vertices.push((point, 1));
-      }
-    }
-  }
-  vertices
+  vertex_census(pieces, numerical(tolerance))
     .into_iter()
     .filter(|(_, degree)| degree % 2 == 1)
     .map(|(point, _)| point)
     .collect()
+}
+
+/// The vertices of `pieces` with how many piece ends each carries, welded the way [`assemble`] welds
+/// them: two ends are one vertex when the weld band cannot tell them apart.
+///
+/// Both callers ask this of every piece end, so the lookup is a grid of that same band rather than a
+/// scan of everything recorded so far. The scan it replaces was O(pieces²) and ran on the retry path
+/// of every refused arrangement that found a near miss: **1.4 billion comparisons in 1.19 s** on a
+/// 19,746-piece retry (task 122 L10), which is a per-merge cost and not the union tree's.
+///
+/// The answer is the one the scan gave. A vertex is stored in the cell of the point that created it,
+/// and a query checks the three-by-three neighbourhood: a point within the band is at most one cell
+/// away in each axis, because the cell *is* the band, so the grid cannot miss one. Where several
+/// vertices are near, the scan returned the first inserted, which is the smallest index; the grid
+/// takes the smallest index among its candidates for the same reason. Which point names a vertex, and
+/// therefore the order of the census, is unchanged.
+fn vertex_census(pieces: &[Segment], welding: crate::TolerancePolicy) -> Vec<(Point2, usize)> {
+  let cell = welding.epsilon.max(1.0e-12);
+  let mut vertices: Vec<(Point2, usize)> = Vec::new();
+  let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+  for piece in pieces {
+    for point in [piece.start_point(), piece.end_point()] {
+      let cx = (point.x / cell).floor() as i64;
+      let cy = (point.y / cell).floor() as i64;
+      let mut found: Option<usize> = None;
+      for dx in -1..=1 {
+        for dy in -1..=1 {
+          if let Some(bucket) = grid.get(&(cx + dx, cy + dy)) {
+            for &index in bucket {
+              if vertices[index].0.is_near(point, welding) {
+                found = Some(match found {
+                  Some(previous) if previous < index => previous,
+                  _ => index,
+                });
+              }
+            }
+          }
+        }
+      }
+      match found {
+        Some(index) => vertices[index].1 += 1,
+        None => {
+          let index = vertices.len();
+          vertices.push((point, 1));
+          grid.entry((cx, cy)).or_default().push(index);
+        }
+      }
+    }
+  }
+  vertices
 }
 
 fn snap_relevant_to_odd_degree(
@@ -1294,14 +1330,12 @@ fn vertex_index(
     if let Some(index) = found {
       return index;
     }
-    // Defensive: a point that is_near an existing vertex must never create a duplicate, even if the
-    // grid lookup missed it (e.g. a boundary case in cell assignment).
-    if let Some(index) = vertices
-      .iter()
-      .position(|vertex| vertex.point.is_near(point, tolerance))
-    {
-      return index;
-    }
+    // The nine-cell probe is the whole answer, and there is nothing left to defend against: a vertex
+    // within `tolerance` of the point has `|Δx|, |Δy| ≤ tolerance`, and `cell` is that same distance,
+    // so it cannot sit in a bucket more than one cell away in either axis. The linear scan that used
+    // to stand here was O(vertices) on *every* endpoint that created a vertex, which is the quadratic
+    // term inside a single merge that task 122 L10 measured: 583,000 scans and 1.44 billion
+    // comparisons on one layer, and 630 ms of a 20,000-piece `assemble` reduced to 15 ms.
     let index = vertices.len();
     vertices.push(Vertex {
       point,
@@ -2613,19 +2647,7 @@ fn combine_with_indexed(
     // the very pairs the census has just called two ends (task 118: two ends 1.414 µm apart at
     // `uniform(1e-6)`, midpoint 0.707 µm from each, welding 1 µm, and `bottom` refused).
     let welding = numerical(tolerance);
-    let mut vertices: Vec<(Point2, usize)> = Vec::new();
-    for seg in &segments {
-      for point in [seg.start_point(), seg.end_point()] {
-        if let Some(idx) = vertices
-          .iter()
-          .position(|(v, _)| v.is_near(point, welding))
-        {
-          vertices[idx].1 += 1;
-        } else {
-          vertices.push((point, 1));
-        }
-      }
-    }
+    let vertices = vertex_census(&segments, welding);
     let mut d1 = 0usize;
     let mut _d2 = 0usize;
     let mut d3 = 0usize;
@@ -4219,5 +4241,96 @@ mod arrangement_index_tests {
         point.y
       );
     }
+  }
+}
+
+#[cfg(test)]
+mod vertex_census_tests {
+  use super::*;
+
+  /// The census as it was written before task 122 L10: a scan of every vertex recorded so far.
+  ///
+  /// Kept here as the reference the indexed census is compared against, not as a second answer: the
+  /// index exists because this scan is O(pieces²), and the day the two disagree the index has started
+  /// missing a junction the weld would have made.
+  fn by_scan(pieces: &[Segment], welding: crate::TolerancePolicy) -> Vec<(Point2, usize)> {
+    let mut vertices: Vec<(Point2, usize)> = Vec::new();
+    for piece in pieces {
+      for point in [piece.start_point(), piece.end_point()] {
+        if let Some(index) = vertices
+          .iter()
+          .position(|(vertex, _)| vertex.is_near(point, welding))
+        {
+          vertices[index].1 += 1;
+        } else {
+          vertices.push((point, 1));
+        }
+      }
+    }
+    vertices
+  }
+
+  /// A deterministic sequence, so a failure names a case that can be re-run rather than a seed.
+  struct Rolls(u64);
+
+  impl Rolls {
+    fn next(&mut self) -> f64 {
+      self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+      (self.0 >> 11) as f64 / (1_u64 << 53) as f64
+    }
+  }
+
+  /// Pieces whose ends land on and around the weld band on purpose.
+  ///
+  /// The band is the grid's cell, so the case that would break the index is an end one cell away from
+  /// the vertex it welds with — including the exact cell boundary, which is where `floor` and the
+  /// distance test are both decided. Coordinates are placed on a coarse lattice and then nudged by
+  /// multiples of the band, so the sample carries exact zeros, sub-band gaps, band-sized gaps and
+  /// gaps a hair over the band.
+  fn sample(count: usize) -> Vec<Segment> {
+    let mut rolls = Rolls(0x5eed);
+    let band = 1.0e-9;
+    let mut pieces = Vec::with_capacity(count);
+    for _ in 0..count {
+      let base = |rolls: &mut Rolls| {
+        let cell = (rolls.next() * 6.0).floor();
+        let nudge = (rolls.next() * 5.0).floor() - 2.0;
+        (cell * band + nudge * band, cell * band - nudge * band)
+      };
+      let (ax, ay) = base(&mut rolls);
+      let (bx, by) = base(&mut rolls);
+      pieces.push(Segment::Line(LineSeg::new(
+        Point2::new(ax, ay),
+        Point2::new(bx, by),
+      )));
+    }
+    pieces
+  }
+
+  #[test]
+  fn the_indexed_census_is_the_scan_the_weld_used_to_do() {
+    for &count in &[1_usize, 2, 7, 64, 512, 2048] {
+      let pieces = sample(count);
+      let welding = crate::TolerancePolicy::uniform(1.0e-9);
+      assert_eq!(
+        vertex_census(&pieces, welding),
+        by_scan(&pieces, welding),
+        "the indexed census and the scan it replaced disagree on {count} pieces; a grid that misses \
+         a near vertex splits one junction into two and every walk keyed on it changes"
+      );
+    }
+  }
+
+  /// The same question at the floor policy, whose weld band is a tenth of the samples' lattice, so
+  /// almost every end is its own vertex and the index has to be right about the few that are not.
+  #[test]
+  fn the_indexed_census_agrees_at_the_floor_band() {
+    let pieces = sample(1024);
+    let welding = numerical(crate::TolerancePolicy::standard());
+    assert_eq!(
+      vertex_census(&pieces, welding),
+      by_scan(&pieces, welding),
+      "the census differs at the floor's weld band"
+    );
   }
 }

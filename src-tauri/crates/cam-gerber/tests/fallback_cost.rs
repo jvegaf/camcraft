@@ -10,9 +10,12 @@
 //!
 //! S2 asks for the property, not for a number: recovering from a refusal must cost on the order of
 //! the union, not of the square of the batch. So the instrument is a **truncated stream** — the first
-//! `n` constructs of that layer followed by the two strokes the kernel refuses to merge (`Move`,
+//! `n` constructs of that layer followed by the two strokes the kernel used to refuse to merge (`Move`,
 //! `Line`, `Move`, `Arc` at commands 4118..4122) — and what it measures is how the cost of reaching
-//! that same refusal grows with `n`. The refusal itself never moves: it is those two strokes.
+//! that same pair grows with `n`. The pair never moves either: it is those two strokes. It composes
+//! now — `b8579a6` stopped a side probe that crossed a boundary from answering for the piece, and the
+//! pair alone at the one-micrometre comparison tolerance measures `ok` — so what the count below shows
+//! is an apply count and not a division count, and the divisions are the synthetic fixtures' business.
 //!
 //! Three commands, and what they are for:
 //!
@@ -25,9 +28,9 @@
 //! the ladder's upper rungs, a whole layer and a whole corpus take seconds to tens of seconds. The
 //! suite runs three non-ignored tests instead, and each one asserts a *count* rather than a time:
 //!
-//! * [`recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct`] — the real
-//!   refused pair, behind 100 and 400 constructs: four applies either way, against the 102 and 402
-//!   the one-construct-at-a-time path took. The count is what S2 promises; a duration is not, and a
+//! * [`recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct`] — the batch behind
+//!   100 and 400 constructs: two applies either way, against the 102 and 402 the
+//!   one-construct-at-a-time path took. The count is what S2 promises; a duration is not, and a
 //!   ratio of two durations taken one after the other on a host that is not quiet is how this test
 //!   used to fail for no reason (task 122 R3-002).
 //! * [`several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost`] — a **synthetic** layer
@@ -66,9 +69,10 @@
 //! afterwards, is **0.118 s, 0.249 s, 0.572 s and 1.211 s**, a factor of 2.1 per doubling of the
 //! batch where the old path took 3.6–4.2.
 //!
-//! The whole batch (`kicad-large-pours/silk-top`, 2,214 constructs, `EPS=1e-6`) is refused in
-//! **5.670 s**. The old path cannot be measured there whole — the same quadratic puts it at ~300 s
-//! from its own two rungs — which is why the instrument is the truncated stream.
+//! The whole layer (`kicad-large-pours/silk-top`, `EPS=1e-6`) **composes in 1.751 s** — 395 polygons,
+//! `8662.348502` mm², 2 constructs skipped — where it was refused in 5.670 s before `b8579a6`. The old
+//! path cannot be measured there whole — the same quadratic puts it at ~300 s from its own two rungs —
+//! which is why the instrument is the truncated stream.
 //!
 //! What the same change does to the corpus at the floor policy (`TolerancePolicy::standard()`), the
 //! policy every golden in `fixtures/corpus/` is pinned at:
@@ -247,26 +251,34 @@ fn time_window(gerber: &Gerber) -> (f64, Result<(usize, f64), String>) {
   (elapsed, report)
 }
 
-/// The property S2 asks for, as the count S2 is actually about: recovering from the refusal costs a
-/// handful of applies however much material surrounds the refusal.
+/// The property S2 asks for, as the count S2 is actually about: a batch costs a handful of applies
+/// however much material it carries, and not one applies per construct.
 ///
-/// Applying the refused pair is refused by the image too, so the window that ends in the error cannot
-/// report a count — and any duration ratio is host noise, which is why the version of this test that
-/// compared 100 against 400 constructs in wall time was flaky on a loaded machine (task 122 R3-002).
-/// The window is therefore enclosed in a cover the same refusal is inside (see [`covered_window`]),
-/// which changes nothing about what the descent does: the tree still refuses at the same pair, and
-/// the same operands are applied. What it makes observable is the number S2 promises — four applies
-/// (the cover, the run before the pair, and the pair's two strokes), the same four behind 100
-/// constructs as behind 400, where abandoning the batch took 102 and 402.
+/// The window is enclosed in a cover (see [`covered_window`]) so that the count is observable at all,
+/// and any duration ratio is host noise, which is why the version of this test that compared 100
+/// against 400 constructs in wall time was flaky on a loaded machine (task 122 R3-002). What the cover
+/// makes observable is the number S2 promises — **two** applies: the cover, and then the window's
+/// batch unioned whole. Two behind 100 constructs and two behind 400, where applying the batch one
+/// construct at a time took 102 and 402.
+///
+/// Two and not four: the count was four while the pair at commands 4118..4122 was refused at the
+/// one-micrometre comparison tolerance, and then it was the cover, the run before the pair and the
+/// pair's two strokes. `b8579a6` made a side probe that crosses a boundary stop answering for the
+/// piece, that pair composes now, and a batch that composes is unioned whole. The divisions the count
+/// used to cover are what the two synthetic fixtures below assert, and they refuse by construction.
 #[test]
 fn recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct() {
   let text = corpus("kicad-large-pours/silk-top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
 
-  // Four: the cover, the run before the refused pair, and the pair's two strokes. It is four and not
-  // one because the pair does not compose — that is the refusal this test is about — and it is four
-  // and not the batch because nothing else of the batch is applied on its own.
-  const APPLIES: usize = 4;
+  // Two: the cover, then the window's whole batch unioned at once. It was four while the pair at
+  // commands 4118..4122 was refused at the one-micrometre comparison tolerance — the cover, the run
+  // before the pair, and the pair's two strokes — and it moved because the kernel's classification
+  // did: `b8579a6` stopped a side probe that crossed a boundary from answering for the piece, the pair
+  // composes (measured: the pair alone at `refusal_policy()` reports `ok`), and a batch that composes
+  // is applied in one union instead of being divided. Fewer applies is the better direction, and two
+  // is still not the batch: the one-construct-at-a-time fallback S2 removed would report 102 or 402.
+  const APPLIES: usize = 2;
 
   for constructs in [100_usize, 400] {
     let (covered, expected) = covered_window(&gerber, constructs);
@@ -288,9 +300,9 @@ fn recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct() 
     );
     assert_eq!(
       applies, APPLIES,
-      "recovering from the refusal behind {constructs} constructs took {applies} applies, and the \
-       descent costs {APPLIES} (cover, the run before the refused pair, and its two strokes); a \
-       count that follows the batch is the one-construct-at-a-time fallback S2 removed"
+      "the batch behind {constructs} constructs took {applies} applies, and it costs {APPLIES} (the \
+       cover, then the batch unioned whole); a count that follows the batch is the \
+       one-construct-at-a-time fallback S2 removed"
     );
     println!("{constructs} constructs: {applies} applies");
   }
@@ -364,8 +376,10 @@ const STACKED_AREA: f64 = 201.0;
 /// per refused pair is the descent's own structure, a batch the tree unioned whole would be two, and a
 /// lost or duplicated operand changes the count — the copies are identical, so the area would not
 /// show it. The one-construct-at-a-time fallback would still be seven here, which is why the count
-/// alone does not separate that fallback from the descent on this fixture, and why the test above
-/// uses a batch big enough that it does.
+/// alone does not separate that fallback from the descent on this fixture. The test above separates
+/// them — two applies against 102 and 402 — but its batch composes since `b8579a6`, so it no longer
+/// reaches the descent at all: what a second and a third refusal must do is what this fixture pins,
+/// and no corpus layer refuses that way any more.
 #[test]
 fn several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost() {
   const PAIRS: usize = 3;
