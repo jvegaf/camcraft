@@ -198,3 +198,12 @@ piso una guarda numérica. Estado: `open`.
 - **Estado de la ficha al cerrar esta sesión:** **D** y **S2** resueltos y revisados; **A** diagnosticada y su
   ensanche revertido por medición; el costo del árbol **medido y descartado como culpable**; quedan **B**, **C** y el
   costo por merge / reutilización de regiones intermedias.
+- **L13 (revisión nativa del cierre: aprobada, con dos defectos del instrumento).** Linaje
+  `review-bf005e780273f7d7`, lente `readability`, una corrida. Aprobada; los dos hallazgos son **informativos** y
+  los dos son del **instrumento nuevo** (`cam-gerber/tests/union_tree_cost.rs`), no del código de producción:
+  **R2-001** el comando de reproducción documentado usa `SIZES=10345`, pero esa capa tiene **10 250 constructos** y
+  el test saltea cualquier tamaño mayor, así que seguir la documentación no imprime nada; **R2-002**
+  `measure_the_batch_structure` afirma reportar lotes oscuros y constructos claros, pero `RegionEnd` y los
+  constructos genéricos **no miran la polaridad**: mete material claro en los lotes oscuros y subcuenta los claros.
+  **Para la próxima sesión:** son dos arreglos chicos en el instrumento, y el instrumento es lo que va a usar quien
+  ataque el costo por merge (L12) — conviene arreglarlos antes de confiar en sus tablas.
