@@ -164,3 +164,37 @@ piso una guarda numérica. Estado: `open`.
   **Estado de la ficha al pausar:** forma **D** resuelta (`d4be18f`, exponente 2,27 → 1,24); forma **A**
   diagnosticada al picómetro y su ensanche **revertido por medición** (L7); **B**, **C** y **S2** abiertas.
   El corpus mide **36 parsed / 11 refused / 7 skipped** de 54, y los 7 cuelgues son lo que S2 desbloquearía.
+- **L10 (los dos cuelgues: no era el árbol, era un barrido «defensivo»; `4d7693c`).** Atribuido con un perfilador
+  de niveles temporal (retirado): **todos los niveles del árbol cuestan lo mismo** (2,62 / 2,45 / 2,32 / 2,35 / 2,45
+  / 2,39 s los seis primeros, después 1,20 … 0,91 s), o sea _n_·log _n_ — el árbol estaba sano. El término no lineal
+  estaba **dentro de un merge**: `assemble` corría un barrido lineal O(vértices) «defensivo» sobre **cada** extremo
+  que creaba un vértice — **583.000 barridos y 1.440 millones de comparaciones** en un ensamblado de 19.746 piezas,
+  **630 ms de 658**. El mismo barrido estaba en `odd_degree_points`, en el camino del reintento de near-miss de
+  cada merge rechazado: **1,19 s por merge reintentado**.
+  **Arreglo:** `vertex_census` indexa ambos con la grilla de la propia banda de soldadura, conservando la
+  semántica del desempate (menor índice entre vértices cercanos); el barrido defensivo se borra con el argumento
+  de completitud de la sonda de nueve celdas, y un test compara el censo indexado con el barrido que reemplazó
+  (falla si la ventana se angosta a una celda).
+  **Resultado:** `kicad-4l-pours/silk-bottom` **termina** en 34,1 s con rechazo medido en el command 32670, y
+  `silk-top` **compone** en 68,4 s: 1 824 contornos, 58 333 puntos, **3 248,033685046192 mm²**, 95 constructos
+  saltados. Imagen idéntica: el corpus entero medido artefacto por artefacto contra sus goldens, con **sólo los
+  tiempos movidos**; anclas de cobre exactas (482,19687196320746/35 y 901,4134638034379/64).
+  **Pin obsoleto corregido:** el conteo de aplicaciones de la recuperación pasa de **4 a 2**, y la causa está
+  confirmada: `b8579a6` hizo que ese lote **componga**, así que se une entero en vez de dividirse. Menos
+  aplicaciones, no una regresión. **Consecuencia anotada:** ese test ya **no llega a la división**, así que una
+  regresión del descenso sólo la cubren los fixtures sintéticos; re-armarlo necesita un par del corpus que siga
+  rechazándose.
+- **L11 (decisión del owner sobre el techo del arnés: opción B).** Hoy **exactamente un** artefacto supera los 60 s
+  de `timeout_seconds`: `kicad-4l-pours/silk-top`, que **compone** en 68,4 s; el siguiente es `silk-bottom` en
+  34,1 s. Subir el techo a 90 (o 105) y re-pinear `silk-top` como `parsed` retiraría el punto ciego —hoy no se mide
+  nunca, porque está pineado `skipped`— al costo de ~34 s por corrida completa, para siempre. **El owner eligió
+  dejarlo en 60 y atacar el costo por merge**, así que `silk-top` queda **compone pero sin golden** hasta que su
+  tiempo baje de 60 por sí solo.
+- **L12 (lo que queda, medido, para la próxima sesión).** Después de `4d7693c`, un merge de 20.000 piezas cuesta
+  **330 ms, 83 % en `cut`+`decide`** (107+167 ms, cuatro consultas de pertenencia por pieza), y la recuperación
+  **re-une cada nivel de halving desde cero**: ~24 s de los 46,5 s de aplicaciones de `silk-top`. Reutilizar las
+  regiones intermedias del árbol quitaría esos 24 s a cambio de O(S log n) de memoria transitoria (~40-70 MB), que
+  es una decisión de diseño y no un defecto. Ese es el camino para bajar `silk-top` de 60 s sin tocar el techo.
+- **Estado de la ficha al cerrar esta sesión:** **D** y **S2** resueltos y revisados; **A** diagnosticada y su
+  ensanche revertido por medición; el costo del árbol **medido y descartado como culpable**; quedan **B**, **C** y el
+  costo por merge / reutilización de regiones intermedias.
