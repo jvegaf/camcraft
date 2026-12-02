@@ -14,15 +14,35 @@
 //! `Line`, `Move`, `Arc` at commands 4118..4122) — and what it measures is how the cost of reaching
 //! that same refusal grows with `n`. The refusal itself never moves: it is those two strokes.
 //!
-//! Two commands, and what they are for:
+//! Three commands, and what they are for:
 //!
 //! ```text
 //! cargo test -p cam-gerber --test fallback_cost -- --ignored --nocapture
 //! ```
 //!
-//! runs the ladder and the corpus table both; `SIZES=100,400` and `BOARDS=…` narrow them. Both are
-//! `#[ignore]`d because the ladder's upper rungs and the whole-layer corpus take tens of seconds, and
-//! the two non-ignored tests are the property itself, which the suite runs.
+//! runs all three ignored instruments — the ladder, the whole layer that composes after a refusal, and
+//! the corpus table; `SIZES=100,400` and `BOARDS=…` narrow the last two. They are `#[ignore]`d because
+//! the ladder's upper rungs, a whole layer and a whole corpus take seconds to tens of seconds. The
+//! suite runs three non-ignored tests instead, and each one asserts a *count* rather than a time:
+//!
+//! * [`recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct`] — the real
+//!   refused pair, behind 100 and 400 constructs: four applies either way, against the 102 and 402
+//!   the one-construct-at-a-time path took. The count is what S2 promises; a duration is not, and a
+//!   ratio of two durations taken one after the other on a host that is not quiet is how this test
+//!   used to fail for no reason (task 122 R3-002).
+//! * [`several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost`] — a **synthetic** layer
+//!   carrying three refusals in one batch, which the descent divides one at a time and composes
+//!   whole. The only real layer that composes after a refusal (`substitute-altium/top`) costs 6 s in
+//!   release on this host and 45 s in debug, so it stays in the `#[ignore]`d instrument below; a
+//!   synthetic fixture is what CI can afford to run on every change (task 122 R3-004).
+//! * [`a_long_run_of_adjacent_refusals_divides_without_growing_the_call_stack`] — the same shape with
+//!   enough adjacent refusals that a call per refusal would not fit in the test's fixed, small stack.
+//!   The descent is a worklist, so what a long run of refusals grows is the heap, not the call stack
+//!   (task 122 R3-001).
+//!
+//! Every area a test here compares is compared at the relative `1e-9` the corpus harness compares at
+//! ([`close`]), not for equality: an area is a sum of signed `f64` contour areas, so its last places
+//! belong to the arithmetic and not to the geometry (task 122 R3-003).
 //!
 //! # What the two paths cost, measured
 //!
@@ -79,13 +99,27 @@
 use std::path::Path;
 use std::time::Instant;
 
-use cam_geom::TolerancePolicy;
-use cam_gerber::Gerber;
+use cam_geom::{Point2, TolerancePolicy};
+use cam_gerber::{Command, Gerber, Polarity};
 
 /// The tolerance the truncated stream is measured at: the one at which the pair it carries is
 /// refused (`TolerancePolicy::uniform(1e-6)`). At the floor policy those strokes merge.
 fn refusal_policy() -> TolerancePolicy {
   TolerancePolicy::uniform(1e-6)
+}
+
+/// The tolerance a summed area is compared at, which is the one the corpus harness compares at
+/// (`cam-geom/tests/parity.rs`, `RELATIVE_EPSILON`): an area is a sum of signed `f64` contour areas,
+/// so the last place of it is the arithmetic's, not the geometry's, and asking for equality would be
+/// asking for a bit pattern no machine but the one that pinned it can reproduce (task 122 R3-003).
+const RELATIVE_EPSILON: f64 = 1e-9;
+
+fn close(left: f64, right: f64) -> bool {
+  if left == right {
+    return true;
+  }
+  let scale = left.abs().max(right.abs());
+  (left - right).abs() <= RELATIVE_EPSILON * scale
 }
 
 fn corpus(name: &str) -> String {
@@ -103,22 +137,30 @@ fn area(region: &cam_geom::region::Region) -> f64 {
     .sum()
 }
 
+/// Whether a command builds one construct of a dark batch: the four the batch is flushed over.
+fn builds(command: &Command) -> bool {
+  matches!(
+    command,
+    Command::Line { .. } | Command::Arc { .. } | Command::RegionEnd | Command::Flash { .. }
+  )
+}
+
 /// The window that carries the failing pair: the layer's first `constructs` constructs, then commands
 /// 4118..4122 of the layer itself (move, line, move, arc), which are the two strokes whose union the
 /// kernel refuses at the one-micrometre comparison tolerance. Their material ends 201.95 nm from a
 /// segment of each other, which is the pair task 122 L3/L5 names.
 fn window(gerber: &Gerber, constructs: usize) -> Gerber {
-  let mut commands: Vec<cam_gerber::Command> = Vec::new();
+  let mut windowed = gerber.clone();
+  windowed.commands = window_commands(gerber, constructs);
+  windowed
+}
+
+/// The commands of the first `constructs` constructs of the layer, and then the refused pair.
+fn window_commands(gerber: &Gerber, constructs: usize) -> Vec<Command> {
+  let mut commands: Vec<Command> = Vec::new();
   let mut seen = 0_usize;
   for command in &gerber.commands {
-    let builds = matches!(
-      command,
-      cam_gerber::Command::Line { .. }
-        | cam_gerber::Command::Arc { .. }
-        | cam_gerber::Command::RegionEnd
-        | cam_gerber::Command::Flash { .. }
-    );
-    if builds {
+    if builds(command) {
       if seen == constructs {
         break;
       }
@@ -127,9 +169,70 @@ fn window(gerber: &Gerber, constructs: usize) -> Gerber {
     commands.push(*command);
   }
   commands.extend_from_slice(&gerber.commands[4118..4122]);
-  let mut windowed = gerber.clone();
-  windowed.commands = commands;
-  windowed
+  commands
+}
+
+/// The corners of every point the layer names, so a cover can be drawn around all of them.
+fn extent(gerber: &Gerber) -> (Point2, Point2) {
+  let mut min = Point2::new(f64::INFINITY, f64::INFINITY);
+  let mut max = Point2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+  let mut include = |point: Point2| {
+    min = Point2::new(min.x.min(point.x), min.y.min(point.y));
+    max = Point2::new(max.x.max(point.x), max.y.max(point.y));
+  };
+  for command in &gerber.commands {
+    match *command {
+      Command::Move { to } | Command::Line { to } | Command::Arc { to, .. } => include(to),
+      Command::Flash { at } => include(at),
+      _ => {}
+    }
+  }
+  assert!(
+    min.x.is_finite() && max.x.is_finite(),
+    "the layer names no point to draw a cover around"
+  );
+  (min, max)
+}
+
+/// The same window, with a dark cover drawn around the whole layer first and flushed into the image.
+///
+/// Applying the refused pair is refused by the *image* as well as by the tree — the pair does not
+/// compose, which is why the corpus refuses those artefacts — so the count of applies the recovery
+/// costs cannot be observed on a window that ends in the error. The cover is the smallest thing that
+/// makes the recovery observable without changing what is recovered: every operand of the descent is
+/// inside it, so each apply is an ordinary union that composes, and the pass reports its count.
+fn covered_window(gerber: &Gerber, constructs: usize) -> (Gerber, f64) {
+  let (min, max) = extent(gerber);
+  let margin = 1.0;
+  let (left, bottom) = (min.x - margin, min.y - margin);
+  let (right, top) = (max.x + margin, max.y + margin);
+  let mut commands = vec![
+    Command::RegionBegin,
+    Command::Move {
+      to: Point2::new(left, bottom),
+    },
+    Command::Line {
+      to: Point2::new(right, bottom),
+    },
+    Command::Line {
+      to: Point2::new(right, top),
+    },
+    Command::Line {
+      to: Point2::new(left, top),
+    },
+    Command::Line {
+      to: Point2::new(left, bottom),
+    },
+    Command::RegionEnd,
+    // A polarity change flushes the cover into the image, so the refusal in the window finds an
+    // image that already holds the material around it.
+    Command::Polarity(Polarity::Clear),
+    Command::Polarity(Polarity::Dark),
+  ];
+  commands.extend(window_commands(gerber, constructs));
+  let mut covered = gerber.clone();
+  covered.commands = commands;
+  (covered, (right - left) * (top - bottom))
 }
 
 /// Compose one window at the refusal tolerance and report the time and what came out of it.
@@ -144,50 +247,214 @@ fn time_window(gerber: &Gerber) -> (f64, Result<(usize, f64), String>) {
   (elapsed, report)
 }
 
-/// The property S2 asks for: four times the batch may not cost sixteen times the work.
+/// The property S2 asks for, as the count S2 is actually about: recovering from the refusal costs a
+/// handful of applies however much material surrounds the refusal.
 ///
-/// The same two strokes are refused at the end of both windows, so what differs between them is how
-/// much material surrounds the refusal. Abandoning the tree pays for that material one construct at a
-/// time into the growing image — in release 102 applies take 0.71 s and 402 take 10.74 s, and eight
-/// times the constructs takes fifty-five times the time. Dividing the batch where the refusal is costs
-/// three applies either way and one tree per part, so what this ratio measures is the tree's own
-/// growth: 4.9 in release, and the 15.7 this test measured on the old path before the change.
-///
-/// The bound sits between those two answers with room on both sides, because this is a wall clock on a
-/// host that is not quiet: linear growth is 4, and the old path measured 15.7 here and 55 across the
-/// ladder.
+/// Applying the refused pair is refused by the image too, so the window that ends in the error cannot
+/// report a count — and any duration ratio is host noise, which is why the version of this test that
+/// compared 100 against 400 constructs in wall time was flaky on a loaded machine (task 122 R3-002).
+/// The window is therefore enclosed in a cover the same refusal is inside (see [`covered_window`]),
+/// which changes nothing about what the descent does: the tree still refuses at the same pair, and
+/// the same operands are applied. What it makes observable is the number S2 promises — four applies
+/// (the cover, the run before the pair, and the pair's two strokes), the same four behind 100
+/// constructs as behind 400, where abandoning the batch took 102 and 402.
 #[test]
-fn recovering_from_a_refused_union_costs_the_union_and_not_the_batch() {
+fn recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct() {
   let text = corpus("kicad-large-pours/silk-top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
 
-  let (small, small_report) = time_window(&window(&gerber, 100));
-  let (large, large_report) = time_window(&window(&gerber, 400));
+  // Four: the cover, the run before the refused pair, and the pair's two strokes. It is four and not
+  // one because the pair does not compose — that is the refusal this test is about — and it is four
+  // and not the batch because nothing else of the batch is applied on its own.
+  const APPLIES: usize = 4;
 
-  // Both windows reach the refusal, and it is the same one: the stroke at command 4119 that the arc
-  // at 4121 will not join. A cost test that quietly stopped refusing something would prove nothing.
-  let reason = "the arrangement revisits a piece";
-  for (label, report) in [("100", &small_report), ("400", &large_report)] {
-    let Err(message) = report else {
-      panic!("a window of {label} constructs composed; the refusal this test measures is gone: {report:?}");
-    };
-    assert!(
-      message.contains(reason),
-      "a window of {label} constructs was refused for another reason: {message}"
+  for constructs in [100_usize, 400] {
+    let (covered, expected) = covered_window(&gerber, constructs);
+    let (region, applies) = covered.image_applying(refusal_policy()).unwrap_or_else(|refusal| {
+      panic!(
+        "the covered window of {constructs} constructs composes, and it was refused: {refusal}"
+      )
+    });
+    assert_eq!(
+      region.boundaries.len(),
+      1,
+      "every operand of the recovery is inside the cover, so the image is the cover"
     );
+    assert!(
+      close(area(&region), expected),
+      "the window of {constructs} constructs composes to the cover's {} mm², and it composed to {}",
+      expected,
+      area(&region)
+    );
+    assert_eq!(
+      applies, APPLIES,
+      "recovering from the refusal behind {constructs} constructs took {applies} applies, and the \
+       descent costs {APPLIES} (cover, the run before the refused pair, and its two strokes); a \
+       count that follows the batch is the one-construct-at-a-time fallback S2 removed"
+    );
+    println!("{constructs} constructs: {applies} applies");
   }
+}
 
-  println!(
-    "recovering from the same refusal: {small:.3} s behind 100 constructs, {large:.3} s behind 400 \
-     ({:.1}× for 4× the batch)",
-    large / small
+/// The head of every synthetic layer here: millimetres, one round aperture, dark, linear.
+const HEAD: &str = "%FSLAX36Y36*%\n%MOMM*%\n%ADD10C,0.100*%\n%LPD*%\nG01*\nD10*\n";
+
+/// One rectangular region, closed: one construct of a dark batch.
+fn rectangle(from: (i64, i64), to: (i64, i64)) -> String {
+  format!(
+    "G36*\nX{:09}Y{:09}D02*\nX{:09}Y{:09}D01*\nX{:09}Y{:09}D01*\nX{:09}Y{:09}D01*\nX{:09}Y{:09}D01*\nG37*\n",
+    from.0, from.1, to.0, from.1, to.0, to.1, from.0, to.1, from.0, from.1
+  )
+}
+
+/// The refusal `gerber.rs` pins: a 1 mm square, and a 20 nm x 0.5 mm spike standing on its top edge.
+///
+/// The union of the two refuses (`the arrangement revisits a piece`): the probe step is relative to
+/// the piece, so both probes of the spike's sides land outside a 20 nm width and the sides are
+/// dropped, leaving four ends of degree 1. That is a fixture and not a guarantee — if it is ever
+/// fixed the pair composes and the refusals below stop being refusals — which is why every test here
+/// asserts the structure the refusals produce rather than only the image.
+fn refusing_pair() -> String {
+  let square = rectangle((2000000, -1000000), (3000000, 0));
+  let spike = rectangle((2500000, 0), (2500020, 500000));
+  format!("{square}{spike}")
+}
+
+/// A synthetic layer of `pairs` copies of [`refusing_pair`], all at the same place, and — when
+/// `cover` — a 20 mm x 10 mm rectangle around them whose bottom edge the squares straddle.
+///
+/// The cover is flushed into the image before the batch, so each refused pair can be applied once it
+/// has been divided: the image already holds the material around it. The copies share one position,
+/// so what the covered layer composes to is the cover plus the part of a square that lies below it —
+/// 201 mm² — however many copies there are, which is how a lost or duplicated operand shows. Without
+/// the cover the same batch is refused, which is the fixture's own check that the refusals are real.
+fn stacked_layer(cover: bool, pairs: usize) -> String {
+  let mut text = String::from(HEAD);
+  if cover {
+    text.push_str(&rectangle((0, 0), (20000000, 10000000)));
+    text.push_str("%LPC*%\n%LPD*%\n");
+  }
+  for _ in 0..pairs {
+    text.push_str(&refusing_pair());
+  }
+  text.push_str("M02*\n");
+  text
+}
+
+/// [`stacked_layer`] with the cover.
+fn stacked_pairs(pairs: usize) -> String {
+  stacked_layer(true, pairs)
+}
+
+/// What [`stacked_pairs`] composes to: the 20 mm x 10 mm cover, plus the 1 mm of square that hangs
+/// below its bottom edge.
+const STACKED_AREA: f64 = 201.0;
+
+/// Three refusals in one batch, which CI would otherwise only meet in the ignored whole-layer test.
+///
+/// `substitute-altium/top` is the one real layer that composes after a refusal, and it costs 6 s in
+/// release on this host and 45 s in debug: that is the ignored
+/// [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] below, not a suite test. This
+/// fixture is the same shape in milliseconds — three pairs whose union the kernel refuses, inside a
+/// cover that lets each of them be applied after the descent divides it — and it pins what the
+/// descent must do with the second and third refusal, not just the first: divide each where it is,
+/// apply its two constructs in batch order, and lose nothing.
+///
+/// The count is the assertion, and it is the one that is load-bearing: one apply for the cover and two
+/// per refused pair is the descent's own structure, a batch the tree unioned whole would be two, and a
+/// lost or duplicated operand changes the count — the copies are identical, so the area would not
+/// show it. The one-construct-at-a-time fallback would still be seven here, which is why the count
+/// alone does not separate that fallback from the descent on this fixture, and why the test above
+/// uses a batch big enough that it does.
+#[test]
+fn several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost() {
+  const PAIRS: usize = 3;
+  // Without the cover the same material is refused, so the fixture's refusals are still refusals and
+  // the composition below is a recovery and not a batch that stopped being refused.
+  let bare = cam_gerber::parse(&stacked_layer(false, PAIRS)).expect("the bare synthetic layer parses");
+  let message = bare
+    .image(TolerancePolicy::standard())
+    .expect_err("a spike the probes cannot place refuses its union")
+    .to_string();
+  assert!(
+    message.contains("the arrangement revisits a piece"),
+    "the fixture refuses because the arrangement cannot close, and it refused for: {message}"
   );
 
+  let gerber = cam_gerber::parse(&stacked_pairs(PAIRS)).expect("the synthetic layer parses");
+  let (region, applies) = gerber
+    .image_applying(TolerancePolicy::standard())
+    .unwrap_or_else(|refusal| panic!("the covered layer composes from its divided runs: {refusal}"));
+  assert_eq!(
+    applies,
+    1 + 2 * PAIRS,
+    "three refusals in one batch cost the cover and both halves of each pair; {applies} applies is \
+     not that structure"
+  );
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "the cover with the pairs inside it is one boundary"
+  );
   assert!(
-    large <= 8.0 * small,
-    "recovering from the same refusal cost {large:.3} s behind 400 constructs and {small:.3} s behind \
-     100: the fallback is still priced by the batch (4× the constructs, {:.1}× the time)",
-    large / small
+    close(area(&region), STACKED_AREA),
+    "the recovered layer is the cover plus the square's overhang, {} mm², and it composed to {}",
+    STACKED_AREA,
+    area(&region)
+  );
+}
+
+/// The stack the long run is measured on: 128 KiB. The worklist needs less than 64 KiB of it in a
+/// debug build (measured: 64 KiB is enough, 32 KiB is not), and the recursion overflows it with the
+/// batch below (measured: `fatal runtime error: stack overflow`), so the two are separable by a
+/// factor of two in the stack and by four in the batch.
+const DEEP_STACK: usize = 128 * 1024;
+
+/// How many adjacent refusals the long run carries: enough that a call per refusal cannot fit in
+/// [`DEEP_STACK`], and about three seconds of a debug build at the 3.5 ms a pair costs here.
+const DEEP_PAIRS: usize = 800;
+
+/// A run of adjacent refusals is a run of *suffixes*, and the descent must not follow it down the
+/// call stack.
+///
+/// A refusal at the first pair of the run leaves `after` only two constructs shorter than the run it
+/// came from, so the recursion this descent used to have nested one call per refused pair: on a layer
+/// with a few thousand of them — the shape the rest of `substitute-altium/top` has — that is thousands
+/// of frames and a stack overflow, where the one-construct-at-a-time path it replaced was a loop
+/// (task 122 R3-001). The descent is a worklist now, so the parts wait on the heap and the call stack
+/// stays constant.
+///
+/// This is what makes that observable in a suite: the batch is composed on a thread with a fixed,
+/// small stack, so a descent that nests a frame per refusal cannot fit and the test dies of it, while
+/// a descent that does not care about the batch's depth is unaffected. The image assertion is the
+/// same as the other fixtures' — the cover plus the squares' overhang — because a descent that
+/// dropped a part of the batch on the way down would still terminate and would still fit.
+#[test]
+fn a_long_run_of_adjacent_refusals_divides_without_growing_the_call_stack() {
+  let layer = stacked_pairs(DEEP_PAIRS);
+  let (applies, boundaries, area) = std::thread::Builder::new()
+    .name("adjacent refusals".to_owned())
+    .stack_size(DEEP_STACK)
+    .spawn(move || {
+      let gerber = cam_gerber::parse(&layer).expect("the synthetic layer parses");
+      let (region, applies) = gerber
+        .image_applying(TolerancePolicy::standard())
+        .unwrap_or_else(|refusal| panic!("{DEEP_PAIRS} adjacent refused pairs compose: {refusal}"));
+      (applies, region.boundaries.len(), area(&region))
+    })
+    .expect("the bounded-stack worker starts")
+    .join()
+    .expect("the descent fits in the bounded stack");
+  assert_eq!(
+    applies,
+    1 + 2 * DEEP_PAIRS,
+    "each of the {DEEP_PAIRS} refusals is divided into its two constructs and applied in order"
+  );
+  assert_eq!(boundaries, 1, "the cover with the pairs inside it is one boundary");
+  assert!(
+    close(area, STACKED_AREA),
+    "the whole run contributes the cover and one overhang, {} mm², and it composed to {area}",
+    STACKED_AREA
   );
 }
 
@@ -199,30 +466,44 @@ fn recovering_from_a_refused_union_costs_the_union_and_not_the_batch() {
 /// material composes. That is what separates this recovery from the bisection fallback task 122 L4
 /// measured and rejected — that one moved the refusal and refused again one command later.
 ///
-/// `#[ignore]`d because it composes a whole layer: 11 s in release and 80 s in a debug build, which
-/// does not belong in a suite that runs on every change. The same reason `cam-geom`'s
-/// `board_compose_time` carries.
+/// `#[ignore]`d because it composes a whole layer: 6 s in release on this host and 45 s in debug,
+/// which does not belong in a suite that runs on every change. The same reason `cam-geom`'s
+/// `board_compose_time` carries. CI's cover for this path is
+/// [`several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost`]'s synthetic layer.
 #[test]
-#[ignore = "composes a whole layer (11 s release, 80 s debug); run it with --ignored --nocapture"]
+#[ignore = "composes a whole layer (6 s release, 45 s debug); run it with --ignored --nocapture"]
 fn a_layer_whose_union_is_refused_still_composes_from_its_runs() {
   let text = corpus("substitute-altium/top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
 
   let started = Instant::now();
-  let (region, skipped) = gerber
-    .image_reporting(TolerancePolicy::standard())
+  let (region, applies) = gerber
+    .image_applying(TolerancePolicy::standard())
     .expect("the layer composes from its runs");
   println!(
-    "substitute-altium/top: {:.3} s, boundaries={}, area={:.12}, skipped={}",
+    "substitute-altium/top: {:.3} s, boundaries={}, area={:.12}, applies={applies}",
     started.elapsed().as_secs_f64(),
     region.boundaries.len(),
-    area(&region),
-    skipped.len()
+    area(&region)
   );
 
   assert_eq!(region.boundaries.len(), 634);
-  assert_eq!(area(&region), 2478.897280501794);
-  assert!(skipped.is_empty());
+  let composed = area(&region);
+  assert!(
+    close(composed, 2478.897_280_501_794),
+    "the layer composes to 2478.897280501794 mm² and it composed to {composed}, past a relative \
+     {RELATIVE_EPSILON}"
+  );
+  // Six measured: one apply per batch the stream flushes — the layer's clear polarity switches make
+  // more than one — plus one per operand the refusal divides a batch into (the run before the refused
+  // pair, its two operands and the run after it). The bound leaves room for one more division without
+  // this having to move, and it is nowhere near the 2,798 applies the one-construct-at-a-time path
+  // would take, which is the property S2 states.
+  assert!(
+    applies <= 8,
+    "the layer recovers by dividing the runs the refusal is between, not construct by construct: \
+     {applies} applies"
+  );
 }
 
 /// The truncated-stream ladder, one line per rung: the same refused pair behind 100, 200, 400 and 800

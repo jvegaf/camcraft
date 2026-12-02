@@ -205,7 +205,7 @@ impl Gerber {
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image(&self, tolerance: TolerancePolicy) -> Result<Region, GerberError> {
-    self.compose(tolerance).map(|(region, _, _)| region)
+    self.compose(tolerance).map(|(region, _, _, _)| region)
   }
 
   /// Evaluate the image, and report how many boundary pieces were folded into their neighbours.
@@ -220,7 +220,28 @@ impl Gerber {
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image_folding(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
-    self.compose(tolerance).map(|(region, _, folded)| (region, folded))
+    self.compose(tolerance).map(|(region, _, folded, _)| (region, folded))
+  }
+
+  /// Evaluate the image, and report how many times material was applied to it.
+  ///
+  /// An *apply* is one merge into the accumulated image: the batch of consecutive dark constructs is
+  /// unioned on its own and applied once, a clear construct on its own, and a run the image refuses is
+  /// divided and its parts applied in its place. It is the count task 122 S2 is about — recovering
+  /// from a refused merge must cost on the order of the union, not of the batch — and it is reported
+  /// rather than inferred because a green image cannot show it: abandoning the batch and applying each
+  /// construct in order produced the same geometry with 2,214 applies instead of three (task 122 L2).
+  ///
+  /// It counts what the pass *did*, so a run the image refuses is counted where it was tried, the
+  /// same rule [`Gerber::image_folding`]'s count follows.
+  ///
+  /// # Errors
+  ///
+  /// Same as [`Gerber::image_reporting`].
+  pub fn image_applying(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
+    self
+      .compose(tolerance)
+      .map(|(region, _, _, applied)| (region, applied))
   }
 
   /// Evaluate the parsed command stream into one image region, and report what it skipped.
@@ -247,16 +268,17 @@ impl Gerber {
   ) -> Result<(Region, Vec<Skipped>), GerberError> {
     self
       .compose(tolerance)
-      .map(|(region, skipped, _)| (region, skipped))
+      .map(|(region, skipped, _, _)| (region, skipped))
   }
 
-  /// The one pass the three public entry points share: the image, what it skipped, and how many
-  /// pieces it folded.
+  /// The one pass the public entry points share: the image, what it skipped, how many pieces it
+  /// folded and how many times it applied material.
   fn compose(
     &self,
     tolerance: TolerancePolicy,
-  ) -> Result<(Region, Vec<Skipped>, usize), GerberError> {
+  ) -> Result<(Region, Vec<Skipped>, usize, usize), GerberError> {
     let mut folds = 0_usize;
+    let mut applies = 0_usize;
     let mut current: Option<Point2> = None;
     let mut polarity = Polarity::Dark;
     let mut selected_aperture: Option<u32> = None;
@@ -284,7 +306,13 @@ impl Gerber {
       match command {
         Command::Polarity(next) => {
           if polarity == Polarity::Dark && next == Polarity::Clear {
-            image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
+            image = flush_pending_unions(
+              image,
+              &mut pending_dark,
+              tolerance,
+              &mut folds,
+              &mut applies,
+            )?;
           }
           polarity = next;
         }
@@ -358,8 +386,22 @@ impl Gerber {
               if polarity == Polarity::Dark {
                 pending_dark.push((index, region));
               } else {
-                image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
-                image = apply_region(&image, &region, Polarity::Clear, tolerance, index, &mut folds)?;
+                image = flush_pending_unions(
+                  image,
+                  &mut pending_dark,
+                  tolerance,
+                  &mut folds,
+                  &mut applies,
+                )?;
+                image = apply_to_image(
+                  &image,
+                  &region,
+                  Polarity::Clear,
+                  tolerance,
+                  index,
+                  &mut folds,
+                  &mut applies,
+                )?;
               }
             }
             (None, Some((reason, location))) => skipped.push(Skipped {
@@ -407,8 +449,22 @@ impl Gerber {
                 if polarity == Polarity::Dark {
                   pending_dark.push((index, stroke));
                 } else {
-                  image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
-                  image = apply_region(&image, &stroke, Polarity::Clear, tolerance, index, &mut folds)?;
+                  image = flush_pending_unions(
+                    image,
+                    &mut pending_dark,
+                    tolerance,
+                    &mut folds,
+                    &mut applies,
+                  )?;
+                  image = apply_to_image(
+                    &image,
+                    &stroke,
+                    Polarity::Clear,
+                    tolerance,
+                    index,
+                    &mut folds,
+                    &mut applies,
+                  )?;
                 }
               }
               Err(error) => skipped.push(Skipped {
@@ -455,14 +511,16 @@ impl Gerber {
                         &mut pending_dark,
                         tolerance,
                         &mut folds,
+                        &mut applies,
                       )?;
-                      image = apply_region(
+                      image = apply_to_image(
                         &image,
                         &stroke,
                         Polarity::Clear,
                         tolerance,
                         index,
                         &mut folds,
+                        &mut applies,
                       )?;
                     }
                   }
@@ -634,8 +692,22 @@ impl Gerber {
           if polarity == Polarity::Dark {
             pending_dark.push((index, shape));
           } else {
-            image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
-            image = apply_region(&image, &shape, Polarity::Clear, tolerance, index, &mut folds)?;
+            image = flush_pending_unions(
+              image,
+              &mut pending_dark,
+              tolerance,
+              &mut folds,
+              &mut applies,
+            )?;
+            image = apply_to_image(
+              &image,
+              &shape,
+              Polarity::Clear,
+              tolerance,
+              index,
+              &mut folds,
+              &mut applies,
+            )?;
           }
         }
       }
@@ -653,8 +725,14 @@ impl Gerber {
       });
     }
 
-    let image = flush_pending_unions(image, &mut pending_dark, tolerance, &mut folds)?;
-    Ok((image, skipped, folds))
+    let image = flush_pending_unions(
+      image,
+      &mut pending_dark,
+      tolerance,
+      &mut folds,
+      &mut applies,
+    )?;
+    Ok((image, skipped, folds, applies))
   }
 }
 
@@ -682,6 +760,24 @@ fn apply_region(
     Polarity::Clear => BooleanOp::Difference,
   };
   combine_into(image, region, op, tolerance, index, folds)
+}
+
+/// Apply one region to the accumulated image, counting the apply.
+///
+/// Every merge into the image goes through here, so the count [`Gerber::image_applying`] reports is
+/// the pass's own: one per batch, one per clear construct, and one per part a refusal divided a run
+/// into. The count is taken before the merge, so a refused apply still counts as one.
+fn apply_to_image(
+  image: &Region,
+  region: &Region,
+  polarity: Polarity,
+  tolerance: TolerancePolicy,
+  index: usize,
+  folds: &mut usize,
+  applies: &mut usize,
+) -> Result<Region, GerberError> {
+  *applies += 1;
+  apply_region(image, region, polarity, tolerance, index, folds)
 }
 
 /// One set operation, with the two things every caller owes the layer: the fold count it reports and
@@ -812,44 +908,62 @@ struct Operand<'a> {
 /// What that costs is one tree per part and two trees beyond the one that refused, so recovering
 /// from a refusal costs on the order of the union that was refused and not of the batch.
 ///
+/// The division is drained from an explicit worklist rather than by calling itself, because the
+/// parts are not balanced: a refusal at the *first* pair of the run leaves `after` only two
+/// constructs shorter than the run it came from, so a layer with thousands of adjacent refused pairs
+/// — the shape the remainder of `substitute-altium/top` has — would nest a call per pair and run out
+/// of call stack on the recursion, where the one-construct-at-a-time path it replaces was a loop
+/// (task 122 R3-001). A depth bound would have to *do* something at the bound — abandon the descent
+/// and apply the rest one construct at a time, which is the quadratic cost S2 removed — so the
+/// descent is made iterative instead: the call stack is then constant and the parts are held where
+/// the batch already is, in a `Vec` of slices.
+///
+/// The order is the one the recursive descent visited, and that is why the image does not move. The
+/// four parts are pushed in reverse so the worklist pops them in batch order, which is the order the
+/// operands reach the image; each part is unioned among itself exactly as before; and the fold count
+/// is a sum over the merges performed, so it cannot depend on the order in which `union_all` was
+/// called for parts that do not read each other.
+///
 /// Every operand is the union of a *contiguous* run of `batch`, in the batch's own order, so what a
-/// construct means never depends on the recovery. `base` is where that run starts in `batch`, and
-/// every operand records its slice in `batch`'s own positions so [`apply_run`] can divide one the
-/// image refuses without having to find it again.
+/// construct means never depends on the recovery. Every operand records its slice in the batch's own
+/// positions so [`apply_run`] can divide one the image refuses without having to find it again.
 fn union_run<'a>(
   batch: &'a [(usize, Region)],
-  base: usize,
   tolerance: TolerancePolicy,
   folds: &mut usize,
   operands: &mut Vec<Operand<'a>>,
 ) {
-  if batch.is_empty() {
-    return;
-  }
-  if batch.len() == 1 {
-    operands.push(Operand {
-      start: base,
-      end: base + 1,
-      index: batch[0].0,
-      region: Cow::Borrowed(&batch[0].1),
-    });
-    return;
-  }
-  match union_all(batch, tolerance, folds) {
-    Ok(region) => operands.push(Operand {
-      start: base,
-      end: base + batch.len(),
-      index: batch[0].0,
-      region: Cow::Owned(region),
-    }),
-    Err(refusal) => {
-      let (before, rest) = batch.split_at(refusal.start);
-      let (first, rest) = rest.split_at(refusal.middle - refusal.start);
-      let (second, after) = rest.split_at(refusal.end - refusal.middle);
-      union_run(before, base, tolerance, folds, operands);
-      union_run(first, base + refusal.start, tolerance, folds, operands);
-      union_run(second, base + refusal.middle, tolerance, folds, operands);
-      union_run(after, base + refusal.end, tolerance, folds, operands);
+  // What is left to divide: the run, and where it starts in `batch`.
+  let mut pending: Vec<(usize, &'a [(usize, Region)])> = vec![(0, batch)];
+  while let Some((base, run)) = pending.pop() {
+    if run.is_empty() {
+      continue;
+    }
+    if run.len() == 1 {
+      operands.push(Operand {
+        start: base,
+        end: base + 1,
+        index: run[0].0,
+        region: Cow::Borrowed(&run[0].1),
+      });
+      continue;
+    }
+    match union_all(run, tolerance, folds) {
+      Ok(region) => operands.push(Operand {
+        start: base,
+        end: base + run.len(),
+        index: run[0].0,
+        region: Cow::Owned(region),
+      }),
+      Err(refusal) => {
+        let (before, rest) = run.split_at(refusal.start);
+        let (first, rest) = rest.split_at(refusal.middle - refusal.start);
+        let (second, after) = rest.split_at(refusal.end - refusal.middle);
+        pending.push((base + refusal.end, after));
+        pending.push((base + refusal.middle, second));
+        pending.push((base + refusal.start, first));
+        pending.push((base, before));
+      }
     }
   }
 }
@@ -865,25 +979,36 @@ fn union_run<'a>(
 ///
 /// The fold count is what the pass *did*, not what the image kept: every union the descent performs
 /// adds its own folds, including the ones a refusal threw away, which is the same rule the
-/// one-construct-at-a-time path it replaces was already counted by.
+/// one-construct-at-a-time path it replaces was already counted by. The apply count is what the
+/// image was *asked* to hold, counted the same way, because it is the count S2 promises rather than
+/// a duration (task 122 R3-002).
 fn apply_run(
   image: Region,
   batch: &[(usize, Region)],
   tolerance: TolerancePolicy,
   folds: &mut usize,
+  applies: &mut usize,
 ) -> Result<Region, GerberError> {
   if batch.is_empty() {
     return Ok(image);
   }
   if let [(index, region)] = batch {
-    return apply_region(&image, region, Polarity::Dark, tolerance, *index, folds);
+    return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies);
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
-  union_run(batch, 0, tolerance, folds, &mut operands);
+  union_run(batch, tolerance, folds, &mut operands);
   let mut current = image;
   for operand in operands {
     let region = operand.region.into_owned();
-    match apply_region(&current, &region, Polarity::Dark, tolerance, operand.index, folds) {
+    match apply_to_image(
+      &current,
+      &region,
+      Polarity::Dark,
+      tolerance,
+      operand.index,
+      folds,
+      applies,
+    ) {
       Ok(merged) => current = merged,
       Err(error) => {
         let run = &batch[operand.start..operand.end];
@@ -894,8 +1019,8 @@ fn apply_run(
         // the run again would be the same refusal: divide it and apply its halves where it was.
         // Halving is the division with nothing to go on — the image says what it refused, not where.
         let middle = run.len() / 2;
-        current = apply_run(current, &run[..middle], tolerance, folds)?;
-        current = apply_run(current, &run[middle..], tolerance, folds)?;
+        current = apply_run(current, &run[..middle], tolerance, folds, applies)?;
+        current = apply_run(current, &run[middle..], tolerance, folds, applies)?;
       }
     }
   }
@@ -907,12 +1032,13 @@ fn flush_pending_unions(
   pending: &mut Vec<(usize, Region)>,
   tolerance: TolerancePolicy,
   folds: &mut usize,
+  applies: &mut usize,
 ) -> Result<Region, GerberError> {
   if pending.is_empty() {
     return Ok(image);
   }
   let batch = std::mem::take(pending);
-  apply_run(image, &batch, tolerance, folds)
+  apply_run(image, &batch, tolerance, folds, applies)
 }
 
 fn arc_from_gerber(
