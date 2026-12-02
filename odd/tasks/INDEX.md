@@ -120,3 +120,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
 | 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | delivered                     | 2026-11-29 | `7997b71`     |
 | 122 | [arrangement-fallback-cost](122-arrangement-fallback-cost.md)                       | open                          | 2026-11-29 | —             |
+| 123 | [coincident-disc-material-loss](123-coincident-disc-material-loss.md)               | open                          | 2026-11-30 | —             |
