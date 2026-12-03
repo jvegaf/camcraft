@@ -116,6 +116,24 @@ piso una guarda numérica. Estado: `open`.
   `3e525af` y en este árbol. El rechazo de cada fixture se afirma además con «the arrangement revisits a piece»,
   para que un fixture no deje de ejercitar el camino en silencio.
 
+- **S11 (una unión no vuelve a derivar lo que es invariante entre sus propias consultas — medida, no entregada).**
+  El costo de un merge está en `cut`+`decide` (L12 y L16 lo midieron en el 83 % de 330 ms para 20 000 piezas), y
+  `decide` no pregunta una vez: pregunta **cuatro veces por sonda** y hasta **cinco sondas por pieza**, o sea entre
+  4 y 20 consultas de pertenencia por pieza, sobre dos índices que no cambian. Todo lo que la unión consulta —los
+  dos índices, la lista de piezas, las grillas, los segmentos ordenados— es invariante entre sus propias consultas
+  salvo **una** cosa, y ésa se alocaba por consulta: la estructura que marca qué fronteras ya visitó la consulta,
+  dimensionada por el conteo de fronteras del operando. La propiedad: **una unión no re-deriva, por consulta ni
+  por llamada, trabajo que es invariante entre sus propias consultas**; la reutilización **no puede cambiar el
+  resultado** y **no puede dejar estado retenido que sobreviva a la unión**. Mientras el experimento existió se
+  observó por la superficie pública: un contador de scratch daba **2** buffers por `combine` —uno por índice de
+  operando— para un par de 8 segmentos y para uno de 512, mientras las piezas y las consultas crecían dos órdenes
+  de magnitud (**192 → 2** y **15 872 → 2**), con el resultado igual bit a bit y el mismo pico de memoria (L19).
+  **Estado: la propiedad sigue enunciada y no tiene implementación en el árbol.** T8 la implementó y la midió
+  (L19); el conteo de buffers bajó como se esperaba y el reloj **no** se movió por encima del ruido de este host,
+  así que el cambio se **revirtió** y el árbol quedó como `b55e914`. La propiedad queda como el enunciado de lo
+  que hay que atacar *después* de resolver lo que L19 encontró —cuántas fronteras visita una pregunta, no cuán
+  caro es prepararla—, no como algo que el árbol ya cumpla.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -127,6 +145,7 @@ piso una guarda numérica. Estado: `open`.
 | T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | —        |
 | T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | — |
 | T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | — |
+| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado**, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
 
 ## Log
 
@@ -491,3 +510,58 @@ piso una guarda numérica. Estado: `open`.
   caso medido con run completo a **ambos** lados de un rechazo es la fixture sintética —de las capas del corpus
   no hay medición de las dos partes del rechazo a la vez—, y los 16 árboles de `apply_run` siguen sin sonda
   propia: sólo el total de 18 los cubre.
+
+- **L19 (T8: el scratch de la clasificación se midió y no se entrega; el hallazgo durable es otro, y el mapa
+  estaba mal en una cosa).** **Lo que se construyó y se midió.** `for_candidate_boundaries` alocaba `vec![false;
+  boundaries.len()]` **por consulta** —una asignación de heap dimensionada por las fronteras del operando, con 4 a
+  20 consultas de pertenencia por pieza (L12)—, y el experimento la reemplazó por un `BoundaryStamp { marks:
+  Vec<u32>, generation: u32 }` creado **una vez por índice de operando** dentro de `combine`, que distingue una
+  consulta de la anterior por **generación** en vez de por limpieza (`marks[id] == current` = ya visitada por
+  *esta* consulta; una generación que da la vuelta —u32— limpia el buffer en vez de leer una marca vieja). Sobre un
+  par de 512 segmentos el conteo de buffers cayó de **15 872** a **2**. **RED, con el contador de scratch en el
+  sitio viejo:** `cargo test -p cam-geom --release --test boolean_properties
+  a_combine_allocates_its_scratch_once_per_operand` imprimió «the scratch has to be invariant over the combine's
+  own queries, but a pair of 512 segments allocated 15872 buffers and a pair of 8 segments allocated 192»
+  (`left: 15872`, `right: 192`). **GREEN:** el mismo comando, `1 passed`, con `boolean_properties` (`8 passed`
+  con la testigo nueva, `7` sin ella) y `region` (`16 passed`) en pie.
+  **Por qué no entra, con los números delante.** El reloj de `kicad-4l-pours/silk-top` no se movió: merges
+  **57,362 s → 56,933 s** y applies **10,410 s → 10,138 s**, medido con `REUSE=1 SIZES=10345
+  LAYERS=kicad-4l-pours/silk-top cargo test -p cam-gerber --release --test union_tree_cost
+  measure_the_union_tree_by_level -- --ignored --nocapture` sobre el base `b55e914` y sobre el árbol del
+  experimento. Es un **0,7 %**, y este mismo host registró para el mismo trabajo idéntico **69,190 / 72,802 /
+  160,195 s** de merges en tres corridas (L16): la mejora **no es demostrable**. Y no es gratis: cuesta un scratch
+  mutable enhebrado por `combine` → `combine_with_indexed` → `decide_indexed` → `enclosed_by` →
+  `for_candidate_boundaries`, más dos accesores de diagnóstico y su `thread_local`. **Se revirtió** por la regla
+  permanente del owner: un cambio que no se puede mostrar que ayude es un **hallazgo**, no una entrega. No hay
+  ningún claim de tiempo ni de memoria en esta unidad —el pico es el mismo byte a byte, porque los buffers
+  reciclados son kilobytes (`10250 × 4 B`) frente a los 4,4 MiB de geometría viva—. Los dos archivos de código
+  volvieron a `b55e914` byte a byte.
+  **El hallazgo durable, que vale más que el cambio.** Si el 83 % de un merge está en `cut`+`decide` y retirar la
+  asignación que se hacía **una vez por consulta** no mueve la aguja, entonces el costo está en las **consultas
+  mismas** —las fronteras candidatas que se visitan, `near_boundary`, el test de winding—, **no en preparar una
+  consulta**. Cualquier próximo ataque a ese 83 % tiene que reducir **cuántas fronteras visita una pregunta**, no
+  cuán barato es montarla; eso descarta de entrada toda la familia de «reutilizar un scratch más».
+  **El mapa estaba equivocado en una cosa, y importa.** La premisa que motivó la segunda mitad de esta tarea —que
+  `RegionIndex::build` corría **dos veces por `combine`**, y que se podía construir una vez y compartir— **no
+  sobrevivió al contacto con el código**: los dos builds de `combine` (`boolean.rs:2923-2924` en el base)
+  construyen los índices de **dos operandos distintos**, `a` y `b`, así que no hay build repetido que subir. Venía
+  de un mapa leído de sólo lectura. Se dice liso y llano para que ninguna sesión futura lo persiga otra vez: el
+  reintento del kernel además **ya comparte** los dos índices (`combine_with_indexed` se llama dos veces con los
+  mismos `&ia, &ib`), y «un índice para las dos regiones con filtro de dueño» sería **otra estructura**, no una
+  reutilización.
+  **La geometría no se movió, y se midió antes de revertir.** Mismos **18** árboles, mismos **3 143 948** puntos
+  sumados sobre todos los niveles, mismo pico de **4 591 464 B**, misma área (`polygons=1824, points=58333,
+  contours=1824, area=3248.033685046205`) y las mismas 15 filas de nivel en las dos corridas: el experimento no
+  cambiaba nada observable. El corpus tampoco: `scripts/parity/run.sh` terminó en `37 parsed, 5 skipped, 12 not
+  parsed, of 54 artefacts` con «the corpus matches its goldens» y **cero** goldens modificados. (El `(0
+  compared)` de esa línea es cosmético y previo: `compare.py:151` incrementa `checked` con el valor de
+  `compare_value`, que devuelve `None` siempre, así que la comparación sí ocurre y una divergencia saldría como
+  problema.)
+  **Estado tras revertir, comprobado:** `git diff src-tauri/crates/cam-geom/` vacío y `git diff --stat` con este
+  documento como único archivo; `cargo test -p cam-geom --release --test boolean_properties --test region` de
+  vuelta a los conteos de antes del experimento (**7** y **16** passed; la octava de `boolean_properties` era la
+  testigo del experimento y se fue con él), que es lo que prueba que la reversión es limpia;
+  `cargo test -p cam-gerber --release --test fallback_cost` (**6 passed; 5 ignored**); `cargo build -p
+  cam-geom` y `cargo build -p cam-gerber` limpios. Los dos accesores de diagnóstico
+  (`scratch_allocations`/`reset_scratch_allocations`) y la testigo **no existen en el árbol**: se fueron con el
+  experimento, y una sesión futura que los busque no los va a encontrar.
