@@ -195,6 +195,19 @@ piso una guarda numérica. Estado: `open`.
   a tomar por falso. La prosa del techo, en `scripts/parity/README.md` y en el comentario de `collect.py`, nombra
   el instrumento y de dónde sale cada cifra.
 
+- **S17 (el techo es por artefacto, derivado de su propia medición).** Decisión del owner sobre el residual
+  que L26 dejó abierto («un host más lento cae pasado de 90 y el golden vuelve a guardar una cota»), verbatim
+  de la opción elegida: **«Techo por artefacto»** — «Que cada artefacto lleve su propio timeout en el golden,
+  derivado de su medición: silk-top deja de compartir presupuesto con capas de 3 s.» La propiedad que tiene
+  que valer: (a) cada entrada de artefacto del golden lleva `timeout_seconds` propio y el arnés lo aplica a
+  **ese** artefacto, no a todos; (b) el valor se deriva de la medición de ese artefacto en la corrida que
+  escribe el golden — `max(30, ceil(segundos medidos × 1,5))` — así que un host más lento o una capa más
+  pesada no le roban presupuesto a las demás ni convierten una medición en cota; (c) el `timeout_seconds` del
+  encabezado sigue existiendo como **default** para un artefacto sin valor propio, y sigue siendo obligatorio
+  y positivo (lo exigen `parity.rs:186-193` y `compare.py:123-127`); (d) `compare.py` **no** compara el valor
+  por artefacto, porque es un presupuesto y no una medición, y compararlo fallaría en cada re-medición; (e)
+  `parity.rs` exige que cada entrada lo lleve y que sea un entero positivo.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -214,6 +227,9 @@ piso una guarda numérica. Estado: `open`.
 | T13   | Nombrar el instrumento de cada cifra en la justificación del techo: 74 s es el medidor de paridad y ~66–67 s es `Gerber::image`, sin mezclarlos (S16, R2-001) | S16 | worker | 2576efc |
 | T14   | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada | S15 | — | —      |
 | T15   | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — deuda registrada, no arreglada | S16 | — | —      |
+| T16   | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))` | S17 | worker | —      |
+| T17   | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore | S17 | worker | —      |
+| T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | —      |
 
 ## Log
 
@@ -1176,3 +1192,27 @@ piso una guarda numérica. Estado: `open`.
   payload `Rung.composed` como tupla sin nombre.
   **Estado.** Sin commitear al momento de escribir esta entrada; L33 va en el mismo commit, **sólo
   documentación**.
+- **L34 (S17: el residual de L11 se cierra por artefacto, no por un techo global más alto).** L26 dejó **una
+  sola mitad abierta** de la decisión de L11 y la nombró con esas palabras: «un host más lento cae pasado de
+  90 y el golden vuelve a guardar una cota. Ese es el **residual**, no una pregunta cerrada». La evidencia que
+  lo establece, verificada: los **90 s** del arnés son **1,21×** los **74 s** medidos para
+  `kicad-4l-pours/silk-top` —**16 s** de margen— y el arnés corre **cuatro medidores a la vez**, así que un
+  host más lento o más cargado devuelve esa capa de `parsed` a cota sin que nadie toque el código. **La
+  decisión del owner, verbatim:** **«Techo por artefacto»** — «Que cada artefacto lleve su propio timeout en
+  el golden, derivado de su medición: silk-top deja de compartir presupuesto con capas de 3 s.» Lo que queda
+  decidido se escribe en **S17**; esta entrada registra la decisión, no la implementa. **Por qué es un riesgo
+  y no una unidad más.** El cambio toca el **formato del golden**, que es un **contrato ya consumido** por
+  `crates/cam-geom/tests/parity.rs`, `scripts/parity/compare.py` y `scripts/parity/compare-flatcam.py`, y
+  migrarlo reescribe los **seis** `fixtures/corpus/*/parity.json` (**54** entradas de artefacto): se clasifica
+  como **Risk: item 3**, y por eso lleva filas propias en la tabla —**T16–T18**— en vez de colgarse de una
+  tarea ya cerrada. **El diseño, decidido por el padre.** (a) Campo **por entrada de artefacto**, derivado en
+  la corrida que escribe el golden como `max(30, ceil(segundos medidos × 1,5))`; (b) el `timeout_seconds` del
+  **encabezado** sobrevive como **default obligatorio** y positivo para una entrada sin valor propio; (c)
+  `compare.py` **lo ignora**, porque es un presupuesto y no una medición y compararlo fallaría en cada
+  re-medición; (d) `parity.rs` **lo exige** en cada entrada y como entero positivo. **Dos derivas documentales
+  que el mapa encontró, y que se pliegan a T18.** `scripts/parity/README.md:190-196` sigue afirmando «36 are
+  `parsed`, 11 are `refused` y los otros 7 **`skipped`**» mientras L28 registra el corpus en **38 parsed / 0
+  skipped / 16 not parsed** de 54; y el roadmap conserva el **tope único de 30 s** —`odd/roadmap/index.md:28`
+  («22 exceed the harness' 30 s bound») y el aplazamiento del tope por artefacto en
+  `odd/roadmap/waves.md:143-150`—, que S17 vuelve falso en el mejor sentido: el tope por artefacto deja de
+  estar detrás de E6.x. Las dos son prosa, van en T18 junto con el campo nuevo y **no se tocaron acá**.
