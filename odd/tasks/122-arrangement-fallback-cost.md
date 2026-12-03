@@ -250,3 +250,19 @@ piso una guarda numérica. Estado: `open`.
   commands, 0 clear constructs; largest [6670]`. **GREEN:** el comando documentado imprime `10345 constructs:
   80.833 s, polygons=1824, points=58333, area=3248.033685046193, skipped=95`;
   `cargo test -p cam-gerber --test union_tree_cost` da `1 passed; 2 ignored`; `cargo build -p cam-gerber` limpio.
+- **L15 (revisión nativa del arreglo del instrumento: aprobada en la primera pasada, sin hallazgos).** Linaje
+  `review-66083bff16897702`, `target` `sha256:dd52d27d1f6de188a898ba3c9a8c2e3c205a391cc5fae6a694ce079eba5d6097`,
+  base `f608a4b`, rango entregado `f608a4b..6f90768`: los dos commits son `aeb1591` (el arreglo de T4 sobre
+  `union_tree_cost.rs`) y `6f90768` (la columna de commit de T4 en la tabla). Tier `medium`, **2 archivos**
+  cambiados y **162 líneas originales** cambiadas, presupuesto de corrección **81**. Las dos lentes eran
+  requeridas y las dos se entregaron: `review-readability` y `review-reliability`. **Veredicto: aprobada**, sin
+  un solo hallazgo —ningún bloqueante severo, nada que corregir, sin ronda de refutador—; la autoridad se
+  reconoció y se quemó sobre la revisión `sha256:b0623e5a81979a4fbb86036d58a8fbc5cdddbdf5a6ad632a0588a2c189e6b60a`.
+  **Costo del revisor**, por si una sesión futura se pregunta qué compró esta pasada: dos corridas de modelo,
+  transporte `pi_host_relay`, **26 160 tokens** combinados, ~**0,0218 USD**.
+  **Lo que esta revisión NO hace:** es una mirada externa adicional, no una autorización para entregar. Las
+  comprobaciones que valen siguen siendo las que ya quedaron anotadas en L14 —la testigo de polaridad
+  (`clear_regions_and_flashes_are_not_dark_batch_material`), la corrida PRESERVE contra el corpus, y
+  `cargo build -p cam-gerber`.
+  **Para la próxima sesión:** el costo por merge de L12 con la reutilización de regiones intermedias sigue siendo
+  el camino para bajar `silk-top` de 60 s, y **B** y **C** de esta ficha siguen sin resolver.
