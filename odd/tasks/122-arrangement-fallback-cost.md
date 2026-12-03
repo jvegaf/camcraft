@@ -984,3 +984,37 @@ piso una guarda numérica. Estado: `open`.
   documentación, registrado como **T15**: las anclas del `README` de paridad que apuntan a `collect.py`
   caen en las líneas equivocadas, así que quien las siga lee `artefacts_of`, una línea en blanco y un
   comentario.
+- **L29 (T4/S7 y R3-001: el instrumento mide el rechazo en vez de caer en su propio invariante).** El defecto
+  que encontró la última revisión de T4: `measure_the_union_tree_by_level` afirmaba `levels.live_bytes == 0`
+  **antes** de leer `outcome`, así que la corrida documentada sobre `kicad-4l-pours/silk-bottom` paniqueaba en
+  su propio invariante en lugar de imprimir la negativa que documenta.
+  **El arreglo, un archivo** (`src-tauri/crates/cam-gerber/tests/union_tree_cost.rs`, **+170 / −82**): el
+  cuerpo de cada peldaño pasa a ser la unidad callable más chica, `measure_levels`, que devuelve un
+  `Rung { lines, composed }`; el `outcome` se lee primero, un `Err` empuja a las líneas devueltas la línea de
+  negativa que ya existía —`"{constructs} constructs: refused: {error}"`— y devuelve `composed: None`; el
+  `assert_eq!(levels.live_bytes, 0, ...)` ahora custodia sólo la rama compuesta, sin aflojarse. Las líneas se
+  devuelven como valor porque un test de Rust no puede capturar `println!`. Tres párrafos de doc corregidos en
+  la misma unidad: `Levels::live_bytes` (un peldaño rechazado legítimamente queda distinto de cero, porque la
+  recuperación saca sus operandos ya construidos en el `Refusal`), `measure_levels` y
+  `measure_the_union_tree_by_level`.
+  **El rojo, verbatim.** `SIZES=4096 LAYERS=kicad-4l-pours/silk-bottom cargo test -p cam-gerber --release
+  --test union_tree_cost measure_the_union_tree_by_level -- --ignored --nocapture` paniquea en
+  `union_tree_cost.rs:917:7` con `assertion left == right failed: every node and operand the pass builds is
+  dropped by the time it ends`, `left: 83104`, `right: 0`, exit 1, 22,58 s. 4.096 es el rango más chico de esa
+  capa que alcanza la negativa; 2.048 compone.
+  **El verde.** El mismo comando ahora sale 0 e imprime `4096 constructs: refused: command 32670: polarity could
+  not be applied: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed` —
+  `command 32670` es exactamente la negativa que S8 documenta para esa capa. 22,93 s.
+  **El artefacto test-first.** Test nuevo `the_level_instrument_prints_the_refusal_instead_of_panicking`,
+  `#[ignore]` porque cuesta ~22 s en release (cualquier build sin optimizar son minutos), que asserta
+  `composed.is_none()`, que la línea empiece con `4096 constructs: refused: command 32670: ` y que lleve la
+  razón del kernel. Contra el orden viejo restaurado temporalmente: exit 101, el mismo panic.
+  **Preservar.** Las invocaciones de camino exitoso se re-corrieron: `SIZES=1024` y `SIZES=2048` sobre
+  `kicad-4l-pours/silk-bottom` dan las mismas cifras que antes (nodos, `cumulated_points` 114678 / 301048,
+  `cumulated_bytes`, `polygons=273/661`, `points=8517/22162`, `contours=273/661`,
+  `area=861.946309441037` / `1735.038684736219`, `peak_bytes`), y ningún formato de línea cambió. Los segundos
+  difieren sólo por ruido del reloj.
+  **Spot check del padre.** El test de regresión re-corrido por el padre: `1 passed; 0 failed; 4 filtered out`,
+  exit 0, 23,16 s.
+  **Estado.** La unidad está sin commitear al momento de escribir esta entrada, en `master`, y es sólo el
+  archivo de test.

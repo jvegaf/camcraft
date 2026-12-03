@@ -397,7 +397,10 @@ struct Levels {
   /// so every part is a tree of its own; and an operand the *image* refuses is divided in half, whose
   /// halves are trees of the halving side (task 122 S12).
   trees: TreeSides,
-  /// Bytes of the merged nodes and operands currently alive.
+  /// Bytes of the merged nodes and operands currently alive. Only a tree that finished returns this to
+  /// zero: a refusal carries the operands its recovery had already built out in the `Refusal`, so a
+  /// refused rung keeps them counted instead of dropping them here, and the zero-live invariant is
+  /// asserted on a composed rung only ([`measure_levels`]).
   live_bytes: usize,
   /// The largest [`Levels::live_bytes`] reached.
   peak_bytes: usize,
@@ -841,6 +844,115 @@ fn apply_run(
   Ok(current)
 }
 
+/// What one rung of the level instrument produced, and the lines it prints for it.
+///
+/// The lines are a value instead of a print so that a rung whose tree does not compose is assertable:
+/// the documented `kicad-4l-pours/silk-bottom` run refuses, and a refusal is a result to report, not a
+/// panic at the instrument's own invariant (task 122 S7, defect R3-001).
+struct Rung {
+  /// The lines the instrument prints for the rung, in order.
+  lines: Vec<String>,
+  /// Polygons, points and area of the region the rung composed, and `None` when its tree refused.
+  composed: Option<(usize, usize, f64)>,
+}
+
+/// One rung of the level instrument: the prefix's batch, the tree production builds over it level by
+/// level, and the lines the instrument prints for it.
+///
+/// The outcome is read before the zero-live invariant is asked about, because the two do not hold on
+/// the same rungs. A refusal carries the operands its recovery had already built out in the
+/// `Refusal`, so a refused rung legitimately keeps [`Levels::live_bytes`] nonzero; only a tree that
+/// finished owes every node and operand dropped. Asserting the invariant first panicked on exactly the
+/// run the layer's documentation claims — `kicad-4l-pours/silk-bottom` refuses — and reported the
+/// instrument instead of the refusal (task 122 S7, defect R3-001).
+fn measure_levels(
+  gerber: &Gerber,
+  constructs: usize,
+  tolerance: TolerancePolicy,
+  reuse: bool,
+) -> Rung {
+  let mut lines = Vec::new();
+  let started = Instant::now();
+  let batch = batch_of(gerber, constructs, tolerance);
+  let built = started.elapsed().as_secs_f64();
+  lines.push(format!(
+    "{constructs} constructs: batch of {} regions in {built:.3} s",
+    batch.len()
+  ));
+  let empty = Region::new(Vec::new()).expect("an empty region is representable");
+  let mut levels = Levels::default();
+  // The batch is held once, not once per tree: a part that starts from an already-computed level
+  // does not re-record the leaves below it.
+  for (_, region) in &batch {
+    levels.record(0, region, tolerance);
+  }
+  let started = Instant::now();
+  let outcome = apply_run(empty, &batch, tolerance, &mut levels, reuse, false);
+  let total_seconds = started.elapsed().as_secs_f64();
+  let tree_seconds = levels.total_seconds();
+  let region = match outcome {
+    Ok(region) => region,
+    Err(error) => {
+      lines.push(format!("{constructs} constructs: refused: {error}"));
+      return Rung {
+        lines,
+        composed: None,
+      };
+    }
+  };
+  assert_eq!(
+    levels.live_bytes, 0,
+    "every node and operand the pass builds is dropped by the time it ends"
+  );
+  let side_seconds = (
+    tree_seconds - levels.halving_seconds,
+    levels.halving_seconds,
+  );
+  let area: f64 = region
+    .boundaries
+    .iter()
+    .map(|boundary| boundary.signed_area().abs())
+    .sum();
+  let (points, contours) = footprint(&region, tolerance);
+  let mut cumulated_points = 0_usize;
+  let mut cumulated_contours = 0_usize;
+  let mut cumulated_seconds = 0.0_f64;
+  for depth in 0..levels.nodes.len() {
+    cumulated_points += levels.points[depth];
+    cumulated_contours += levels.contours[depth];
+    cumulated_seconds += levels.seconds[depth];
+    lines.push(format!(
+      "level {depth}: nodes={}, points={}, contours={}, cumulated_points={cumulated_points}, cumulated_contours={cumulated_contours} ({:.3} s), cumulated {cumulated_seconds:.3} s, cumulated_bytes={}",
+      levels.nodes[depth],
+      levels.points[depth],
+      levels.contours[depth],
+      levels.seconds[depth],
+      cumulated_points * 24 + cumulated_contours * 32
+    ));
+  }
+  lines.push(format!(
+    "whole tree (reuse={reuse}): {} levels over {} trees ({}/{} batch/halving), {cumulated_points} points over all levels, merges {:.3} s ({:.3} batch / {:.3} halving); applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
+    levels.nodes.len(),
+    levels.trees.total(),
+    levels.trees.batch,
+    levels.trees.halving,
+    tree_seconds,
+    side_seconds.0,
+    side_seconds.1,
+    total_seconds - tree_seconds - levels.tally_seconds,
+    levels.peak_bytes,
+    levels.peak_bytes as f64 / (1024.0 * 1024.0)
+  ));
+  lines.push(format!(
+    "{constructs} constructs: polygons={}, points={points}, contours={contours}, area={area:.12}",
+    region.boundaries.len()
+  ));
+  Rung {
+    lines,
+    composed: Some((region.boundaries.len(), points, area)),
+  }
+}
+
 /// The equivalence guard, then what the tree carries at each level, and the peak of what it holds.
 ///
 /// Production reports 1,824 polygons, 58,333 points and 3,248.033685046193 mm² for the whole
@@ -872,6 +984,10 @@ fn apply_run(
 /// it, because a total cannot say which division is the cost (task 122 S12). The replica is the
 /// instrument that answers it: the split it prints for `kicad-4l-pours/silk-top` is the one
 /// `Gerber::image_trees_by_side` reports for the layer.
+///
+/// A rung whose tree refuses prints its refusal — command and reason, as production's `union_all` names
+/// them — and is not held to the zero-live invariant, which is [`measure_levels`]'s business and the
+/// reason the `kicad-4l-pours/silk-bottom` rung below is a report instead of a panic (task 122 S7).
 #[test]
 #[ignore = "reproduces the whole tree level by level over a whole layer (tens of seconds in release); run with --ignored --nocapture"]
 fn measure_the_union_tree_by_level() {
@@ -896,92 +1012,64 @@ fn measure_the_union_tree_by_level() {
         println!("{constructs} constructs: skipped, the layer has {total}");
         continue;
       }
-      let started = Instant::now();
-      let batch = batch_of(&gerber, constructs, tolerance);
-      let built = started.elapsed().as_secs_f64();
-      println!(
-        "{constructs} constructs: batch of {} regions in {built:.3} s",
-        batch.len()
-      );
-      let empty = Region::new(Vec::new()).expect("an empty region is representable");
-      let mut levels = Levels::default();
-      // The batch is held once, not once per tree: a part that starts from an already-computed level
-      // does not re-record the leaves below it.
-      for (_, region) in &batch {
-        levels.record(0, region, tolerance);
+      let rung = measure_levels(&gerber, constructs, tolerance, reuse);
+      for line in &rung.lines {
+        println!("{line}");
       }
-      let started = Instant::now();
-      let outcome = apply_run(empty, &batch, tolerance, &mut levels, reuse, false);
-      let total_seconds = started.elapsed().as_secs_f64();
-      let tree_seconds = levels.total_seconds();
-      assert_eq!(
-        levels.live_bytes, 0,
-        "every node and operand the pass builds is dropped by the time it ends"
-      );
-      let side_seconds = (
-        tree_seconds - levels.halving_seconds,
-        levels.halving_seconds,
-      );
-      match outcome {
-        Ok(region) => {
-          let area: f64 = region
-            .boundaries
-            .iter()
-            .map(|boundary| boundary.signed_area().abs())
-            .sum();
-          let (points, contours) = footprint(&region, tolerance);
-          let mut cumulated_points = 0_usize;
-          let mut cumulated_contours = 0_usize;
-          let mut cumulated_seconds = 0.0_f64;
-          for depth in 0..levels.nodes.len() {
-            cumulated_points += levels.points[depth];
-            cumulated_contours += levels.contours[depth];
-            cumulated_seconds += levels.seconds[depth];
-            println!(
-              "level {depth}: nodes={}, points={}, contours={}, cumulated_points={cumulated_points}, cumulated_contours={cumulated_contours} ({:.3} s), cumulated {cumulated_seconds:.3} s, cumulated_bytes={}",
-              levels.nodes[depth],
-              levels.points[depth],
-              levels.contours[depth],
-              levels.seconds[depth],
-              cumulated_points * 24 + cumulated_contours * 32
-            );
-          }
-          println!(
-            "whole tree (reuse={reuse}): {} levels over {} trees ({}/{} batch/halving), {cumulated_points} points over all levels, merges {:.3} s ({:.3} batch / {:.3} halving); applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
-            levels.nodes.len(),
-            levels.trees.total(),
-            levels.trees.batch,
-            levels.trees.halving,
-            tree_seconds,
-            side_seconds.0,
-            side_seconds.1,
-            total_seconds - tree_seconds - levels.tally_seconds,
-            levels.peak_bytes,
-            levels.peak_bytes as f64 / (1024.0 * 1024.0)
+      if let Some((polygons, points, area)) = rung.composed {
+        if layer == SILK_TOP.0 && constructs == total {
+          assert!(
+            close(area, SILK_TOP.3),
+            "the replica's region is not the layer's: area {area:.12} against {:.12}",
+            SILK_TOP.3
           );
-          println!(
-            "{constructs} constructs: polygons={}, points={points}, contours={contours}, area={area:.12}",
-            region.boundaries.len()
+          assert_eq!(
+            polygons, SILK_TOP.1,
+            "the replica does not reproduce the layer's polygon count"
           );
-          if layer == SILK_TOP.0 && constructs == total {
-            assert!(
-              close(area, SILK_TOP.3),
-              "the replica's region is not the layer's: area {area:.12} against {:.12}",
-              SILK_TOP.3
-            );
-            assert_eq!(
-              region.boundaries.len(),
-              SILK_TOP.1,
-              "the replica does not reproduce the layer's polygon count"
-            );
-            assert_eq!(
-              points, SILK_TOP.2,
-              "the replica does not reproduce the layer's point count"
-            );
-          }
+          assert_eq!(
+            points, SILK_TOP.2,
+            "the replica does not reproduce the layer's point count"
+          );
         }
-        Err(error) => println!("{constructs} constructs: refused: {error}"),
       }
     }
   }
+}
+
+/// The instrument's documented `silk-bottom` refusal is printed, not turned into a panic (defect
+/// R3-001).
+///
+/// `kicad-4l-pours/silk-bottom` refuses, and a refusal leaves the level counters live because the
+/// recovery carries the operands it had built out in its `Refusal`. The instrument asserted the
+/// zero-live invariant before it read the outcome, so the documented refusal run panicked at its own
+/// assertion and never printed the refusal it exists to document.
+///
+/// 4,096 constructs is the smallest rung of the layer that reaches the refusal (2,048 composes); it
+/// costs ~22 s in release, which is why it carries a test cost note rather than running by default.
+#[test]
+#[ignore = "drives 4,096 constructs of silk-bottom to its refusal (~22 s in release); run with --ignored --nocapture"]
+fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
+  let layer = "kicad-4l-pours/silk-bottom";
+  let constructs = 4_096_usize;
+  let text = corpus(&format!("{layer}.gbr"));
+  let gerber = cam_gerber::parse(&text).expect("the layer parses");
+  let rung = measure_levels(&gerber, constructs, TolerancePolicy::standard(), true);
+  assert!(
+    rung.composed.is_none(),
+    "{layer} refuses at {constructs} constructs, so the rung must report a refusal"
+  );
+  let refusal = rung
+    .lines
+    .iter()
+    .find(|line| line.contains("refused:"))
+    .unwrap_or_else(|| panic!("the rung composed nothing and printed no refusal: {:?}", rung.lines));
+  assert!(
+    refusal.starts_with("4096 constructs: refused: command 32670: "),
+    "the refusal has to name the rung and the construct the replica refuses at (task 122 S8): {refusal}"
+  );
+  assert!(
+    refusal.contains("the arrangement revisits a piece"),
+    "the refusal has to carry the kernel's reason: {refusal}"
+  );
 }
