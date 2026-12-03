@@ -80,10 +80,10 @@ FLATTEN_TOLERANCE_MM = 0.01
 # counts folds, applies and trees as it goes and returns them (`crates/cam-gerber/src/lib.rs:367-373`,
 # `:904`), so `image`, `image_folding` and `image_trees_by_side` run the same pass. Task 122's own
 # instruments therefore report a **smaller** number for the same layer, and are not contradicting this
-# one: `cam-gerber/tests/fallback_cost.rs:749-752` times `Gerber::image_trees_by_side` around `compose`
-# with the parse outside the stopwatch and prints **67.395 s**, and the replica in
-# `cam-gerber/tests/union_tree_cost.rs` books **66.262 s** end to end (task 122 L21). The bound is set
-# against the measurer's figure because
+# one: `crates/cam-gerber/tests/fallback_cost.rs:749-752` times `Gerber::image_trees_by_side` around
+# `compose` with the parse outside the stopwatch and prints **67.395 s**, and the replica in
+# `crates/cam-gerber/tests/union_tree_cost.rs` books **66.262 s** end to end (task 122 L21). The
+# bound is set against the measurer's figure because
 # the measurer is the process it bounds — `measure()` below hands one artefact to `parity-measure` under
 # `timeout(1)` and records no wall clock of its own.
 #
