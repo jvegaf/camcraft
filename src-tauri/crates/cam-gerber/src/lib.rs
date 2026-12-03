@@ -302,10 +302,20 @@ impl Gerber {
   /// them, and it is a different question about the same pass: a tree unioning a run of the batch is
   /// the pass's own work, and a tree unioning half of an operand is work an **image** refusal caused.
   /// The line matters because the two are attacked differently, and because a total alone cannot say
-  /// which of them is the cost (task 122 S12). It also bounds what the second attack can reach: the
-  /// halves `apply_run` divides a run into are the two nodes the run's own tree merged last, so a half
-  /// is already a completed node — and costs no tree — exactly when the refused run's length is a power
-  /// of two, which is what the instrument's split shows on `kicad-4l-pours/silk-top` (task 122 L21).
+  /// which of them is the cost (task 122 S12). It also bounds what the second attack can reach:
+  /// `apply_run` halves a refused run by construct count, and a half that still holds more than one
+  /// construct re-enters it and is unioned from its leaves as a tree of its own, so a half costs a tree
+  /// unless it is a single construct. A refused run of two constructs therefore adds no halving tree —
+  /// its halves are two applies — and every longer refusal adds a tree per half that is not a single
+  /// construct, which is both halves for an even length. A power-of-two length is not what makes a half
+  /// free: it is what makes each half a region the run's own tree had already unified, because a run of
+  /// `n` constructs has `n / 2` a power of two and its halves are then the two operands of that tree's
+  /// last merge, while a length that is not a power of two cuts through nodes no level of the tree
+  /// covers. The recovery recomputes the halves instead of reusing them either way, and that is the
+  /// cost the instrument's split shows on `kicad-4l-pours/silk-top`: the three aligned refusals (64,
+  /// 32, 16) add six of the sixteen halving trees at 0.001–0.009 s each, and the five unaligned ones
+  /// (10122, 5061, 2530, 1265, 632) add the other ten and carry 39.2 s of the pass's 55.9 s of merges
+  /// (task 122 L21).
   ///
   /// # Errors
   ///

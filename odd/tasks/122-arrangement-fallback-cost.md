@@ -700,3 +700,39 @@ piso una guarda numérica. Estado: `open`.
   L18 sigue en pie —construirla exige un par que la imagen rechace al aplicarlo y acepte en sus mitades, y eso no
   salió de los fixtures que hay—; (d) la imprecisión de `union_run` (`lib.rs:1086`
   y `:1090`) que L20 nombró sigue sin tocar: no es parte de esta unidad.
+
+- **L22 (T9/S12: R2-001 de la revisión nativa de `review-a7a5342af451914a` — la frase del rustdoc sobre
+  cuándo una mitad no cuesta un árbol era falsa, y ahora dice de qué depende).** Hallazgo informativo y no
+  bloqueante (lente `readability`, severidad WARNING, disposición informacional, `lib.rs:306-308` de
+  `fa1a4d5`): el rustdoc público de `Gerber::image_trees_by_side` decía «the halves `apply_run` divides a run
+  into are the two nodes the run's own tree merged last, so a half is already a completed node — and costs no
+  tree — exactly when the refused run's length is a power of two, which is what the instrument's split shows
+  on `kicad-4l-pours/silk-top`». Son dos afirmaciones falsas en una —una sobre el código y otra sobre su
+  propia medición—, y **se verificaron contra el código y contra L21 antes de aceptarlas**. **Lo que el código
+  establece** (`apply_run`, `lib.rs:1187`): el único camino que no construye un árbol es el retorno temprano
+  de un solo constructo (`lib.rs:1199`); toda mitad con más de un constructo vuelve a entrar en `apply_run` y
+  `union_run` la une desde sus hojas con un árbol nuevo, que `union_all` suma al lado del halving
+  (`*trees += 1`, `lib.rs:999`). Una negativa de la imagen corta por longitud de constructos
+  (`lib.rs:1232`, `let middle = run.len() / 2`) y aplica las dos mitades (`lib.rs:1233`), así que **una mitad
+  cuesta un árbol siempre que tenga más de un constructo**: un run rechazado de **2** constructos no suma
+  ningún árbol de halving, y las potencias de dos 4, 8 y 16 suman **dos** (mitades de 2, 4 y 8), no cero.
+  **Lo que la medición dice:** L21 registra las tres negativas alineadas (64, 32 y 16) como **6 de los 16**
+  árboles del lado del halving —0,009 / 0,003 / 0,004 / 0,002 / 0,001 s cada uno, el sexto por debajo de
+  0,01 s— y las cinco desalineadas (10122, 5061, 2530, 1265, 632) como los otros **10**, que cargan **39,2 s de
+  los 55,9 s** de merges del pase. O sea: las negativas potencia de dos **sí** suman árboles del halving, y son
+  justamente las más baratas, no las únicas gratuitas. **Lo que la frase dice ahora:** que `apply_run` corta
+  por longitud, que una mitad con más de un constructo vuelve a entrar y se une desde sus hojas como árbol
+  propio, así que una mitad cuesta un árbol salvo que sea un solo constructo —un run rechazado de dos no suma
+  ninguno, y toda negativa más larga suma uno por mitad que no sea un constructo suelto, o sea los dos para una
+  longitud par—; y que **el largo potencia de dos no hace gratis la mitad, hace que la mitad sea una región que
+  el árbol del propio run ya había unificado** (porque `n / 2` es entonces potencia de dos y las mitades son
+  los dos operandos del último merge de ese árbol), mientras que un largo desalineado corta por nodos que
+  ningún nivel del árbol cubre. La recuperación **recomputa** las mitades en vez de reutilizarlas en los dos
+  casos, y eso es el costo que el reparto muestra: **6** árboles de 0,001–0,009 s contra **10** que cargan
+  39,2 s de 55,9 s. S12, T9 y las entradas anteriores del log no se tocaron, ni `odd/tasks/INDEX.md`; el
+  cambio es **sólo el rustdoc** (16 líneas `///` en lugar de 4, ningún otro archivo del código). **Checks:**
+  `git diff src-tauri/crates/cam-gerber/src/lib.rs` es únicamente el bloque de rustdoc, sin una línea de
+  código; `cargo build -p cam-gerber` limpio y sin `missing_docs`; `cargo test -p cam-gerber --release --test
+  fallback_cost` da **7 passed; 5 ignored**; `cargo doc -p cam-gerber --no-deps` sin avisos. **Riesgo que
+  queda:** la imprecisión de `union_run` (`lib.rs:1086` y `:1090`) que L20 y L21 nombraron sigue sin tocar, no
+  era parte de este hallazgo.
