@@ -305,17 +305,22 @@ impl Gerber {
   /// which of them is the cost (task 122 S12). It also bounds what the second attack can reach:
   /// `apply_run` halves a refused run by construct count, and a half that still holds more than one
   /// construct re-enters it and is unioned from its leaves as a tree of its own, so a half costs a tree
-  /// unless it is a single construct. A refused run of two constructs therefore adds no halving tree —
-  /// its halves are two applies — and every longer refusal adds a tree per half that is not a single
-  /// construct, which is both halves for an even length. A power-of-two length is not what makes a half
-  /// free: it is what makes each half a region the run's own tree had already unified, because a run of
-  /// `n` constructs has `n / 2` a power of two and its halves are then the two operands of that tree's
-  /// last merge, while a length that is not a power of two cuts through nodes no level of the tree
-  /// covers. The recovery recomputes the halves instead of reusing them either way, and that is the
-  /// cost the instrument's split shows on `kicad-4l-pours/silk-top`: the three aligned refusals (64,
-  /// 32, 16) add six of the sixteen halving trees at 0.001–0.009 s each, and the five unaligned ones
-  /// (10122, 5061, 2530, 1265, 632) add the other ten and carry 39.2 s of the pass's 55.9 s of merges
-  /// (task 122 L21).
+  /// unless it is a single construct. The cut is `run.len() / 2`, so a refused run of `n`
+  /// constructs halves into `n / 2` and `n - n / 2` constructs, and the refusal adds one tree per
+  /// half that holds more than one: **no** halving tree for a run of 2 (halves of 1 and 1, two
+  /// applies), **one** for a run of 3 (halves of 1 and 2), and **two** for every run of 4 or more,
+  /// where `n / 2` and `n - n / 2` are both at least 2. Counted, that is runs 4 through 10 at halves
+  /// of 2/2, 2/3, 3/3, 3/4, 4/4, 4/5 and 5/5. Parity is not the line: 5, 7 and 9 add two trees as 4,
+  /// 6 and 8 do, and 3 is odd and adds one. A half the image refuses in turn divides the same way,
+  /// which is what leaves refusals at 32 and 16 under the refusal of 64 in the split below. A
+  /// power-of-two length is not what makes a half free: it is what makes each half a region the run's
+  /// own tree had already unified, because a run of `n` constructs has `n / 2` a power of two and its
+  /// halves are then the two operands of that tree's last merge, while a length that is not a power of
+  /// two cuts through nodes no level of the tree covers. The recovery recomputes the halves instead of
+  /// reusing them either way, and that is the cost the instrument's split shows on
+  /// `kicad-4l-pours/silk-top`: the three aligned refusals (64, 32, 16) add six of the sixteen halving
+  /// trees at 0.001–0.009 s each, and the five unaligned ones (10122, 5061, 2530, 1265, 632) add the
+  /// other ten and carry 39.2 s of the pass's 55.9 s of merges (task 122 L21).
   ///
   /// # Errors
   ///

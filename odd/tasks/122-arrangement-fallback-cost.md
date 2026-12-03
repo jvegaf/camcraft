@@ -736,3 +736,57 @@ piso una guarda numérica. Estado: `open`.
   fallback_cost` da **7 passed; 5 ignored**; `cargo doc -p cam-gerber --no-deps` sin avisos. **Riesgo que
   queda:** la imprecisión de `union_run` (`lib.rs:1086` y `:1090`) que L20 y L21 nombraron sigue sin tocar, no
   era parte de este hallazgo.
+- **L23 (T9/S12: R2-001 de la revisión nativa — la frase del rustdoc sobre lo que cuesta un rechazo dejaba
+  los largos impares a la inferencia, y ahora es una regla que se cuenta).** Hallazgo **informativo y no
+  bloqueante** (lente `readability`, severidad WARNING, disposición informacional, `lib.rs:310` de
+  `a24599b`): el rustdoc público de `Gerber::image_trees_by_side` decía «so a half costs a tree unless it
+  is a single construct. A refused run of two constructs therefore adds no halving tree — its halves are
+  two applies — and every longer refusal adds a tree per half that is not a single construct, which is both
+  halves for an even length». El ejemplo es **incompleto**: para todo largo rechazado **≥ 5**, par o impar,
+  `n / 2` y `n - n / 2` son los dos > 1, así que las dos mitades también cuestan árbol, y el lector queda
+  invitado a inferir que un largo impar cuesta uno solo, que es falso para 5, 7 y 9. **El hallazgo se
+  verificó contra el código antes de aceptarlo y es correcto.**
+  **El código que decide cada caso** (`apply_run`; esta unidad no lo toca, así que las líneas son las de
+  este árbol): un run vacío vuelve sin construir nada (`lib.rs:1197`); un run de **un** constructo toma el
+  retorno temprano y sólo aplica (`lib.rs:1200-1201`), así que una mitad de un constructo **no cuesta
+  árbol**; todo run de **dos o más** pasa por `union_run` (`lib.rs:1211`), que une desde las hojas con
+  `union_all` (`lib.rs:1160`) y ese `union_all` suma uno al contador (`lib.rs:1000`); la negativa de la
+  imagen sólo divide un run de dos o más —`if run.len() < 2 { return Err(error) }`, `lib.rs:1227`— y corta
+  en `run.len() / 2` (`lib.rs:1233`), aplicando las dos mitades con `halving = true` (`lib.rs:1234-1235`).
+  **La enumeración, run por run, con la línea que hace cada caso libre de árbol o no:**
+
+  | `n` rechazado | mitades (`n / 2`, `n - n / 2`) | árboles del halving | qué lo decide |
+  | --- | --- | --- | --- |
+  | 2 | 1 / 1 | **0** | las dos mitades entran por `lib.rs:1200-1201`: dos applies y ningún `union_run` |
+  | 3 | 1 / 2 | **1** | la de 1 no construye árbol; la de 2 entra por `lib.rs:1211` y suma en `lib.rs:1000` |
+  | 4 | 2 / 2 | **2** | las dos ≥ 2: un árbol cada una |
+  | 5 | 2 / 3 | **2** | impar, y las dos ≥ 2 igual |
+  | 6 | 3 / 3 | **2** | las dos ≥ 2 |
+  | 7 | 3 / 4 | **2** | impar, y las dos ≥ 2 igual |
+  | 8 | 4 / 4 | **2** | las dos ≥ 2 |
+  | 9 | 4 / 5 | **2** | impar, y las dos ≥ 2 igual |
+  | 10 | 5 / 5 | **2** | las dos ≥ 2 |
+
+  La regla que la tabla da, y que cubre todo `n ≥ 2` sin dejar caso a inferir: **0** para un run de 2,
+  **1** para un run de 3 y **2** para todo run de **4 o más** —porque `n / 2 ≥ 2` y `n - n / 2 ≥ 2`
+  exactamente cuando `n ≥ 4`—; **la paridad no es la línea**. Una mitad de ≥ 2 es a su vez un run que la
+  imagen puede volver a rechazar y que se divide igual, que es lo que la traza de L21 muestra
+  (64 → 32 → 16).
+  **Lo que la frase dice ahora:** «The cut is `run.len() / 2`, so a refused run of `n` constructs halves
+  into `n / 2` and `n - n / 2` constructs, and the refusal adds one tree per half that holds more than one:
+  **no** halving tree for a run of 2 (halves of 1 and 1, two applies), **one** for a run of 3 (halves of 1
+  and 2), and **two** for every run of 4 or more, where `n / 2` and `n - n / 2` are both at least 2.
+  Counted, that is runs 4 through 10 at halves of 2/2, 2/3, 3/3, 3/4, 4/4, 4/5 and 5/5. Parity is not the
+  line: 5, 7 and 9 add two trees as 4, 6 and 8 do, and 3 is odd and adds one. A half the image refuses in
+  turn divides the same way, which is what leaves refusals at 32 and 16 under the refusal of 64 in the
+  split below.» El resto del párrafo **no se movió**: la frase de qué hace y qué no hace un largo potencia
+  de dos, y las cifras medidas (los tres sitios alineados 64/32/16 son **6** de los 16 árboles del halving a
+  0,001–0,009 s; los cinco desalineados cargan los otros **10** y **39,2 s de los 55,9 s**). S12, T9, L21,
+  L22 y las entradas anteriores no se tocaron, ni `odd/tasks/INDEX.md`; el cambio es **sólo el rustdoc**.
+  **Checks:** `git diff --numstat src-tauri/crates/cam-gerber/src/lib.rs` da **16 líneas agregadas y 11
+  quitadas**, y las 27 líneas cambiadas son `///` (cero líneas de código, de test o de pin; el resto del
+  párrafo sólo se reajustó para no pasar de ~103 columnas); `cargo build -p cam-gerber` limpio y **sin**
+  `missing_docs`; `cargo doc -p cam-gerber --no-deps` sin un solo aviso; `cargo test -p cam-gerber
+  --release --test fallback_cost` da **7 passed; 0 failed; 5 ignored**. **Riesgo que queda:** la
+  imprecisión de `union_run` (`lib.rs:1105` y `:1123`) que L20, L21 y L22 nombraron sigue sin tocar, no era
+  parte de este hallazgo.
