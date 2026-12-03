@@ -166,8 +166,12 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   si nadie mira que el resto no se movió.
 - **S14 (`mask-bottom` se resuelve por evidencia, y se dice cuál de los dos lados estaba mal).**
   `bottom_refusal_windows::the_four_healthy_layers_answer_the_same_at_both_tolerances` fija `mask-bottom` en
-  **`(163` contornos, `14` constructos salteados, `85.259667824 mm²)`** y hoy da **`(169, 2)`**; es previo y ajeno
-  a la reutilización (reproducido contra el `lib.rs` del base `3e525af`, L24). La resolución **no se elige, se
+  **`(169` contornos, `2` constructos salteados, `99.111177423 mm²)`**, re-derivado por `50909d9` del sujeto
+  viejo `(163, 14, 85.259667824)` porque ese sujeto estaba envejecido: el cambio de lector `80768c5` barrió
+  **12 de los 14** arcos y los **2** que sobreviven son exactamente los dos con
+  **`R = 0,025 <= diameter/2 = 0,075`** que `cam-gerber/src/lib.rs:1915` tiene que rechazar; segundo testigo,
+  no opinión: `fixtures/corpus/kicad-2l-simple/parity.json:16-21` (`polygons 169`, `points 2196`,
+  `contour_area_mm2 99.1111774231097`), re-medido por `cam-geom/tests/parity.rs:389`. La resolución **no se
   demuestra**: o el **sujeto del pin** está mal —el número de L8 quedó viejo, o `mask-bottom` no es una de las
   capas sanas (L8 lista `mask-bottom` y `silk-top` entre las dos que el golden de paridad **no** pinea)— y entonces
   se re-deriva el sujeto con su rojo demostrado y se escribe por qué `(169, 2)` es la respuesta correcta, o la
@@ -913,7 +917,8 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   `bottom_refusal_windows::the_four_healthy_layers_answer_the_same_at_both_tolerances` falla con **`(169, 2)`**
   contra el pin **`(163, 14)`**; es previo y ajeno a la reutilización —reproducido contra el `lib.rs` del base
   `3e525af` dos veces por medios distintos, una copia temporal fuera del repo y el verificador independiente—
-  y la decisión es si se arregla el **sujeto del pin** o la **capa**.
+  y la decisión es si se arregla el **sujeto del pin** o la **capa**. **Resuelto en `50909d9`: era el sujeto, y
+  estaba viejo — ver S14.**
   **Cómo está el arnés.** RDD encendido. El proveedor de revisión nativa estuvo **no disponible** varias veces
   sobre un mismo candidato (`provider-unavailable`, sin linaje creado, `automatic_retry: false`); se retiró un
   `REVIEW-MAINTENANCE.lock` obsoleto con autorización del owner y **no era la causa**; el proveedor volvió solo
@@ -1281,3 +1286,30 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   de cobertura de S17(d) en **T20**. Los dos lineajes siguen **abiertos y sin aprobar** —
   `review-19c50f3ab66391cc` en `correction_required`, `review-90a0338cf1b3510c` en `reviewing`—, así que la
   review de esta corrección es una **transacción nueva**, no la continuación de aquéllas.
+- **L37 (el lote pendiente: cuatro unidades en paralelo, y dos ítems del handoff que eran premisas falsas).**
+  El owner dio vía libre a la lista pendiente y corrió como **cuatro unidades en paralelo**.
+  **`union_run` no se toca.** El ítem 2 de L25 ya lo había cerrado `5158288`: `lib.rs:1100-1113` lleva el
+  texto acordado y `grep` no encuentra ninguna variante de «costs more than one tree», «no tree at a power of
+  two» ni «both halves for an even length». El **0/1/2** que pedía la nota **no es la regla de
+  `union_run`**: es el halving de `apply_run` por `run.len()/2`, ya documentado en `lib.rs:308-312` bajo
+  `Gerber::image_trees_by_side`, y la división de `union_run` continúa niveles en vez de partir por la mitad —
+  enumerado `n = 1..12` da 0, 0, 1, 2, 2, … Insertarlo ahí habría afirmado algo que el código no hace.
+  **`mask-bottom`: sujeto viejo, capa sana, y ya resuelto.** Tres patas: el bisect (`163` pasa en `d92418e`,
+  falla en `80768c5`, cuyo único cambio es que el lector consume arcos), la regla (`lib.rs:1915-1919` rechaza
+  `arc.radius() <= diameter/2`, y `mask-bottom.gbr` tiene 14 arcos de los cuales exactamente 2 llevan
+  `I25000J0` → `R = 0.025`), y dos instrumentos que coinciden en 169 (`image_reporting` en el test y
+  `image_folding` vía `parity.rs`, tras una regeneración completa de los goldens). El golden no tiene campo
+  para constructos salteados, así que el segundo testigo cubre 169 y el área pero **no** el 2.
+  **T15 cerrado.** De las tres anclas, dos seguían vivas y apuntaban a una línea en blanco y a un comentario;
+  ahora nombran `worker_count()` y el ejecutor que dimensiona. La tercera (`collect.py:141-151`) ya la había
+  borrado `aff399f` al reescribir esa frase alrededor del presupuesto por artefacto, así que no se
+  reintrodujo un número frágil.
+  **Los tres residuos del instrumento cerrados** en `5f410a9`: `Rung::composed` pasa a
+  `Composed { polygons, points, area }` (un intercambio ahora es error de compilación, las aserciones de
+  `SILK_TOP` intactas); el pin de emisión divide por el intervalo entre la línea de lote y la última en vez
+  del total de la llamada, con la constante en 0,6 y los márgenes medidos (emisión intacta 0,999; bufferizada
+  0,18-0,29); y la doc dejó de decir «cuatro órdenes de magnitud».
+  **T14 sigue abierto** y su diagnóstico quedó asentado: el pin `skipped` nunca hace fallar el gate
+  (`collect.py:614` devuelve 0 incondicional) y el contador `(0 compared)` está muerto (`compare_value`
+  devuelve `None`). La trampa está **dormida** hoy: 54 entradas, 38 `parsed` / 16 `refused`, 0 `skipped` y 0
+  `timeout`.
