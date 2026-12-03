@@ -69,14 +69,20 @@ printf '{"status": "parsed", "polygons": 0, "contour_area_mm2": 0.0, "points": 0
 STUB
 chmod +x "$MEASURER"
 
-golden() { # <board> <artefacts-json> [artefact-file...]
-  local board=$1 artefacts=$2 name
-  shift 2
+golden_with_header() { # <board> <header> <artefacts-json> [artefact-file...]
+  local board=$1 header=$2 artefacts=$3 name
+  shift 3
   mkdir -p "$CORPUS/$board"
   printf 'stub\n' >"$CORPUS/$board/top.gbr"
   for name in "$@"; do printf 'stub\n' >"$CORPUS/$board/$name"; done
   printf '{"flatten_tolerance_mm": 0.01, "timeout_seconds": %d, "artefacts": %s}\n' \
-    "$GOLDEN_HEADER" "$artefacts" >"$CORPUS/$board/parity.json"
+    "$header" "$artefacts" >"$CORPUS/$board/parity.json"
+}
+
+golden() { # <board> <artefacts-json> [artefact-file...]
+  local board=$1 artefacts=$2
+  shift 2
+  golden_with_header "$board" "$GOLDEN_HEADER" "$artefacts" "$@"
 }
 
 # The shape R3-002 names: an artefact whose golden pins a budget derived from a short failure clock (one
@@ -89,6 +95,10 @@ golden stubborn '{"inner-stuck": {"status": "skipped", "polygons": 0, "contour_a
 # An artefact the goldens never closed off, whose own one-second bound is shorter than the four-second
 # header: a re-pin measures it under the header, and the header is below the 30 s floor.
 golden floor '{"inner-stuck": {"status": "refused", "polygons": 0, "contour_area_mm2": 0.0, "points": 0, "timeout_seconds": 1}, "top": {"status": "parsed", "polygons": 0, "contour_area_mm2": 0.0, "points": 0}}' inner-stuck.gbr
+# A fast artefact on a board whose header is ninety seconds. Its own measurement derives the 30 s floor,
+# which sits *below* the default the corpus already tolerated, so the bound written into its golden is the
+# header's ninety and not thirty (task 122 S17(b)).
+golden_with_header wide 90 '{"top": {"status": "parsed", "polygons": 0, "contour_area_mm2": 0.0, "points": 0}}'
 
 value_of() { # <board> <role> <key>
   python3 - "$WORK/out" "$1" "$2" "$3" <<'PY'
@@ -108,6 +118,8 @@ expect_eq "and the document carries that budget, not the header or the global" \
 expect_eq "a fresh measurement derives the floor" "$(value_of pinned top timeout_seconds)" 30
 expect_eq "an entry with no budget of its own is measured under the header default" \
   "$(value_of header inner-slow status)" parsed
+expect_eq "a fast artefact under a 90 s header is pinned at 90, not at the derived 30" \
+  "$(value_of wide top timeout_seconds)" 90
 
 echo "== a re-pin measures under the greater of the artefact's budget and the header =="
 # The header is used as written: `header_budget()` only ceils it. The 30 s floor belongs to the value a

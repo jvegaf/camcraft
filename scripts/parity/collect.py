@@ -40,8 +40,11 @@ one board is a diff over one file):
     }
 
 The header's `timeout_seconds` is the default bound; every artefact entry carries its own, derived from
-its own measurement (`max(30, ceil(seconds * 1.5))`, task 122 S17), and the transient `seconds` is the
-clock that derivation reads. `seconds` is dropped when the golden is written, the way `folded` is.
+its own measurement (`max(header default, 30, ceil(seconds * 1.5))`, task 122 S17), and the transient
+`seconds` is the clock that derivation reads. `seconds` is dropped when the golden is written, the way
+`folded` is. The header's default is a floor of that derivation and not only a fallback: an artefact
+bound may sit above the default it replaces, never below it, because that default is the bound the
+corpus already tolerated (S17(b)).
 
 `status` is one of `parsed`, `refused`, `timeout`, `skipped`, `error`. Everything else is a number the
 comparison checks; the parser's own refusal message is not stored, because a golden should move when
@@ -96,8 +99,9 @@ FLATTEN_TOLERANCE_MM = 0.01
 # bound is set against the measurer's figure because
 # the measurer is the process it bounds — `measure()` below hands one artefact to `parity-measure` under
 # `timeout(1)`. Since task 122 T16 it also records that artefact's own wall clock, and the golden pins a
-# bound per artefact derived from it (`max(30, ceil(seconds * 1.5))`), so this constant is the **default**
-# for an artefact whose golden carries no bound of its own — not the bound every artefact shares (S17).
+# bound per artefact derived from it (`max(header default, 30, ceil(seconds * 1.5))`), so this constant is
+# the **default** for an artefact whose golden carries no bound of its own — not the bound every artefact
+# shares (S17).
 #
 # What the margin buys, and what it does not. Ninety is **1,21×** the measurer's 74 s, not the double
 # the earlier rule asked for, so it has to be said instead of assumed: it buys sixteen seconds of
@@ -140,19 +144,27 @@ def timeout_seconds() -> int:
 TIMEOUT_SECONDS = timeout_seconds()
 
 
-def derived_budget(seconds: float) -> int:
+def derived_budget(seconds: float, header_default: int = 30) -> int:
     """The bound an artefact's golden pins, derived from that artefact's own measurement.
 
     Task 122 S17: a bound per artefact instead of one ceiling every layer shares, so a layer that measures
     74 s stops sharing a budget with one that measures 3 s. The 30 s floor keeps a fast artefact's bound
     off the noise of a busy host.
 
+    The board's header default is a third term and not just a fallback (`header_default`, passed by
+    `measure()` from `header_budget()`): a per-artefact bound may sit **above** the default it replaces,
+    never below it. That default is the bound the corpus already tolerated, so deriving a tighter one
+    from a faster host would turn a measurement into a bound — `kicad-4l-pours/silk-bottom` measured
+    66,7 s on the verifying host against a 51 s pin taken from a host where it took ~34 s, and a bound
+    derived from that 34 s (51) reads `timeout` where the shared 90 s bound read `refused` (S17(b)). The
+    default of 30 is the floor of a call made with no header at all.
+
     The 1,5 factor is a policy choice for the headroom an artefact's own bound carries, not a restatement
     of what the old ceiling gave: the shared 90 s bound was only 90 / 74 = 1,21× the measurer's slowest
     layer, so 1,5 is more headroom than that ceiling ever bought. It is chosen, and it is reviewable: the
     value lands in every golden, so retuning it is a diff like the ceiling was.
     """
-    return max(30, math.ceil(seconds * 1.5))
+    return max(header_default, 30, math.ceil(seconds * 1.5))
 
 
 ROLES = (
@@ -181,15 +193,17 @@ def artefacts_of(board: Path) -> dict[str, Path]:
     return found
 
 
-def measure(binary: Path, artefact: Path, budget: int) -> tuple[dict, str]:
+def measure(binary: Path, artefact: Path, budget: int, header_default: int) -> tuple[dict, str]:
     """Run the measurer on one artefact under its own budget: its JSON object, and the reason when it
     measured nothing.
 
     `budget` is this artefact's bound — `artefact_budget()` on a check, `repin_budget()` on a re-pin —
     and it is the one enforced, so one slow
-    layer cannot turn another layer's measurement into a bound. The monotonic clock around the run is the
-    artefact's own wall clock: it is carried as `seconds` for the golden writer to derive `timeout_seconds`
-    from and is then dropped, because a golden pins the budget and not the run that produced it.
+    layer cannot turn another layer's measurement into a bound. `header_default` is the board golden's
+    header bound, the floor `derived_budget()` applies to what this measurement writes. The monotonic
+    clock around the run is the artefact's own wall clock: it is carried as `seconds` for the golden
+    writer to derive `timeout_seconds` from and is then dropped, because a golden pins the budget and not
+    the run that produced it.
     """
     command = [str(binary), str(artefact)]
     started = time.monotonic()
@@ -235,12 +249,12 @@ def measure(binary: Path, artefact: Path, budget: int) -> tuple[dict, str]:
             "status": "error",
             **zero,
             "seconds": seconds,
-            "timeout_seconds": derived_budget(seconds),
+            "timeout_seconds": derived_budget(seconds, header_default),
         }, detail
 
     measured = json.loads(completed.stdout)
     measured["seconds"] = seconds
-    measured["timeout_seconds"] = derived_budget(seconds)
+    measured["timeout_seconds"] = derived_budget(seconds, header_default)
     if measured["status"] == "parsed":
         return measured, ""
     # The measurer prints the reader's own refusal to stderr; carry it into the report instead of
@@ -337,8 +351,9 @@ def document(
 
         if to_measure:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+                header = header_budget(board)
                 futures = {
-                    executor.submit(measure, binary, artefact, budget_of(board, role)): (
+                    executor.submit(measure, binary, artefact, budget_of(board, role), header): (
                         role,
                         artefact,
                     )

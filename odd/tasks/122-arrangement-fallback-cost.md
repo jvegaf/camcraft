@@ -201,8 +201,10 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   derivado de su medición: silk-top deja de compartir presupuesto con capas de 3 s.» La propiedad que tiene
   que valer: (a) cada entrada de artefacto del golden lleva `timeout_seconds` propio y el arnés lo aplica a
   **ese** artefacto, no a todos; (b) el valor se deriva de la medición de ese artefacto en la corrida que
-  escribe el golden — `max(30, ceil(segundos medidos × 1,5))` — así que un host más lento o una capa más
-  pesada no le roban presupuesto a las demás ni convierten una medición en cota; (c) el `timeout_seconds` del
+  escribe el golden — `max(default del encabezado, 30, ceil(segundos medidos × 1,5))` — así que un presupuesto
+  por artefacto **nunca puede quedar por debajo del default que reemplaza**, sólo por encima, porque el default
+  es el piso que el corpus ya toleraba, y así un host más lento o una capa más pesada no le roban presupuesto
+  a las demás ni convierten una medición en cota; (c) el `timeout_seconds` del
   encabezado sigue existiendo como **default** para un artefacto sin valor propio, y sigue siendo obligatorio
   y positivo (lo exigen `parity.rs:186-193` y `compare.py:123-127`); (d) `compare.py` **no** compara el valor
   por artefacto, porque es un presupuesto y no una medición, y compararlo fallaría en cada re-medición; (e)
@@ -230,6 +232,8 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
 | T16   | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))` | S17 | worker | —      |
 | T17   | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore | S17 | worker | —      |
 | T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | —      |
+| T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | —      |
+| T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | —      |
 
 ## Log
 
@@ -1265,3 +1269,15 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   R2-001/R3-001 de L33, y el BLOCKER del refuter queda refutado pero sin cierre formal del proveedor.
   **Estado del árbol.** `master` limpio, tres commits locales sin pushear, nada de este bloque entregado al
   remoto.
+- **L36 (S17(b)/T19-T20: el piso contra el encabezado cierra la invalidez de L35, y la review es transacción
+  nueva).** El owner retomó por **L35**: un presupuesto por artefacto **nunca puede quedar por debajo del
+  default que reemplaza**, sólo por encima, porque el default es el piso que el corpus ya toleraba. S17(b)
+  ahora escribe `max(default del encabezado, 30, ceil(medido × 1,5))`. La razón es la medición del host de
+  verificación: `kicad-4l-pours/silk-bottom` tarda **66,7 s** contra el pin de **51** que dejó la migración
+  desde un host donde tardaba ~34 s, así que el derivado quedó **más ajustado** que el techo compartido que
+  reemplazó y convirtió una medición en cota en un host más lento. La corrección queda en **T19** (aplicar el
+  piso al valor escrito, pinearlo en `scripts/tests/parity-timeouts.sh` con un derivado por debajo del
+  encabezado, re-correr la migración y verificar `silk-bottom` en `refused` con `silk-top` intacta) y el hueco
+  de cobertura de S17(d) en **T20**. Los dos lineajes siguen **abiertos y sin aprobar** —
+  `review-19c50f3ab66391cc` en `correction_required`, `review-90a0338cf1b3510c` en `reviewing`—, así que la
+  review de esta corrección es una **transacción nueva**, no la continuación de aquéllas.
