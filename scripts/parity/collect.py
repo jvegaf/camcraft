@@ -67,26 +67,44 @@ FLATTEN_TOLERANCE_MM = 0.01
 # patience. It was sixty from the 2026-12-01 re-pin, and sixty was decided while the layers that
 # terminate slowly were `skipped` and nobody measured them; measuring them (task 114 L-cierre) showed
 # two artefacts that **refuse** only after the whole fallback has drained, so the bound sat at twice the
-# slowest of those. At sixty `kicad-4l-pours/silk-top` composes in **74 s** measured alone, so the
-# harness recorded a bound where there was a measurement and that layer's geometry was never checked at
-# all; the owner's decision (task 122 S13) was to raise the bound and let it be measured, at the cost of
-# the ~34 s the layer adds to a full run.
+# slowest of those. At sixty `kicad-4l-pours/silk-top` took the parity measurer **74 s**, so the harness
+# recorded a bound where there was a measurement and that layer's geometry was never checked at all; the
+# owner's decision (task 122 S13) was to raise the bound and let it be measured, at the cost of the
+# ~34 s the layer adds to a full run.
 #
-# What the margin buys, and what it does not. Ninety is **1,21×** the 74 s of `silk-top`, not the double
+# Every wall clock in this comment is one instrument's, and it says which one (task 122 S16). The 74 s
+# above and the two refusals below are the **parity measurer** — `scripts/parity/measure`, release, one
+# artefact per process: it reads the file, parses it, composes the image through `image_folding` and
+# then sums each boundary's absolute area and tessellates it for the golden's `points`
+# (`scripts/parity/measure/src/main.rs:72-125`). The fold count is not part of that cost: `compose`
+# counts folds, applies and trees as it goes and returns them (`crates/cam-gerber/src/lib.rs:367-373`,
+# `:904`), so `image`, `image_folding` and `image_trees_by_side` run the same pass. Task 122's own
+# instruments therefore report a **smaller** number for the same layer, and are not contradicting this
+# one: `cam-gerber/tests/fallback_cost.rs:749-752` times `Gerber::image_trees_by_side` around `compose`
+# with the parse outside the stopwatch and prints **67.395 s**, and the replica in
+# `cam-gerber/tests/union_tree_cost.rs` books **66.262 s** end to end (task 122 L21). The bound is set
+# against the measurer's figure because
+# the measurer is the process it bounds — `measure()` below hands one artefact to `parity-measure` under
+# `timeout(1)` and records no wall clock of its own.
+#
+# What the margin buys, and what it does not. Ninety is **1,21×** the measurer's 74 s, not the double
 # the earlier rule asked for, so it has to be said instead of assumed: it buys sixteen seconds of
-# headroom on the host where that was measured — enough for the layer to be measured rather than
-# bounded with the measurers running in parallel — and no immunity, because a layer that composes in
-# 92 s is recorded as a bound again and a slower or busier host moves that line. It buys no accuracy
-# either: the bound is the harness' patience, not the product's tolerance, so nothing here shortens
-# geometry, lowers a tolerance or skips a layer to fit inside it (task 122 S5), and it is not the
-# board-composition ceiling of task 119 (task 122 S6) — a different number in a different gate.
+# headroom over that figure, on the host and in the build it was taken in, and no more than sixteen,
+# because `worker_count()` below runs four measurers at once by default (`CAMCRAFT_PARITY_JOBS` raises
+# it to at most eight) and the 74 s does not record how many of the other slots were busy. It buys no
+# immunity either, because a layer that composes in 92 s is recorded as a bound again and a slower or
+# busier host moves that line. It buys no accuracy either: the bound is the harness' patience, not the
+# product's tolerance, so nothing here shortens geometry, lowers a tolerance or skips a layer to fit
+# inside it (task 122 S5), and it is not the board-composition ceiling of task 119 (task 122 S6) — a
+# different number in a different gate.
 #
 # The history the earlier rule was decided on, kept because it explains the shape of the number. The
 # bound was thirty while those layers were `skipped`; un-skipping them (task 114 L-cierre) showed
 # `kicad-4l-pours/bottom` and `substitute-altium/inner1` refusing only after the whole fallback had
-# drained, in 40,5 s and 27,8 s measured alone. At a thirty-second bound they landed on either side of
-# the line from run to run, so the goldens would disagree with the tree on a measurement nobody changed,
-# and the two refusals would be recorded as hangs — the exact mistake task 122 S1 is about. Sixty was
+# drained, in 40,5 s and 27,8 s of parity-measurer wall clock. At a thirty-second bound they landed on
+# either side of the line from run to run, so the goldens would disagree with the tree on a measurement
+# nobody changed, and the two refusals would be recorded as hangs — the exact mistake task 122 S1 is
+# about. Sixty was
 # the double of the slowest layer that did terminate, 40,5 s, so the split was stable instead of a coin
 # flip. (Task 114 L-clasificación decided that raise on the numbers of that measurement; task 122 T10 is
 # where it moved again.)

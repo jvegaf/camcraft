@@ -231,23 +231,46 @@ could not move the measurement.
 **The bound is 90 s since task 122 T10, and it is about stability for the same reason.**
 It was 60 from the 2026-12-01 re-pin until then, and 60 was the double of the slowest layer that does
 terminate: `kicad-4l-pours/bottom` and `substitute-altium/inner1` **refuse** only after the whole
-arrangement fallback has drained, in 40,5 s and 27,8 s measured alone, and at a thirty-second bound
-they landed on either side of the line from run to run — which would record two measurements as hangs,
-nailing down a bound over exactly the defect task 122 S1 is about. That rule stopped being enough when
-`kicad-4l-pours/silk-top` was measured: the layer composes in **74 s** measured alone, past sixty, so
-the harness recorded a bound where there was a measurement and the layer's geometry was never checked.
-The owner raised the ceiling to 90 and re-pinned the layer `parsed` (task 122 S13), paying the ~34 s it
-adds to a full run.
+arrangement fallback has drained, in 40,5 s and 27,8 s of parity-measurer wall clock, and at a
+thirty-second bound they landed on either side of the line from run to run — which would record two
+measurements as hangs, nailing down a bound over exactly the defect task 122 S1 is about. That rule
+stopped being enough when `kicad-4l-pours/silk-top` was measured: the parity measurer took **74 s** on
+it, past sixty, so the harness recorded a bound where there was a measurement and the layer's geometry
+was never checked. The owner raised the ceiling to 90 and re-pinned the layer `parsed` (task 122 S13),
+paying the ~34 s it adds to a full run of the measurer.
 
-Ninety is **1,21×** that measured 74 s, not the double the earlier rule asked for, so what the margin
-buys has to be stated rather than assumed. It buys sixteen seconds of headroom on the host where it was
-measured — enough for `silk-top` to be measured rather than bounded with the measurers running in
-parallel — and it buys no immunity: a layer that composes in 92 s is recorded as a bound again, and a
-slower or busier host moves that line. It buys no accuracy either. The bound is the harness' patience,
-not the product's tolerance, so nothing here shortens geometry, lowers a tolerance or skips a layer to
-fit inside it (task 122 S5); and it is not the board-composition ceiling of task 119, a different
-number in a different gate (task 122 S6). Every golden records it, so it is a change to review, never a
-silent retune.
+**Every one of those figures is one instrument's wall clock, and it says which instrument** (task 122
+S16). The three are the **parity measurer**: `scripts/parity/measure`, built `--release` by `run.sh:76`
+and run one artefact per process so `collect.py` can bound it. It reads the file, parses it, composes
+the image through `image_folding`, and then sums each boundary's absolute area and tessellates it for
+the golden's `points` (`scripts/parity/measure/src/main.rs:72-125`) — more work than the image alone.
+The fold count `image_folding` returns adds none of it: `compose` counts folds, applies and trees as it
+goes and hands them back (`crates/cam-gerber/src/lib.rs:367-373`, `:904`), so `image`, `image_folding`
+and `image_trees_by_side` run the same pass. Task 122's own instruments therefore report a **smaller**
+number for the same layer, and are not contradicting the 74 s:
+`crates/cam-gerber/tests/fallback_cost.rs:749-752` times `Gerber::image_trees_by_side` around
+`compose`, with the parse outside the stopwatch, and prints **67.395 s** (release, this host, task 122
+L21), while the replica of that same pass in `crates/cam-gerber/tests/union_tree_cost.rs` books
+**66.262 s** end to end — 55.931 s of merges and 10.096 s of applies (L21).
+74 > 67 > 66 is the ordering those three paths produce, and the gap between the measurer and the
+composition is not attributed here to any one of the steps it adds. Ninety is set against the
+measurer's 74 s because the measurer is the process the bound bounds: `collect.py` hands one artefact
+to `parity-measure` under `timeout(1)` (`collect.py:141-151`), and it records no per-artefact wall
+clock, so a margin computed from the 67 s composition would be a margin over work the timeout never
+covers.
+
+Ninety is **1,21×** the measurer's 74 s, not the double the earlier rule asked for, so what the margin
+buys has to be stated rather than assumed. It buys sixteen seconds of headroom over that figure, on the
+host and in the build it was taken in — release, one artefact per process. It buys no more than
+sixteen: `collect.py` hands up to four artefacts to four measurers at once by default (`worker_count`
+at `:187`, capped at eight when `CAMCRAFT_PARITY_JOBS` raises it, the pool at `:261`) and times none of
+them, so a run that measures this layer beside three others spends part of the margin on contention,
+and the 74 s does not record how many slots were busy when it was taken. It buys no immunity either: a
+layer that composes in 92 s is recorded as a bound again, and a slower or busier host moves that line.
+It buys no accuracy either. The bound is the harness' patience, not the product's tolerance, so nothing
+here shortens geometry, lowers a tolerance or skips a layer to fit inside it (task 122 S5); and it is
+not the board-composition ceiling of task 119, a different number in a different gate (task 122 S6).
+Every golden records it, so it is a change to review, never a silent retune.
 
 Two consequences worth keeping in view:
 
