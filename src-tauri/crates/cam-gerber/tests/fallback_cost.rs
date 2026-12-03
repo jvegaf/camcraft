@@ -50,6 +50,9 @@
 //! * [`the_tree_count_is_unions_and_not_constructs`] — what the tree count below is a count of: no
 //!   union for an empty layer, none for one construct applied as it stands, one for two constructs
 //!   unioned before they reach the image (task 122 S10).
+//! * [`the_tree_count_separates_the_batch_from_the_halving`] — the same count split by the division
+//!   that built each tree: a composing run is the batch side and a refusal inside the tree is still the
+//!   batch side, so nothing but the image's own division lands on the halving side (task 122 S12).
 //! * [`a_refusal_with_completed_runs_on_both_sides_continues_the_tree`] — a refusal with a completed
 //!   run in front of it *and* one behind it, which no other fixture here has: the four parts of the
 //!   refusal are all non-empty, so a part lost or duplicated changes the count and the area (task 122
@@ -66,8 +69,11 @@
 //! `kicad-4l-pours/silk-top` (it was 20), at **1** for the synthetic refusal one level up (it was 3),
 //! and at **2** for the synthetic refusal that has completed runs on both sides of it (the four-part
 //! division counted 5 there). The 16 trees the image applies' halving still builds are `apply_run`'s
-//! division, which S9 leaves intact — inferred, not observed: 20 − 18 = 2 is the observed part, and
-//! 18 − 2 = 16 follows from it.
+//! division, which S9 leaves intact, and they are now **observed** rather than inferred:
+//! [`Gerber::image_trees_by_side`] separates the two divisions and the whole-layer pin reads
+//! **2 batch / 16 halving** for `kicad-4l-pours/silk-top` and **3 batch / 2 halving** for
+//! `substitute-altium/top`, which is cheap enough to reach the halving too. L17 could only infer the 16
+//! from `20 − 18 = 2`; the split is what makes the 16 a measurement (task 122 S12).
 //!
 //! # What the two paths cost, measured
 //!
@@ -716,15 +722,21 @@ fn a_refusal_reuses_the_completed_nodes_instead_of_rebuilding_them() {
   );
 }
 
-/// How many trees the whole `kicad-4l-pours/silk-top` recovery builds (task 122 S9).
+/// How many trees the whole `kicad-4l-pours/silk-top` recovery builds, and which division built them
+/// (task 122 S9, S12).
 ///
 /// This is the number L16 left without a public observable. The layer's batch refuses one merge, in
 /// the tree's level 6; before the reuse the recovery rebuilt the run before the refusal, the two
 /// refused operands and the run after it from their leaves, and that plus the trees the image applies
 /// divide built **20**. The reuse continues the abandoned tree instead, so the two operands are single
 /// completed nodes and the run after them starts at level 6: the batch side drops from four trees to
-/// two. The other sixteen are the **image** applies' halving, which `apply_run` keeps by design (it
-/// says what the image refused, not where), so they do not move here — measured: 20 before, 18 after.
+/// two. The other **sixteen** are the **image** applies' halving, which `apply_run` keeps by design (it
+/// says what the image refused, not where), and they do not move here — measured: 20 before, 18 after.
+///
+/// `image_trees_by_side` is what separates them, and the split is asserted rather than left to the
+/// total: **2** batch-side trees and **16** halving-side trees. That is the observation task 122 L17
+/// had to infer from `20 − 18 = 2`; a change that moved a tree from one side to the other without
+/// changing the total would move this assertion and not the pinned 18.
 ///
 /// `#[ignore]`d because it composes a whole layer (about 70-90 s in release on this host), the same
 /// reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is. It asserts the pinned
@@ -735,14 +747,17 @@ fn the_whole_silk_top_recovery_builds_the_trees_it_needs() {
   let text = corpus("kicad-4l-pours/silk-top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
   let started = Instant::now();
-  let (region, trees) = gerber
-    .image_trees(TolerancePolicy::standard())
+  let (region, sides) = gerber
+    .image_trees_by_side(TolerancePolicy::standard())
     .expect("the layer composes");
   println!(
-    "kicad-4l-pours/silk-top: {:.3} s, boundaries={}, area={:.12}, trees={trees}",
+    "kicad-4l-pours/silk-top: {:.3} s, boundaries={}, area={:.12}, trees={} ({} batch / {} halving)",
     started.elapsed().as_secs_f64(),
     region.boundaries.len(),
-    area(&region)
+    area(&region),
+    sides.total(),
+    sides.batch,
+    sides.halving
   );
   assert_eq!(
     region.boundaries.len(),
@@ -750,8 +765,18 @@ fn the_whole_silk_top_recovery_builds_the_trees_it_needs() {
     "the layer's pinned polygon count"
   );
   assert_eq!(
-    trees, 18,
-    "the recovery built {trees} trees for the layer; S9 pins how many it needs"
+    sides.total(),
+    18,
+    "the recovery built {} trees for the layer; S9 pins how many it needs",
+    sides.total()
+  );
+  assert_eq!(
+    (sides.batch, sides.halving),
+    (2, 16),
+    "the batch side is the refused tree and the run after it, and the halving side is the image's \
+     divisions: {} batch and {} halving is a different division",
+    sides.batch,
+    sides.halving
   );
 }
 
@@ -896,6 +921,52 @@ fn the_tree_count_is_unions_and_not_constructs() {
   }
 }
 
+/// The tree count separates the batch's trees from the halving's (task 122 S12).
+///
+/// A run of the batch that composes costs one tree on the **batch** side and nothing on the **halving**
+/// side, and a refusal *inside* the tree is a continuation of that tree — not a division of an operand
+/// the image refused — so it does not land on the halving side either. What lands there is only the
+/// image's own division of an operand, and none of the synthetic fixtures here reaches it: the two
+/// layers that do are corpus layers, `substitute-altium/top` pinned at **3 batch / 2 halving** in
+/// [`the_recovered_layer_is_the_region_the_abandoned_tree_pairs`] and `kicad-4l-pours/silk-top` at
+/// **2 / 16** in [`the_whole_silk_top_recovery_builds_the_trees_it_needs`]. This test is the other end of
+/// those pins, so the split cannot quietly count one kind of tree on the other's side.
+#[test]
+fn the_tree_count_separates_the_batch_from_the_halving() {
+  // (constructs, batch-side trees, halving-side trees)
+  for (constructs, batch, halving) in [(1_usize, 0_usize, 0_usize), (2, 1, 0), (5, 1, 0)] {
+    let gerber =
+      cam_gerber::parse(&disjoint_squares(constructs)).expect("the synthetic layer parses");
+    let (_, sides) = gerber
+      .image_trees_by_side(TolerancePolicy::standard())
+      .unwrap_or_else(|refusal| panic!("{constructs} disjoint squares compose: {refusal}"));
+    assert_eq!(
+      (sides.batch, sides.halving),
+      (batch, halving),
+      "{constructs} disjoint squares cost {batch} batch-side trees and {halving} halving-side trees; \
+       the pass counted {} and {} and a total of {}",
+      sides.batch,
+      sides.halving,
+      sides.total()
+    );
+  }
+
+  // The refusal one level up is continued from the abandoned tree's completed nodes: one tree, on the
+  // batch side, because the image accepted every part it was handed.
+  let gerber = cam_gerber::parse(&pair_one_level_up()).expect("the covered synthetic layer parses");
+  let (_, sides) = gerber
+    .image_trees_by_side(TolerancePolicy::standard())
+    .expect("the covered layer composes from the divided pair");
+  assert_eq!(
+    (sides.batch, sides.halving),
+    (1, 0),
+    "the continued tree is one batch-side tree and nothing the image divided; the pass counted {} \
+     and {}",
+    sides.batch,
+    sides.halving
+  );
+}
+
 /// FNV-1a over a region's debug rendering: one number for every boundary, point and coordinate in it.
 ///
 /// The comparison S9 needs is bit for bit, and an area is not: two different sets of pieces can sum to
@@ -925,6 +996,11 @@ fn fnv1a(text: &str) -> u64 {
 /// same equality through `DefaultHasher` (`79e3bc6feeb0af10`); the hash here is FNV-1a over the same
 /// rendering, and it is re-derived rather than quoted.
 ///
+/// It is also the one corpus layer that is cheap enough to reach the **halving** side of the tree count:
+/// its 5 trees are **3 batch and 2 halving**, so the split's second side is pinned on a real layer here
+/// and on `kicad-4l-pours/silk-top` at 16; both pins move if the counter attributes a tree to the wrong
+/// division (task 122 S12).
+///
 /// `#[ignore]`d because it composes a whole layer (6 s in release on this host, 45 s in debug), the
 /// same reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is:
 ///
@@ -939,8 +1015,8 @@ fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
 
   let text = corpus("substitute-altium/top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
-  let (region, trees) = gerber
-    .image_trees(TolerancePolicy::standard())
+  let (region, sides) = gerber
+    .image_trees_by_side(TolerancePolicy::standard())
     .expect("the layer composes from its runs");
   let points: usize = region
     .boundaries
@@ -949,12 +1025,23 @@ fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
     .sum();
   let digest = fnv1a(&format!("{region:?}"));
   println!(
-    "substitute-altium/top: boundaries={}, points={points}, trees={trees}, fnv1a={digest} \
-     ({digest:#x})",
-    region.boundaries.len()
+    "substitute-altium/top: boundaries={}, points={points}, trees={} ({} batch / {} halving), \
+     fnv1a={digest} ({digest:#x})",
+    region.boundaries.len(),
+    sides.total(),
+    sides.batch,
+    sides.halving
   );
 
   assert_eq!(region.boundaries.len(), 634, "the layer's pinned polygon count");
+  assert_eq!(
+    (sides.batch, sides.halving),
+    (3, 2),
+    "the layer recovers through 3 batch-side trees and the image divides an operand twice; the pass \
+     counted {} and {}",
+    sides.batch,
+    sides.halving
+  );
   assert_eq!(points, 20_472, "the layer's pinned tessellated points");
   assert_eq!(
     digest, FNV1A,

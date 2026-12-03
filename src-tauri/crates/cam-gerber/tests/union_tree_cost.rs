@@ -42,7 +42,7 @@ use std::time::Instant;
 use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::region::Region;
 use cam_geom::{Point2, TolerancePolicy};
-use cam_gerber::{Command, Gerber, Polarity};
+use cam_gerber::{Command, Gerber, Polarity, TreeSides};
 
 fn corpus(name: &str) -> String {
   let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -385,12 +385,18 @@ struct Levels {
   contours: Vec<usize>,
   /// Seconds the merges of each depth took.
   seconds: Vec<f64>,
+  /// Seconds the halves' merges took. The batch side's are the rest of [`Levels::seconds`], and the
+  /// two are kept apart so the split of the tree count can be read against the split of the cost and
+  /// not only against itself (task 122 S12).
+  halving_seconds: f64,
   /// Seconds this instrument spent counting points. It is measurement overhead, not the pass's, and
   /// it is subtracted from the applies' share rather than being reported as part of them.
   tally_seconds: f64,
-  /// How many trees the descent built. A batch that composes is one tree; a refusal continues the
-  /// abandoned tree's levels and divides the run, so every part is a tree of its own.
-  trees: usize,
+  /// How many trees the descent built, split by which division built them. A batch that composes is
+  /// one tree on the batch side; a refusal continues the abandoned tree's levels and divides the run,
+  /// so every part is a tree of its own; and an operand the *image* refuses is divided in half, whose
+  /// halves are trees of the halving side (task 122 S12).
+  trees: TreeSides,
   /// Bytes of the merged nodes and operands currently alive.
   live_bytes: usize,
   /// The largest [`Levels::live_bytes`] reached.
@@ -618,8 +624,13 @@ fn union_all<'a>(
   level: Level<'a>,
   tolerance: TolerancePolicy,
   levels: &mut Levels,
+  halving: bool,
 ) -> Result<(Region, usize), Refusal<'a>> {
-  levels.trees += 1;
+  if halving {
+    levels.trees.halving += 1;
+  } else {
+    levels.trees.batch += 1;
+  }
   let Level {
     base,
     mut span,
@@ -636,7 +647,11 @@ fn union_all<'a>(
           let started = Instant::now();
           let merged = union_of(&a.region, &b.region, tolerance, a.index);
           levels.grow(depth);
-          levels.seconds[depth] += started.elapsed().as_secs_f64();
+          let elapsed = started.elapsed().as_secs_f64();
+          levels.seconds[depth] += elapsed;
+          if halving {
+            levels.halving_seconds += elapsed;
+          }
           match merged {
             Ok(region) => {
               let bytes = levels.record(depth, &region, tolerance);
@@ -727,6 +742,7 @@ fn union_run<'a>(
   tolerance: TolerancePolicy,
   levels: &mut Levels,
   reuse: bool,
+  halving: bool,
   operands: &mut Vec<Operand<'a>>,
 ) {
   let mut pending: Vec<Level<'a>> = vec![Level::from_batch(batch)];
@@ -752,7 +768,7 @@ fn union_run<'a>(
     let start = level.base;
     let end = level.end;
     let index = level.nodes[0].index;
-    match union_all(level, tolerance, levels) {
+    match union_all(level, tolerance, levels, halving) {
       Ok((region, bytes)) => operands.push(Operand {
         start,
         end,
@@ -791,6 +807,7 @@ fn apply_run(
   tolerance: TolerancePolicy,
   levels: &mut Levels,
   reuse: bool,
+  halving: bool,
 ) -> Result<Region, String> {
   if batch.is_empty() {
     return Ok(image);
@@ -799,7 +816,7 @@ fn apply_run(
     return union_of(&image, region, tolerance, *index);
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
-  union_run(batch, tolerance, levels, reuse, &mut operands);
+  union_run(batch, tolerance, levels, reuse, halving, &mut operands);
   let mut current = image;
   for operand in operands {
     let region = operand.region.into_owned();
@@ -815,8 +832,8 @@ fn apply_run(
           return Err(error);
         }
         let middle = run.len() / 2;
-        current = apply_run(current, &run[..middle], tolerance, levels, reuse)?;
-        current = apply_run(current, &run[middle..], tolerance, levels, reuse)?;
+        current = apply_run(current, &run[..middle], tolerance, levels, reuse, true)?;
+        current = apply_run(current, &run[middle..], tolerance, levels, reuse, true)?;
         levels.free(bytes);
       }
     }
@@ -850,7 +867,11 @@ fn apply_run(
 /// A level's seconds are the merges that produced it, so the sum is the tree's cost and not the
 /// applies', which are printed beside it. The tree count is printed beside both: the recovery's parts
 /// are trees of their own, and a part that starts from the nodes the abandoned tree built does not pay
-/// the levels below it again (task 122 S9).
+/// the levels below it again (task 122 S9). The count is printed **split by side** — the trees a run of
+/// the batch cost, and the trees an image refusal's halves cost — with the merges of each side beside
+/// it, because a total cannot say which division is the cost (task 122 S12). The replica is the
+/// instrument that answers it: the split it prints for `kicad-4l-pours/silk-top` is the one
+/// `Gerber::image_trees_by_side` reports for the layer.
 #[test]
 #[ignore = "reproduces the whole tree level by level over a whole layer (tens of seconds in release); run with --ignored --nocapture"]
 fn measure_the_union_tree_by_level() {
@@ -890,12 +911,16 @@ fn measure_the_union_tree_by_level() {
         levels.record(0, region, tolerance);
       }
       let started = Instant::now();
-      let outcome = apply_run(empty, &batch, tolerance, &mut levels, reuse);
+      let outcome = apply_run(empty, &batch, tolerance, &mut levels, reuse, false);
       let total_seconds = started.elapsed().as_secs_f64();
       let tree_seconds = levels.total_seconds();
       assert_eq!(
         levels.live_bytes, 0,
         "every node and operand the pass builds is dropped by the time it ends"
+      );
+      let side_seconds = (
+        tree_seconds - levels.halving_seconds,
+        levels.halving_seconds,
       );
       match outcome {
         Ok(region) => {
@@ -922,9 +947,14 @@ fn measure_the_union_tree_by_level() {
             );
           }
           println!(
-            "whole tree (reuse={reuse}): {} levels over {} trees, {cumulated_points} points over all levels, {tree_seconds:.3} s; applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
+            "whole tree (reuse={reuse}): {} levels over {} trees ({}/{} batch/halving), {cumulated_points} points over all levels, merges {:.3} s ({:.3} batch / {:.3} halving); applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
             levels.nodes.len(),
-            levels.trees,
+            levels.trees.total(),
+            levels.trees.batch,
+            levels.trees.halving,
+            tree_seconds,
+            side_seconds.0,
+            side_seconds.1,
             total_seconds - tree_seconds - levels.tally_seconds,
             levels.peak_bytes,
             levels.peak_bytes as f64 / (1024.0 * 1024.0)

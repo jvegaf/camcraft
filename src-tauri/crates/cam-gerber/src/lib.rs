@@ -62,6 +62,30 @@ pub struct Skipped {
   pub location: String,
 }
 
+/// How many balanced trees a pass built, split by which division built them.
+///
+/// [`Gerber::image_trees`] reports the total; this is what the total is made of, because the pass has
+/// two ways to divide a run and they are not the same work. The **batch** side is the tree built for a
+/// run of the dark batch, plus the parts a refusal *inside* that tree is divided into. The **halving**
+/// side is the division `apply_run` makes when the **image** refuses an operand: the run is split in
+/// half and the halves applied where the operand was, because the image says what it refused and not
+/// where. A pass whose halving side holds most of its trees is paying for the image's refusals and not
+/// for the batch, and the two are counted apart so that is seen rather than inferred (task 122 S12).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeSides {
+  /// Trees built unioning a run of the batch, and the parts a refusal inside its tree continues.
+  pub batch: usize,
+  /// Trees built unioning the halves an image refusal divides an operand into.
+  pub halving: usize,
+}
+
+impl TreeSides {
+  /// The trees both divisions built, which is what [`Gerber::image_trees`] reports.
+  pub fn total(&self) -> usize {
+    self.batch + self.halving
+  }
+}
+
 /// Zero suppression mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZeroSuppression {
@@ -260,10 +284,36 @@ impl Gerber {
   /// unified, and a green image cannot show that. Task 122 S9 is that the count stays at the trees
   /// a pass needs and not at the trees a restart needs.
   ///
+  /// That total is not one kind of work: [`Gerber::image_trees_by_side`] is the same count split by
+  /// the division that built each tree.
+  ///
   /// # Errors
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image_trees(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
+    self
+      .compose(tolerance)
+      .map(|(region, _, _, _, trees)| (region, trees.total()))
+  }
+
+  /// Evaluate the image, and report the balanced trees the pass built, split by what divided it.
+  ///
+  /// [`Gerber::image_trees`] answers how many trees the pass built; this says which division built
+  /// them, and it is a different question about the same pass: a tree unioning a run of the batch is
+  /// the pass's own work, and a tree unioning half of an operand is work an **image** refusal caused.
+  /// The line matters because the two are attacked differently, and because a total alone cannot say
+  /// which of them is the cost (task 122 S12). It also bounds what the second attack can reach: the
+  /// halves `apply_run` divides a run into are the two nodes the run's own tree merged last, so a half
+  /// is already a completed node — and costs no tree — exactly when the refused run's length is a power
+  /// of two, which is what the instrument's split shows on `kicad-4l-pours/silk-top` (task 122 L21).
+  ///
+  /// # Errors
+  ///
+  /// Same as [`Gerber::image_reporting`].
+  pub fn image_trees_by_side(
+    &self,
+    tolerance: TolerancePolicy,
+  ) -> Result<(Region, TreeSides), GerberError> {
     self
       .compose(tolerance)
       .map(|(region, _, _, _, trees)| (region, trees))
@@ -297,14 +347,15 @@ impl Gerber {
   }
 
   /// The one pass the public entry points share: the image, what it skipped, how many pieces it
-  /// folded, how many times it applied material, and how many trees it built.
+  /// folded, how many times it applied material, and how many trees it built, split by which
+  /// division built them.
   fn compose(
     &self,
     tolerance: TolerancePolicy,
-  ) -> Result<(Region, Vec<Skipped>, usize, usize, usize), GerberError> {
+  ) -> Result<(Region, Vec<Skipped>, usize, usize, TreeSides), GerberError> {
     let mut folds = 0_usize;
     let mut applies = 0_usize;
-    let mut trees = 0_usize;
+    let mut trees = TreeSides::default();
     let mut current: Option<Point2> = None;
     let mut polarity = Polarity::Dark;
     let mut selected_aperture: Option<u32> = None;
@@ -1121,14 +1172,17 @@ fn union_run<'a>(
 /// adds its own folds, including the ones a refusal threw away, which is the same rule the
 /// one-construct-at-a-time path it replaces was already counted by. The apply count is what the
 /// image was *asked* to hold, counted the same way, because it is the count S2 promises rather than
-/// a duration (task 122 R3-002).
+/// a duration (task 122 R3-002). The trees this call builds go to `trees.halving` when `halving` says
+/// the call is one half of an operand an image refusal divided, and to `trees.batch` when the call is
+/// a run the pass was handed (task 122 S12).
 fn apply_run(
   image: Region,
   batch: &[(usize, Region)],
   tolerance: TolerancePolicy,
   folds: &mut usize,
   applies: &mut usize,
-  trees: &mut usize,
+  trees: &mut TreeSides,
+  halving: bool,
 ) -> Result<Region, GerberError> {
   if batch.is_empty() {
     return Ok(image);
@@ -1137,7 +1191,14 @@ fn apply_run(
     return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies);
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
-  union_run(batch, tolerance, folds, trees, &mut operands);
+  // Which side of the count this call's trees belong to: the batch the pass was handed, or a half an
+  // image refusal divided out of it (task 122 S12).
+  let counter = if halving {
+    &mut trees.halving
+  } else {
+    &mut trees.batch
+  };
+  union_run(batch, tolerance, folds, counter, &mut operands);
   let mut current = image;
   for operand in operands {
     let region = operand.region.into_owned();
@@ -1160,8 +1221,8 @@ fn apply_run(
         // the run again would be the same refusal: divide it and apply its halves where it was.
         // Halving is the division with nothing to go on — the image says what it refused, not where.
         let middle = run.len() / 2;
-        current = apply_run(current, &run[..middle], tolerance, folds, applies, trees)?;
-        current = apply_run(current, &run[middle..], tolerance, folds, applies, trees)?;
+        current = apply_run(current, &run[..middle], tolerance, folds, applies, trees, true)?;
+        current = apply_run(current, &run[middle..], tolerance, folds, applies, trees, true)?;
       }
     }
   }
@@ -1174,13 +1235,14 @@ fn flush_pending_unions(
   tolerance: TolerancePolicy,
   folds: &mut usize,
   applies: &mut usize,
-  trees: &mut usize,
+  trees: &mut TreeSides,
 ) -> Result<Region, GerberError> {
   if pending.is_empty() {
     return Ok(image);
   }
   let batch = std::mem::take(pending);
-  apply_run(image, &batch, tolerance, folds, applies, trees)
+  // A flushed batch is the pass's own run, so its trees are the batch side of the count.
+  apply_run(image, &batch, tolerance, folds, applies, trees, false)
 }
 
 fn arc_from_gerber(

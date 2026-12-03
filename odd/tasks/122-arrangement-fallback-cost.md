@@ -134,6 +134,25 @@ piso una guarda numérica. Estado: `open`.
   que hay que atacar *después* de resolver lo que L19 encontró —cuántas fronteras visita una pregunta, no cuán
   caro es prepararla—, no como algo que el árbol ya cumpla.
 
+- **S12 (el conteo de árboles se observa partido por la división que los construyó, y el halving se puede reutilizar
+  sólo donde ya es un nodo completo).** `image_trees` da un total y el total no dice qué división lo paga: en
+  `kicad-4l-pours/silk-top` son **2 árboles del lote y 16 del halving de `apply_run`**, y el halving es el **70 % de
+  los merges** (39,2 s de 55,9 s, medido en L21). La propiedad: (a) el reparto se observa por la superficie pública
+  —`Gerber::image_trees_by_side`— con el total de `image_trees` intacto y el mismo reparto en el instrumento de
+  niveles, y lo que cae de cada lado está pineado: **0/0** en el lote vacío, **1/0** en dos constructos y **1/0**
+  en un rechazo dentro del árbol, **2/16** en `silk-top`; (b) una mitad de un operando que la **imagen** rechaza se
+  puede reutilizar sólo si es un **nodo completo** del árbol que unió ese run, y los dos trozos del halving —`n/2`
+  y `n/2`— son exactamente los dos hijos de la raíz de ese árbol **si y sólo si** la longitud del run rechazado es
+  una potencia de dos, porque en `union_all` los nodos se emparejan por posición desde `base` y dos trozos iguales
+  son las posiciones 0 y 1 del nivel con span `n/2` sólo cuando `n/2` es potencia de dos; (c) cuando no lo es, la
+  reutilización exige mover el corte de `n/2` al límite del árbol, y eso cambia la secuencia de regiones que se
+  aplican a la imagen —el re-emparejamiento que S9 prohíbe— así que no se entrega como ahorro aunque el conteo baje.
+  Medido en `silk-top`: los tres sitios alineados (runs de **64, 32 y 16**) son **6** de los 16 árboles y cuestan
+  entre **0,001 y 0,009 s** cada uno; los cinco que cargan el costo (**10 122, 5 061, 2 530, 1 265 y 632**) no están
+  alineados. El halving conserva su división: lo que S12 prohíbe es reutilizar cruzando un nivel, igual que S9.
+  El reparto se pinea además en la única capa del corpus barata que llega al halving, `substitute-altium/top`,
+  **3 del lote / 2 del halving** (5 árboles, con su FNV intacto).
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -146,6 +165,7 @@ piso una guarda numérica. Estado: `open`.
 | T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | — |
 | T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | — |
 | T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado**, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
+| T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | — |
 
 ## Log
 
@@ -600,3 +620,83 @@ piso una guarda numérica. Estado: `open`.
   themselves» y «one tree per part»; es la misma imprecisión una capa más abajo, no estaba en R3-001 y no se
   tocó en esta unidad, así que el próximo cambio en ese archivo puede corregirla o el hallazgo puede abrirse
   aparte.
+
+- **L21 (T9: el reparto del conteo de árboles se observa —2 del lote / 16 del halving— y la reutilización del
+  halving no es precisa al nivel donde está el costo; medido, no entregado).** **La atribución que L17 tuvo que
+  inferir ahora se observa.** Superficie nueva: `Gerber::image_trees_by_side` (`lib.rs:313`) devuelve el mismo
+  conteo partido en `TreeSides { batch, halving }` (`lib.rs:75`), e `image_trees` sigue devolviendo
+  `TreeSides::total()`. Lo único que cambió del lado del pase es dónde suma el contador: `apply_run`
+  (`lib.rs:1178`) elige el lado una vez por invocación (`lib.rs:1196`) —el lote que el pase recibió, o la mitad
+  que una negativa de la **imagen** dividió de él— y `union_all` sigue sumando uno por árbol. `silk-top`, por la
+  superficie pública: `kicad-4l-pours/silk-top: 67.395 s, boundaries=1824, area=3248.033685046193, trees=18
+  (2 batch / 16 halving)`, o sea el **2/16** que reemplaza al «18 − 2 = 16» de L17. **La premisa de la unidad era
+  correcta y ahora es una medición, no una resta.**
+  **El reparto del costo, que es lo que decide si vale atacarlo.** El instrumento imprime ahora los merges de cada
+  lado: `whole tree (reuse=true): 15 levels over 18 trees (2/16 batch/halving), 3143948 points over all levels,
+  merges 55.931 s (16.730 batch / 39.202 halving); applies 10.096 s; total 66.262 s; peak_bytes=4591464 (4.4 MiB)`.
+  El halving es **el 70 % de los merges** y el lote el 30 %.
+  **Qué re-unen las mitades, con la traza delante** (instrumentación temporal en la réplica, retirada). Ocho
+  negativas de la imagen, en orden, con la longitud del run rechazado y los árboles que había en ese momento:
+  `run=64` (el `second` del rechazo del lote, un nodo de su nivel 6), `run=32`, `run=16`, `run=10122` (la parte
+  `after`), `run=5061`, `run=2530`, `run=1265`, `run=632`. De ahí salen los 16 árboles: **6** de los tres primeros
+  sitios y **10** de los cinco últimos. Las mitades **no** son nodos del árbol que unió el run: `apply_run` corta
+  por longitud de constructos (`lib.rs:1223`, `let middle = run.len() / 2`) y cada mitad vuelve a entrar en
+  `apply_run`, que la une desde sus hojas con un árbol nuevo. Los dos trozos son las posiciones 0 y 1 del nivel con
+  span `n/2` del árbol —o sea **los dos hijos de la raíz**— **sólo si `n/2` es potencia de dos**, que es exactamente
+  decir que `n` lo es; y `10122 = 2 · 3 · 7 · 241`, `5061`, `2530`, `1265` y `632` no lo son. Los tres sitios que sí
+  están alineados (64, 32 y 16) cuestan, medidos árbol por árbol, **0,009 / 0,003 / 0,004 / 0,002 / 0,001 s**
+  (cinco de los seis; el primero queda por debajo de 0,01 s), mientras los diez grandes suman **39,78 s** de la
+  traza —que incluye el conteo de puntos del instrumento, contra los 39,64 s de merges del lado—. Reutilizar los
+  seis ahorraría **~0,02 s de los ~56 s de merges**: 0,04 %, tres órdenes de magnitud por debajo del ruido que L16 registró para
+  trabajo idéntico (69,190 / 72,802 / 160,195 s), así que **no se entrega**, por la regla de L19. La otra mitad
+  —mover el corte del `n/2` al límite del árbol para que el trozo grande ya sea un nodo— cambiaría qué regiones se
+  aplican a la imagen, que es el re-emparejamiento que S9 prohíbe (`combine` no es asociativo: `assemble` suelda por
+  censo y `drop_doubled_edges` depende del orden), así que no entra ni aunque el reloj lo pidiera. **Lo que la
+  unidad entrega es la atribución, la condición bajo la cual la reutilización es posible y la medición de que no
+  alcanza donde está el costo.**
+  **Bit a bit, y el corpus.** La imagen de `silk-top` no se movió: `polygons=1824, points=58333,
+  area=3248.033685046205` en el mismo comando, las mismas **15** filas de nivel, los mismos **3 143 948** puntos
+  sobre todos los niveles y el mismo pico de **4 591 464 B** que la corrida de la base `dbe95da`.
+  `the_recovered_layer_is_the_region_the_abandoned_tree_pairs` sigue en **3 761 889 715 045 267 821**
+  (`0x3434eac3b577f96d`), **634** contornos y **20 472** puntos, y esa capa es la segunda observación del
+  reparto: **5 árboles, 3 del lote y 2 del halving** (el `println` del mismo test), así que el lado del halving
+  queda pineado en una capa real y barata además de en `silk-top`. `scripts/parity/run.sh`
+  termina en `37 parsed, 5 skipped, 12 not parsed, of 54 artefacts` con «the corpus matches its goldens», cero
+  divergencias y **ningún golden modificado**.
+  **El conjunto de rechazos, antes y después, texto por texto.** Los 12 `refused` se midieron en las dos copias —la
+  base `dbe95da` en un directorio temporal fuera del repo— con `BOARDS=<tablero> ROLES=<roles> cargo test -p
+  cam-gerber --release --test fallback_cost measure_corpus -- --ignored --nocapture`: `kicad-4l-pours/{bottom,
+  inner1,inner2}` en los commands **15154, 22031, 22034**, `kicad-large-pours/bottom` en **11654**,
+  `substitute-altium/{bottom,inner1,inner2}` en **20269, 16662, 18716**, `substitute-eagle/{inner1,inner2,top}` en
+  **5505, 10813, 8627** y `substitute-easyeda/{bottom,top}` en **12679** y **837** (éste con «the arrangement is
+  finer than the tolerance can resolve»; los otros once con «the arrangement revisits a piece, so its pieces cannot
+  be chained closed»). El `diff` de las dos salidas sin la columna de segundos es **vacío**: ningún command index y
+  ninguna razón se movió. Es lo que tiene que pasar —esta unidad no toca el camino que decide un rechazo— pero
+  queda medido y no argumentado.
+  **Antes/después, mismo instrumento y comandos exactos.**
+  `REUSE=1 SIZES=10345 LAYERS=kicad-4l-pours/silk-top cargo test -p cam-gerber --release --test union_tree_cost
+  measure_the_union_tree_by_level -- --ignored --nocapture` sobre la base `dbe95da`: **18 árboles**, **3 143 948**
+  puntos, merges **58,535 s** (sin reparto: el contador era uno solo), applies **10,500 s**, total **69,285 s**,
+  pico **4 591 464 B**. Sobre este árbol, con el código final: **18 árboles (2/16)**, **3 143 948** puntos, merges
+  **55,931 s (16,730 lote / 39,202 halving)**, applies **10,096 s**, total **66,262 s**, pico **4 591 464 B**. Los
+  conteos son idénticos byte a byte; el reloj **no** es evidencia: las seis corridas del mismo trabajo medidas en
+  esta sesión dieron **58,535 / 57,234 / 59,104 / 56,311 / 56,711 / 55,931 s** de merges, así que el «antes» cae
+  dentro de la dispersión del «después». **No hay claim de tiempo y no hay victoria que haya superado el ruido: no
+  hay victoria.** El techo sigue igual —`silk-top` compone en ~66–67 s de punta a punta contra los 60 s del arnés
+  (L11)— y lo que queda es el 70 % del halving, que no baja sin re-emparejar la imagen.
+  **Checks:** `cargo test -p cam-gerber --release --test fallback_cost` da **7 passed; 5 ignored** (6 + 1: la
+  testigo nueva `the_tree_count_separates_the_batch_from_the_halving` pinea que un lote que compone y un rechazo
+  dentro del árbol son los dos del lado del lote, **1/0** en ambos casos, para que el reparto no pueda contar un
+  tipo de árbol del otro lado); `cargo test -p cam-gerber --release --test union_tree_cost` da **1 passed; 3
+  ignored**; `cargo test -p cam-geom --release --test boolean_properties --test region` da **7** y **16** passed;
+  `cargo build -p cam-gerber` limpio y `cargo doc -p cam-gerber --no-deps` sin un solo aviso (el enlace a
+  `apply_run` desde el rustdoc público de `TreeSides` quedó como texto: un enlace a un item privado es un warning
+  de rustdoc y no se deja ninguno).
+  **Lo que queda sin hacer, con su razón:** (a) la reutilización de los seis árboles alineados **no se implementa**
+  porque no se puede mostrar que ayude (0,02 s de ~56 s; L19); (b) el corte alineado al árbol **no se implementa**
+  porque mueve la secuencia de regiones que se aplican a la imagen y S9 no lo permite; (c) **no hay fixture
+  sintética del halving**: las dos observaciones del lado del halving son capas del corpus
+  (`substitute-altium/top` 3/2 y `silk-top` 2/16) y ninguna fixture sintética lo alcanza, así que el aviso de
+  L18 sigue en pie —construirla exige un par que la imagen rechace al aplicarlo y acepte en sus mitades, y eso no
+  salió de los fixtures que hay—; (d) la imprecisión de `union_run` (`lib.rs:1086`
+  y `:1090`) que L20 nombró sigue sin tocar: no es parte de esta unidad.
