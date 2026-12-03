@@ -37,7 +37,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::region::Region;
@@ -874,8 +874,11 @@ struct Rung {
 /// because both halves of that have to hold on a rung that takes tens of seconds or fails: the batch
 /// line has to be on screen before the tree starts instead of arriving with the lines that are only
 /// known once it ends, and a rung that panics at the instrument's own assertion — as the refusal run
-/// used to, and as any new invariant would — still names its construct and layer instead of dying
-/// silently. The kept copy is what a test asserts on, because a test cannot read back a `println!`.
+/// used to, and as any new invariant would — still leaves the lines it had already emitted on screen
+/// instead of dying silently. Those lines name the construct count and the level depths, **not the
+/// layer**: a layer inside them would break the pin's equality with [`Rung::lines`], so naming the
+/// layer is the caller's job, and [`measure_the_union_tree_by_level`] does it before each rung starts.
+/// The kept copy is what a test asserts on, because a test cannot read back a `println!`.
 ///
 /// The outcome is read before the zero-live invariant is asked about, because the two do not hold on
 /// the same rungs. A refusal carries the operands its recovery had already built out in the
@@ -1027,6 +1030,11 @@ fn measure_levels(
 /// A rung whose tree refuses prints its refusal — command and reason, as production's `union_all` names
 /// them — and is not held to the zero-live invariant, which is [`measure_levels`]'s business and the
 /// reason the `kicad-4l-pours/silk-bottom` rung below is a report instead of a panic (task 122 S7).
+///
+/// Every rung is preceded by a header naming the layer and the rung's construct count. The rung's own
+/// lines carry no layer — a layer inside them would break the pin's equality with `Rung::lines` — so the
+/// header is what keeps a rung that panics inside attributable: the layer is on screen because it was
+/// printed before the rung started (task 122 S7, defect R2-001).
 #[test]
 #[ignore = "reproduces the whole tree level by level over a whole layer (tens of seconds in release); run with --ignored --nocapture"]
 fn measure_the_union_tree_by_level() {
@@ -1051,6 +1059,7 @@ fn measure_the_union_tree_by_level() {
         println!("{constructs} constructs: skipped, the layer has {total}");
         continue;
       }
+      println!("{layer}: rung of {constructs} constructs");
       let rung = measure_levels(
         &gerber,
         constructs,
@@ -1089,6 +1098,12 @@ fn measure_the_union_tree_by_level() {
 ///
 /// 4,096 constructs is the smallest rung of the layer that reaches the refusal (2,048 composes); it
 /// costs ~22 s in release, which is why it carries a test cost note rather than running by default.
+///
+/// The sink is recorded, not a no-op: the refusal line has to be among the lines the sink received, it
+/// has to be the last of them, and what it received has to be exactly `Rung::lines`. Reading the
+/// returned value alone leaves the `Err` branch's emission unproved — a branch that keeps the refusal
+/// line but stops calling `report` passes it — and the emission is the half the documented run exists
+/// for (defects R2-002 and R3-001).
 #[test]
 #[ignore = "drives 4,096 constructs of silk-bottom to its refusal (~22 s in release); run with --ignored --nocapture"]
 fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
@@ -1096,12 +1111,13 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
   let constructs = 4_096_usize;
   let text = corpus(&format!("{layer}.gbr"));
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
+  let mut emitted: Vec<String> = Vec::new();
   let rung = measure_levels(
     &gerber,
     constructs,
     TolerancePolicy::standard(),
     true,
-    &mut |_| {},
+    &mut |line: &str| emitted.push(line.to_owned()),
   );
   assert!(
     rung.composed.is_none(),
@@ -1120,37 +1136,78 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
     refusal.contains("the arrangement revisits a piece"),
     "the refusal has to carry the kernel's reason: {refusal}"
   );
+  // The refusal has to reach the sink at the moment it becomes true, and the sink has to receive the
+  // value's lines and nothing else. Reading `Rung::lines` alone passes on an `Err` branch that returns
+  // the refusal line but never calls `report`, and a sink that receives the refusal anywhere but last
+  // is a rung that kept printing after it was already refused (defects R2-002 and R3-001).
+  assert!(
+    emitted.iter().any(|line| line == refusal),
+    "the sink has to receive the refusal line itself, not only keep it in the value: {emitted:?}"
+  );
+  assert_eq!(
+    emitted.last(),
+    Some(refusal),
+    "the sink has to receive the refusal line last, after every line that came before it: {emitted:?}"
+  );
+  assert_eq!(
+    emitted, rung.lines,
+    "the sink has to receive exactly the lines the rung returns, in the same order"
+  );
 }
 
+/// The least gap [`the_level_instrument_emits_every_line_it_returns`] accepts between the batch line
+/// and the first line the tree produces, which is what tells emission as the rung runs from a flush at
+/// its end (defect R3-002).
+///
+/// Measured on a 32-construct rung of `kicad-4l-pours/silk-bottom`: the gap is **10.9 ms** in release
+/// and **88 ms** unoptimized, while a run that collects every line and emits them in one block at the
+/// end shows **164 ns** between the first two — the two calls with nothing between them. The floor is
+/// 1/54 of the smallest gap measured and ~1200× the buffered one, so a build would have to be 54× faster
+/// than the one measured to fail it with the emission intact. If that day comes the rung is the knob —
+/// a bigger rung widens the gap — and deleting the assertion throws the guard away.
+const BATCH_BEFORE_TREE_FLOOR: Duration = Duration::from_micros(200);
+
 /// The instrument prints every line it returns, as it produces it, and the two cannot drift apart
-/// (defect R3-001).
+/// (defects R3-001 and R3-002).
 ///
 /// A rung of a whole layer takes tens of seconds, so the batch line has to be on screen before the
-/// tree starts rather than arriving with the per-level lines that are only known once it ends; and a
-/// rung that panics at the instrument's own assertion has to leave the construct and layer it died in
-/// behind, which only a line already printed can do. Buffering the lines into a value and letting the
-/// caller print them afterwards broke both, while the value stayed assertable.
+/// tree starts rather than arriving with the per-level lines that are only known once it ends.
+/// Buffering the lines into a value and letting the caller print them afterwards broke that while the
+/// value stayed assertable.
 ///
-/// The pin is clock-free: on a rung that composes, the sink must receive the batch line first and must
-/// receive exactly the lines the rung returns, in the same order — a line that is formatted twice, kept
-/// but not emitted, or emitted but not kept fails it.
+/// Three assertions, and the third is the one that separates the two designs. The sink must receive the
+/// batch line first; it must receive exactly the lines the rung returns in the same order (a line
+/// formatted twice, kept but not emitted, or emitted but not kept fails that); and the gap between the
+/// first and second line it receives must clear [`BATCH_BEFORE_TREE_FLOOR`]. Order and content alone
+/// accept a run that collects every line and emits them in one block just before returning — only the
+/// moment of emission tells the two apart, and that is what the floor reads: the second line is the
+/// first level's, which is only known once the tree has run.
 ///
-/// Cost: 2 constructs of `kicad-4l-pours/silk-bottom` is the cheapest rung of the layer whose tree
-/// composes with a merge (one construct is a single region with no tree at all), and the rung is
-/// dominated by parsing the layer, ~0.02 s in release; it needs no `#[ignore]`.
+/// The first two assertions are exact; the floor is a one-sided clock bound, and its doc carries the
+/// margin. The layer is deliberately not part of the emission: the caller names it before each rung
+/// starts, and a layer inside these lines would break the equality with [`Rung::lines`] (defect
+/// R2-001).
+///
+/// Cost: 32 constructs of `kicad-4l-pours/silk-bottom` is the smallest rung measured whose tree leaves a
+/// gap far above the floor (16 constructs leaves a third of it), ~0.04 s in release and ~0.3 s
+/// unoptimized, so it needs no `#[ignore]`.
 #[test]
 fn the_level_instrument_emits_every_line_it_returns() {
   let layer = "kicad-4l-pours/silk-bottom";
-  let constructs = 2_usize;
+  let constructs = 32_usize;
   let text = corpus(&format!("{layer}.gbr"));
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
   let mut emitted: Vec<String> = Vec::new();
+  let mut emitted_at: Vec<Instant> = Vec::new();
   let rung = measure_levels(
     &gerber,
     constructs,
     TolerancePolicy::standard(),
     true,
-    &mut |line: &str| emitted.push(line.to_owned()),
+    &mut |line: &str| {
+      emitted.push(line.to_owned());
+      emitted_at.push(Instant::now());
+    },
   );
   assert!(
     rung.composed.is_some(),
@@ -1159,11 +1216,22 @@ fn the_level_instrument_emits_every_line_it_returns() {
   assert!(
     emitted
       .first()
-      .is_some_and(|line| line.starts_with("2 constructs: batch of 2 regions in ")),
+      .is_some_and(|line| line.starts_with("32 constructs: batch of 32 regions in ")),
     "the sink has to receive the batch line first, before the tree's own lines: {emitted:?}"
   );
   assert_eq!(
     emitted, rung.lines,
     "the sink has to receive exactly the lines the rung returns, in the same order"
+  );
+  let gap = emitted_at
+    .get(1)
+    .zip(emitted_at.first())
+    .map(|(second, first)| second.duration_since(*first));
+  assert!(
+    gap.is_some_and(|gap| gap >= BATCH_BEFORE_TREE_FLOOR),
+    "the batch line has to reach the sink before the tree runs, not be flushed with the lines that are \
+     only known once it ends: the first two lines are {gap:?} apart, against a floor of \
+     {BATCH_BEFORE_TREE_FLOOR:?} (a run that buffers every line and emits them in one block at the end \
+     shows 164 ns here, the two calls and nothing between them)"
   );
 }

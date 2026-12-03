@@ -1064,3 +1064,59 @@ piso una guarda numérica. Estado: `open`.
   "$line"; done`. Se gastó tiempo en eso; queda anotado para no repetirlo.
   **Estado.** El arreglo de R3-001 está **sin commitear** al momento de escribir esta entrada y es **sólo el
   archivo de test**.
+- **L31 (la segunda revisión de R3-001: cuatro hallazgos, todos cerrados, y el pin que no custodiaba nada).**
+  El candidato `507e6f6` (**2 paths, 218 líneas, tier `medium`**), lineaje **`review-eedd19cdfe35f9cb`**,
+  lentes `review-readability` y `review-reliability`, **dos corridas** sobre
+  `opencode-go/deepseek-v4.1-flash` (**251,3 s** y **212,8 s**), **aprobada sin bloqueantes**, autoridad
+  quemada. Los **cuatro** hallazgos quedaron **informativos**, y los cuatro se cerraron en esta misma sesión.
+  **R2-001 (readability, WARNING, `:1130`) — la doc prometía más de lo que la salida identifica.** Claim
+  verbatim: «The new doc says a panicking rung leaves the construct and layer behind, but measure_levels
+  receives no layer and the batch/level lines it emits contain only construct counts and level depths; the
+  outer sink prints just the formatted line. A maintainer debugging a panic still cannot identify the layer
+  from the emitted output, so the change overstates the restored failure context.»
+  **El cierre: se hizo verdadera la afirmación en vez de borrarla.** El test externo imprime
+  `{layer}: rung of {constructs} constructs` **antes** de que arranque el peldaño, así que un panic adentro
+  del peldaño deja la capa ya identificada en pantalla. La capa **no** entra en el texto emitido a propósito,
+  porque el pin asserta que lo que vio el sink es exactamente `Rung::lines`. Las **tres** doc que hacían la
+  afirmación exagerada —`measure_levels`, el test externo y el pin— se reescribieron a lo que sí vale: el sink
+  muestra cada línea cuando pasa y el llamador nombra la capa antes de arrancar. La línea de cabecera es un
+  `println!` **separado del llamador**, no es entrada de ninguna medición: `measure_levels`, `Levels` y el
+  código de lote y árbol quedan **iguales**, así que ninguna cifra se mueve.
+  **R2-002 (readability, SUGGESTION, `:1099-1105`) y R3-001 (reliability, WARNING, `:1104`) — el test de la
+  negativa no observaba la emisión.** Claim verbatim de R2-002: «The refusal test now passes a no-op emitter
+  and only checks rung.lines, so it does not observe the new emission path for the refusal line. A future
+  regression that buffers or drops the refusal emission would keep this test green, leaving the test name and
+  the new emitter contract partly unverified.» Claim verbatim de R3-001: «The refusal test now passes a no-op
+  sink, so it only checks Rung::lines and does not assert that the refusal line was emitted through the new
+  sink. A regression in the Err branch that keeps the returned refusal line but stops calling report/emit
+  would still pass, leaving failure-path emission unproved.»
+  **El cierre, compartido.** El test de la negativa ya no tiene sink nulo: pasa un sink que graba y asserta
+  que la línea de negativa **está entre** las recibidas, que es la **última** y que lo recibido es exactamente
+  `Rung::lines`. Rojo observado con el sink nulo: **exit 101**, `the sink has to receive the refusal line
+  itself, not only keep it in the value: []`. Verde: **exit 0**, `1 passed`, **23,02 s**.
+  **R3-002 (reliability, SUGGESTION, `:1162-1168`) — el hallazgo que importaba.** Claim verbatim: «The new pin
+  only compares the collected sink contents with Rung::lines after measure_levels returns. An implementation
+  that buffers every line and emits the whole vector just before returning would satisfy both the first-line
+  and equality assertions, so the test does not guard the original timing regression where the batch line
+  appeared only after the tree finished.»
+  **El pin viejo no distinguía nada, y se demostró.** Con un `measure_levels` **bufferizado a propósito**
+  —todas las líneas juntadas y emitidas en un bloque justo antes de volver— las aserciones de contenido y
+  orden **pasaban**. O sea el pin no custodiaba la regresión que decía custodiar. El único observable que
+  separa «emite mientras corre» de «vacía al final» es el reloj: el pin toma el instante de las **dos
+  primeras** líneas que ve el sink y exige que la brecha supere `BATCH_BEFORE_TREE_FLOOR` = **200 µs**, sobre
+  un peldaño de **32 constructos** cuya construcción de árbol deja **10,9 ms** en release y **88 ms** sin
+  optimizar, mientras la corrida bufferizada deja **164 ns**. Las **dos** direcciones quedaron demostradas:
+  con el piso en cero el bufferizado **pasa** (eso *es* el hallazgo); con el piso real **paniquea** (`the
+  batch line has to reach the sink before the tree runs… 164ns … against a floor of 200µs`). Verde: **5**
+  corridas en release y **3** en debug. **Consecuencia:** el pin ya no es libre de reloj, cuesta **~0,04 s**
+  en release y **~0,3 s** sin optimizar en vez de **~0,02 s**.
+  **El costo residual, anotado.** `BATCH_BEFORE_TREE_FLOOR` es una cota de reloj de **un solo lado**: un build
+  **~54×** más rápido que el medido haría fallar el pin con la emisión intacta; la doc de la constante dice
+  **subir el peldaño**, no borrar la aserción. Hosts más lentos sólo agrandan la brecha.
+  **Preservar.** `SIZES=1024`, `SIZES=2048` y `SIZES=4096` sobre `kicad-4l-pours/silk-bottom`: figuras
+  **idénticas** a la corrida anterior salvo los relojes y la **línea de cabecera nueva** — `cumulated_points`
+  **114678 / 301048**, `peak_bytes` **327728 / 763848**, **273 / 661** polígonos, **8517 / 22162** puntos,
+  área **861.946309441037 / 1735.038684736219**, y la negativa **byte a byte** (`command 32670`). El lote del
+  4096 pasa de **1,247 s** a **1,264 s**, dentro del ruido.
+  **Estado.** Sin commitear al momento de escribir esta entrada; **sólo el archivo de test**. Sigue abierta,
+  de la revisión anterior, la deuda **R2-001 de L30** (el payload `composed` como tupla sin nombre).
