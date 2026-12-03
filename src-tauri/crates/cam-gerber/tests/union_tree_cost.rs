@@ -25,11 +25,23 @@
 //! Every rung is bounded on purpose: 66.8 s is what the largest layer costs whole, so a ladder of
 //! several whole layers would cross the 120 s a single measurement may take. One layer per command,
 //! and a loaded host wants the rungs lowered rather than the bound raised.
+//!
+//! [`measure_the_union_tree_by_level`] is the second question: not what the layer costs, but what the
+//! tree it builds *carries* — the vertices of every node at every level, which is the memory a reuse
+//! of the intermediate regions takes (tasks 122 S8/S9). It rebuilds the production pass over the batch,
+//! including the continuation of an abandoned tree from its completed levels, and guards itself
+//! against the three figures production reports for the whole layer, because a replica that composes a
+//! different region is a replica of a tree the code does not build. `REUSE=0` reproduces the design
+//! before the continuation (each part rebuilt from its leaves), so one command can be run for the
+//! before and after peaks; the default is the reuse production ships.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::Instant;
 
-use cam_geom::TolerancePolicy;
+use cam_geom::boolean::{combine, BooleanOp, Combined};
+use cam_geom::region::Region;
+use cam_geom::{Point2, TolerancePolicy};
 use cam_gerber::{Command, Gerber, Polarity};
 
 fn corpus(name: &str) -> String {
@@ -146,6 +158,17 @@ fn sizes() -> Vec<usize> {
     .split(',')
     .map(|value| value.trim().parse().expect("a construct count"))
     .collect()
+}
+
+/// Whether the replica continues the abandoned tree's levels (`REUSE=1`, production's design after
+/// task 122 T6) or rebuilds every part from its leaves (`REUSE=0`, the design before it).
+///
+/// The switch exists so one command can measure the peak both ways, which is what the before/after
+/// comparison of task 122 L17 needs. It is test-only: production has no such choice.
+fn reuse() -> bool {
+  std::env::var("REUSE")
+    .map(|value| value != "0")
+    .unwrap_or(true)
 }
 
 /// The ladder: what each truncated prefix of the two hanging layers costs, in the layer's own order.
@@ -303,4 +326,632 @@ fn clear_regions_and_flashes_are_not_dark_batch_material() {
   assert_eq!(count_constructs(&gerber), 4);
   assert_eq!(batches, vec![1]);
   assert_eq!(clears, 3);
+}
+/// What production reports for the whole `kicad-4l-pours/silk-top` layer (task 122 L10/L14): its
+/// polygon and point counts, and the area they draw.
+///
+/// These are the guard, not a table to fill in: a replica that does not land on all three is not the
+/// tree this crate builds, and whatever it says about vertices and seconds is about some other tree.
+/// The figures were measured, so they are the specification.
+const SILK_TOP: (&str, usize, usize, f64) =
+  ("kicad-4l-pours/silk-top", 1_824, 58_333, 3_248.033685046193);
+
+/// The tolerance a summed area is compared at, the one the corpus harness compares at
+/// (`cam-geom/tests/parity.rs`, `RELATIVE_EPSILON`): an area is a sum of signed `f64` contour areas,
+/// so the last place of it is the arithmetic's, not the geometry's, and two runs that draw the same
+/// region can differ in it.
+const RELATIVE_EPSILON: f64 = 1e-9;
+
+/// Whether two sums of areas are the same area at [`RELATIVE_EPSILON`].
+fn close(left: f64, right: f64) -> bool {
+  if left == right {
+    return true;
+  }
+  let scale = left.abs().max(right.abs());
+  (left - right).abs() <= RELATIVE_EPSILON * scale
+}
+
+/// The points a region is drawn with, and the contours it is held in — the two counts its memory is
+/// made of, at the sizes the region types give them (24 bytes a vertex, 32 bytes a contour).
+fn footprint(region: &Region, tolerance: TolerancePolicy) -> (usize, usize) {
+  let points = region
+    .boundaries
+    .iter()
+    .map(|boundary| boundary.tessellate(tolerance).len())
+    .sum();
+  (points, region.boundaries.len())
+}
+
+/// What each depth of the trees production builds produces, and how much of it is live at once.
+///
+/// Depth is the absolute level: a node at depth `d` covers `2^d` constructs. Depth 0 is the batch,
+/// which the pass already holds before any union and which is recorded once — with the reuse a
+/// re-entered level is not recomputed, so its nodes are not counted again. A deeper depth is the
+/// regions the merges at that span *produce*, summed over every tree the recovery builds. An odd tail
+/// produces nothing at the next depth: it is the same region moved up a level, so it is counted once,
+/// where it was made.
+///
+/// The cumulative bytes of that table are the work the pass does, not the memory it holds at any one
+/// moment. The memory is [`Levels::peak_bytes`]: the most merged geometry that is live at once, which
+/// is what a concrete reuse design actually pays (task 122 S8). The batch is not part of it — the
+/// pass already holds the batch in the hand — so the figure is the cache a reuse adds.
+#[derive(Default)]
+struct Levels {
+  /// Nodes produced at each depth.
+  nodes: Vec<usize>,
+  /// Points those nodes are drawn with.
+  points: Vec<usize>,
+  /// Contours those nodes are held in.
+  contours: Vec<usize>,
+  /// Seconds the merges of each depth took.
+  seconds: Vec<f64>,
+  /// Seconds this instrument spent counting points. It is measurement overhead, not the pass's, and
+  /// it is subtracted from the applies' share rather than being reported as part of them.
+  tally_seconds: f64,
+  /// How many trees the descent built. A batch that composes is one tree; a refusal continues the
+  /// abandoned tree's levels and divides the run, so every part is a tree of its own.
+  trees: usize,
+  /// Bytes of the merged nodes and operands currently alive.
+  live_bytes: usize,
+  /// The largest [`Levels::live_bytes`] reached.
+  peak_bytes: usize,
+}
+
+impl Levels {
+  /// Record `region` as a node produced at `depth`, and return the bytes it holds.
+  fn record(&mut self, depth: usize, region: &Region, tolerance: TolerancePolicy) -> usize {
+    let started = Instant::now();
+    let (points, contours) = footprint(region, tolerance);
+    self.tally_seconds += started.elapsed().as_secs_f64();
+    self.grow(depth);
+    self.nodes[depth] += 1;
+    self.points[depth] += points;
+    self.contours[depth] += contours;
+    points * 24 + contours * 32
+  }
+
+  /// Count `bytes` of a node or operand as live, and remember the peak.
+  fn spend(&mut self, bytes: usize) {
+    self.live_bytes += bytes;
+    self.peak_bytes = self.peak_bytes.max(self.live_bytes);
+  }
+
+  /// Drop `bytes` of a node or operand that is no longer alive.
+  fn free(&mut self, bytes: usize) {
+    assert!(
+      self.live_bytes >= bytes,
+      "the memory accounting freed {bytes} bytes with only {} live",
+      self.live_bytes
+    );
+    self.live_bytes -= bytes;
+  }
+
+  fn grow(&mut self, depth: usize) {
+    while self.nodes.len() <= depth {
+      self.nodes.push(0);
+      self.points.push(0);
+      self.contours.push(0);
+      self.seconds.push(0.0);
+    }
+  }
+
+  /// Seconds the whole tree took, over every tree the descent built.
+  fn total_seconds(&self) -> f64 {
+    self.seconds.iter().sum()
+  }
+}
+
+/// The region production builds for one construct of the layer, and nothing when its own shape could
+/// not be built.
+///
+/// The builder of a construct reads exactly three things outside the construct's own commands: the
+/// point it draws from, the aperture it draws with, and the tolerance. Those three are the whole
+/// state, so a window carrying them builds the region the batch holds — which is why this asks the
+/// public image entry point instead of re-deriving a capsule, a swept rectangle or an obround by
+/// hand: a second derivation would compose a different shape to measure.
+fn construct_region(
+  window: &mut Gerber,
+  aperture: Option<u32>,
+  current: Option<Point2>,
+  construct: &[Command],
+  tolerance: TolerancePolicy,
+) -> Option<Region> {
+  let mut commands = Vec::with_capacity(construct.len() + 2);
+  if let Some(code) = aperture {
+    commands.push(Command::SelectAperture(code));
+  }
+  if let Some(to) = current {
+    commands.push(Command::Move { to });
+  }
+  commands.extend_from_slice(construct);
+  window.commands = commands;
+  let (region, skipped) = window
+    .image_reporting(tolerance)
+    .unwrap_or_else(|error| panic!("one construct of the layer is a valid file on its own: {error}"));
+  if skipped.is_empty() {
+    Some(region)
+  } else {
+    None
+  }
+}
+
+/// The dark batch production composes for a layer: one region per construct, in the layer's own
+/// order, each carrying the index of the command that finished it — which is what a refusal names —
+/// and none for a construct whose own shape could not be built, because the reader skips it and the
+/// batch counts what it applied.
+///
+/// What counts as a construct is what [`count_constructs`] counts: a stroke or a flash outside a
+/// region, and one `G36`..`G37` region however many edges it is drawn with. `constructs` truncates the
+/// batch to the first that many constructs of the layer, so a rung is the layer's own material in the
+/// layer's own order.
+fn batch_of(gerber: &Gerber, constructs: usize, tolerance: TolerancePolicy) -> Vec<(usize, Region)> {
+  let mut window = gerber.clone();
+  let mut batch = Vec::new();
+  let (mut current, mut aperture) = (None, None);
+  let mut seen = 0_usize;
+  let mut index = 0_usize;
+  while index < gerber.commands.len() && seen < constructs {
+    match gerber.commands[index] {
+      Command::Move { to } => {
+        current = Some(to);
+        index += 1;
+      }
+      Command::SelectAperture(code) => {
+        aperture = Some(code);
+        index += 1;
+      }
+      Command::Polarity(_) => index += 1,
+      Command::RegionBegin => {
+        let mut end = index + 1;
+        while end < gerber.commands.len() && !matches!(gerber.commands[end], Command::RegionEnd) {
+          end += 1;
+        }
+        let finished = end.min(gerber.commands.len() - 1);
+        let span = &gerber.commands[index..=finished];
+        if let Some(region) = construct_region(&mut window, aperture, current, span, tolerance) {
+          batch.push((finished, region));
+        }
+        for command in span {
+          match command {
+            Command::Move { to } | Command::Line { to } | Command::Arc { to, .. } => current = Some(*to),
+            _ => {}
+          }
+        }
+        index = finished + 1;
+        seen += 1;
+      }
+      Command::Line { to } | Command::Arc { to, .. } => {
+        let span = &gerber.commands[index..index + 1];
+        if let Some(region) = construct_region(&mut window, aperture, current, span, tolerance) {
+          batch.push((index, region));
+        }
+        current = Some(to);
+        index += 1;
+        seen += 1;
+      }
+      Command::Flash { .. } => {
+        let span = &gerber.commands[index..index + 1];
+        if let Some(region) = construct_region(&mut window, aperture, current, span, tolerance) {
+          batch.push((index, region));
+        }
+        index += 1;
+        seen += 1;
+      }
+      Command::RegionEnd => panic!("command {index}: a region ends outside a region"),
+    }
+  }
+  batch
+}
+
+/// One union of the tree, performed the way `combine_into` performs it: `Combined::Empty` is an
+/// answer and not a failure, so it is the empty region, and a refusal names the command the operand
+/// came from, as production's does.
+fn union_of(
+  a: &Region,
+  b: &Region,
+  tolerance: TolerancePolicy,
+  index: usize,
+) -> Result<Region, String> {
+  match combine(a, b, BooleanOp::Union, tolerance) {
+    Ok(Combined::Empty) => Region::new(Vec::new()).map_err(|error| error.to_string()),
+    Ok(Combined::Region { region, .. }) => Ok(region),
+    Err(error) => Err(format!(
+      "command {index}: polarity could not be applied: {error}"
+    )),
+  }
+}
+
+/// A node of one level of the replica: the region, the command index it names, and the bytes it
+/// holds (zero while it is a borrowed leaf of the batch).
+struct Node<'a> {
+  index: usize,
+  region: Cow<'a, Region>,
+  bytes: usize,
+}
+
+/// One level of the replica, with the run of the batch it covers. The fields are the ones production's
+/// `Level` carries, because the reuse is only faithful if the replica starts each part at the same
+/// depth production does.
+struct Level<'a> {
+  base: usize,
+  span: usize,
+  end: usize,
+  nodes: Vec<Node<'a>>,
+}
+
+impl<'a> Level<'a> {
+  fn from_batch(batch: &'a [(usize, Region)]) -> Self {
+    Level {
+      base: 0,
+      span: 1,
+      end: batch.len(),
+      nodes: batch
+        .iter()
+        .map(|(index, region)| Node {
+          index: *index,
+          region: Cow::Borrowed(region),
+          bytes: 0,
+        })
+        .collect(),
+    }
+  }
+}
+
+/// A merge the replica's tree refused, divided into the four parts production continues from: the
+/// level above the run before the pair, the pair's two completed nodes, and the rest of the level.
+struct Refusal<'a> {
+  before: Level<'a>,
+  first: Level<'a>,
+  second: Level<'a>,
+  after: Level<'a>,
+}
+
+/// The balanced pairwise tree `union_all` builds, merge for merge, continued from the deepest level
+/// the caller has.
+///
+/// Consecutive operands of a level are merged, an odd tail is carried to the next level untouched, and
+/// a refused merge is reported with the four parts of the run it was about. Every node a merge
+/// produces is recorded at its absolute depth and spends its bytes; the two operands it consumed are
+/// freed. A refusal carries its parts out instead of dropping them, so the recovery does not recompute
+/// a level the abandoned tree had already built (task 122 S9).
+fn union_all<'a>(
+  level: Level<'a>,
+  tolerance: TolerancePolicy,
+  levels: &mut Levels,
+) -> Result<(Region, usize), Refusal<'a>> {
+  levels.trees += 1;
+  let Level {
+    base,
+    mut span,
+    end,
+    mut nodes,
+  } = level;
+  while nodes.len() > 1 {
+    let depth = span.trailing_zeros() as usize + 1;
+    let mut next: Vec<Node<'a>> = Vec::with_capacity(nodes.len().div_ceil(2));
+    let mut it = nodes.into_iter().enumerate();
+    while let Some((position, a)) = it.next() {
+      match it.next() {
+        Some((_, b)) => {
+          let started = Instant::now();
+          let merged = union_of(&a.region, &b.region, tolerance, a.index);
+          levels.grow(depth);
+          levels.seconds[depth] += started.elapsed().as_secs_f64();
+          match merged {
+            Ok(region) => {
+              let bytes = levels.record(depth, &region, tolerance);
+              levels.free(a.bytes);
+              levels.free(b.bytes);
+              levels.spend(bytes);
+              next.push(Node {
+                index: a.index,
+                region: Cow::Owned(region),
+                bytes,
+              });
+            }
+            Err(_) => {
+              let before_end = base + position * span;
+              let middle = before_end + span;
+              let after_end = (middle + span).min(end);
+              let after_nodes: Vec<Node<'a>> = it.map(|(_, node)| node).collect();
+              return Err(Refusal {
+                before: Level {
+                  base,
+                  span: span * 2,
+                  end: before_end,
+                  nodes: next,
+                },
+                first: Level {
+                  base: before_end,
+                  span,
+                  end: middle,
+                  nodes: vec![a],
+                },
+                second: Level {
+                  base: middle,
+                  span,
+                  end: after_end,
+                  nodes: vec![b],
+                },
+                after: Level {
+                  base: after_end,
+                  span,
+                  end,
+                  nodes: after_nodes,
+                },
+              });
+            }
+          }
+        }
+        // The odd tail is carried to the next level as it is, index and all, as `union_all` carries
+        // it.
+        None => next.push(a),
+      }
+    }
+    nodes = next;
+    span *= 2;
+  }
+  Ok(
+    nodes
+      .into_iter()
+      .next()
+      .map(|node| (node.region.into_owned(), node.bytes))
+      .unwrap_or_else(|| {
+        (
+          Region::new(Vec::new()).expect("an empty region is representable"),
+          0,
+        )
+      }),
+  )
+}
+
+/// The bytes a level's nodes hold, which is what the old design drops when it abandons a tree.
+fn level_bytes(level: &Level<'_>) -> usize {
+  level.nodes.iter().map(|node| node.bytes).sum()
+}
+
+/// One operand of a run: a contiguous slice of the batch, what that slice unions to, and the bytes the
+/// region holds while it waits to be applied.
+struct Operand<'a> {
+  start: usize,
+  end: usize,
+  index: usize,
+  region: Cow<'a, Region>,
+  bytes: usize,
+}
+
+/// Union a run of the batch as a tree, dividing it only where the kernel refuses a merge, exactly as
+/// `union_run` divides it and drains the parts in the same order.
+fn union_run<'a>(
+  batch: &'a [(usize, Region)],
+  tolerance: TolerancePolicy,
+  levels: &mut Levels,
+  reuse: bool,
+  operands: &mut Vec<Operand<'a>>,
+) {
+  let mut pending: Vec<Level<'a>> = vec![Level::from_batch(batch)];
+  while let Some(level) = pending.pop() {
+    if level.nodes.is_empty() {
+      continue;
+    }
+    if level.nodes.len() == 1 {
+      let start = level.base;
+      let end = level.end;
+      let Some(node) = level.nodes.into_iter().next() else {
+        continue;
+      };
+      operands.push(Operand {
+        start,
+        end,
+        index: node.index,
+        region: node.region,
+        bytes: node.bytes,
+      });
+      continue;
+    }
+    let start = level.base;
+    let end = level.end;
+    let index = level.nodes[0].index;
+    match union_all(level, tolerance, levels) {
+      Ok((region, bytes)) => operands.push(Operand {
+        start,
+        end,
+        index,
+        region: Cow::Owned(region),
+        bytes,
+      }),
+      Err(refusal) if reuse => {
+        pending.push(refusal.after);
+        pending.push(refusal.second);
+        pending.push(refusal.first);
+        pending.push(refusal.before);
+      }
+      Err(refusal) => {
+        // The design before T6: the abandoned tree is dropped and each part is rebuilt from its
+        // leaves. Free what the refusal built, then hand the four sub-runs to the tree again.
+        let parts = [refusal.after, refusal.second, refusal.first, refusal.before];
+        let freed: usize = parts.iter().map(level_bytes).sum();
+        levels.free(freed);
+        for part in parts {
+          let mut leaves = Level::from_batch(&batch[part.base..part.end]);
+          leaves.base = part.base;
+          leaves.end = part.end;
+          pending.push(leaves);
+        }
+      }
+    }
+  }
+}
+
+/// Apply a run of dark constructs to the image, dividing an operand the image refuses into halves —
+/// the division `apply_run` uses, and the one that has nothing to go on beyond the refusal itself.
+fn apply_run(
+  image: Region,
+  batch: &[(usize, Region)],
+  tolerance: TolerancePolicy,
+  levels: &mut Levels,
+  reuse: bool,
+) -> Result<Region, String> {
+  if batch.is_empty() {
+    return Ok(image);
+  }
+  if let [(index, region)] = batch {
+    return union_of(&image, region, tolerance, *index);
+  }
+  let mut operands: Vec<Operand<'_>> = Vec::new();
+  union_run(batch, tolerance, levels, reuse, &mut operands);
+  let mut current = image;
+  for operand in operands {
+    let region = operand.region.into_owned();
+    let bytes = operand.bytes;
+    match union_of(&current, &region, tolerance, operand.index) {
+      Ok(merged) => {
+        current = merged;
+        levels.free(bytes);
+      }
+      Err(error) => {
+        let run = &batch[operand.start..operand.end];
+        if run.len() < 2 {
+          return Err(error);
+        }
+        let middle = run.len() / 2;
+        current = apply_run(current, &run[..middle], tolerance, levels, reuse)?;
+        current = apply_run(current, &run[middle..], tolerance, levels, reuse)?;
+        levels.free(bytes);
+      }
+    }
+  }
+  Ok(current)
+}
+
+/// The equivalence guard, then what the tree carries at each level, and the peak of what it holds.
+///
+/// Production reports 1,824 polygons, 58,333 points and 3,248.033685046193 mm² for the whole
+/// `kicad-4l-pours/silk-top` layer. The replica has to land on all three before any per-level number
+/// from it means anything: a replica that composes a different region is a replica of a tree the code
+/// does not build, and the vertex totals it prints would be the memory of that tree instead.
+///
+/// Depth is the absolute level of a node: depth 0 is the batch, recorded once, and depth `d` holds the
+/// nodes covering `2^d` constructs. The cumulative bytes column is the geometry the recovery
+/// *produces*, summed over the trees it builds; the peak is the most of it that is live at one moment,
+/// which is what a reuse of the intermediate regions actually costs (task 122 S8). A design that keeps
+/// only the current level's nodes must peak near that level's bytes, not near the cumulative sum and
+/// not near the 40-70 MB L12 guessed at.
+///
+/// `SIZES` counts parsed constructs, as in [`measure_the_union_tree_by_truncation`], so the whole
+/// layer is `SIZES=10345`:
+///
+/// ```text
+/// SIZES=10345 LAYERS=kicad-4l-pours/silk-top \
+///   cargo test -p cam-gerber --release --test union_tree_cost measure_the_union_tree_by_level \
+///   -- --ignored --nocapture
+/// ```
+///
+/// A level's seconds are the merges that produced it, so the sum is the tree's cost and not the
+/// applies', which are printed beside it. The tree count is printed beside both: the recovery's parts
+/// are trees of their own, and a part that starts from the nodes the abandoned tree built does not pay
+/// the levels below it again (task 122 S9).
+#[test]
+#[ignore = "reproduces the whole tree level by level over a whole layer (tens of seconds in release); run with --ignored --nocapture"]
+fn measure_the_union_tree_by_level() {
+  let tolerance = TolerancePolicy::standard();
+  let reuse = reuse();
+  for layer in layers() {
+    let text = corpus(&format!("{layer}.gbr"));
+    let gerber = cam_gerber::parse(&text).expect("the layer parses");
+    let total = count_constructs(&gerber);
+    let (batches, clears) = construct_structure(&gerber);
+    assert!(
+      batches.len() == 1 && clears == 0,
+      "{layer}: the replica models one dark batch, and this layer is {} of them with {clears} clear constructs",
+      batches.len()
+    );
+    println!(
+      "{layer}: {total} constructs, {} commands, one dark batch of applied constructs",
+      gerber.commands.len()
+    );
+    for constructs in sizes() {
+      if constructs > total {
+        println!("{constructs} constructs: skipped, the layer has {total}");
+        continue;
+      }
+      let started = Instant::now();
+      let batch = batch_of(&gerber, constructs, tolerance);
+      let built = started.elapsed().as_secs_f64();
+      println!(
+        "{constructs} constructs: batch of {} regions in {built:.3} s",
+        batch.len()
+      );
+      let empty = Region::new(Vec::new()).expect("an empty region is representable");
+      let mut levels = Levels::default();
+      // The batch is held once, not once per tree: a part that starts from an already-computed level
+      // does not re-record the leaves below it.
+      for (_, region) in &batch {
+        levels.record(0, region, tolerance);
+      }
+      let started = Instant::now();
+      let outcome = apply_run(empty, &batch, tolerance, &mut levels, reuse);
+      let total_seconds = started.elapsed().as_secs_f64();
+      let tree_seconds = levels.total_seconds();
+      assert_eq!(
+        levels.live_bytes, 0,
+        "every node and operand the pass builds is dropped by the time it ends"
+      );
+      match outcome {
+        Ok(region) => {
+          let area: f64 = region
+            .boundaries
+            .iter()
+            .map(|boundary| boundary.signed_area().abs())
+            .sum();
+          let (points, contours) = footprint(&region, tolerance);
+          let mut cumulated_points = 0_usize;
+          let mut cumulated_contours = 0_usize;
+          let mut cumulated_seconds = 0.0_f64;
+          for depth in 0..levels.nodes.len() {
+            cumulated_points += levels.points[depth];
+            cumulated_contours += levels.contours[depth];
+            cumulated_seconds += levels.seconds[depth];
+            println!(
+              "level {depth}: nodes={}, points={}, contours={}, cumulated_points={cumulated_points}, cumulated_contours={cumulated_contours} ({:.3} s), cumulated {cumulated_seconds:.3} s, cumulated_bytes={}",
+              levels.nodes[depth],
+              levels.points[depth],
+              levels.contours[depth],
+              levels.seconds[depth],
+              cumulated_points * 24 + cumulated_contours * 32
+            );
+          }
+          println!(
+            "whole tree (reuse={reuse}): {} levels over {} trees, {cumulated_points} points over all levels, {tree_seconds:.3} s; applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
+            levels.nodes.len(),
+            levels.trees,
+            total_seconds - tree_seconds - levels.tally_seconds,
+            levels.peak_bytes,
+            levels.peak_bytes as f64 / (1024.0 * 1024.0)
+          );
+          println!(
+            "{constructs} constructs: polygons={}, points={points}, contours={contours}, area={area:.12}",
+            region.boundaries.len()
+          );
+          if layer == SILK_TOP.0 && constructs == total {
+            assert!(
+              close(area, SILK_TOP.3),
+              "the replica's region is not the layer's: area {area:.12} against {:.12}",
+              SILK_TOP.3
+            );
+            assert_eq!(
+              region.boundaries.len(),
+              SILK_TOP.1,
+              "the replica does not reproduce the layer's polygon count"
+            );
+            assert_eq!(
+              points, SILK_TOP.2,
+              "the replica does not reproduce the layer's point count"
+            );
+          }
+        }
+        Err(error) => println!("{constructs} constructs: refused: {error}"),
+      }
+    }
+  }
 }

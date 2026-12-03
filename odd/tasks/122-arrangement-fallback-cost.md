@@ -72,6 +72,50 @@ piso una guarda numérica. Estado: `open`.
   suma oscuros+claros reconcilia con el conteo total de la capa, y una discrepancia **falla** (assert, no aviso
   impreso).
 
+- **S8 (el costo en memoria de reutilizar las regiones intermedias se mide, no se estima).** Reutilizar las
+  regiones que el árbol ya compone ahorraría la mayor parte de la recuperación (L12), pero se paga en memoria, y
+  esa memoria son los vértices que el árbol lleva **en cada nivel**. Hoy no hay medición detrás del «~40-70 MB» de
+  L12: sólo la aritmética de los tipos (`Vertex` 24 B, `Contour` 32 B, `Region` 24 B), que da un piso de ~19,6 MB
+  para `S·log n`. Propiedad: **toda medición de esa memoria prueba primero que su réplica reproduce la región que
+  produce el código** —**1 824** polígonos, **58 333** puntos y área **3 248,033685046193** mm² para
+  `kicad-4l-pours/silk-top` en su capa entera—, porque una réplica que no la reproduce mide un árbol que el código
+  no construye, y sus totales de vértices serían los de ese otro árbol. La réplica es fiel si además reproduce
+  dónde rechaza: `kicad-4l-pours/silk-bottom` rechaza en el command **32670** (L10).
+
+- **S9 (la recuperación continúa el árbol abandonado en vez de rehacerlo desde las hojas).** Cuando un `combine`
+  dentro del árbol del lote rechaza, `union_all` devuelve el árbol entero en el `?` y `union_run` divide el run en
+  cuatro partes que hoy vuelve a unir **cada una desde sus hojas**; los rechazos cascan y un pase llega a construir
+  **20 árboles** en `silk-top` (L16). Las partes son, por construcción, runs contiguos de nodos que el árbol
+  abandonado ya compuso: los dos operandos del rechazo son nodos completos del nivel que rechazó, la parte anterior
+  es el prefijo de ese nivel **ya unido un nivel más arriba**, y la parte posterior es el resto de los nodos de ese
+  nivel. Propiedad: **toda parte que la recuperación construya arranca del nivel más profundo de nodos ya
+  calculados que la cubre exactamente, nunca otra vez de las hojas.**
+  **La equivalencia es bit a bit y no se negocia.** El árbol del lote tiene que seguir siendo el mismo árbol,
+  continuado y no reiniciado: el mismo emparejamiento, el mismo acarreo de la cola impar y la misma soldadura.
+  `combine` **no es asociativo** —`assemble` suelda a un punto elegido por el censo, y `drop_doubled_edges` y la
+  contracción dependen del orden—, así que reutilizar cruzando niveles o re-emparejando nodos cambia la imagen.
+  Se reutiliza al mismo nivel del mismo árbol o no se entrega. El `apply_run` que divide un operando que **la
+  imagen** rechaza conserva su halving —la imagen dice qué rechazó, no dónde—: esta spec cubre el rechazo dentro
+  del árbol del lote, no el de la aplicación.
+  **Las capas que componen no pagan.** Si ninguna unión rechaza, el pase no puede alocar nada nuevo ni cambiar de
+  comportamiento: el corpus son 54 artefactos y la mayoría compone.
+
+- **S10 (la partición del rechazo se afirma, no se argumenta).** La garantía que S9 necesita —reutilizar no pierde
+  ni duplica un nodo— vivía en el razonamiento y en la prosa de L17, sin una sola aserción: un cambio futuro en
+  la aritmética del rechazo podía romper la partición y sólo lo habrían notado las corridas caras de capa
+  entera. La propiedad: `position` es par, así que `before` (los nodos de `span*2` que ya se unieron), `first`
+  (el nodo en `position`), `second` (el nodo en `position+1`) y `after` (el resto del nivel que rechazó, con su
+  cola impar, que nunca es operando de un merge) son rangos contiguos y disjuntos que cubren `[base, end)`
+  exactamente; ninguna parte cruza de nivel y ninguna arranca de las hojas. Y se observa por la superficie
+  pública: el conteo de árboles de `Gerber::image_trees` queda pineado en los casos base —lote vacío **0/0**, un
+  constructo **0/1**, dos constructos **1/1** de árboles/applies— y en un rechazo con run completo **delante y
+  detrás** de él —**2** árboles contra los 5 del reparto de cuatro partes, **5** applies, **1** contorno,
+  **201,5 mm²**—, con cada vuelo en una parte distinta para que un nodo perdido se vea; y la región de
+  `substitute-altium/top` queda pineada **bit a bit** por un FNV-1a sobre `format!("{region:?}")`
+  (**3 761 889 715 045 267 821**), con **634** contornos y **20 472** puntos, el mismo valor en el commit base
+  `3e525af` y en este árbol. El rechazo de cada fixture se afirma además con «the arrangement revisits a piece»,
+  para que un fixture no deje de ejercitar el camino en silencio.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -80,6 +124,9 @@ piso una guarda numérica. Estado: `open`.
 | T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
 | T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente                                                    | S5, S6 | parent | —      |
 | T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | aeb1591 |
+| T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | —        |
+| T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | — |
+| T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | — |
 
 ## Log
 
@@ -266,3 +313,181 @@ piso una guarda numérica. Estado: `open`.
   `cargo build -p cam-gerber`.
   **Para la próxima sesión:** el costo por merge de L12 con la reutilización de regiones intermedias sigue siendo
   el camino para bajar `silk-top` de 60 s, y **B** y **C** de esta ficha siguen sin resolver.
+
+- **L16 (T5: los vértices que el árbol lleva, medidos, y la réplica que los hace creíbles).** Instrumento nuevo
+  `measure_the_union_tree_by_level` en `src-tauri/crates/cam-gerber/tests/union_tree_cost.rs`: arma el lote de la
+  capa constructo por constructo por la entrada pública —`image_reporting` sobre una ventana que lleva el punto de
+  dibujo y la apertura, que es todo el estado que el constructor lee fuera del constructo— y reconstruye la unión
+  balanceada par por par, la cola impar que sube sin unirse, y, esto es lo que el primer intento no tenía, el
+  descenso y las aplicaciones de `union_run`/`apply_run`.
+  **La guarda la primera vez, y por qué falló:** con sólo `union_all` replicado,
+  `SIZES=10345 LAYERS=kicad-4l-pours/silk-top cargo test -p cam-gerber --release --test union_tree_cost
+  measure_the_union_tree_by_level -- --ignored --nocapture` imprimió `refused: level 6 pair 0: edit refused: the
+  arrangement revisits a piece, so its pieces cannot be chained closed`, en 11,61 s. **La réplica estaba mal, no la
+  expectativa:** la región de una capa entera no sale de un árbol, sale del árbol **más** la recuperación de L12 —
+  el rechazo divide el run en las cuatro partes de `union_run`, cada parte se vuelve a unir desde cero y los
+  operandos se aplican a la imagen en `apply_run`. Replicado eso, la guarda pasa: `polygons=1824, points=58333,
+  contours=1824, area=3248.033685046205`, o sea **1 824 / 58 333 / 3 248,033685046205** contra los pineados
+  **1 824 / 58 333 / 3 248,033685046193**. Los últimos decimales del área difieren en **1,2e-11 mm²** (relativo
+  **3,7e-15**), dentro de la tolerancia del arnés (`RELATIVE_EPSILON = 1e-9`): la primera aplicación del pase une
+  contra la imagen vacía y el kernel devuelve otro orden de vértices, que redondea distinto. **Segunda prueba de
+  fidelidad, independiente de las tres cifras:** `SIZES=6670 LAYERS=kicad-4l-pours/silk-bottom` rechaza en el
+  **command 32670** —el mismo que midió L10— en 41,48 s (65,50 s en un host cargado), precedido de `6670
+  constructs: batch of 6602 regions in 2.223 s`.
+  **La tabla de `kicad-4l-pours/silk-top` entera** (`SIZES=10345`; segundos = merges de ese nivel, `bytes` =
+  `puntos*24 + contornos*32` acumulados):
+  | nivel | nodos | puntos | puntos acum. | contornos | s | s acum. | bytes acum. |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 0 | 40 222 | 487 362 | 487 362 | 41 894 | 0,000 | 0,000 | 13 037 296 |
+  | 1 | 20 108 | 405 557 | 892 919 | 25 493 | 6,789 | 6,789 | 23 586 440 |
+  | 2 | 10 053 | 363 207 | 1 256 126 | 17 138 | 6,627 | 13,416 | 32 851 824 |
+  | 3 | 5 026 | 341 701 | 1 597 827 | 12 896 | 6,560 | 19,976 | 41 465 320 |
+  | 4 | 2 513 | 328 569 | 1 926 396 | 10 788 | 6,562 | 26,539 | 49 696 192 |
+  | 5 | 1 256 | 319 830 | 2 246 226 | 9 861 | 6,722 | 33,260 | 57 687 664 |
+  | 6 | 628 | 312 769 | 2 558 995 | 9 305 | 6,718 | 39,979 | 65 491 880 |
+  | 7 | 233 | 238 110 | 2 797 105 | 6 916 | 5,440 | 45,419 | 71 427 832 |
+  | 8 | 116 | 225 321 | 3 022 426 | 6 624 | 5,198 | 50,617 | 77 047 504 |
+  | 9 | 58 | 224 075 | 3 246 501 | 6 561 | 4,867 | 55,484 | 82 635 256 |
+  | 10 | 28 | 206 363 | 3 452 864 | 6 066 | 4,193 | 59,677 | 87 782 080 |
+  | 11 | 13 | 184 086 | 3 636 950 | 5 479 | 3,521 | 63,198 | 92 375 472 |
+  | 12 | 6 | 156 236 | 3 793 186 | 4 752 | 2,753 | 65,951 | 96 277 200 |
+  | 13 | 3 | 114 533 | 3 907 719 | 3 636 | 2,125 | 68,076 | 99 142 344 |
+  | 14 | 1 | 58 260 | 3 965 979 | 1 831 | 1,113 | 69,190 | 100 599 176 |
+  | **total** | — | — | **3 965 979** | **169 240** | **69,190** | | **100 599 176** |
+
+  Los segundos varían con la carga del host y los conteos no: tres corridas del mismo comando dieron **69,190 s**,
+  **72,802 s** y **160,195 s** de merges con los mismos **3 965 979** puntos y **169 240** contornos (la tercera
+  con el host cargado). La tabla es la de la corrida de 69,190 s; las dos cifras que deciden —puntos y bytes— no
+  dependen de eso.
+
+  **Las dos cifras que deciden:** **3 965 979 puntos** sumados sobre todos los niveles, y **69,190 s** de merges
+  para el árbol entero (más 11,055 s de aplicaciones y 0,341 s que el instrumento gasta contando puntos: 80,586 s de
+  punta a punta, contra los 80,833 s que el instrumento de truncamiento midió para la misma capa en L14 — los dos
+  caminos coinciden dentro del 0,3 %, así que la réplica no está midiendo un pase más barato).
+  **La aritmética de bytes, con sus entradas:** `3 965 979 × 24 = 95 183 496` más `169 240 × 32 = 5 415 680` da
+  **100 599 176 B ≈ 100,6 MB (95,9 MiB)**. El nivel 0 —el lote, que el pase ya tiene en la mano— pone
+  `487 362 × 24 + 41 894 × 32 = 13 037 296 B`; los niveles 1..14, que son la memoria que un reuso agregaría, ponen
+  `3 478 617 × 24 + 127 346 × 32 = 87 561 880 B ≈ 87,6 MB (83,5 MiB)`. Un nivel solo no pasa de **10,5 MB**
+  (nivel 1: `405 557 × 24 + 25 493 × 32 = 10 549 144 B`): el árbol no carga 88 MB en un instante, los lleva
+  **sumados sobre 15 niveles y 20 árboles**, y un nivel lleva del orden de **5 a 8×** la región final (nivel 0:
+  487 362 puntos de vértice contra los 58 333 del resultado) porque cada merge corta piezas que el siguiente vuelve
+  a unir.
+  **Lo que esto corrige de L12:** el «~40-70 MB» no tenía medición detrás y queda por debajo de lo medido; y el
+  reparto «22,6 s de árbol / 46,5 s de aplicaciones» **no se reproduce**: medido, los merges son **69,190 s** y las
+  aplicaciones **11,055 s**. La tabla de L10 suma 10 250 en su columna de merges —los constructos de **un** árbol—
+  mientras que la recuperación construye **20** (el contador lo imprime la corrida); eso, y no un nivel suelto, es
+  lo que un reuso de las regiones intermedias ahorraría. **Lo que esta medición NO tiene:** el costo de una
+  reutilización real (qué niveles se conservan y hasta cuándo) y la memoria de pico de un diseño concreto; lo
+  medido es la suma de vértices de los árboles que el pase construye hoy, que es la entrada de esa decisión.
+
+- **L17 (T6: la recuperación continúa el árbol; el conteo baja de 20 a 18 y el pico es 4,4 MiB).** **RED, medido
+  por la superficie pública:** `cargo test -p cam-gerber --release --test fallback_cost
+  the_whole_silk_top_recovery_builds_the_trees_it_needs -- --ignored --nocapture`, antes del cambio:
+  `kicad-4l-pours/silk-top: 104.314 s, boundaries=1824, area=3248.033685046193, trees=20`. La testigo sintética
+  `a_refusal_reuses_the_completed_nodes_instead_of_rebuilding_them` fallaba con `left: 3, right: 1`: tres árboles
+  para un lote con un rechazo un nivel arriba, porque el camino viejo reconstruía los dos operandos desde sus
+  hojas.
+  **El diseño, y por qué es preciso al nivel:** `Node`/`Level` llevan los nodos con `base`, `span` y `end`;
+  `Refusal` devuelve cuatro `Level`s: `before` es el prefijo de **este** nivel que ya se unió (está en `span*2`,
+  un nivel arriba), `first` y `second` son los dos nodos completos que no se unieron, y `after` es el resto del
+  nivel que rechazó. `union_all` arranca de un `Level` y sigue emparejando como lo habría hecho el árbol; el
+  worklist de `union_run` guarda `Level`s en vez de slices, y `apply_run` no cambia. Cada parte arranca del nivel
+  más profundo que la cubre exactamente y ninguna cruza de nivel, así que el emparejamiento y la soldadura son
+  los mismos. Las líneas que lo cargan: `lib.rs:864` (`struct Level`), `lib.rs:900` (`struct Refusal`),
+  `lib.rs:926` (`union_all`), `lib.rs:1057` (`union_run`).
+  **Lo que el conteo de 20 esconde, medido con trazas temporales (retiradas):** en `silk-top` hay **un solo**
+  rechazo dentro del árbol (`base=0, span=64, position=0`, o sea el nivel 6, par 0). `union_run` viejo construía
+  cuatro árboles para las cuatro partes (raíz, `first`, `second`, `after`); el nuevo construye dos (raíz y
+  `after` desde `span=64`, que compone). **Lo observado es 20 → 18**, o sea dos árboles menos; que los otros
+  **16** sean el halving de `apply_run` cuando **la imagen** rechaza un operando (que S9 deja intacto por diseño)
+  es **inferencia**: 18 − 2 = 16 se sigue de la resta, no de una traza. El ahorro de merges está en no rehacer
+  los niveles bajos del `after` (y en no rehacer `first`/`second`), no en el conteo, que era mayormente del otro
+  mecanismo.
+  **Bit a bit, comprobado contra el código base:** el `DefaultHasher` de Rust sobre `format!("{region:?}")` de
+  `image_reporting(standard())` da el mismo valor antes y después para `substitute-altium/top` (la capa del
+  corpus que se recupera de un rechazo): `79e3bc6feeb0af10`, 634 polígonos, 20 472 puntos, área
+  `2478.89728050178791818`; y para `kicad-large-pours/silk-top` (compone): `918d2f985410c62c`, 395 polígonos,
+  9 656 puntos, `8662.34850215360711445`. El corpus con `scripts/parity/run.sh` da **37 parseados, 5 saltados, 12
+  no parseados de 54** y «the corpus matches its goldens» (**0 divergencias**); los **31 `.gbr`** parseados
+  reproducen sus conteos exactos y el área a `1e-9` relativo. Ningún pin de `applies` ni de `refused` se movió, y
+  los de `applies` no son cuatro constantes: son dos literales —`const APPLIES: usize = 2` y la cota
+  `applies <= 8`— y dos expresiones, `1 + 2 * PAIRS` (`PAIRS = 3`, o sea 7) y `1 + 2 * DEEP_PAIRS`
+  (`DEEP_PAIRS = 800`, o sea 1601), más el literal 3 que pinea la fixture de T6. El corpus pinea **12**
+  artefactos `refused` de 54. El único observable que se movió es el conteo de árboles nuevo, que esta tarea
+  pinea.
+  **Antes/después, mismo instrumento:** `REUSE=0 SIZES=10345 LAYERS=kicad-4l-pours/silk-top cargo test -p
+  cam-gerber --release --test union_tree_cost measure_the_union_tree_by_level -- --ignored --nocapture` →
+  **20 árboles** y **3 584 213** puntos sobre todos los niveles; `REUSE=1` con el mismo comando → **18 árboles** y
+  **3 143 948** puntos, con el **mismo pico** de **4 591 464 B**. **Lo que se reporta son esos conteos y no los
+  segundos:** la misma corrida dio 67,057 s / 58,756 s de merges y 10,572 s / 10,718 s de applies, el verificador
+  independiente midió 10,474 s y 10,276 s de applies, y la sesión anterior había medido 12,332 s y 13,400 s —
+  tres signos distintos para la misma comparación, así que acá no hay claim sobre el costo de los applies. La
+  tabla se pinea en la corrida `REUSE=1` (merges 58,756 s, total 69,725 s).
+  **El pico, contra L16:** **4 591 464 B (4,4 MiB)** de geometría fusionada viva a la vez, la misma cifra en los
+  dos diseños. **No es un nivel, y no lo fija el nivel 1:** en la corrida `REUSE=1` el nivel 1 solo pone
+  `318 379 × 24 + 19 190 × 32 = 8 255 176 B` (7,9 MiB), casi el doble del pico, y los bytes que L16 tabula son
+  **totales por nivel sumados sobre todos los árboles** del pase, no un instante. El instrumento recoge el pico en
+  `Levels::spend`, merge a merge, y el mayor se alcanza **durante el descenso**; el instrumento no imprime en qué
+  merge ni en qué nivel, y esta ficha **no atribuye** por qué la cifra coincide en los dos diseños. Sumando el lote (2 871 808 B) son ~7,1 MiB, y el acumulado de todos los niveles es 79 219 232 B: el
+  diseño concreto junta 4,4 MiB, no 79 MB, y sigue muy por debajo de los **40-70 MB** fantasma de L12.
+  **Lo que no trajo:** `silk-top` sigue por encima de los 60 s (58,8 s de merges en la corrida pineada, más los
+  applies), porque lo que queda son, por inferencia, los 16 árboles del halving de `apply_run`; atacarlos es la
+  unidad aparte que L12 dejó anotada y no entra en S9. **Lo que no se pudo medir:**
+  `cargo test -p cam-geom --release` falla en
+  `bottom_refusal_windows::the_four_healthy_layers_answer_the_same_at_both_tolerances` (`mask-bottom` mide
+  `(169, 2)` contra el pin `(163, 14)` a `1e-6`); **se reprodujo con el `lib.rs` del commit base** y el
+  verificador independiente lo confirmó sobre ese mismo base: la suite `bottom_refusal_windows` del commit
+  `3e525af`, corrida en una copia temporal, da `5 passed; 1 failed` con esa misma aserción, así que es un pin
+  previo y ajeno a este cambio, no una regresión de la reutilización. Las dos testigos de determinismo
+  (`boolean_properties`, `region`) pasan.
+
+- **L18 (T7: la partición del rechazo queda afirmada, y L17 corregida).** Un verificador independiente leyó el
+  diff de S9 en adversarial y lo **aprobó sin hallazgo bloqueante** (imagen bit a bit, pines intactos); lo que
+  marcó es que la garantía de conteo de nodos vivía sólo en el razonamiento y en la prosa de L17, y encontró
+  errores de hecho en L17. Esta unidad cierra las dos cosas y **no toca producción**: sólo
+  `cam-gerber/tests/fallback_cost.rs` y esta ficha.
+  **Las tres sondas nuevas**, todas en `fallback_cost.rs`, con el valor que imprimió la corrida:
+  `the_tree_count_is_unions_and_not_constructs` — lote vacío **0 árboles / 0 applies**, un constructo **0 / 1**,
+  dos constructos **1 / 1**; el conteo es uniones construidas, no constructos llevados.
+  `a_refusal_with_completed_runs_on_both_sides_continues_the_tree` — doce constructos, seis pares, rechazo en el
+  segundo par del nivel: **2 árboles**, **5 applies**, **1** contorno, **201,5 mm²**, y el cuerpo sin tapa sigue
+  rechazando con «the arrangement revisits a piece». Es el caso que ninguna fixture anterior tenía: run completo
+  **delante** (`before` = un nodo ya unido de `span*2`) y **detrás** (`after` = dos nodos del nivel que rechazó),
+  con los tres vuelos de medio milímetro en tres partes distintas —uno en `before`, el del cuadrado que rechaza en
+  `first`, uno en `after`— así que un nodo perdido o duplicado no compone 201,5 mm². Los 5 árboles del reparto
+  viejo son aritmética sobre la partición de `3e525af` (raíz más un árbol por parte, y las cuatro partes tenían
+  al menos dos constructos), no una medición: ese commit no tiene el contador.
+  `the_recovered_layer_is_the_region_the_abandoned_tree_pairs` (`#[ignore]`, el comando va en su doc) —
+  `substitute-altium/top`: **634** contornos, **20 472** puntos, FNV-1a **3 761 889 715 045 267 821**
+  (`0x3434eac3b577f96d`), **el mismo valor en el commit base `3e525af` y en este árbol** — medido en las dos
+  copias, la base en un directorio temporal fuera del repo. **El literal que traía esta unidad**
+  (`9 809 271 439 329 381 920`) **no se reproduce**: no es el FNV-1a de esa cadena (da el de arriba) ni el
+  `DefaultHasher` de L17 (`79e3bc6feeb0af10`, reproducido en las dos copias), así que se pineó el valor medido y
+  el literal quedó reportado como no reproducible en vez de forzado.
+  **Correcciones de L17, cada una con lo que la establece:** (a) los `applies` pineados no son cuatro constantes —
+  son dos literales (`const APPLIES: usize = 2` y la cota `applies <= 8`) y dos expresiones (`1 + 2 * PAIRS` con
+  `PAIRS = 3` = 7, y `1 + 2 * DEEP_PAIRS` con `DEEP_PAIRS = 800` = 1601), más el literal 3 que pinea la fixture
+  de T6; (b) el pico de 4 591 464 B **no lo fija el nivel 1**: en la corrida `REUSE=1` el nivel 1 solo pone
+  8 255 176 B (8 255 176 = `318 379 × 24 + 19 190 × 32`, y 11 126 984 − 2 871 808 en la columna acumulada),
+  casi el doble del pico, y lo que L16 tabula son totales por nivel sumados sobre todos los árboles del pase; el
+  pico se alcanza **durante el descenso** y la coincidencia entre los dos diseños no se atribuye;
+  (c) el «los applies suben de 12,332 s a 13,400 s» se retira — en esta corrida fueron 10,572 s y 10,718 s y el
+  verificador midió 10,474 s y 10,276 s, tres signos distintos para la misma comparación: lo que se reporta son
+  los conteos (20 → 18 árboles, 3 584 213 → 3 143 948 puntos, mismo pico), no los segundos;
+  (d) el «16 de 18 son el halving de `apply_run`» es **inferencia** — lo observado es 20 − 18 = 2, y 18 − 2 = 16
+  se sigue de ahí; (e) el fallo de `bottom_refusal_windows` (`mask-bottom`, `(169, 2)` contra el pin
+  `(163, 14)`) quedó confirmado sobre el commit base —`5 passed; 1 failed` en la copia temporal de `3e525af`— y
+  por el verificador independiente, así que es previo y ajeno; (f) el hash de L17 es `DefaultHasher`, no un
+  FNV-1a, y ahora está dicho; (g) la cabecera de `fallback_cost.rs` decía **11** artefactos `refused` y son
+  **12** (`grep` de `"status": "refused"` sobre `fixtures/corpus/*/parity.json`: 12 de 54, con `37 parsed / 5
+  skipped`; el que faltaba en la lista es `substitute-altium/bottom`) — el 11 estaba en esa cabecera, no en L17,
+  que ya decía 12.
+  **Checks:** las tres sondas por separado en verde; `cargo test -p cam-gerber --release --test fallback_cost`
+  da `6 passed; 5 ignored`; `cargo test -p cam-gerber --test union_tree_cost` da `1 passed; 3 ignored`;
+  `cargo build -p cam-gerber` limpio. **La sonda tiene dientes, comprobado por mutación** en la copia temporal:
+  correr el borde `before_end` un `span` hace que el cuerpo desnudo deje de rechazar y la fixture falle en su
+  propia aserción de rechazo; tirar el primer nodo de `after` hace fallar el conteo (`left: 1, right: 2`).
+  **Riesgos que quedan:** la partición se afirma sobre fixtures sintéticos y sobre una capa del corpus; el único
+  caso medido con run completo a **ambos** lados de un rechazo es la fixture sintética —de las capas del corpus
+  no hay medición de las dos partes del rechazo a la vez—, y los 16 árboles de `apply_run` siguen sin sonda
+  propia: sólo el total de 18 los cubre.

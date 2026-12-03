@@ -23,10 +23,12 @@
 //! cargo test -p cam-gerber --test fallback_cost -- --ignored --nocapture
 //! ```
 //!
-//! runs all three ignored instruments — the ladder, the whole layer that composes after a refusal, and
-//! the corpus table; `SIZES=100,400` and `BOARDS=…` narrow the last two. They are `#[ignore]`d because
-//! the ladder's upper rungs, a whole layer and a whole corpus take seconds to tens of seconds. The
-//! suite runs three non-ignored tests instead, and each one asserts a *count* rather than a time:
+//! runs every ignored test: the ladder, the whole layer that composes after a refusal, the corpus
+//! table, and the two whole-layer pins — `kicad-4l-pours/silk-top`'s tree count and
+//! `substitute-altium/top`'s region; `SIZES=100,400` and `BOARDS=…` narrow the ladder and the corpus
+//! table. They are `#[ignore]`d because the ladder's upper rungs, a whole layer and a whole corpus
+//! take seconds to tens of seconds. The suite runs six non-ignored tests instead, and each one
+//! asserts a *count* rather than a time:
 //!
 //! * [`recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct`] — the batch behind
 //!   100 and 400 constructs: two applies either way, against the 102 and 402 the
@@ -42,10 +44,30 @@
 //!   enough adjacent refusals that a call per refusal would not fit in the test's fixed, small stack.
 //!   The descent is a worklist, so what a long run of refusals grows is the heap, not the call stack
 //!   (task 122 R3-001).
+//! * [`a_refusal_reuses_the_completed_nodes_instead_of_rebuilding_them`] — a refusal one level up,
+//!   where the two refused operands are completed nodes of the refusing level: one tree and three
+//!   applies, where rebuilding them from their leaves cost three trees (task 122 S9).
+//! * [`the_tree_count_is_unions_and_not_constructs`] — what the tree count below is a count of: no
+//!   union for an empty layer, none for one construct applied as it stands, one for two constructs
+//!   unioned before they reach the image (task 122 S10).
+//! * [`a_refusal_with_completed_runs_on_both_sides_continues_the_tree`] — a refusal with a completed
+//!   run in front of it *and* one behind it, which no other fixture here has: the four parts of the
+//!   refusal are all non-empty, so a part lost or duplicated changes the count and the area (task 122
+//!   S10).
 //!
 //! Every area a test here compares is compared at the relative `1e-9` the corpus harness compares at
 //! ([`close`]), not for equality: an area is a sum of signed `f64` contour areas, so its last places
 //! belong to the arithmetic and not to the geometry (task 122 R3-003).
+//!
+//! The recovery now continues the abandoned tree from the levels it had already built (task 122 S9):
+//! the two refused operands are single completed nodes, the run before them is the level above, and the
+//! run after them starts at the refusing level, so no part is re-unified from its leaves. The tree
+//! count is observable through [`Gerber::image_trees`] and pinned here at **18** for
+//! `kicad-4l-pours/silk-top` (it was 20), at **1** for the synthetic refusal one level up (it was 3),
+//! and at **2** for the synthetic refusal that has completed runs on both sides of it (the four-part
+//! division counted 5 there). The 16 trees the image applies' halving still builds are `apply_run`'s
+//! division, which S9 leaves intact — inferred, not observed: 20 − 18 = 2 is the observed part, and
+//! 18 − 2 = 16 follows from it.
 //!
 //! # What the two paths cost, measured
 //!
@@ -83,7 +105,9 @@
 //!   only where a merge is refused. `kicad-2l-simple/top` is still 482.19687196320746 mm² in 35
 //!   polygons and `bottom` 901.4134638034379 mm² in 64. The 6 `drill` artefacts are `cam-excellon`'s
 //!   and not measured here.
-//! * The **11 artefacts pinned `refused` keep their command index and their reason** and get cheaper:
+//! * The **12 artefacts pinned `refused` keep their command index and their reason** and get cheaper. The
+//!   timings below were taken with eleven of them refusing — `substitute-altium/bottom`, the twelfth, was
+//!   still in the `skipped` column then and refuses at command 20269:
 //!   `kicad-4l-pours/bottom` 82.6 s → 3.9 s, `substitute-altium/inner1` 46.8 s → 4.9 s,
 //!   `kicad-large-pours/bottom` 35.4 s → 3.0 s, `substitute-eagle/top` 31.2 s → 4.1 s,
 //!   `kicad-4l-pours/inner2` 21.6 s → 4.3 s, `substitute-easyeda/bottom` 20.8 s → 3.4 s,
@@ -617,4 +641,324 @@ fn measure_corpus() {
       }
     }
   }
+}
+
+/// A covered batch whose refusal is one level up: two identical squares compose into one square, two
+/// identical spikes into one spike, and only the square/spike union refuses.
+///
+/// The refusal is therefore between two nodes the abandoned tree had already built, which is the case
+/// task 122 S9 is about: recovering from it must continue that tree, not rebuild its operands from the
+/// four leaves. The cover is the one [`stacked_layer`] uses, so each divided operand applies without
+/// the image refusing it too.
+fn pair_one_level_up() -> String {
+  let mut text = String::from(HEAD);
+  text.push_str(&rectangle((0, 0), (20000000, 10000000)));
+  text.push_str("%LPC*%\n%LPD*%\n");
+  let square = rectangle((2000000, -1000000), (3000000, 0));
+  let spike = rectangle((2500000, 0), (2500020, 500000));
+  text.push_str(&square);
+  text.push_str(&square);
+  text.push_str(&spike);
+  text.push_str(&spike);
+  text.push_str("M02*\n");
+  text
+}
+
+/// A refusal one level up must reuse the nodes the abandoned tree already built (task 122 S9).
+///
+/// The cheap discriminator is the number of trees the pass built, not a duration: before the reuse
+/// this batch cost three trees — the refused root, then the two operands rebuilt from their two leaves
+/// each — and after it costs one, because each operand is already a completed node of the refusing
+/// level. The applies and the image must not move: this is the same tree continued, not a different
+/// pairing.
+#[test]
+fn a_refusal_reuses_the_completed_nodes_instead_of_rebuilding_them() {
+  let text = pair_one_level_up();
+  let bare = text
+    .replace(&rectangle((0, 0), (20000000, 10000000)), "")
+    .replace("%LPC*%\n%LPD*%\n", "");
+  let bare = cam_gerber::parse(&bare).expect("the bare synthetic layer parses");
+  let message = bare
+    .image(TolerancePolicy::standard())
+    .expect_err("the square/spike pair refuses its union")
+    .to_string();
+  assert!(
+    message.contains("the arrangement revisits a piece"),
+    "the fixture refuses because the arrangement cannot close, and it refused for: {message}"
+  );
+
+  let gerber = cam_gerber::parse(&text).expect("the covered synthetic layer parses");
+  let (region, trees) = gerber
+    .image_trees(TolerancePolicy::standard())
+    .expect("the covered layer composes from the divided pair");
+  assert_eq!(
+    trees, 1,
+    "the refused tree is continued from its completed nodes; {trees} trees is the recovery \
+     rebuilding the operands from their leaves"
+  );
+  let (_, applies) = gerber
+    .image_applying(TolerancePolicy::standard())
+    .expect("the covered layer composes");
+  assert_eq!(
+    applies, 3,
+    "the cover and each of the two completed operands is applied once: {applies}"
+  );
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "the cover with the pair inside it is one boundary"
+  );
+  assert!(
+    close(area(&region), STACKED_AREA),
+    "the recovered layer is the cover plus the square's overhang, {} mm², and it composed to {}",
+    STACKED_AREA,
+    area(&region)
+  );
+}
+
+/// How many trees the whole `kicad-4l-pours/silk-top` recovery builds (task 122 S9).
+///
+/// This is the number L16 left without a public observable. The layer's batch refuses one merge, in
+/// the tree's level 6; before the reuse the recovery rebuilt the run before the refusal, the two
+/// refused operands and the run after it from their leaves, and that plus the trees the image applies
+/// divide built **20**. The reuse continues the abandoned tree instead, so the two operands are single
+/// completed nodes and the run after them starts at level 6: the batch side drops from four trees to
+/// two. The other sixteen are the **image** applies' halving, which `apply_run` keeps by design (it
+/// says what the image refused, not where), so they do not move here — measured: 20 before, 18 after.
+///
+/// `#[ignore]`d because it composes a whole layer (about 70-90 s in release on this host), the same
+/// reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is. It asserts the pinned
+/// image as well, so a count that moved because the layer did is not a count that moved for the reuse.
+#[test]
+#[ignore = "composes a whole layer (~70 s release); run it with --ignored --nocapture"]
+fn the_whole_silk_top_recovery_builds_the_trees_it_needs() {
+  let text = corpus("kicad-4l-pours/silk-top.gbr");
+  let gerber = cam_gerber::parse(&text).expect("the layer parses");
+  let started = Instant::now();
+  let (region, trees) = gerber
+    .image_trees(TolerancePolicy::standard())
+    .expect("the layer composes");
+  println!(
+    "kicad-4l-pours/silk-top: {:.3} s, boundaries={}, area={:.12}, trees={trees}",
+    started.elapsed().as_secs_f64(),
+    region.boundaries.len(),
+    area(&region)
+  );
+  assert_eq!(
+    region.boundaries.len(),
+    1824,
+    "the layer's pinned polygon count"
+  );
+  assert_eq!(
+    trees, 18,
+    "the recovery built {trees} trees for the layer; S9 pins how many it needs"
+  );
+}
+
+/// The body of [`pair_between_completed_runs`]: twelve constructs, no cover.
+fn completion_body() -> String {
+  let mut text = String::new();
+  // One completed node of the refusing level, and it hangs half a millimetre below the cover's
+  // bottom edge, so a recovery that loses it loses area.
+  text.push_str(&rectangle((2000000, -500000), (3000000, 500000)));
+  text.push_str(&rectangle((2000000, -500000), (3000000, 500000)));
+  // A second one, entirely inside the cover.
+  text.push_str(&rectangle((5000000, 1000000), (6000000, 2000000)));
+  text.push_str(&rectangle((5000000, 1000000), (6000000, 2000000)));
+  // The refused pair: two identical squares, then two identical spikes standing on their top edge,
+  // which is [`refusing_pair`]'s shape and refuses for the same reason.
+  text.push_str(&rectangle((8000000, -500000), (9000000, 500000)));
+  text.push_str(&rectangle((8000000, -500000), (9000000, 500000)));
+  text.push_str(&rectangle((8500000, 500000), (8500020, 1000000)));
+  text.push_str(&rectangle((8500000, 500000), (8500020, 1000000)));
+  // And two completed nodes behind it, one of them hanging half a millimetre below the cover.
+  text.push_str(&rectangle((12000000, -500000), (13000000, 500000)));
+  text.push_str(&rectangle((12000000, -500000), (13000000, 500000)));
+  text.push_str(&rectangle((15000000, 1000000), (16000000, 2000000)));
+  text.push_str(&rectangle((15000000, 1000000), (16000000, 2000000)));
+  text
+}
+
+/// A covered batch whose refusal has completed nodes on **both** sides of it.
+///
+/// The twelve constructs are six pairs, so the refusing level is the span-2 one and the refusal is its
+/// second pair: one completed node in front of it and two behind it. The three squares that hang
+/// below the cover's bottom edge — the one in front, the refusing one, and one of the two behind —
+/// each contribute half a millimetre of overhang, and each belongs to a different part of the
+/// refusal, so a part that is lost or applied twice moves the area.
+fn pair_between_completed_runs() -> String {
+  let mut text = String::from(HEAD);
+  text.push_str(&rectangle((0, 0), (20000000, 10000000)));
+  text.push_str("%LPC*%\n%LPD*%\n");
+  text.push_str(&completion_body());
+  text.push_str("M02*\n");
+  text
+}
+
+/// What [`pair_between_completed_runs`] composes to: the cover's 200 mm², plus the three squares' half
+/// millimetres below its bottom edge. The spikes are inside the cover and add nothing.
+const BOTH_SIDES_AREA: f64 = 201.5;
+
+/// A refusal with a completed run on both sides of it continues the abandoned tree.
+///
+/// Every other fixture here has at most one side of the refusal populated, so they cannot separate "each
+/// part starts at the deepest level that covers it" from a recovery that walks off the end of the level.
+/// This one can: the refusal is its level's second pair, so `before` is one already-merged node, `first`
+/// and `second` are the refused pair, and `after` is two completed nodes that have to be unioned among
+/// themselves — two trees, and five applies: the cover and each of the four parts once. The old
+/// four-part division would have counted five trees — the refused root plus one per part, because each
+/// of its parts held at least two constructs — by arithmetic on `3e525af`'s partition, not by
+/// measurement: that commit has no tree counter to read.
+///
+/// The count of applies is what S9 keeps bit for bit and the area is what the partition has to be: the
+/// parts cover the run exactly and disjointly, so no node is dropped and none is applied twice.
+#[test]
+fn a_refusal_with_completed_runs_on_both_sides_continues_the_tree() {
+  let bare = format!("{HEAD}{}M02*\n", completion_body());
+  let bare = cam_gerber::parse(&bare).expect("the bare synthetic layer parses");
+  let message = bare
+    .image(TolerancePolicy::standard())
+    .expect_err("the square/spike pair refuses its union")
+    .to_string();
+  assert!(
+    message.contains("the arrangement revisits a piece"),
+    "the fixture refuses because the arrangement cannot close, and it refused for: {message}"
+  );
+
+  let gerber =
+    cam_gerber::parse(&pair_between_completed_runs()).expect("the covered synthetic layer parses");
+  let (region, trees) = gerber
+    .image_trees(TolerancePolicy::standard())
+    .expect("the covered layer composes from the divided pair");
+  assert_eq!(
+    trees, 2,
+    "the refused root and the two nodes behind the refusal make two trees; {trees} is the four-part \
+     division, which rebuilt a part per tree"
+  );
+  let (_, applies) = gerber
+    .image_applying(TolerancePolicy::standard())
+    .expect("the covered layer composes");
+  assert_eq!(
+    applies, 5,
+    "the cover and each of the refusal's four parts is applied once: {applies}"
+  );
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "the cover with the batch inside it is one boundary"
+  );
+  assert!(
+    close(area(&region), BOTH_SIDES_AREA),
+    "the recovered layer is the cover plus the three squares' overhangs, {} mm², and it composed to \
+     {}; a part lost or applied twice does not compose to that",
+    BOTH_SIDES_AREA,
+    area(&region)
+  );
+}
+
+/// A layer of `count` disjoint squares, one per construct, so the tree count can be read on its own.
+fn disjoint_squares(count: usize) -> String {
+  let mut text = String::from(HEAD);
+  for step in 0..count {
+    let left = step as i64 * 2000000;
+    text.push_str(&rectangle((left, 0), (left + 1000000, 1000000)));
+  }
+  text.push_str("M02*\n");
+  text
+}
+
+/// [`Gerber::image_trees`] counts unions built, not constructs carried (task 122 S10).
+///
+/// The three counts below are what makes the pinned 18 and 1 and 2 statements about the tree and not
+/// about the batch: an empty layer builds no union, one construct is applied as it stands, and two are
+/// unioned into one node before they reach the image. A pass that counted what it applied would answer
+/// 1 for two constructs and 1 for one, and the two would not be distinguishable.
+#[test]
+fn the_tree_count_is_unions_and_not_constructs() {
+  // (constructs, trees, applies)
+  for (constructs, trees, applies) in [(0_usize, 0_usize, 0_usize), (1, 0, 1), (2, 1, 1)] {
+    let gerber = cam_gerber::parse(&disjoint_squares(constructs))
+      .expect("the synthetic layer parses");
+    let (_, counted) = gerber
+      .image_trees(TolerancePolicy::standard())
+      .unwrap_or_else(|refusal| panic!("{constructs} disjoint squares compose: {refusal}"));
+    assert_eq!(
+      counted, trees,
+      "{constructs} constructs cost {trees} trees; the pass built {counted}"
+    );
+    let (_, applied) = gerber
+      .image_applying(TolerancePolicy::standard())
+      .unwrap_or_else(|refusal| panic!("{constructs} disjoint squares apply: {refusal}"));
+    assert_eq!(
+      applied, applies,
+      "{constructs} constructs cost {applies} applies; the pass made {applied}"
+    );
+  }
+}
+
+/// FNV-1a over a region's debug rendering: one number for every boundary, point and coordinate in it.
+///
+/// The comparison S9 needs is bit for bit, and an area is not: two different sets of pieces can sum to
+/// the same square millimetres. A hash of the rendering covers the vertices and their order inside each
+/// boundary, which is what "the same tree continued" means; it is the comparison task 122 L17 made on
+/// the base commit and on the reuse (L17 used Rust's `DefaultHasher` over this same rendering; this is
+/// FNV-1a), and the pin is what makes a later change to the refusal arithmetic fail here and not only in
+/// a whole-layer run.
+fn fnv1a(text: &str) -> u64 {
+  let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+  for byte in text.as_bytes() {
+    hash ^= u64::from(*byte);
+    hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+  }
+  hash
+}
+
+/// The recovered layer is the region the abandoned tree pairs, boundary for boundary (task 122 S9/S10).
+///
+/// `substitute-altium/top` is the corpus layer that recovers from a refusal — 634 polygons and 20,472
+/// tessellated points — so a recovery that re-pairs nodes across levels is a different region
+/// here even when the geometry does not move: `combine` is not associative, and `assemble` welds to a
+/// point chosen by the census. The pin below was measured twice: once on the base commit `3e525af`
+/// (which is the four-part division) and once on this tree (which continues the abandoned levels), and
+/// both runs print the same three numbers — 634 boundaries, 20,472 points, and the hash — so the reuse
+/// is the same tree continued and not a region that happens to sum the same. Task 122 L17 recorded the
+/// same equality through `DefaultHasher` (`79e3bc6feeb0af10`); the hash here is FNV-1a over the same
+/// rendering, and it is re-derived rather than quoted.
+///
+/// `#[ignore]`d because it composes a whole layer (6 s in release on this host, 45 s in debug), the
+/// same reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is:
+///
+/// ```text
+/// cargo test -p cam-gerber --release --test fallback_cost \
+///   the_recovered_layer_is_the_region_the_abandoned_tree_pairs -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "composes a whole layer (6 s release, 45 s debug); run it with --ignored --nocapture"]
+fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
+  const FNV1A: u64 = 3_761_889_715_045_267_821;
+
+  let text = corpus("substitute-altium/top.gbr");
+  let gerber = cam_gerber::parse(&text).expect("the layer parses");
+  let (region, trees) = gerber
+    .image_trees(TolerancePolicy::standard())
+    .expect("the layer composes from its runs");
+  let points: usize = region
+    .boundaries
+    .iter()
+    .map(|boundary| boundary.tessellate(TolerancePolicy::standard()).len())
+    .sum();
+  let digest = fnv1a(&format!("{region:?}"));
+  println!(
+    "substitute-altium/top: boundaries={}, points={points}, trees={trees}, fnv1a={digest} \
+     ({digest:#x})",
+    region.boundaries.len()
+  );
+
+  assert_eq!(region.boundaries.len(), 634, "the layer's pinned polygon count");
+  assert_eq!(points, 20_472, "the layer's pinned tessellated points");
+  assert_eq!(
+    digest, FNV1A,
+    "the recovered layer is no longer the region the abandoned tree pairs; {digest:#x} against the \
+     pinned {FNV1A:#x}"
+  );
 }
