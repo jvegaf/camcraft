@@ -153,6 +153,48 @@ piso una guarda numérica. Estado: `open`.
   El reparto se pinea además en la única capa del corpus barata que llega al halving, `substitute-altium/top`,
   **3 del lote / 2 del halving** (5 árboles, con su FNV intacto).
 
+- **S13 (el techo del arnés de paridad sube a 90 s y `silk-top` se mide: decisión del owner sobre el ítem 1
+  de L24).** `kicad-4l-pours/silk-top` compone en **~66–67 s**, más de los **60 s** que el arnés de paridad concede
+  a cada artefacto (`timeout_seconds`, `scripts/parity/collect.py:29`), así que hoy se registra como `timeout` y
+  esa capa **no se mide nunca**. El techo sube a **90 s** y `silk-top` se re-pinea **`parsed`**, al costo de ~34 s
+  por corrida completa, que se paga. El techo que **no** se toca es el de la placa (S6): son números distintos,
+  capas distintas y gates distintos. La medición no puede degradar nada (S5): no se acorta geometría, no se baja
+  tolerancia ni se saltea ninguna capa, y `timeout_seconds` es un campo de todos los goldens, no una excepción por
+  capa. **La única capa que puede cambiar de estado o de contenido es `silk-top`**: los 37 `parsed` siguen
+  `parsed`, los 5 `skipped` y los 12 `not parsed` siguen igual, y el diff de los goldens regenerados es vacío
+  fuera del campo `timeout_seconds` y de la entrada de `silk-top` — un golden regenerado no es evidencia de nada
+  si nadie mira que el resto no se movió.
+- **S14 (`mask-bottom` se resuelve por evidencia, y se dice cuál de los dos lados estaba mal).**
+  `bottom_refusal_windows::the_four_healthy_layers_answer_the_same_at_both_tolerances` fija `mask-bottom` en
+  **`(163` contornos, `14` constructos salteados, `85.259667824 mm²)`** y hoy da **`(169, 2)`**; es previo y ajeno
+  a la reutilización (reproducido contra el `lib.rs` del base `3e525af`, L24). La resolución **no se elige, se
+  demuestra**: o el **sujeto del pin** está mal —el número de L8 quedó viejo, o `mask-bottom` no es una de las
+  capas sanas (L8 lista `mask-bottom` y `silk-top` entre las dos que el golden de paridad **no** pinea)— y entonces
+  se re-deriva el sujeto con su rojo demostrado y se escribe por qué `(169, 2)` es la respuesta correcta, o la
+  **capa** está mal y el pin queda como está. La aserción no se borra ni se afloja a una desigualdad: el sujeto que
+  quede sigue afirmando estado, conteo y área exactos, y si `mask-bottom` sale de `HEALTHY_LAYERS` es porque hay un
+  test que pinea su estado real, no porque el número moleste. Si la causa es un defecto del arreglo (`cam-geom`),
+  la unidad **para en el diagnóstico** con el caso mínimo que lo reproduce y su medición: un defecto de kernel no
+  se arregla de paso dentro de un pin.
+
+- **S15 (un golden dice lo que se midió, no lo que se midió antes).** El re-pin de S13 destapó cuatro
+  registros `skipped` que ya no corresponden: `kicad-4l-pours/top` rechaza en **4 s**, `kicad-4l-pours/silk-bottom`
+  en **27 s**, `substitute-eagle/bottom` en **3 s** y `substitute-eagle/silk-bottom` en **11 s** — todos por debajo
+  del techo viejo de 60, así que están en `skipped` porque **nadie los volvió a medir desde T2**, no porque no
+  terminen. Decisión del owner: se corrigen en **commit aparte** del techo, y el estado pasa a `refused` con la
+  razón que el kernel da. Además, `kicad-large-pours/silk-top` exporta **8662.34850215361** contra el
+  **8662.348502156841** pineado (3,7e-13 relativo, dentro de la épsilon): el golden se reescribe con lo que el
+  medidor imprime, porque un golden que guarda el número viejo dentro de la épsilon es un número que nadie puede
+  volver a medir. La deuda que **no** se cierra acá y se registra: nada impide que un `skipped` vuelva a
+  envejecer en silencio, porque `cargo test` no puede ver un golden que guarda un techo en vez de una medición.
+- **S16 (todo número en prosa nombra el instrumento que lo produjo — R2-001).** La revisión de T10 encontró que
+  la justificación del techo dice «`silk-top` compone en **74 s** medido solo» mientras el log de la tarea dice
+  **~66–67 s**, y los dos pueden ser ciertos porque son instrumentos distintos: 74 s es el **medidor de paridad**
+  (`scripts/parity/measure`, por `image_folding`), 66–67 s es la **composición de `Gerber::image`** que mide el
+  instrumento de la tarea 122. Un número sin su instrumento es un número que el próximo que calcule un margen va
+  a tomar por falso. La prosa del techo, en `scripts/parity/README.md` y en el comentario de `collect.py`, nombra
+  el instrumento y de dónde sale cada cifra.
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -166,6 +208,12 @@ piso una guarda numérica. Estado: `open`.
 | T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | — |
 | T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado**, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
 | T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | — |
+| T10   | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo | S13 | worker | ff846a3 |
+| T11   | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo | S14 | worker | 50909d9 |
+| T12   | Corregir los cuatro `skipped` envejecidos a `refused` con la razón del kernel, y reescribir el área exportada de `kicad-large-pours/silk-top`; el golden dice lo que el medidor imprime (S15) | S15 | worker | b4dc1b4 |
+| T13   | Nombrar el instrumento de cada cifra en la justificación del techo: 74 s es el medidor de paridad y ~66–67 s es `Gerber::image`, sin mezclarlos (S16, R2-001) | S16 | worker | 2576efc |
+| T14   | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada | S15 | — | —      |
+| T15   | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — deuda registrada, no arreglada | S16 | — | —      |
 
 ## Log
 
@@ -872,3 +920,67 @@ piso una guarda numérica. Estado: `open`.
   --all-targets` verdes. Revisión nativa `review-8476acef54e70aa1` (lente `readability`): **aprobada y
   quemada**, sin hallazgos. Con esto el handoff queda con **dos** decisiones del owner: el techo de L11 y el
   sujeto de `mask-bottom`.
+- **L26 (T10/S13: el techo sube a 90 s y `silk-top` deja de ser una cota).** `kicad-4l-pours/silk-top` queda
+  pineado **`parsed`** con **1824 polígonos, 58333 puntos, 3248.0336850461917 mm² y `folded 6`**, medido en
+  **74 s** por el medidor de paridad en release, exit 0. **El rojo, medido:** a los 60 s ese mismo comando sale
+  **124** a los 60 s con stdout vacío — la capa no se medía; el golden guardaba una **cota**, no una medición, y
+  un instrumento así no puede mentir sobre lo que no midió.
+  **El diff de los goldens son exactamente diez líneas:** los **seis** encabezados `timeout_seconds` y las
+  **cuatro** de la entrada de `silk-top`. Los cuatro `skipped` envejecidos y el área exportada de
+  `kicad-large-pours/silk-top` quedaron **byte a byte idénticos** a propósito: son su propia unidad (L28).
+  **Lo que cuesta, medido:** el target de paridad en debug, `cargo test -p cam-geom --test parity`, pasa de
+  **~231 s a 699 s** (4 passed, exit 0), y desde acá **todo** `cargo test -p cam-geom` lo paga. El margen es
+  **1,21×**, **16 s** sobre 90, y el arnés corre **cuatro medidores a la vez**: un host más lento cae pasado de
+  90 y el golden vuelve a guardar una cota. Ese es el **residual**, no una pregunta cerrada.
+  Revisión nativa `review-2c37812a8c699d85` (readability + reliability, `pi_host_relay`): **aprobada y
+  quemada**, con un hallazgo informativo **R2-001** que se cerró en L28.
+- **L27 (T11/S14: el sujeto del pin estaba viejo, la capa está sana).** El pin de
+  `the_four_healthy_layers_answer_the_same_at_both_tolerances` fijaba `mask-bottom` en **163 / 14 /
+  85.259667824** y hoy da **169 / 2 / 99.111177423_11**. Lo que cambió no es la capa: **`80768c5`** («devolver el
+  trazo de arco al lector», tarea 114) es un cambio de **lector** —los flujos de comandos son idénticos, **324**
+  comandos en `mask-bottom` y **42** en `outline` antes y después— que volvió consumibles los arcos, así que se
+  barren **12 de los 14** skips de `mask-bottom` (todos `an arc`) y **los 8** de `outline`.
+  **Bisect, no opinión:** en `d92418e` (el padre) el test pasa tal cual; en `80768c5` falla con el mismo mensaje
+  que fallaba acá. **Re-derivado, el diferencial exacto:** `mask-bottom` 163/14/85.259667824 →
+  **169/2/99.111177423_11**; `outline` 8/8/10.260685835 → **2/0/1_210.594_136_383_19**; `mask-top` y `silk-top`
+  **intactos** — el arco movió dos de las cuatro capas y sólo dos. **Segunda testigo, no opinión:**
+  `fixtures/corpus/kicad-2l-simple/parity.json` ya registra `mask-bottom` **169 / 99.1111774231097** y `outline`
+  **2 / 1210.5941363831857** al mismo piso. `mask-bottom` sigue siendo una capa sana: sus **2** skips restantes
+  son arcos de radio **0,025** bajo apertura **0,15**, donde el borde interno se plegaría sobre sí mismo, y se
+  **cuentan y se reportan**.
+  **La aserción no se borró ni se aflojó:** estado, contornos, skips y área exactos a las dos tolerancias. Se
+  probó que las aserciones nuevas todavía pueden fallar —pin 169→168 y el área corrida en el último dígito— y se
+  revirtió. `cargo test -p cam-geom --test bottom_refusal_windows`: **6 passed, 0 failed** (**23,96 s**); la
+  suite de `cam-geom` completa, verde. El `assess` del rango da **medium** con `reviewDue: false`
+  (`under_budget`): sin revisión nativa por decisión del gate.
+- **L28 (T12/S15 y T13/S16: los goldens verdaderos y la prosa del instrumento).**
+  **T12 — los `skipped` no eran lentos, eran viejos.** El techo destapó cuatro registros que ya rechazan muy por
+  debajo de 60: `kicad-4l-pours/top` **4,8 s**, `kicad-4l-pours/silk-bottom` **25,9 s** (el caso de L10,
+  `command 32670`), `substitute-eagle/bottom` **3,1 s** y `substitute-eagle/silk-bottom` **9,6 s**, todos con su
+  `command` y su razón. Pasan a **`refused`** con los contadores intactos, y `kicad-large-pours/silk-top` toma el
+  área que el medidor imprime, **8662.34850215361** contra el **8662.348502156841** pineado. **Cinco líneas en
+  tres archivos.** `run.sh` plano: exit 0, «the corpus matches its goldens», **38 parsed / 0 skipped / 16 not
+  parsed de 54**, y no queda un `skipped` en el corpus.
+  **Dos correcciones al pedido del padre, que estaba mal:** el `numstat` no podía ser `1 1` por archivo —dos
+  archivos llevan dos líneas y el total es **5/5**— y **no existe** un quinto rojo por el área, porque
+  `compare.py` la compara con épsilon relativo **1e-9** y la diferencia es **3,7e-13** (2 681× adentro). Esa
+  línea se apoya en lo que el medidor imprime, no en un rojo.
+  **T13 — cierra R2-001.** Las tres cifras son tres caminos, y el orden **74 > 67 > 66** es el que esos caminos
+  tienen que producir: **74 s** el medidor de paridad (`scripts/parity/measure/src/main.rs:72-125`: lee, parsea,
+  compone por `image_folding`, suma áreas y tesela), **67,395 s** el instrumento de esta ficha, que para el reloj
+  alrededor de `Gerber::image_trees_by_side` (`fallback_cost.rs:749-752`), y **66,262 s** la réplica, de los
+  cuales **55,931 s** son merges. Se retira además «medido solo»: `collect.py` no guarda reloj por artefacto y
+  corre hasta cuatro medidores a la vez, así que **cuántos slots estaban ocupados no está en el registro**. Prosa
+  y comentarios solamente (`collect.py` sin una línea no-comentario agregada; `TIMEOUT_SECONDS` sigue 90).
+  **La deuda que queda tiene número (T14, no se arregla acá).** (a) Un `run.sh` plano **arrastra** un pin
+  `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y la advertencia que imprime
+  **no afecta el exit code**: el gate queda verde mientras el pin envejece, y la única salida es `--update`, que
+  es también el comando que reescribe los goldens. (b) El contador **`(0 compared)` está muerto**:
+  `compare_value()` (`compare.py:58`) no devuelve nada, así que nunca incrementa, y ese número se imprime al lado
+  de «matches its goldens» como si fuera evidencia. Hoy el corpus no tiene ningún `skipped`, así que la ruta de
+  supervivencia existe y nadie la usa.
+
+  La ruta cruzada se cerró en su propio commit, y de la misma familia apareció un **tercer** defecto de
+  documentación, registrado como **T15**: las anclas del `README` de paridad que apuntan a `collect.py`
+  caen en las líneas equivocadas, así que quien las siga lee `artefacts_of`, una línea en blanco y un
+  comentario.
