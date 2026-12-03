@@ -844,13 +844,23 @@ fn apply_run(
   Ok(current)
 }
 
+/// One line of a rung: formatted once, kept in the rung's value, and handed to the caller's sink.
+///
+/// The two halves cannot drift apart because both are fed from this one place: the value is what a
+/// test asserts on, and the sink is what makes the same text visible while the rung is still running
+/// (see [`measure_levels`] for why that matters).
+fn report(emit: &mut dyn FnMut(&str), lines: &mut Vec<String>, line: String) {
+  emit(line.as_str());
+  lines.push(line);
+}
+
 /// What one rung of the level instrument produced, and the lines it prints for it.
 ///
-/// The lines are a value instead of a print so that a rung whose tree does not compose is assertable:
-/// the documented `kicad-4l-pours/silk-bottom` run refuses, and a refusal is a result to report, not a
-/// panic at the instrument's own invariant (task 122 S7, defect R3-001).
+/// Each line is printed as it becomes true and kept as a value besides, so the rung is observable while
+/// it runs and assertable after: the documented `kicad-4l-pours/silk-bottom` run refuses, and a refusal
+/// is a result to report, not a panic at the instrument's own invariant (task 122 S7, defect R3-001).
 struct Rung {
-  /// The lines the instrument prints for the rung, in order.
+  /// The lines the instrument prints for the rung, in order, exactly as it printed them.
   lines: Vec<String>,
   /// Polygons, points and area of the region the rung composed, and `None` when its tree refused.
   composed: Option<(usize, usize, f64)>,
@@ -858,6 +868,14 @@ struct Rung {
 
 /// One rung of the level instrument: the prefix's batch, the tree production builds over it level by
 /// level, and the lines the instrument prints for it.
+///
+/// Every line is formatted once, handed to `emit` the moment it becomes true, and kept in
+/// [`Rung::lines`] so the returned value is exactly the text the run printed. The emitter exists
+/// because both halves of that have to hold on a rung that takes tens of seconds or fails: the batch
+/// line has to be on screen before the tree starts instead of arriving with the lines that are only
+/// known once it ends, and a rung that panics at the instrument's own assertion — as the refusal run
+/// used to, and as any new invariant would — still names its construct and layer instead of dying
+/// silently. The kept copy is what a test asserts on, because a test cannot read back a `println!`.
 ///
 /// The outcome is read before the zero-live invariant is asked about, because the two do not hold on
 /// the same rungs. A refusal carries the operands its recovery had already built out in the
@@ -870,15 +888,20 @@ fn measure_levels(
   constructs: usize,
   tolerance: TolerancePolicy,
   reuse: bool,
+  emit: &mut dyn FnMut(&str),
 ) -> Rung {
   let mut lines = Vec::new();
   let started = Instant::now();
   let batch = batch_of(gerber, constructs, tolerance);
   let built = started.elapsed().as_secs_f64();
-  lines.push(format!(
-    "{constructs} constructs: batch of {} regions in {built:.3} s",
-    batch.len()
-  ));
+  report(
+    emit,
+    &mut lines,
+    format!(
+      "{constructs} constructs: batch of {} regions in {built:.3} s",
+      batch.len()
+    ),
+  );
   let empty = Region::new(Vec::new()).expect("an empty region is representable");
   let mut levels = Levels::default();
   // The batch is held once, not once per tree: a part that starts from an already-computed level
@@ -893,7 +916,11 @@ fn measure_levels(
   let region = match outcome {
     Ok(region) => region,
     Err(error) => {
-      lines.push(format!("{constructs} constructs: refused: {error}"));
+      report(
+        emit,
+        &mut lines,
+        format!("{constructs} constructs: refused: {error}"),
+      );
       return Rung {
         lines,
         composed: None,
@@ -921,32 +948,44 @@ fn measure_levels(
     cumulated_points += levels.points[depth];
     cumulated_contours += levels.contours[depth];
     cumulated_seconds += levels.seconds[depth];
-    lines.push(format!(
-      "level {depth}: nodes={}, points={}, contours={}, cumulated_points={cumulated_points}, cumulated_contours={cumulated_contours} ({:.3} s), cumulated {cumulated_seconds:.3} s, cumulated_bytes={}",
-      levels.nodes[depth],
-      levels.points[depth],
-      levels.contours[depth],
-      levels.seconds[depth],
-      cumulated_points * 24 + cumulated_contours * 32
-    ));
+    report(
+      emit,
+      &mut lines,
+      format!(
+        "level {depth}: nodes={}, points={}, contours={}, cumulated_points={cumulated_points}, cumulated_contours={cumulated_contours} ({:.3} s), cumulated {cumulated_seconds:.3} s, cumulated_bytes={}",
+        levels.nodes[depth],
+        levels.points[depth],
+        levels.contours[depth],
+        levels.seconds[depth],
+        cumulated_points * 24 + cumulated_contours * 32
+      ),
+    );
   }
-  lines.push(format!(
-    "whole tree (reuse={reuse}): {} levels over {} trees ({}/{} batch/halving), {cumulated_points} points over all levels, merges {:.3} s ({:.3} batch / {:.3} halving); applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
-    levels.nodes.len(),
-    levels.trees.total(),
-    levels.trees.batch,
-    levels.trees.halving,
-    tree_seconds,
-    side_seconds.0,
-    side_seconds.1,
-    total_seconds - tree_seconds - levels.tally_seconds,
-    levels.peak_bytes,
-    levels.peak_bytes as f64 / (1024.0 * 1024.0)
-  ));
-  lines.push(format!(
-    "{constructs} constructs: polygons={}, points={points}, contours={contours}, area={area:.12}",
-    region.boundaries.len()
-  ));
+  report(
+    emit,
+    &mut lines,
+    format!(
+      "whole tree (reuse={reuse}): {} levels over {} trees ({}/{} batch/halving), {cumulated_points} points over all levels, merges {:.3} s ({:.3} batch / {:.3} halving); applies {:.3} s; total {total_seconds:.3} s; peak_bytes={} ({:.1} MiB)",
+      levels.nodes.len(),
+      levels.trees.total(),
+      levels.trees.batch,
+      levels.trees.halving,
+      tree_seconds,
+      side_seconds.0,
+      side_seconds.1,
+      total_seconds - tree_seconds - levels.tally_seconds,
+      levels.peak_bytes,
+      levels.peak_bytes as f64 / (1024.0 * 1024.0)
+    ),
+  );
+  report(
+    emit,
+    &mut lines,
+    format!(
+      "{constructs} constructs: polygons={}, points={points}, contours={contours}, area={area:.12}",
+      region.boundaries.len()
+    ),
+  );
   Rung {
     lines,
     composed: Some((region.boundaries.len(), points, area)),
@@ -1012,10 +1051,13 @@ fn measure_the_union_tree_by_level() {
         println!("{constructs} constructs: skipped, the layer has {total}");
         continue;
       }
-      let rung = measure_levels(&gerber, constructs, tolerance, reuse);
-      for line in &rung.lines {
-        println!("{line}");
-      }
+      let rung = measure_levels(
+        &gerber,
+        constructs,
+        tolerance,
+        reuse,
+        &mut |line: &str| println!("{line}"),
+      );
       if let Some((polygons, points, area)) = rung.composed {
         if layer == SILK_TOP.0 && constructs == total {
           assert!(
@@ -1054,7 +1096,13 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
   let constructs = 4_096_usize;
   let text = corpus(&format!("{layer}.gbr"));
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
-  let rung = measure_levels(&gerber, constructs, TolerancePolicy::standard(), true);
+  let rung = measure_levels(
+    &gerber,
+    constructs,
+    TolerancePolicy::standard(),
+    true,
+    &mut |_| {},
+  );
   assert!(
     rung.composed.is_none(),
     "{layer} refuses at {constructs} constructs, so the rung must report a refusal"
@@ -1071,5 +1119,51 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
   assert!(
     refusal.contains("the arrangement revisits a piece"),
     "the refusal has to carry the kernel's reason: {refusal}"
+  );
+}
+
+/// The instrument prints every line it returns, as it produces it, and the two cannot drift apart
+/// (defect R3-001).
+///
+/// A rung of a whole layer takes tens of seconds, so the batch line has to be on screen before the
+/// tree starts rather than arriving with the per-level lines that are only known once it ends; and a
+/// rung that panics at the instrument's own assertion has to leave the construct and layer it died in
+/// behind, which only a line already printed can do. Buffering the lines into a value and letting the
+/// caller print them afterwards broke both, while the value stayed assertable.
+///
+/// The pin is clock-free: on a rung that composes, the sink must receive the batch line first and must
+/// receive exactly the lines the rung returns, in the same order — a line that is formatted twice, kept
+/// but not emitted, or emitted but not kept fails it.
+///
+/// Cost: 2 constructs of `kicad-4l-pours/silk-bottom` is the cheapest rung of the layer whose tree
+/// composes with a merge (one construct is a single region with no tree at all), and the rung is
+/// dominated by parsing the layer, ~0.02 s in release; it needs no `#[ignore]`.
+#[test]
+fn the_level_instrument_emits_every_line_it_returns() {
+  let layer = "kicad-4l-pours/silk-bottom";
+  let constructs = 2_usize;
+  let text = corpus(&format!("{layer}.gbr"));
+  let gerber = cam_gerber::parse(&text).expect("the layer parses");
+  let mut emitted: Vec<String> = Vec::new();
+  let rung = measure_levels(
+    &gerber,
+    constructs,
+    TolerancePolicy::standard(),
+    true,
+    &mut |line: &str| emitted.push(line.to_owned()),
+  );
+  assert!(
+    rung.composed.is_some(),
+    "{constructs} constructs of {layer} compose, so the pinned rung measures a tree"
+  );
+  assert!(
+    emitted
+      .first()
+      .is_some_and(|line| line.starts_with("2 constructs: batch of 2 regions in ")),
+    "the sink has to receive the batch line first, before the tree's own lines: {emitted:?}"
+  );
+  assert_eq!(
+    emitted, rung.lines,
+    "the sink has to receive exactly the lines the rung returns, in the same order"
   );
 }

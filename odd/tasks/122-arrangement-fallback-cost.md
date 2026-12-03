@@ -1018,3 +1018,49 @@ piso una guarda numérica. Estado: `open`.
   exit 0, 23,16 s.
   **Estado.** La unidad está sin commitear al momento de escribir esta entrada, en `master`, y es sólo el
   archivo de test.
+- **L30 (la revisión de R3-001 y la regresión que el arreglo destapó).** El candidato `c7b13f7` (**2 paths,
+  286 líneas, tier `medium`**) se revisó **a pedido explícito del owner**, aunque el assess nativo lo daba
+  `reviewDue: false` (`under_budget`). Lineaje **`review-9f8a4399591f0461`**, lentes `review-readability` y
+  `review-reliability`, **dos corridas de modelo** sobre `opencode-go/deepseek-v4.1-flash` (**18,9 s** y
+  **149,4 s**), **aprobada sin bloqueantes**, autoridad quemada con el `acknowledge-approved` del proveedor.
+  Los dos hallazgos quedaron **no bloqueantes / informativos**.
+  **R2-001 (readability, SUGGESTION, `union_tree_cost.rs:854-855`) — queda como deuda.** Claim verbatim: «The
+  `Rung.composed` payload is an unnamed tuple `Option<(usize, usize, f64)>` whose semantics live only in the
+  doc comment (polygons, points, area). Two of the three fields are both `usize`, so their order is silently
+  swap-prone; only the silk-top full-rung assertions would catch a swap, leaving other layers and rungs
+  unguarded. A small named struct or distinct newtype would make the change safer to maintain.» Lo que
+  necesita la próxima sesión: un **struct nombrado o newtypes** en `Rung::composed`, con las aserciones de
+  `SILK_TOP` **intactas**.
+  **R3-001 (reliability, WARNING, `union_tree_cost.rs:878-881`) — arreglado en esta unidad.** Claim verbatim:
+  «The batch line is now buffered into `lines` instead of being printed before `apply_run`; the outer test
+  prints that buffer only after `measure_levels` returns. A long successful rung therefore emits no progress
+  until the whole tree finishes, and if the new zero-live assertion at 903 panics, the batch line is never
+  printed, so the failing construct/layer is no longer identified before the panic. This is an unrequested
+  regression in the instrument's progress and failure output.» Era una regresión introducida por la propia
+  unidad de **L29**.
+  **El arreglo.** `measure_levels` recibe `emit: &mut dyn FnMut(&str)` y un helper `report` (`:852`) que
+  formatea cada línea **una sola vez**, se la entrega al sink en el momento en que es cierta y la empuja al
+  mismo `Vec` que devuelve `Rung::lines`: emisión y valor no pueden separarse. La línea de lote sale apenas
+  termina `batch_of`, la de negativa apenas se lee la negativa, cada línea de nivel y el resumen a medida que
+  se calculan. El test externo pasa `&mut |line: &str| println!("{line}")` y ya no imprime el buffer; el test
+  de la negativa pasa `&mut |_| {}`. El assert de zero-live queda en la rama compuesta, sin tocar.
+  **El rojo, dos formas.** (a) El pin nuevo, con `report` empujando pero **sin emitir**: `cargo test -p
+  cam-gerber --test union_tree_cost the_level_instrument_emits_every_line_it_returns` → **exit 101**, panic
+  «the sink has to receive the batch line first, before the tree's own lines: []». (b) La marca de tiempo por
+  línea sobre el código de HEAD: **todas las líneas caen dentro de 9 ms** —la de lote incluida—, o sea el
+  lote aparecía recién cuando el árbol ya había terminado sus **2,4 s**.
+  **El verde.** El mismo pipeline sobre el código arreglado: lote en **+0,000** y los niveles entre **+2,434**
+  y **+2,441** s. El pin `the_level_instrument_emits_every_line_it_returns` (`:1142`) es **libre de reloj**:
+  usa un peldaño de **2 constructos** (el más chico que arma un árbol con merge; 0,02 s en release) y asserta
+  que el sink recibe la línea de lote primero y que lo recibido es exactamente `Rung::lines`, en orden.
+  **Preservar.** `SIZES=1024`, `SIZES=2048` y `SIZES=4096` sobre `kicad-4l-pours/silk-bottom` dan salida
+  **idéntica** a la de HEAD salvo los relojes y el conteo **`4 → 5 filtered out`** (un test nuevo no
+  ignorado): `cumulated_points` **114678 / 301048**, `peak_bytes` **327728 / 763848**, `area`
+  **861.946309441037 / 1735.038684736219**, `polygons` **273 / 661**, y la negativa **byte a byte**
+  (`command 32670`).
+  **Un defecto de medición que vale para la próxima vez.** `awk '…systime()…'` sobre un pipe **no** marca por
+  línea: gawk bufferea su propia entrada y devuelve **0** para todas (ni `stdbuf -oL` lo arregla, porque gawk
+  saltea stdio). Lo que sí marca es un `while IFS= read -r line; do printf '%s %s\n' "$(date +%s.%3N)"
+  "$line"; done`. Se gastó tiempo en eso; queda anotado para no repetirlo.
+  **Estado.** El arreglo de R3-001 está **sin commitear** al momento de escribir esta entrada y es **sólo el
+  archivo de test**.
