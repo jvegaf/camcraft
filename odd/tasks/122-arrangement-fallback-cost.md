@@ -5,7 +5,7 @@ de esas uniones devuelve error, `flush_pending_unions` abandona el árbol y apli
 sobre la imagen creciente** — que es O(n²) en el tamaño del lote. Medido: `kicad-large-pours/silk-top` pasa de
 **3,44 s a ~265 s** por un solo rechazo sobre dos tapas de radio 0,075 con centros a **170 nm**. Doce artefactos
 del corpus no terminan por esta causa, y es la misma que convirtió `bottom` de 15 s en 52 s cuando se subió al
-piso una guarda numérica. Estado: `open`.
+piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entregado pero inválido: reabrirlo.
 
 - `src-tauri/crates/cam-gerber/src/lib.rs`
 - `src-tauri/crates/cam-gerber/tests/`
@@ -1216,3 +1216,52 @@ piso una guarda numérica. Estado: `open`.
   («22 exceed the harness' 30 s bound») y el aplazamiento del tope por artefacto en
   `odd/roadmap/waves.md:143-150`—, que S17 vuelve falso en el mejor sentido: el tope por artefacto deja de
   estar detrás de E6.x. Las dos son prosa, van en T18 junto con el campo nuevo y **no se tocaron acá**.
+- **L35 (S17/T16-T18: entregado y verificado, y aun así inválido — el presupuesto derivado quedó más
+  ajustado que el techo compartido que reemplazó).** **Lo entregado y lo verificado.** Tres commits locales
+  en `master`, sin pushear: `2bf4cca` (S17, T16-T18, L34), `aff399f` (techo por artefacto + migración de los
+  54 goldens), `1800a13` (presupuesto de re-pin + check `scripts/tests/parity-timeouts.sh`). Verificación
+  independiente completa, con (a)-(e) de S17 en PASS: presupuesto aplicado por artefacto (silk-top cortado
+  en 117, silk-bottom en 51, sus pares intactos); fórmula `max(30, ceil(seconds × 1,5))` exacta en todos los
+  puntos probados y en las 52 entradas medidas; encabezado obligatorio, positivo y como default;
+  `compare.py` ignora el campo por entrada y compara el encabezado exacto; `parity.rs` exige entero positivo
+  por entrada. Migración **sólo de campo**: quitando las 54 líneas nuevas, los seis goldens quedan **byte a
+  byte idénticos** a `HEAD~2`. `cargo test -p cam-geom --test parity --release`: 4 passed, 0 failed,
+  218,92 s, incluido el test lento. `scripts/tests/parity-timeouts.sh`: 16 passed, 0 failed.
+  **El defecto que la invalida.** En el host de verificación `kicad-4l-pours/silk-bottom` mide **66,7 s** y
+  rechaza; la migración la pineó en **51** (derivado en el host que corrió la migración, donde tardó ~34 s).
+  `compare.py` la ve como `timeout` contra el golden `refused`. El collector **anterior** (encabezado único
+  de 90) la reproduce bien y sólo corta `silk-top`. Conclusión: **el presupuesto derivado a 1,5× quedó más
+  ajustado que el techo compartido que reemplazó**, así que convierte una medición en cota en un host más
+  lento — el modo de falla que S17(b) decía evitar. En la misma corrida re-pinearían 32/41/45 las tres capas
+  que cruzaron el piso.
+  **La corrección identificada, no aplicada.** El valor que se escribe no puede quedar por debajo del default
+  del encabezado: `max(header_budget(board), derived_budget(seconds))`. Con eso silk-bottom queda en 90 y
+  vuelve a `refused`, silk-top conserva 117, y ninguna capa rápida pierde nada. Requiere enmendar S17 (la
+  propiedad (b) tiene que decir «nunca por debajo del encabezado»), cambiar la escritura, y **re-correr la
+  migración del corpus** (~200 s).
+  **El estado de la autoridad, para que nadie lo confunda con aprobado.** Dos lineajes abiertos y **ninguno
+  aprobado**: `review-19c50f3ab66391cc` quedó en `correction_required` y su validador dirigido fue rechazado
+  dos veces por el controlador con
+  `capture-binding-rejected — collectBinding is missing or stale for current STATUS`; la causa observada es
+  que la corrección se aplicó con `git commit --amend` sobre una review `committed-only`, así que el
+  `correction_target_identity` registrado (`c53dc1a2…`) ya no coincide con el `target_identity` vigente
+  (`43ded626…`) aunque el árbol sea el mismo (`e3d7bbe…`).
+  `review-90a0338cf1b3510c` (lineaje nuevo del candidato corregido) quedó en `reviewing`, esperando la
+  captura de sus dos revisoras, que **no se corrió a propósito**: no se gastan revisoras en un candidato que
+  ya se sabe defectuoso. **Lección:** una corrección de una review `committed-only` se hace con un commit
+  nuevo, nunca con `--amend`.
+  **El refuter y su hallazgo falso.** Sobre `1800a13`, el refuter del proveedor emitió un BLOCKER
+  (`scripts/tests/parity-timeouts.sh:116-119`) afirmando que `header_budget()` aplica el piso de 30 al
+  encabezado y que por eso el test no puede pasar. La premisa es falsa —`collect.py:473-486` devuelve
+  `math.ceil(header)` sin piso; el piso vive en `derived_budget()`— y el test pasaba 16/16 tres veces. La
+  corrección aplicada (7 líneas de diff sobre un plan de 8) hizo explícita la distinción encabezado/piso y la
+  ancló con una aserción que sí falla si alguien pisa el encabezado, lo que era la ambigüedad de la que nació
+  el falso hallazgo.
+  **Lo que necesita la próxima sesión.** (1) Aplicar el piso contra el encabezado y enmendar S17(b). (2)
+  Re-correr la migración del corpus y volver a verificar `silk-bottom` como `refused`. (3) S17(d) no tiene
+  check propio: existe un probe propuesto para `compare.py` (encabezado comparado, campo por entrada
+  ignorado) que no se commiteó. (4) Resolver los dos lineajes con un mantenedor o con autorización explícita
+  de abandono. (5) Siguen abiertas las deudas anteriores: R2-001 de L30 (`Rung::composed` como tupla),
+  R2-001/R3-001 de L33, y el BLOCKER del refuter queda refutado pero sin cierre formal del proveedor.
+  **Estado del árbol.** `master` limpio, tres commits locales sin pushear, nada de este bloque entregado al
+  remoto.
