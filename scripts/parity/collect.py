@@ -313,6 +313,7 @@ def document(
     workers = worker_count()
     boards = {}
     not_measured: list[str] = []
+    assumed_timeouts: list[str] = []
     still_skipped: list[str] = []
     unskipped: list[str] = []
     # `folded` is how many boundary pieces the kernel contracted into their neighbours (see
@@ -333,7 +334,11 @@ def document(
         if assume_known_timeouts:
             for role, artefact in items:
                 if golden_status(board, role) == "timeout":
-                    skipped.setdefault(role, "assumed timeout (pinned in golden; skipped)")
+                    # A `timeout` is a bound, not a `skipped` record: the reason says which one this
+                    # is, so the advisory below never calls a carried timeout a pinned skip.
+                    skipped.setdefault(
+                        role, "assumed timeout (pinned in the golden as `timeout`; not measured this run)"
+                    )
         to_measure = [(role, artefact) for role, artefact in items if role not in skipped]
         # Which budget a measurement gets depends on what the run is for (R3-002): a check enforces the
         # artefact's pinned bound, because that is the promise its golden makes; a re-pin takes
@@ -347,6 +352,13 @@ def document(
             if role in skipped:
                 status = golden_status(board, role) or "skipped"
                 measured[role] = zero_measurement(artefact, status)
+                # `measured: false` is how a consumer can tell a carried record from a measurement:
+                # the entry's numbers are the golden's (zeros), so comparing them with the golden
+                # would find a match where nothing was measured. `compare.py` fails the gate on a
+                # carried `skipped` and counts neither carried kind as compared. Like `seconds`, it
+                # is dropped when a golden is written (run.sh): a golden records a measurement or a
+                # pin, never this run's bookkeeping.
+                measured[role]["measured"] = False
                 reasons[role] = (artefact, skipped[role])
 
         if to_measure:
@@ -402,7 +414,10 @@ def document(
                 # artefact, so the output says what was not checked and why — silence here read as
                 # "checked and fine".
                 kind = "SKIPPED" if role in pinned_skipped else "NOT MEASURED"
-                not_measured.append(f"{board.name}/{artefact_path.name}")
+                if role in pinned_skipped:
+                    not_measured.append(f"{board.name}/{artefact_path.name}")
+                else:
+                    assumed_timeouts.append(f"{board.name}/{artefact_path.name}")
                 print(
                     f"  advisory: {board.name}/{artefact_path.name}: {kind} — {reason}; "
                     "not measured and not compared, so nothing about it was checked",
@@ -441,8 +456,16 @@ def document(
     if not_measured:
         print(
             f"advisory: {len(not_measured)} artefact(s) are pinned `skipped` and were not compared; "
-            "a crash or a regression in them stays invisible until one is re-measured with "
-            "`run.sh --update`",
+            "a crash or a regression in them stays invisible until one is measured with "
+            "`collect.py --measure-skipped` (the flag `run.sh --update` passes) — a plain check "
+            "fails while one is carried",
+            file=sys.stderr,
+        )
+    if assumed_timeouts:
+        print(
+            f"advisory: {len(assumed_timeouts)} artefact(s) were carried as `timeout` without being "
+            "measured (`--assume-known-timeouts`); a layer that now terminates stays invisible, so "
+            "this run is a degraded check",
             file=sys.stderr,
         )
     if still_skipped:

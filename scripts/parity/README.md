@@ -9,6 +9,7 @@ of them, and that fails when the answer changes.
 scripts/parity/run.sh            # measure the corpus, compare against the goldens, non-zero on divergence
 scripts/parity/run.sh --update   # re-pin the goldens to what the tree measures now (review the diff)
 scripts/parity/run.sh --update <board>...   # re-pin only those boards' goldens
+scripts/parity/run.sh --assume-known-timeouts   # local speedup: do not measure pinned `timeout`s; says it is degraded
 scripts/parity/export.sh         # regenerate fixtures/corpus/ from the KiCad demo boards
 scripts/parity/export.sh --check # prove the committed corpus is what the plotter produces now
 ```
@@ -371,7 +372,10 @@ A divergence is either progress or a regression, and the diff decides which:
 never hold it. A crash is not a measurement, so there is nothing for it to match.
 
 `skipped` is different: it is a deliberate "not checked now" record. A plain run carries it through
-without measuring or comparing it, so CI and local hooks do not spend time on it. `run.sh --update`
+without measuring or comparing it, so CI and local hooks do not spend time on it — and that carry is
+never silent: `compare.py` **fails** the check and names the artefact, because `skipped` matching
+`skipped` is not a check. The two ways out are the ones the failure prints: `--update` re-pins it, and
+`collect.py --measure-skipped` (the flag `run.sh --update` passes) measures it. `run.sh --update`
 measures it, which is the only way one comes back — and that is deliberate, because a skip that is
 never re-measured makes a working artefact invisible (task 114 L-cierre). Two rules bound the re-pin:
 an artefact that still does not finish inside its own bound stays `skipped` instead of becoming
@@ -379,6 +383,13 @@ an artefact that still does not finish inside its own bound stays `skipped` inst
 tasks), and a `skipped` artefact names its defect in `odd/tasks/122-arrangement-fallback-cost.md`
 rather than in the golden, which has no field for a reason and would go stale behind it. No golden
 carries a `skipped` today: task 122 T12 pinned the last four `refused`.
+
+The one deliberately degraded gate is the local speedup: `--assume-known-timeouts` (or
+`CAMCRAFT_PARITY_SKIP_KNOWN_TIMEOUTS=1`) does not measure artefacts the goldens already pin `timeout`.
+It is allowed to exit 0, and it says so on stderr in one line beginning `PARITY GATE DEGRADED`, because
+a layer that now terminates stays invisible and the run is not a full check. Its carried entries are
+counted as compared by neither half: `collect.py` marks them `measured: false`, `compare.py` does not
+count them, and the `(N compared)` in the summary is the number of entries actually compared.
 
 The board set is fixed too. Both `compare.py` and the workspace test enumerate the six slugs E0.5 names
 and fail if the corpus holds a different set, so a board directory that disappears is a divergence

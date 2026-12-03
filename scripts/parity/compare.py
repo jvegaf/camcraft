@@ -8,7 +8,9 @@ The rule is E0.4's, and it is stated once here so no caller has to remember it:
     and two zeroes are equal), because an area of a whole layer is a sum of hundreds of terms and an
     absolute epsilon would be a different rule for a small board and a large one;
   * `status` and the tolerances recorded in the golden compare exactly. A golden pinned `skipped` is a
-    deliberate "not checked now" record and is not measured or compared.
+    deliberate "not checked now" record: a check does not measure it, and carrying it through is not a
+    match — the run fails and names it, because comparing `skipped` with `skipped` would report a check
+    where nothing was checked.
 
 The boards are enumerated from the corpus on disk and from the goldens, never from the measurement:
 a board directory that disappears has to be a divergence, not a smaller comparison, or the corpus could
@@ -55,7 +57,15 @@ def close(left: float, right: float) -> bool:
     return abs(left - right) <= RELATIVE_EPSILON * scale
 
 
-def compare_value(where: str, measured: dict, golden: dict, problems: list[str]) -> None:
+def compare_value(where: str, measured: dict, golden: dict, problems: list[str]) -> bool:
+    """Compare one artefact, appending every divergence; True when a comparison actually happened.
+
+    The return is what the `(N compared)` count adds up. `False` is the one path that judges nothing: a
+    measurer failure on either side is not a measurement, so there is no value to compare. Everything
+    else returns `True` whether the fields agreed or diverged — a divergence was still compared, and a
+    number that only counted matches would understate what the run looked at. A carried entry never
+    reaches this function, so it is never counted (see `main`).
+    """
     # A measurer failure is never a measurement. If the tree crashed, or a golden ever recorded a crash,
     # there is nothing to compare and the harness has to say so instead of finding `error` == `error` and
     # calling it a match - which is the whole reason `error` is a status distinct from `refused`.
@@ -64,7 +74,7 @@ def compare_value(where: str, measured: dict, golden: dict, problems: list[str])
             problems.append(
                 f"{where}: {side} records a measurer failure; a crash is not a measurement and cannot be compared"
             )
-            return
+            return False
     for field in ("status",):
         if measured.get(field) != golden.get(field):
             problems.append(
@@ -89,6 +99,7 @@ def compare_value(where: str, measured: dict, golden: dict, problems: list[str])
                 f"{where}: {AREA_FIELD} is {tree!r} in the tree and {pinned!r} in the golden, "
                 f"past a relative {RELATIVE_EPSILON:g}"
             )
+    return True
 
 
 def main() -> int:
@@ -134,6 +145,21 @@ def main() -> int:
                 problems.append(f"{where}: the golden pins an artefact the corpus no longer has")
             elif role not in artefacts:
                 problems.append(f"{where}: the corpus has an artefact the golden does not pin")
+            elif fresh[role].get("measured") is False:
+                # `collect.py` marks an entry this run did not measure with `measured: false`: a
+                # golden's pinned `skipped`, or a `timeout` carried under `--assume-known-timeouts`.
+                # Its status and numbers are the golden's own, so a comparison would find `skipped` ==
+                # `skipped` and report a match where nothing was measured — the trap this branch
+                # exists to close. The distinction is explicit so a hand-written measurement is still
+                # compared (it carries no marker), and only this branch keeps an entry out of
+                # `checked` without `compare_value()` having judged it.
+                if fresh[role].get("status") == "skipped":
+                    problems.append(
+                        f"{where}: the golden pins `skipped` and the check carried it through "
+                        "without measuring, so nothing about it was checked; re-pin it with "
+                        "`scripts/parity/run.sh --update` or measure it with "
+                        "`collect.py --measure-skipped`"
+                    )
             elif compare_value(where, fresh[role], artefacts[role], problems):
                 checked += 1
 

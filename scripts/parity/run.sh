@@ -12,7 +12,9 @@
 # diff is the proof, and the day a layer that used to be read is refused, it is the alarm.
 #
 # A plain run does not measure artefacts pinned `skipped`: a skip is a "not checked now" record, so
-# measuring it on every push would spend the time nobody asked for. `--update` does measure them, and it
+# measuring it on every push would spend the time nobody asked for. That carry is never silent: a check
+# that leaves one unmeasured fails and names it (`compare.py`), because `skipped` matching `skipped` is
+# not a check. `--update` does measure them, and it
 # is the only path that can un-skip one — before that, a `skipped` golden was never re-measured, so an
 # artefact that had started to work could stay invisible forever (task 114 L-cierre). The one thing a
 # re-pin may not do with them is turn one into `timeout`: an artefact that still does not finish keeps
@@ -82,7 +84,10 @@ fi
 
 echo "== measuring $CORPUS"
 if [ "$ASSUME_KNOWN_TIMEOUTS" = "1" ]; then
-  echo "   (assuming artefacts already pinned as timeout; skipping their measurement)"
+  # One line, on stderr, because this is the one path where a green gate is not a full check: the
+  # artefacts the goldens pin `timeout` are not measured, so a layer that terminates now stays
+  # invisible and this run can only say the measured ones still match.
+  echo "PARITY GATE DEGRADED: --assume-known-timeouts (CAMCRAFT_PARITY_SKIP_KNOWN_TIMEOUTS=1) does not measure artefacts the goldens pin \`timeout\`, so a layer that now terminates stays invisible and this run is not a full check" >&2
   python3 "$ROOT/scripts/parity/collect.py" --assume-known-timeouts "$CORPUS" "$MEASURE" >"$WORK/measured.json"
 elif [ "$UPDATE" = "1" ]; then
   # A re-pin measures the artefacts the goldens pin `skipped` too: that is the only way the harness can
@@ -122,6 +127,9 @@ for slug, artefacts in sorted(measured["boards"].items()):
     for value in artefacts.values():
         value.pop("folded", None)
         value.pop("seconds", None)
+        # `measured` marks an entry the check carried instead of measuring (collect.py): a golden
+        # records the pin/measurement, not how this run got to it, so the marker stays out too.
+        value.pop("measured", None)
     golden = {**header, "artefacts": artefacts}
     path = corpus / slug / "parity.json"
     path.write_text(json.dumps(golden, indent=2, sort_keys=True) + "\n", encoding="utf-8")
