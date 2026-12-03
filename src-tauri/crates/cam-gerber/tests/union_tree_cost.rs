@@ -37,7 +37,7 @@
 
 use std::borrow::Cow;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::region::Region;
@@ -1155,17 +1155,30 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
   );
 }
 
-/// The least gap [`the_level_instrument_emits_every_line_it_returns`] accepts between the batch line
-/// and the first line the tree produces, which is what tells emission as the rung runs from a flush at
-/// its end (defect R3-002).
+/// The least share of the rung's own elapsed time that
+/// [`the_level_instrument_emits_every_line_it_returns`] accepts between the batch line and the first
+/// line the tree produces, which is what tells emission as the rung runs from a flush at its end
+/// (defect R3-002).
 ///
-/// Measured on a 32-construct rung of `kicad-4l-pours/silk-bottom`: the gap is **10.9 ms** in release
-/// and **88 ms** unoptimized, while a run that collects every line and emits them in one block at the
-/// end shows **164 ns** between the first two — the two calls with nothing between them. The floor is
-/// 1/54 of the smallest gap measured and ~1200× the buffered one, so a build would have to be 54× faster
-/// than the one measured to fail it with the emission intact. If that day comes the rung is the knob —
-/// a bigger rung widens the gap — and deleting the assertion throws the guard away.
-const BATCH_BEFORE_TREE_FLOOR: Duration = Duration::from_micros(200);
+/// The bound is a **fraction** of the rung's measured elapsed time, not an absolute duration, because
+/// the gap and the rung grow and shrink together. The batch line is emitted as soon as the batch is
+/// built and the first level line only once the tree ends, so the gap *is* the tree's cost, and the
+/// rung's elapsed time is the batch build plus that same tree plus the emission of the remaining lines.
+/// A build that makes every stage faster (or a timer/scheduler that reports finer) preserves the ratio
+/// and moves both numbers; an absolute floor in microseconds moves only the gap, so a build ~54× faster
+/// than the measured one would fail an intact emission — a non-deterministic failure mode for a
+/// property the pin cannot prove exactly.
+///
+/// Measured on a 32-construct rung of `kicad-4l-pours/silk-bottom`, gap between the first two lines the
+/// sink receives over the rung's own elapsed time: **0.60–0.63** in release (9.7–11.2 ms of 15.4–17.9 ms)
+/// and **0.643–0.644** unoptimized (87.6–89.4 ms of 136.0–139.0 ms) with the emission intact, against
+/// **8.8e-6** in release (142 ns of 16.1 ms) and **1.7e-6** unoptimized (239 ns of 137.3 ms) for a run
+/// that collects every line and emits them in one block just before returning. The bound sits between
+/// them with a wide margin on both sides: 12× below the emitting implementation and four orders of
+/// magnitude above the buffered one, so no plausible host, build or timer change crosses it either way.
+/// 0.05 is 1/20 of the rung while the measured share is ~0.6: the fraction is a floor, not the
+/// expectation.
+const BATCH_BEFORE_TREE_FRACTION: f64 = 0.05;
 
 /// The instrument prints every line it returns, as it produces it, and the two cannot drift apart
 /// (defects R3-001 and R3-002).
@@ -1178,19 +1191,19 @@ const BATCH_BEFORE_TREE_FLOOR: Duration = Duration::from_micros(200);
 /// Three assertions, and the third is the one that separates the two designs. The sink must receive the
 /// batch line first; it must receive exactly the lines the rung returns in the same order (a line
 /// formatted twice, kept but not emitted, or emitted but not kept fails that); and the gap between the
-/// first and second line it receives must clear [`BATCH_BEFORE_TREE_FLOOR`]. Order and content alone
-/// accept a run that collects every line and emits them in one block just before returning — only the
-/// moment of emission tells the two apart, and that is what the floor reads: the second line is the
-/// first level's, which is only known once the tree has run.
+/// first and second line it receives must clear [`BATCH_BEFORE_TREE_FRACTION`] of the rung's own
+/// elapsed time. Order and content alone accept a run that collects every line and emits them in one
+/// block just before returning — only the moment of emission tells the two apart, and that is what the
+/// fraction reads: the second line is the first level's, which is only known once the tree has run.
 ///
-/// The first two assertions are exact; the floor is a one-sided clock bound, and its doc carries the
-/// margin. The layer is deliberately not part of the emission: the caller names it before each rung
-/// starts, and a layer inside these lines would break the equality with [`Rung::lines`] (defect
-/// R2-001).
+/// The first two assertions are exact; the third is a one-sided clock bound, relative to the rung so
+/// that the build's speed cancels out, and its doc carries the two measured ratios and the margin. The
+/// layer is deliberately not part of the emission: the caller names it before each rung starts, and a
+/// layer inside these lines would break the equality with [`Rung::lines`] (defect R2-001).
 ///
 /// Cost: 32 constructs of `kicad-4l-pours/silk-bottom` is the smallest rung measured whose tree leaves a
-/// gap far above the floor (16 constructs leaves a third of it), ~0.04 s in release and ~0.3 s
-/// unoptimized, so it needs no `#[ignore]`.
+/// gap a wide fraction above the bound (16 constructs leaves a third of it), ~0.03 s in release and
+/// ~0.3 s unoptimized, and the ratio holds in both profiles, so it needs no `#[ignore]`.
 #[test]
 fn the_level_instrument_emits_every_line_it_returns() {
   let layer = "kicad-4l-pours/silk-bottom";
@@ -1199,6 +1212,7 @@ fn the_level_instrument_emits_every_line_it_returns() {
   let gerber = cam_gerber::parse(&text).expect("the layer parses");
   let mut emitted: Vec<String> = Vec::new();
   let mut emitted_at: Vec<Instant> = Vec::new();
+  let started = Instant::now();
   let rung = measure_levels(
     &gerber,
     constructs,
@@ -1209,6 +1223,7 @@ fn the_level_instrument_emits_every_line_it_returns() {
       emitted_at.push(Instant::now());
     },
   );
+  let elapsed = started.elapsed();
   assert!(
     rung.composed.is_some(),
     "{constructs} constructs of {layer} compose, so the pinned rung measures a tree"
@@ -1227,11 +1242,14 @@ fn the_level_instrument_emits_every_line_it_returns() {
     .get(1)
     .zip(emitted_at.first())
     .map(|(second, first)| second.duration_since(*first));
+  let floor = elapsed.mul_f64(BATCH_BEFORE_TREE_FRACTION);
   assert!(
-    gap.is_some_and(|gap| gap >= BATCH_BEFORE_TREE_FLOOR),
+    gap.is_some_and(|gap| gap >= floor),
     "the batch line has to reach the sink before the tree runs, not be flushed with the lines that are \
-     only known once it ends: the first two lines are {gap:?} apart, against a floor of \
-     {BATCH_BEFORE_TREE_FLOOR:?} (a run that buffers every line and emits them in one block at the end \
-     shows 164 ns here, the two calls and nothing between them)"
+     only known once it ends: the first two lines are {gap:?} apart ({:.1e} of the rung), against a \
+     bound of {floor:?} ({BATCH_BEFORE_TREE_FRACTION:.2} of the rung's {elapsed:?}) — a run that buffers \
+     every line and emits them in one block at the end leaves a few hundred nanoseconds here (142 ns in \
+     release, 239 ns unoptimized), the two calls and nothing between them",
+    gap.map_or(f64::NAN, |gap| gap.as_secs_f64() / elapsed.as_secs_f64())
   );
 }

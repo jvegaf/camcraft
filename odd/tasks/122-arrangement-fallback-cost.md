@@ -1120,3 +1120,34 @@ piso una guarda numérica. Estado: `open`.
   4096 pasa de **1,247 s** a **1,264 s**, dentro del ruido.
   **Estado.** Sin commitear al momento de escribir esta entrada; **sólo el archivo de test**. Sigue abierta,
   de la revisión anterior, la deuda **R2-001 de L30** (el payload `composed` como tupla sin nombre).
+- **L32 (la tercera revisión de R3-001: un solo hallazgo, cerrado en la misma sesión).** El candidato
+  `8969af7` (**2 paths, 160 líneas, tier `medium`**), lineaje **`review-4f9800f5b447cfd4`**, lentes
+  `review-readability` y `review-reliability`, **dos corridas** sobre `opencode-go/deepseek-v4.1-flash`
+  (**184,4 s** y **126,3 s**), **aprobada**, autoridad quemada. Un solo hallazgo, **no bloqueante**.
+  **R3-001 (reliability, WARNING, `:1230-1236`) — el pin pasa a depender del reloj.** Claim verbatim: «The
+  new gap assertion makes this non-ignored test wall-clock dependent. The candidate's own note says a build
+  about 54x faster than measured would fail it while emission is intact; such a future build or
+  timer/scheduler change can fail the test even though the sink still receives each line as produced, so the
+  test now carries a non-deterministic failure mode for a property it cannot prove exactly.»
+  **El cierre.** El piso absoluto `BATCH_BEFORE_TREE_FLOOR` = **200 µs** pasa a ser una **fracción del tiempo
+  del propio peldaño**: `BATCH_BEFORE_TREE_FRACTION` = **0,05**. Un build que acelere todas las etapas mueve
+  la brecha y el peldaño juntos, y el bufferizado sigue fallando. Ratios medidos: implementación real
+  **0,603–0,632** en release y **0,643–0,644** sin optimizar; implementación bufferizada **8,8e-6** en
+  release y **1,7e-6** sin optimizar. El 0,05 queda **12× debajo** del ratio del emisor real y **~5.700× a
+  ~29.000× arriba** del bufferizado. Las aserciones de contenido y orden quedaron intactas; el pin **sigue
+  sin `#[ignore]`** porque el ratio es estable en los dos perfiles.
+  **El rojo.** Con el `measure_levels` bufferizado reinstalado a propósito: **exit 101**, `the first two
+  lines are Some(142ns) apart (8.8e-6 of the rung), against a bound of 804.882µs (0.05 of the rung's
+  16.097633ms)`; sin optimizar, `Some(239ns) apart (1.7e-6 of the rung), against a bound of 6.865775ms`. Las
+  aserciones de contenido y orden **pasaban** en el bufferizado: la del reloj es la única que separa los dos
+  diseños.
+  **El verde.** Implementación real restaurada: **5/5** corridas en release y **3/3** sin optimizar,
+  `1 passed; 0 failed; 5 filtered out`. `cargo test -p cam-gerber --test union_tree_cost`:
+  `2 passed; 0 failed; 4 ignored`. El pin de la negativa sigue verde (**22,71 s** y **23,02 s** en dos
+  corridas).
+  **El residual, otra vez anotado.** La cota sigue siendo una lectura de reloj de **un solo lado**, ahora
+  relativa: romperla requiere que una parte grande del tiempo del peldaño se mueva a trabajo **posterior** a
+  la última línea de nivel —no un build más rápido—, y con **12×** de margen eso pide un corrimiento de
+  **~12×** que ninguna etapa medida muestra.
+  **Estado.** Sin commitear al momento de escribir esta entrada; **sólo el archivo de test**. Sigue abierta,
+  de la primera revisión, la deuda **R2-001 de L30** (el payload `composed` como tupla sin nombre).
