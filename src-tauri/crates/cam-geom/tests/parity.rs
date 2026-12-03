@@ -191,17 +191,31 @@ fn every_golden_pins_exactly_the_artefacts_the_board_has() {
       );
     }
 
-    let pinned: BTreeSet<String> = golden["artefacts"]
+    let artefact_entries = golden["artefacts"]
       .as_object()
-      .unwrap_or_else(|| panic!("{}: no artefacts object", golden_path.display()))
-      .keys()
-      .cloned()
-      .collect();
+      .unwrap_or_else(|| panic!("{}: no artefacts object", golden_path.display()));
+    let pinned: BTreeSet<String> = artefact_entries.keys().cloned().collect();
     let present = artefacts(&board);
     assert_eq!(
       pinned, present,
       "{slug}: the golden and the board disagree about which artefacts exist"
     );
+
+    // The bound belongs to the artefact, not to the board (task 122 S17): a layer that measures 74 s
+    // and one that measures 3 s used to share the header's budget, and once one of them grew the
+    // other's measurement became a bound. `collect.py` derives this field from the artefact's own
+    // measurement when it writes the golden, so an entry that lacks it is a golden from before that
+    // change - a layer sharing a budget nobody measured it under - and the header's field above stays
+    // as the default only for artifacts that have no entry of their own yet.
+    for (role, entry) in artefact_entries {
+      assert!(
+        entry
+          .get("timeout_seconds")
+          .and_then(|value| value.as_u64())
+          .is_some_and(|value| value > 0),
+        "{slug}/{role}: timeout_seconds is missing or not a positive integer"
+      );
+    }
   }
 }
 

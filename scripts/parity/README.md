@@ -59,13 +59,23 @@ one.
 
 `fixtures/corpus/<slug>/parity.json` is one board's golden. It records exactly two header keys:
 
-| key                    | value  | what it pins                                                  |
-| ---------------------- | ------ | ------------------------------------------------------------- |
-| `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)    |
-| `timeout_seconds`      | `90`   | the bound an artefact gets before it is recorded as `timeout` |
+| key                    | value  | what it pins                                                                  |
+| ---------------------- | ------ | ----------------------------------------------------------------------------- |
+| `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)                    |
+| `timeout_seconds`      | `90`   | the **default** bound, for an artefact entry that carries no bound of its own |
 
-and, under `artefacts`, one object per artefact: `status` always;
+and, under `artefacts`, one object per artefact: `status` and `timeout_seconds` always;
 `polygons`/`contour_area_mm2`/`points` for a Gerber layer; `tools`/`features` for an Excellon file.
+
+**The bound belongs to the artefact, not to the board** (task 122 S17). `collect.py` times each
+artefact on its own — the transient `seconds` described below — and derives that entry's
+`timeout_seconds` as `max(30, ceil(seconds * 1.5))`, so a layer that measures 74 s stops sharing a
+budget with one that measures 3 s. The header's `90` is the **default**: it is the bound an entry
+written before this field has, and what `artefact_budget()` falls back to for a golden that does not
+name the role at all. Because a bound is a budget and not a measurement, `compare.py` deliberately does
+**not** compare the per-entry value — it would diverge on every re-measurement — while it still
+compares the header's default exactly; `crates/cam-geom/tests/parity.rs` requires every entry to carry
+it, as a positive integer.
 
 It does **not** record:
 
@@ -82,6 +92,9 @@ It does **not** record:
 - **`folded`**, the count of boundary pieces the arrangement contracted into their neighbours: measured
   and printed on every run as a diagnostic, and stripped by `run.sh --update`, because a pinned
   number nobody compares goes stale silently.
+- **`seconds`**, that artefact's wall clock in the run that wrote the golden: it is the measurement the
+  entry's `timeout_seconds` is derived from, and `run.sh --update` drops it for the same reason it drops
+  `folded` — a golden pins the budget, never the run that produced it.
 
 That is enough to **compare** a fresh measurement with an old one: a comparison needs both sides
 measured the same way, not a way to rebuild the number from the fixture. It is not enough to
@@ -128,19 +141,21 @@ writes down instead of making.
 `cargo test` runs the half it can bound: every artefact the goldens pin as _parsed_ is measured again in
 `crates/cam-geom/tests/parity.rs` and compared with the same rules, plus the corpus-integrity assertions.
 That half needs no external process, but it is not cheap: the three integrity tests are instant, and
-measuring the 36 `parsed` artefacts through an unoptimised kernel took **262–281 s** here (two runs,
-`cargo test -p cam-geom --test parity`, debug build, 16 cores).
+measuring the `parsed` artefacts — 36 of them when that was timed, 38 today — through an unoptimised
+kernel took **262–281 s** here (two runs, `cargo test -p cam-geom --test parity`, debug build, 16
+cores).
 
 `scripts/parity/measure` is the other half: a standalone cargo project (its own `[workspace]`, path
 dependencies on `crates/cam-gerber`, `crates/cam-excellon` and `crates/cam-geom`) that measures **one
 artefact per process** so the script can bound it with `timeout(1)`.
 
 The reason is not taste. At the 2026-11-16 pin, 22 layers of the corpus were recorded as `timeout` in
-the geometry kernel — they are pinned `skipped` today, so nothing measures them, but un-skipping one is
-a one-line fixture change and the cost has to stay out of `cargo test --workspace`. A function call
-cannot be interrupted from inside the process while a process can, which is also why a layer that
-exceeds the bound is recorded as `status: "timeout"` with a zeroed measurement, and why
-`timeout_seconds` is part of every golden.
+the geometry kernel — they were pinned `skipped` afterwards, and no golden pins one today (see "What
+the corpus measures today"), but re-measuring one is a one-line fixture change and the cost has to
+stay out of `cargo test --workspace`. A function call cannot be interrupted from inside the process
+while a process can, which is also why a layer that exceeds the bound is recorded as
+`status: "timeout"` with a zeroed measurement, and why `timeout_seconds` is part of every golden —
+once per artefact entry, and once as the header's default.
 
 (Until task 044/W1c landed, the obvious home — dev-dependencies in `crates/cam-geom/Cargo.toml` — was
 not available either, that file belonging to another task of the same wave. Its owner has since added
@@ -187,13 +202,23 @@ cargo update --manifest-path scripts/parity/measure/Cargo.toml
 ## What the corpus measures today
 
 The W2 importers changed what the tree makes of the corpus, so the goldens were re-pinned; E1.7 then
-changed it again and they were re-pinned a second time. The committed goldens pin **54 artefacts**: 36
-are `parsed`, 11 are `refused` and the other 7 are **`skipped`** — none is `timeout`. The `skipped`
-seven are the layers whose composition still keeps the kernel busy past the bound; task 122 names the
-defects behind them (L5 and L-clasificación attribute the four shapes) and that is where the reason
-lives, not in the golden. `collect.py` prints the seven and that pointer on every run that measures
-them. The `refused` eleven are measurements, not decisions: the reader terminates and says no, which is
-why the goldens pin them instead of hiding them behind a skip.
+changed it again and they were re-pinned a second time, and task 122 re-pinned what the bound and the
+recovered geometry moved. The committed goldens pin **54 artefacts**, counted in the six
+`fixtures/corpus/*/parity.json` on 2026-12-03: **38 are `parsed` and 16 are `refused`**, and **none is
+`timeout`, `skipped` or `error`**. Per board: `kicad-2l-simple` 8 `parsed`; `kicad-4l-pours` 5
+`parsed` and 5 `refused`; `kicad-large-pours` 7 and 1; `substitute-altium` 7 and 3;
+`substitute-eagle` 5 and 5; `substitute-easyeda` 6 and 2. The `refused` sixteen are measurements, not
+decisions: the reader terminates and says no, which is why the goldens pin them instead of hiding them
+behind a skip.
+
+The seven `skipped` records the 2026-12-01 re-pin left are gone, and each came back the way the
+`--update` rules ask: two pinned `parsed` when a re-pin made them measurable (`aaa68fe`),
+`kicad-4l-pours/silk-top` re-pinned `parsed` at the 90 s bound by task 122 T10, and the last four
+pinned `refused` with the kernel's reason by T12 (`b4dc1b4`). Task 122 names the defects that kept
+them there (L5 and L-clasificación attribute the four shapes), and that is where the reason lives, not
+in the golden. The bound is not one number either: every entry carries its own `timeout_seconds` —
+`30` in 52 of the 54, `51` for `kicad-4l-pours/silk-bottom` and `117` for its `silk-top` — and the
+header's default is `90` in all six goldens (see "What a golden records").
 
 **The 23 artefacts that were invisible until task 114 L-cierre.** The skip was E1.4's budget closure
 (`957692c`): it turned 29 `timeout` records and one `parsed` one (`substitute-altium/top`) into "not
@@ -221,16 +246,16 @@ it to a kernel that does not finish (`timeout`). The cost is honest and visible:
 Those 22 (pinned `skipped` at that pin) are the important line. They are not the layers the reader
 rejects:
 they are layers the reader now _accepts_ and hands to the geometry kernel, which at that pin did not
-finish evaluating them inside the harness' bound (the `timeout_seconds` every golden records, set by
-`collect.py`). The reason is stability rather than patience: two `substitute-easyeda` layers
-(mask-top, mask-bottom) terminated in roughly twenty seconds, so a twenty-second bound flipped them
-between `parsed` and `timeout` from run to run — the goldens then disagreed with the tree on a
-measurement nobody changed. The honest saving was not a lower bound but not measuring when a push
-could not move the measurement.
+finish evaluating them inside the harness' bound (the `timeout_seconds` every golden records, which
+`collect.py` sets and now enforces per artefact). The reason is stability rather than patience: two
+`substitute-easyeda` layers (mask-top, mask-bottom) terminated in roughly twenty seconds, so a
+twenty-second bound flipped them between `parsed` and `timeout` from run to run — the goldens then
+disagreed with the tree on a measurement nobody changed. The honest saving was not a lower bound but
+not measuring when a push could not move the measurement.
 
-**The bound is 90 s since task 122 T10, and it is about stability for the same reason.**
-It was 60 from the 2026-12-01 re-pin until then, and 60 was the double of the slowest layer that does
-terminate: `kicad-4l-pours/bottom` and `substitute-altium/inner1` **refuse** only after the whole
+**The header's default bound is 90 s since task 122 T10, and it is about stability for the same
+reason.** It was 60 from the 2026-12-01 re-pin until then, and 60 was the double of the slowest layer
+that does terminate: `kicad-4l-pours/bottom` and `substitute-altium/inner1` **refuse** only after the whole
 arrangement fallback has drained, in 40,5 s and 27,8 s of parity-measurer wall clock, and at a
 thirty-second bound they landed on either side of the line from run to run — which would record two
 measurements as hangs, nailing down a bound over exactly the defect task 122 S1 is about. That rule
@@ -238,6 +263,16 @@ stopped being enough when `kicad-4l-pours/silk-top` was measured: the parity mea
 it, past sixty, so the harness recorded a bound where there was a measurement and the layer's geometry
 was never checked. The owner raised the ceiling to 90 and re-pinned the layer `parsed` (task 122 S13),
 paying the ~34 s it adds to a full run of the measurer.
+
+**One ceiling for every artefact was the wrong shape, and task 122 S17 replaced it with a bound per
+artefact (T16–T18).** The 90 s was set for one layer measuring 74 s and it was paid by all 54 entries,
+which is the residual that ceiling left open: a layer that measures 3 s and one that measures 74 s
+shared a budget, so a slower or busier host pushed the slow one back over it and recorded a bound
+where there had been a measurement. `collect.py` now records each artefact's own wall clock and derives that
+artefact's own bound from it (`max(30, ceil(seconds * 1.5))`), `run.sh` writes the bound into the entry
+and drops the clock, the header's `90` stays as the default for an entry without one, `compare.py`
+ignores the per-entry value because it is a budget and not a measurement, and `parity.rs` requires it
+in every entry.
 
 **Every one of those figures is one instrument's wall clock, and it says which instrument** (task 122
 S16). The three are the **parity measurer**: `scripts/parity/measure`, built `--release` by `run.sh:76`
@@ -255,22 +290,26 @@ L21), while the replica of that same pass in `crates/cam-gerber/tests/union_tree
 74 > 67 > 66 is the ordering those three paths produce, and the gap between the measurer and the
 composition is not attributed here to any one of the steps it adds. Ninety is set against the
 measurer's 74 s because the measurer is the process the bound bounds: `collect.py` hands one artefact
-to `parity-measure` under `timeout(1)` (`collect.py:141-151`), and it records no per-artefact wall
-clock, so a margin computed from the 67 s composition would be a margin over work the timeout never
-covers.
+to `parity-measure` under `timeout(1)`, and a margin computed from the 67 s composition would be a
+margin over work the timeout never covers. Since task 122 T16 that call is bounded by the artefact's
+own budget rather than by the header's default, and the clock around it is the per-artefact wall clock
+(`seconds`) the entry's bound is derived from.
 
 Ninety is **1,21×** the measurer's 74 s, not the double the earlier rule asked for, so what the margin
 buys has to be stated rather than assumed. It buys sixteen seconds of headroom over that figure, on the
 host and in the build it was taken in — release, one artefact per process. It buys no more than
 sixteen: `collect.py` hands up to four artefacts to four measurers at once by default (`worker_count`
-at `:187`, capped at eight when `CAMCRAFT_PARITY_JOBS` raises it, the pool at `:261`) and times none of
-them, so a run that measures this layer beside three others spends part of the margin on contention,
-and the 74 s does not record how many slots were busy when it was taken. It buys no immunity either: a
-layer that composes in 92 s is recorded as a bound again, and a slower or busier host moves that line.
+at `:187`, capped at eight when `CAMCRAFT_PARITY_JOBS` raises it, the pool at `:261`) and records each
+artefact's own clock, so a run that measures this layer beside three others spends part of the margin
+on contention, and neither the 74 s nor that clock records how many slots were busy when it was
+taken. It buys no immunity either: 1,5× is headroom, not immunity — a layer whose cost outgrows it is
+recorded as a bound again, a `timeout` keeps the budget it was given instead of growing by half on
+every re-pin, and a slower or busier host moves the line.
 It buys no accuracy either. The bound is the harness' patience, not the product's tolerance, so nothing
 here shortens geometry, lowers a tolerance or skips a layer to fit inside it (task 122 S5); and it is
 not the board-composition ceiling of task 119, a different number in a different gate (task 122 S6).
-Every golden records it, so it is a change to review, never a silent retune.
+Every golden records it, so a retune is a diff to review and never a silent one: the header's default is
+compared exactly, and the per-entry bound is the value a re-pin is expected to re-derive.
 
 Two consequences worth keeping in view:
 
@@ -335,10 +374,11 @@ never hold it. A crash is not a measurement, so there is nothing for it to match
 without measuring or comparing it, so CI and local hooks do not spend time on it. `run.sh --update`
 measures it, which is the only way one comes back — and that is deliberate, because a skip that is
 never re-measured makes a working artefact invisible (task 114 L-cierre). Two rules bound the re-pin:
-an artefact that still does not finish inside the bound stays `skipped` instead of becoming `timeout`
-(a bound is not a measurement, and pinning one hid a kernel refusal as slowness for three tasks), and
-the seven that hang name their defects in `odd/tasks/122-arrangement-fallback-cost.md` rather than in
-the golden, which has no field for a reason and would go stale behind it.
+an artefact that still does not finish inside its own bound stays `skipped` instead of becoming
+`timeout` (a bound is not a measurement, and pinning one hid a kernel refusal as slowness for three
+tasks), and a `skipped` artefact names its defect in `odd/tasks/122-arrangement-fallback-cost.md`
+rather than in the golden, which has no field for a reason and would go stale behind it. No golden
+carries a `skipped` today: task 122 T12 pinned the last four `refused`.
 
 The board set is fixed too. Both `compare.py` and the workspace test enumerate the six slugs E0.5 names
 and fail if the corpus holds a different set, so a board directory that disappears is a divergence

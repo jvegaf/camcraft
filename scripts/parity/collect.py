@@ -29,11 +29,17 @@ one board is a diff over one file):
       "timeout_seconds": 90,
       "boards": {
         "<slug>": {
-          "top":    {"status": "refused", "polygons": 0, "contour_area_mm2": 0.0, "points": 0},
-          "drill":  {"status": "parsed", "tools": 13, "features": 251}
+          "top":    {"status": "refused", "polygons": 0, "contour_area_mm2": 0.0, "points": 0,
+                     "seconds": 3.4, "timeout_seconds": 30},
+          "drill":  {"status": "parsed", "tools": 13, "features": 251,
+                     "seconds": 0.2, "timeout_seconds": 30}
         }
       }
     }
+
+The header's `timeout_seconds` is the default bound; every artefact entry carries its own, derived from
+its own measurement (`max(30, ceil(seconds * 1.5))`, task 122 S17), and the transient `seconds` is the
+clock that derivation reads. `seconds` is dropped when the golden is written, the way `folded` is.
 
 `status` is one of `parsed`, `refused`, `timeout`, `skipped`, `error`. Everything else is a number the
 comparison checks; the parser's own refusal message is not stored, because a golden should move when
@@ -46,9 +52,11 @@ the same thing produce the same bytes.
 
 import concurrent.futures
 import json
+import math
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 FLATTEN_TOLERANCE_MM = 0.01
@@ -85,7 +93,9 @@ FLATTEN_TOLERANCE_MM = 0.01
 # `crates/cam-gerber/tests/union_tree_cost.rs` books **66.262 s** end to end (task 122 L21). The
 # bound is set against the measurer's figure because
 # the measurer is the process it bounds — `measure()` below hands one artefact to `parity-measure` under
-# `timeout(1)` and records no wall clock of its own.
+# `timeout(1)`. Since task 122 T16 it also records that artefact's own wall clock, and the golden pins a
+# bound per artefact derived from it (`max(30, ceil(seconds * 1.5))`), so this constant is the **default**
+# for an artefact whose golden carries no bound of its own — not the bound every artefact shares (S17).
 #
 # What the margin buys, and what it does not. Ninety is **1,21×** the measurer's 74 s, not the double
 # the earlier rule asked for, so it has to be said instead of assumed: it buys sixteen seconds of
@@ -111,7 +121,8 @@ FLATTEN_TOLERANCE_MM = 0.01
 #
 # The bound is recorded in every golden, so changing it is a change to review, never a silent retune.
 # `CAMCRAFT_PARITY_TIMEOUT_SECONDS` overrides it for local experiments; comparisons against committed
-# goldens will only match when the recorded bound matches.
+# goldens will only match when the recorded bound matches. It is the header's default, so an artefact that
+# pins its own bound is measured under that one and is not affected by a retune here.
 def timeout_seconds() -> int:
     override = os.environ.get("CAMCRAFT_PARITY_TIMEOUT_SECONDS")
     if override:
@@ -125,6 +136,18 @@ def timeout_seconds() -> int:
 
 
 TIMEOUT_SECONDS = timeout_seconds()
+
+
+def derived_budget(seconds: float) -> int:
+    """The bound an artefact's golden pins, derived from that artefact's own measurement.
+
+    Task 122 S17: a bound per artefact instead of one ceiling every layer shares, so a layer that measures
+    74 s stops sharing a budget with one that measures 3 s. The 30 s floor keeps a fast artefact's bound
+    off the noise of a busy host, and the 1,5 factor is the headroom the shared bound used to buy for the
+    slowest layer alone.
+    """
+    return max(30, math.ceil(seconds * 1.5))
+
 
 ROLES = (
     "top",
@@ -152,21 +175,39 @@ def artefacts_of(board: Path) -> dict[str, Path]:
     return found
 
 
-def measure(binary: Path, artefact: Path) -> tuple[dict, str]:
-    """Run the measurer on one artefact: its JSON object, and the reason when it measured nothing."""
+def measure(binary: Path, artefact: Path, budget: int) -> tuple[dict, str]:
+    """Run the measurer on one artefact under its own budget: its JSON object, and the reason when it
+    measured nothing.
+
+    `budget` is this artefact's bound (see `artefact_budget()`) and it is the one enforced, so one slow
+    layer cannot turn another layer's measurement into a bound. The monotonic clock around the run is the
+    artefact's own wall clock: it is carried as `seconds` for the golden writer to derive `timeout_seconds`
+    from and is then dropped, because a golden pins the budget and not the run that produced it.
+    """
     command = [str(binary), str(artefact)]
+    started = time.monotonic()
     try:
         completed = subprocess.run(
-            command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS
+            command, capture_output=True, text=True, timeout=budget
         )
     except subprocess.TimeoutExpired:
+        seconds = time.monotonic() - started
         kind = "tools" if artefact.suffix == ".drl" else "polygons"
         zero = {"tools": 0, "features": 0} if kind == "tools" else {
             "polygons": 0,
             "contour_area_mm2": 0.0,
             "points": 0,
         }
-        return {"status": "timeout", **zero}, f"did not finish within {TIMEOUT_SECONDS}s"
+        # A timeout is a bound, not a measurement, so there is nothing to derive a new bound from: the
+        # artefact keeps the budget it was given. Deriving one from an elapsed clock that is the budget
+        # itself would grow the bound by half on every re-pin of a layer that never finishes.
+        return {
+            "status": "timeout",
+            **zero,
+            "seconds": seconds,
+            "timeout_seconds": budget,
+        }, f"did not finish within {budget}s"
+    seconds = time.monotonic() - started
 
     if completed.returncode != 0:
         # A non-zero exit that is not the timeout is the measurer *failing*, not the reader refusing:
@@ -183,9 +224,16 @@ def measure(binary: Path, artefact: Path) -> tuple[dict, str]:
             "contour_area_mm2": 0.0,
             "points": 0,
         }
-        return {"status": "error", **zero}, detail
+        return {
+            "status": "error",
+            **zero,
+            "seconds": seconds,
+            "timeout_seconds": derived_budget(seconds),
+        }, detail
 
     measured = json.loads(completed.stdout)
+    measured["seconds"] = seconds
+    measured["timeout_seconds"] = derived_budget(seconds)
     if measured["status"] == "parsed":
         return measured, ""
     # The measurer prints the reader's own refusal to stderr; carry it into the report instead of
@@ -278,7 +326,9 @@ def document(
         if to_measure:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
                 futures = {
-                    executor.submit(measure, binary, artefact): (role, artefact)
+                    executor.submit(
+                        measure, binary, artefact, artefact_budget(board, role)
+                    ): (role, artefact)
                     for role, artefact in to_measure
                 }
                 for future in concurrent.futures.as_completed(futures):
@@ -299,7 +349,7 @@ def document(
                     measured[role] = zero_measurement(artefact, "skipped")
                     reasons[role] = (
                         artefact,
-                        f"does not finish within {TIMEOUT_SECONDS}s; stays skipped",
+                        f"does not finish within {artefact_budget(board, role)}s; stays skipped",
                     )
                     still_skipped.append(f"{board.name}/{artefact.name}")
                 else:
@@ -308,6 +358,11 @@ def document(
         ordered = {}
         for role, artefact in items:
             ordered[role] = measured[role]
+            # An artefact that was not run has no clock to derive a bound from: it keeps the budget its
+            # golden gives it (its own, else the header), so a re-pin keeps the field a measured artefact
+            # would have been given instead of dropping it.
+            if "timeout_seconds" not in ordered[role]:
+                ordered[role]["timeout_seconds"] = artefact_budget(board, role)
             folded = ordered[role].get("folded")
             if folded:
                 fold_report.append(f"{board.name}/{artefact.name}: {folded}")
@@ -365,7 +420,7 @@ def document(
     if still_skipped:
         print(
             f"advisory: {len(still_skipped)} artefact(s) were measured this run, still do not finish "
-            f"within {TIMEOUT_SECONDS}s, and stay `skipped` instead of being pinned as `timeout`; "
+            f"within their per-artefact bound, and stay `skipped` instead of being pinned as `timeout`; "
             f"their defects are named in {SKIP_REASON_DOC}, not in the golden:",
             file=sys.stderr,
         )
@@ -400,6 +455,29 @@ def golden_status(board: Path, role: str) -> str | None:
     value = load_golden(board).get("artefacts", {}).get(role, {})
     status = value.get("status")
     return status if isinstance(status, str) else None
+
+
+def artefact_budget(board: Path, role: str) -> int:
+    """The bound this artefact is measured under.
+
+    Task 122 S17(a): the budget belongs to the artefact. Its own pinned `timeout_seconds` wins, then the
+    golden's header (every golden written before this field exists has only that), and `TIMEOUT_SECONDS`
+    is the last resort — a board whose golden is missing, or a role the golden does not know yet.
+    """
+    golden = load_golden(board)
+    entry = golden.get("artefacts", {}).get(role)
+    own = entry.get("timeout_seconds") if isinstance(entry, dict) else None
+    if isinstance(own, int) and not isinstance(own, bool) and own > 0:
+        return own
+    header = golden.get("timeout_seconds")
+    if (
+        isinstance(header, (int, float))
+        and not isinstance(header, bool)
+        and math.isfinite(header)
+        and header > 0
+    ):
+        return math.ceil(header)
+    return TIMEOUT_SECONDS
 
 
 def pinned_skips(board: Path) -> dict[str, str]:

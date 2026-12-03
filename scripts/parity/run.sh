@@ -116,8 +116,12 @@ header = {
 for slug, artefacts in sorted(measured["boards"].items()):
     # `folded` is a diagnostic of the arrangement, not a property of the artefact: `compare.py` has no
     # rule for it, so pinning it would record a number nobody checks. It stays in the measurement.
+    # `seconds` is the same kind of value: the wall clock of one run, which `collect.py` already turned
+    # into the artefact's own `timeout_seconds` (the budget, and the thing the golden pins). The clock
+    # itself is dropped here, so the golden keeps the bound and never the run that produced it.
     for value in artefacts.values():
         value.pop("folded", None)
+        value.pop("seconds", None)
     golden = {**header, "artefacts": artefacts}
     path = corpus / slug / "parity.json"
     path.write_text(json.dumps(golden, indent=2, sort_keys=True) + "\n", encoding="utf-8")

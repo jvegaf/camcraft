@@ -140,13 +140,17 @@ Nada de esto tiene ola asignada, y no es un olvido: **F4 (NCC), E4.3, E4.4, E5.3
 E6.x y E7.x** dependen de que existan E3.1/E3.2 y de que el arnés de W1a pueda medirlos. Asignarles
 agente hoy sería asignarles una interfaz imaginaria.
 
-**Después de que se complete la UI de placa (E6.x)**, y no antes: **el tope por artefacto del arnés de
-paridad (E0.4)**. Hoy el tope es único (30 s) y lo pagan por igual las dieciocho capas que no terminan y
-las doce que sí; un tope por artefacto —corto para las que no terminan, largo para las que el golden ya
-registra como terminantes— baja la corrida de diez minutos a unos cinco y la vuelve determinista (hoy dos
-capas de `substitute-easyeda` oscilan alrededor de los 20 s). Va detrás de la UI porque mueve
-`timeout_seconds` de campo por placa a campo por artefacto: es un cambio de esquema de los goldens, con
-su review y un único re-pin, y no conviene mezclarlo con la ola que está en curso.
+**El tope por artefacto del arnés de paridad (E0.4) ya no está detrás de la UI de placa (E6.x):
+está entregado**, por la [tarea 122](../tasks/122-arrangement-fallback-cost.md) S17 (T16–T18). Cada
+entrada de artefacto del golden lleva su propio `timeout_seconds`, derivado en la corrida que escribe
+el golden como `max(30, ceil(segundos medidos × 1,5))`, y el `timeout_seconds` del encabezado —**90**
+en los seis goldens— queda como default de una entrada sin valor propio; `compare.py` lo ignora a
+propósito (es un presupuesto, no una medición) y `crates/cam-geom/tests/parity.rs` lo exige por
+entrada. Es el cambio de esquema que este documento había previsto, y entró como lo pedía: con su
+review y un único re-pin de los seis `fixtures/corpus/*/parity.json` (**54** entradas). **Las cifras
+con las que este párrafo justificaba el aplazamiento ya no son las de hoy**, contadas en esos seis
+goldens el **2026-12-03**: el corpus tiene **38 `parsed` y 16 `refused` de 54**, ningún `timeout` y
+ningún `skipped`.
 
 Lo único de las fases tardías que se puede adelantar sin riesgo es **E5.5 (escritores Gerber/Excellon
 en `cam-export`)**: no depende de nada del kernel, sólo de que W2a/W2b fijen el dialecto que se
