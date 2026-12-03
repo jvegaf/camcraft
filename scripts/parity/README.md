@@ -298,10 +298,10 @@ own budget rather than by the header's default, and the clock around it is the p
 Ninety is **1,21×** the measurer's 74 s, not the double the earlier rule asked for, so what the margin
 buys has to be stated rather than assumed. It buys sixteen seconds of headroom over that figure, on the
 host and in the build it was taken in — release, one artefact per process. It buys no more than
-sixteen: `collect.py` hands up to four artefacts to four measurers at once by default (`worker_count`
-at `:187`, capped at eight when `CAMCRAFT_PARITY_JOBS` raises it, the pool at `:261`) and records each
-artefact's own clock, so a run that measures this layer beside three others spends part of the margin
-on contention, and neither the 74 s nor that clock records how many slots were busy when it was
+sixteen: `collect.py` hands up to four artefacts to four measurers at once by default (`worker_count()`,
+capped at eight when `CAMCRAFT_PARITY_JOBS` raises it, handed to a `ThreadPoolExecutor` sized by it) and
+records each artefact's own clock, so a run that measures this layer beside three others spends part of
+the margin on contention, and neither the 74 s nor that clock records how many slots were busy when it was
 taken. It buys no immunity either: 1,5× is headroom, not immunity — a layer whose cost outgrows it is
 recorded as a bound again, a `timeout` keeps the budget it was given instead of growing by half on
 every re-pin, and a slower or busier host moves the line.
