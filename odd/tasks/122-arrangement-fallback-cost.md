@@ -1151,3 +1151,28 @@ piso una guarda numérica. Estado: `open`.
   **~12×** que ninguna etapa medida muestra.
   **Estado.** Sin commitear al momento de escribir esta entrada; **sólo el archivo de test**. Sigue abierta,
   de la primera revisión, la deuda **R2-001 de L30** (el payload `composed` como tupla sin nombre).
+- **L33 (cierran el tercer y cuarto ciclo: dos hallazgos, registrados y no arreglados).** El candidato
+  `3d64dc7` (**2 paths, 99 líneas, tier `medium`**), lineaje **`review-56e064d34efda29d`**, lentes
+  `review-readability` y `review-reliability`, **dos corridas** sobre `opencode-go/deepseek-v4.1-flash`
+  (**128,3 s** y **98,7 s**), **aprobada**, autoridad quemada. Dos hallazgos, los dos **no bloqueantes**.
+  **R2-001 (readability, SUGGESTION, `:1177`) — la cifra del doc sobreestima el margen.** Claim verbatim:
+  «The new doc comment describes the 0.05 bound as "four orders of magnitude above the buffered one," but
+  the cited buffered ratios only give a low-end margin of about 5,700x, which overstates the minimum safety
+  margin in the explanation maintainers will use when tuning this pin.»
+  **R3-001 (reliability, WARNING, `:1250`) — el piso relativo depende de intervalos que no son la brecha.**
+  Claim verbatim: «The new relative bound divides by elapsed, which spans the whole measure_levels call
+  including time before the first timestamp and after the second, so scheduler pauses or slow work outside
+  the first-to-second interval inflate floor without increasing gap and can fail the test with emission
+  intact. The baseline absolute floor did not depend on those intervals.»
+  **Cómo se cierra esta serie.** El instrumento quedó revisado **cuatro veces** (L29–L33), las **cuatro**
+  aprobadas, con **once** hallazgos no bloqueantes en total y **ninguno** admitido como corrección. Los dos
+  de esta entrada quedan **registrados, no arreglados**, por decisión de continuidad: arreglar cualquiera de
+  los dos abre un **quinto** ciclo sobre el mismo archivo de test, y la propiedad que importa —que el pin
+  falle con una implementación bufferizada— está demostrada con su mensaje de panic.
+  **Qué necesita la próxima sesión.** (a) **R2-001**: corregir «four orders of magnitude» a la cifra real
+  (~**5.700×**–**29.000×** según el perfil). (b) **R3-001**: si se quiere un piso robusto a pausas del
+  scheduler, relacionar la brecha con el intervalo del árbol en vez del total de `measure_levels`, y volver
+  a demostrar con el bufferizado que sigue fallando. (c) Sigue abierta, de **L30**, la deuda **R2-001** del
+  payload `Rung.composed` como tupla sin nombre.
+  **Estado.** Sin commitear al momento de escribir esta entrada; L33 va en el mismo commit, **sólo
+  documentación**.
