@@ -18,7 +18,9 @@ safety rule: an artefact a golden pins `skipped` that still does not finish with
 `skipped` and is not pinned as `timeout`. A bound is not a measurement, and a `timeout` in a golden
 would record the harness' patience instead of the defect that keeps those layers from composing — the
 one named in `odd/tasks/122-arrangement-fallback-cost.md`. Their names and that reason are printed on
-every run that measures them.
+every run that measures them. A re-pin also measures every artefact under the greater of its pinned
+bound and the header default (`repin_budget()`), so a bound the harness once derived from a failure
+cannot lock a layer out of ever being measured again.
 
 The document this prints is what `run.sh` compares against the goldens and, with `--update`, what it
 splits into one `parity.json` per board (a board's golden is stored next to the board, so a diff over
@@ -143,8 +145,12 @@ def derived_budget(seconds: float) -> int:
 
     Task 122 S17: a bound per artefact instead of one ceiling every layer shares, so a layer that measures
     74 s stops sharing a budget with one that measures 3 s. The 30 s floor keeps a fast artefact's bound
-    off the noise of a busy host, and the 1,5 factor is the headroom the shared bound used to buy for the
-    slowest layer alone.
+    off the noise of a busy host.
+
+    The 1,5 factor is a policy choice for the headroom an artefact's own bound carries, not a restatement
+    of what the old ceiling gave: the shared 90 s bound was only 90 / 74 = 1,21× the measurer's slowest
+    layer, so 1,5 is more headroom than that ceiling ever bought. It is chosen, and it is reviewable: the
+    value lands in every golden, so retuning it is a diff like the ceiling was.
     """
     return max(30, math.ceil(seconds * 1.5))
 
@@ -179,7 +185,8 @@ def measure(binary: Path, artefact: Path, budget: int) -> tuple[dict, str]:
     """Run the measurer on one artefact under its own budget: its JSON object, and the reason when it
     measured nothing.
 
-    `budget` is this artefact's bound (see `artefact_budget()`) and it is the one enforced, so one slow
+    `budget` is this artefact's bound — `artefact_budget()` on a check, `repin_budget()` on a re-pin —
+    and it is the one enforced, so one slow
     layer cannot turn another layer's measurement into a bound. The monotonic clock around the run is the
     artefact's own wall clock: it is carried as `seconds` for the golden writer to derive `timeout_seconds`
     from and is then dropped, because a golden pins the budget and not the run that produced it.
@@ -314,6 +321,11 @@ def document(
                 if golden_status(board, role) == "timeout":
                     skipped.setdefault(role, "assumed timeout (pinned in golden; skipped)")
         to_measure = [(role, artefact) for role, artefact in items if role not in skipped]
+        # Which budget a measurement gets depends on what the run is for (R3-002): a check enforces the
+        # artefact's pinned bound, because that is the promise its golden makes; a re-pin takes
+        # `repin_budget()` so a bound derived from a failure cannot keep the artefact from being measured
+        # now. `--measure-skipped` is how `run.sh --update` re-pins, so it is the re-pin signal here.
+        budget_of = repin_budget if measure_skipped else artefact_budget
         measured = {}
         reasons = {}
 
@@ -326,9 +338,10 @@ def document(
         if to_measure:
             with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
                 futures = {
-                    executor.submit(
-                        measure, binary, artefact, artefact_budget(board, role)
-                    ): (role, artefact)
+                    executor.submit(measure, binary, artefact, budget_of(board, role)): (
+                        role,
+                        artefact,
+                    )
                     for role, artefact in to_measure
                 }
                 for future in concurrent.futures.as_completed(futures):
@@ -349,7 +362,7 @@ def document(
                     measured[role] = zero_measurement(artefact, "skipped")
                     reasons[role] = (
                         artefact,
-                        f"does not finish within {artefact_budget(board, role)}s; stays skipped",
+                        f"does not finish within {budget_of(board, role)}s; stays skipped",
                     )
                     still_skipped.append(f"{board.name}/{artefact.name}")
                 else:
@@ -457,19 +470,13 @@ def golden_status(board: Path, role: str) -> str | None:
     return status if isinstance(status, str) else None
 
 
-def artefact_budget(board: Path, role: str) -> int:
-    """The bound this artefact is measured under.
+def header_budget(board: Path) -> int:
+    """The golden's header default: the bound an artefact without a bound of its own is measured under.
 
-    Task 122 S17(a): the budget belongs to the artefact. Its own pinned `timeout_seconds` wins, then the
-    golden's header (every golden written before this field exists has only that), and `TIMEOUT_SECONDS`
-    is the last resort — a board whose golden is missing, or a role the golden does not know yet.
+    Task 122 S17(c): the header keeps existing for that, and `TIMEOUT_SECONDS` is the last resort — a
+    board whose golden is missing, or one written before the header carried the field.
     """
-    golden = load_golden(board)
-    entry = golden.get("artefacts", {}).get(role)
-    own = entry.get("timeout_seconds") if isinstance(entry, dict) else None
-    if isinstance(own, int) and not isinstance(own, bool) and own > 0:
-        return own
-    header = golden.get("timeout_seconds")
+    header = load_golden(board).get("timeout_seconds")
     if (
         isinstance(header, (int, float))
         and not isinstance(header, bool)
@@ -478,6 +485,35 @@ def artefact_budget(board: Path, role: str) -> int:
     ):
         return math.ceil(header)
     return TIMEOUT_SECONDS
+
+
+def artefact_budget(board: Path, role: str) -> int:
+    """The bound this artefact is measured under when the run is a check.
+
+    Task 122 S17(a): the budget belongs to the artefact. Its own pinned `timeout_seconds` wins, then the
+    golden's header (every golden written before this field exists has only that), and `TIMEOUT_SECONDS`
+    is the last resort — a board whose golden is missing, or a role the golden does not know yet.
+    """
+    entry = load_golden(board).get("artefacts", {}).get(role)
+    own = entry.get("timeout_seconds") if isinstance(entry, dict) else None
+    if isinstance(own, int) and not isinstance(own, bool) and own > 0:
+        return own
+    return header_budget(board)
+
+
+def repin_budget(board: Path, role: str) -> int:
+    """The bound this artefact is measured under when the run re-pins its golden (R3-002).
+
+    A re-pin writes the artefact's next pinned bound, so it is the one run that must not inherit a bound
+    derived from a failure. A `refused` entry is refused in a short wall clock, `derived_budget()` takes
+    that to the 30 s floor, and the next `--update` would then time the layer out at 30 s and re-pin the
+    timeout instead of measuring it — a layer that became parseable could never say so without a manual
+    budget edit. So a re-pin measures under the greater of the artefact's own bound and the header
+    default: a bound can only grow here, never shrink the artefact's chance to be measured. What the run
+    then records is still `derived_budget()` of the clock this run measured, so the pinned value stays
+    what was measured and not what the run was allowed.
+    """
+    return max(artefact_budget(board, role), header_budget(board))
 
 
 def pinned_skips(board: Path) -> dict[str, str]:
