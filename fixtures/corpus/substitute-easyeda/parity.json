@@ -49,5 +49,5 @@
     }
   },
   "flatten_tolerance_mm": 0.01,
-  "timeout_seconds": 60
+  "timeout_seconds": 90
 }

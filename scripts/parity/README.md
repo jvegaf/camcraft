@@ -62,7 +62,7 @@ one.
 | key                    | value  | what it pins                                                  |
 | ---------------------- | ------ | ------------------------------------------------------------- |
 | `flatten_tolerance_mm` | `0.01` | the chord error `points` is flattened at (`DEFAULT_CHORD`)    |
-| `timeout_seconds`      | `60`   | the bound an artefact gets before it is recorded as `timeout` |
+| `timeout_seconds`      | `90`   | the bound an artefact gets before it is recorded as `timeout` |
 
 and, under `artefacts`, one object per artefact: `status` always;
 `polygons`/`contour_area_mm2`/`points` for a Gerber layer; `tools`/`features` for an Excellon file.
@@ -228,15 +228,26 @@ between `parsed` and `timeout` from run to run — the goldens then disagreed wi
 measurement nobody changed. The honest saving was not a lower bound but not measuring when a push
 could not move the measurement.
 
-**The bound is 60 s since the 2026-12-01 re-pin, and it is about stability for the same reason.**
-While those layers were `skipped` nobody measured them, so thirty seconds looked generous. Measuring
-them showed two — `kicad-4l-pours/bottom` and `substitute-altium/inner1` — that **refuse** only after
-the whole arrangement fallback has drained: 40,5 s and 27,8 s measured alone. At a thirty-second bound
-they land on either side of the line from run to run, which would record two measurements as hangs —
-nailing down a bound over exactly the defect task 122 S1 is about. Sixty is the double of the slowest
-layer that does terminate (40,5 s), which is the rule this bound has always followed, and it is also
-where the seven that never terminate are separated cleanly from the two that do. Every golden records
-it, so it is a change to review, never a silent retune.
+**The bound is 90 s since task 122 T10, and it is about stability for the same reason.**
+It was 60 from the 2026-12-01 re-pin until then, and 60 was the double of the slowest layer that does
+terminate: `kicad-4l-pours/bottom` and `substitute-altium/inner1` **refuse** only after the whole
+arrangement fallback has drained, in 40,5 s and 27,8 s measured alone, and at a thirty-second bound
+they landed on either side of the line from run to run — which would record two measurements as hangs,
+nailing down a bound over exactly the defect task 122 S1 is about. That rule stopped being enough when
+`kicad-4l-pours/silk-top` was measured: the layer composes in **74 s** measured alone, past sixty, so
+the harness recorded a bound where there was a measurement and the layer's geometry was never checked.
+The owner raised the ceiling to 90 and re-pinned the layer `parsed` (task 122 S13), paying the ~34 s it
+adds to a full run.
+
+Ninety is **1,21×** that measured 74 s, not the double the earlier rule asked for, so what the margin
+buys has to be stated rather than assumed. It buys sixteen seconds of headroom on the host where it was
+measured — enough for `silk-top` to be measured rather than bounded with the measurers running in
+parallel — and it buys no immunity: a layer that composes in 92 s is recorded as a bound again, and a
+slower or busier host moves that line. It buys no accuracy either. The bound is the harness' patience,
+not the product's tolerance, so nothing here shortens geometry, lowers a tolerance or skips a layer to
+fit inside it (task 122 S5); and it is not the board-composition ceiling of task 119, a different
+number in a different gate (task 122 S6). Every golden records it, so it is a change to review, never a
+silent retune.
 
 Two consequences worth keeping in view:
 
