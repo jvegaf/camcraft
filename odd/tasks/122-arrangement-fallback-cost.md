@@ -565,3 +565,38 @@ piso una guarda numérica. Estado: `open`.
   cam-geom` y `cargo build -p cam-gerber` limpios. Los dos accesores de diagnóstico
   (`scratch_allocations`/`reset_scratch_allocations`) y la testigo **no existen en el árbol**: se fueron con el
   experimento, y una sesión futura que los busque no los va a encontrar.
+- **L20 (T6/S9: R3-001 de la revisión nativa de `review-364f9eb560c76b98` — la frase del rustdoc sobre lo
+  que cuesta un rechazo quedó falsa con la reutilización de `2935921`, y ahora dice lo que el código hace).**
+  Hallazgo **informativo y no bloqueante** (lente `reliability`, severidad SUGGESTION, disposición
+  informacional, `lib.rs:249-251` de `f3e32d1`): el rustdoc público de `Gerber::image_trees` decía «A run that
+  composes is one tree; a run the kernel refuses is divided where the refusal is and each part is unioned
+  among itself, so it costs more than one» — pero el camino de reutilización aplica los nodos ya compuestos
+  tal cual, y la testigo del propio T6 pinea **1** árbol para un rechazo, así que la frase **sobrestimaba** el
+  costo de los rechazos cuyas partes ya son nodos completos. **La afirmación se verificó contra el código y
+  las testigos, no se aceptó por palabra, y resultó cierta:** `union_all` suma **un árbol por invocación**
+  (`lib.rs:939`) y devuelve `Refusal` con las cuatro partes; `union_run` empuja `after`, `second`, `first`,
+  `before` y **no vuelve a llamar a `union_all`** para una parte de un solo nodo — la emite como operando
+  (`lib.rs:1077`) y `apply_run` la aplica —, de modo que `first` y `second` (siempre un nodo: son los dos
+  operandos rechazados) nunca cuestan un árbol y `before`/`after` cuestan uno sólo si les queda más de un
+  nodo. **Lo que la frase dice ahora:** una corrida que compone es un árbol, y una corrida que el kernel
+  rechaza se cuenta como ese mismo árbol donde se intentó; el rechazo se divide donde está, pero cada parte
+  entra en el nivel completado más profundo del árbol abandonado que la cubre —los dos operandos rechazados
+  son nodos sueltos del nivel que rechazó y se aplican tal cual, el run anterior a ellos es el nivel de
+  arriba, y el run posterior arranca en el nivel que rechazó—, así que la división suma **un árbol por parte
+  que todavía tenga más de un nodo y ninguno por parte que ya sea un solo nodo**: un rechazo cuyas partes son
+  todas nodos sueltos o vacías cuesta el árbol que la corrida rechazada ya gastó, y uno con un run de dos
+  nodos detrás cuesta **dos**. Los conteos que la frase tiene que respetar, leídos en
+  `cam-gerber/tests/fallback_cost.rs`, son `a_refusal_reuses_the_completed_nodes_instead_of_rebuilding_them`
+  (4 constructos: dos cuadrados y dos púas idénticas, el rechazo es el par del nivel de span 2, `before` y
+  `after` vacíos) con `trees == 1` y `applies == 3`, y
+  `a_refusal_with_completed_runs_on_both_sides_continues_the_tree` (12 constructos: `before` de un nodo,
+  `after` de dos, que hay que unir entre sí) con `trees == 2` y `applies == 5`, frente a los **5** árboles que
+  contaba la división en cuatro partes. S9, T6 y las entradas anteriores de este log no se tocaron, ni
+  `odd/tasks/INDEX.md`; el cambio es **sólo el comentario**. **Checks:** `git diff
+  src-tauri/crates/cam-gerber/src/lib.rs` es únicamente el bloque de rustdoc (ni código ni test ni pin
+  movidos); `cargo build -p cam-gerber` limpio y **sin** `missing_docs` (la caja lo declara `warn` en
+  `lib.rs:6`); `cargo test -p cam-gerber --release --test fallback_cost` da **6 passed; 5 ignored**. **Riesgo
+  que queda:** el rustdoc de `union_run` (`lib.rs:1035` y `:1039`) todavía dice «each part is unioned among
+  themselves» y «one tree per part»; es la misma imprecisión una capa más abajo, no estaba en R3-001 y no se
+  tocó en esta unidad, así que el próximo cambio en ese archivo puede corregirla o el hallazgo puede abrirse
+  aparte.

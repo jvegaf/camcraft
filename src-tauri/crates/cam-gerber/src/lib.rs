@@ -247,11 +247,18 @@ impl Gerber {
   /// Evaluate the image, and report how many balanced trees the pass built for it.
   ///
   /// A *tree* is one balanced pairwise union of a run of the dark batch. A run that composes is one
-  /// tree; a run the kernel refuses is divided where the refusal is and each part is unioned among
-  /// itself, so it costs more than one. The count is reported because it is what the recovery does:
-  /// a recovery that rebuilds the parts of an abandoned tree from its leaves spends a tree on
-  /// geometry the abandoned tree had already unified, and a green image cannot show that. Task 122
-  /// S9 is that the count stays at the trees a pass needs and not at the trees a restart needs.
+  /// tree, and a run the kernel refuses is counted as that one tree where it was attempted. A
+  /// refusal is divided where the refusal is, but each part enters at the deepest completed level
+  /// of the abandoned tree that covers it: the two refused operands are single nodes of the
+  /// refusing level and are applied as they are, the run before them is the level above, and the
+  /// run after them starts at the refusing level. What the division adds is therefore one tree per
+  /// part that still holds more than one node and nothing for a part that is already a single
+  /// node — a refusal whose parts are all single nodes or empty costs the one tree the refused run
+  /// already spent, and a refusal with a run of two nodes behind it costs two trees. The count is
+  /// reported because it is what the recovery does: a recovery that rebuilds the parts of an
+  /// abandoned tree from its leaves spends a tree on geometry the abandoned tree had already
+  /// unified, and a green image cannot show that. Task 122 S9 is that the count stays at the trees
+  /// a pass needs and not at the trees a restart needs.
   ///
   /// # Errors
   ///
