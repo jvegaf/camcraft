@@ -58,6 +58,20 @@ piso una guarda numérica. Estado: `open`.
   protege nada. Se re-pinea cuando el fallback deje de costar, y entonces el delta que quede será geometría
   recuperada y se explicará como tal.
 
+- **S7 (el instrumento mide lo que su documentación dice, y clasifica por polaridad).** De la revisión de L13,
+  verbatim: **R2-001** el comando de reproducción documentado usa `SIZES=10345`, pero esa capa tiene **10 250
+  constructos** y el test saltea cualquier tamaño mayor, así que seguir la documentación no imprime nada;
+  **R2-002** `measure_the_batch_structure` afirma reportar lotes oscuros y constructos claros, pero `RegionEnd` y
+  los constructos genéricos **no miran la polaridad**: mete material claro en los lotes oscuros y subcuenta los
+  claros. La propiedad que el instrumento tiene que sostener: (a) el comando documentado imprime la medición de
+  la capa que nombra, y todo tamaño que el instrumento saltee se ve, porque el número que `SIZES` compara es el
+  conteo de constructos **parseados** que la capa imprime en su primera línea —medido en L14: `silk-top` **10 345**
+  parseados y **10 250** aplicados tras 95 saltados, así que 10 250 no era el total que el test compara—; (b)
+  cada constructo que el reparto cuenta (región cerrada en `G37`, trazo o flash) se clasifica por la polaridad
+  vigente, de modo que un lote oscuro contiene sólo material oscuro y el conteo de claros es completo; y (c) la
+  suma oscuros+claros reconcilia con el conteo total de la capa, y una discrepancia **falla** (assert, no aviso
+  impreso).
+
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
@@ -65,6 +79,7 @@ piso una guarda numérica. Estado: `open`.
 | T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente      | S3, S4 | worker | —      |
 | T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
 | T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente                                                    | S5, S6 | parent | —      |
+| T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | —      |
 
 ## Log
 
@@ -207,3 +222,31 @@ piso una guarda numérica. Estado: `open`.
   constructos genéricos **no miran la polaridad**: mete material claro en los lotes oscuros y subcuenta los claros.
   **Para la próxima sesión:** son dos arreglos chicos en el instrumento, y el instrumento es lo que va a usar quien
   ataque el costo por merge (L12) — conviene arreglarlos antes de confiar en sus tablas.
+- **L14 (T4: el instrumento medido; R2-001 no reproducía como estaba escrito y R2-002 sí).** **R2-001:** el
+  parser cuenta **10 345** constructos en `kicad-4l-pours/silk-top` (57 405 comandos), no 10 250, y el comando
+  documentado (`SIZES=10345 LAYERS=kicad-4l-pours/silk-top cargo test -p cam-gerber --release --test
+  union_tree_cost -- --ignored --nocapture`) **sí imprime**: `kicad-4l-pours/silk-top: 10345 constructs, 57405
+  commands` y luego `10345 constructs: 81.682 s, polygons=1824, points=58333, area=3248.033685046193, skipped=95`.
+  El 10 250 de la tabla es lo que el lote **aplica** —10 345 parseados menos 95 que saltea el lector—; en
+  `silk-bottom` son 6 670 parseados, 68 saltados y 6 602 aplicados. El defecto real era de nombres: la tabla
+  llamaba «constructs» a los aplicados y nada decía qué cuenta `SIZES`, que es lo que hizo leer el comando
+  documentado como muerto.
+  **Arreglo:** la tabla dice «applied constructs», el doc dice que `SIZES` cuenta constructos parseados (el número
+  de la primera línea) y un tamaño mayor se saltea **con aviso** (`SIZES=10346` → `10346 constructs: skipped, the
+  layer has 10345`) en vez de en silencio. El comando documentado no cambia: `SIZES=10345` es la capa entera.
+  **R2-002 reproducido** en la única capa con claros, `fixtures/gerber/pour-with-clears.gbr` (ningún artefacto
+  del corpus tiene `%LPC%`: 0 de 54), con `LAYERS=../gerber/pour-with-clears cargo test -p cam-gerber --release
+  --test union_tree_cost measure_the_batch_structure -- --ignored --nocapture`: antes,
+  `../gerber/pour-with-clears: 4 constructs in 2 dark batches, 2 polarity commands, 1 clear constructs; largest [2, 1]`
+  —dos regiones claras dentro del lote oscuro y un solo claro contado—, y la testigo nueva fallaba con `left: [1, 2]`
+  contra `right: [1]`; después, `4 constructs in 1 dark batches, 2 polarity commands, 3 clear constructs; largest [1]`
+  y la testigo pasa. **Arreglo:**
+  `construct_structure` clasifica todo constructo (región, trazo o flash) por la polaridad vigente y afirma
+  `oscuros + claros == count_constructs`; el caso queda pineado por
+  `clear_regions_and_flashes_are_not_dark_batch_material`, que corre en el test normal, mientras el instrumento
+  sigue `#[ignore]`ado por costo. Las dos capas del corpus no cambian (todo oscuro) y el invariante queda
+  ejercitado: `kicad-4l-pours/silk-top: 10345 constructs in 1 dark batches, 1 polarity commands, 0 clear
+  constructs; largest [10345]`; `kicad-4l-pours/silk-bottom: 6670 constructs in 1 dark batches, 1 polarity
+  commands, 0 clear constructs; largest [6670]`. **GREEN:** el comando documentado imprime `10345 constructs:
+  80.833 s, polygons=1824, points=58333, area=3248.033685046193, skipped=95`;
+  `cargo test -p cam-gerber --test union_tree_cost` da `1 passed; 2 ignored`; `cargo build -p cam-gerber` limpio.

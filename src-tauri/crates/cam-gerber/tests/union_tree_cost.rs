@@ -11,9 +11,11 @@
 //! ```
 //!
 //! `LAYERS` narrows the layers (comma separated, `board/role`, default both silks of
-//! `kicad-4l-pours`), `SIZES` the construct counts (default `1024,2048`, a few seconds per rung). The
-//! whole-layer numbers are in [`measure_the_union_tree_by_truncation`]; to reproduce one of them, pass
-//! the construct count the run prints for that layer:
+//! `kicad-4l-pours`), `SIZES` the construct counts (default `1024,2048`, a few seconds per rung). A
+//! size above the count the layer prints on its first line is skipped with a note, because a prefix
+//! cannot be longer than the layer it truncates. The whole-layer numbers are in
+//! [`measure_the_union_tree_by_truncation`]; to reproduce one of them, pass the parsed construct
+//! count the run prints for that layer:
 //!
 //! ```text
 //! SIZES=10345 LAYERS=kicad-4l-pours/silk-top \
@@ -28,7 +30,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use cam_geom::TolerancePolicy;
-use cam_gerber::{Command, Gerber};
+use cam_gerber::{Command, Gerber, Polarity};
 
 fn corpus(name: &str) -> String {
   let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -152,10 +154,15 @@ fn sizes() -> Vec<usize> {
 /// percent, so the profiled totals are slightly above the plain ones); the plain totals are this
 /// instrument's whole-layer rungs.
 ///
-/// | layer | constructs | tree | image applies and recovery | total (plain) | outcome |
+/// | layer | applied constructs | tree | image applies and recovery | total (plain) | outcome |
 /// | --- | --- | --- | --- | --- | --- |
 /// | `kicad-4l-pours/silk-top` | 10,250 | 22.6 s | 46.5 s | 66.8 s | composes |
 /// | `kicad-4l-pours/silk-bottom` | 6,602 | 18.8 s | 14.7 s | 33.5 s | refuses at command 32670 |
+///
+/// `applied constructs` is what reaches the batch: the layers parse to **10,345** and **6,670**
+/// constructs, and the reader skips 95 and 68 of them. `SIZES` counts parsed constructs, so the
+/// whole-layer rung for `silk-top` is `SIZES=10345` even though its batch holds 10,250; that is the
+/// difference the 10,250 in this table used to blur.
 ///
 /// `silk-top` composes to 1,824 polygons, 58,333 points and 3,248.033685046192 mm² with 95 constructs
 /// skipped by the reader; `silk-bottom` refuses with "the arrangement revisits a piece, so its pieces
@@ -195,13 +202,11 @@ fn measure_the_union_tree_by_truncation() {
   for layer in layers() {
     let text = corpus(&format!("{layer}.gbr"));
     let gerber = cam_gerber::parse(&text).expect("the layer parses");
-    println!(
-      "{layer}: {} constructs, {} commands",
-      count_constructs(&gerber),
-      gerber.commands.len()
-    );
+    let total = count_constructs(&gerber);
+    println!("{layer}: {total} constructs, {} commands", gerber.commands.len());
     for constructs in sizes() {
-      if constructs > count_constructs(&gerber) {
+      if constructs > total {
+        println!("{constructs} constructs: skipped, the layer has {total}");
         continue;
       }
       println!("{}", measure(&gerber, constructs, tolerance));
@@ -209,39 +214,68 @@ fn measure_the_union_tree_by_truncation() {
   }
 }
 
+/// Split a layer's constructs into the sizes of its dark batches and its count of clear constructs.
+///
+/// A construct is a stroke or a flash outside a region, or one `G36`..`G37` region however many
+/// edges it is drawn with. Polarity is state, not decoration: it applies to every construct that
+/// follows it, so a region closed under `LPC` is clear material and a batch ends where a dark run
+/// ends. Every construct lands on exactly one side of the split, which the last assertion enforces
+/// against the layer's own construct count; a disagreement is a bug in this instrument, not a table
+/// to print.
+fn construct_structure(gerber: &Gerber) -> (Vec<usize>, usize) {
+  let mut batches: Vec<usize> = Vec::new();
+  let mut current = 0_usize;
+  let mut polarity = Polarity::Dark;
+  let mut in_region = false;
+  let mut clears = 0_usize;
+  for command in &gerber.commands {
+    match command {
+      Command::Polarity(next) => {
+        if polarity == Polarity::Dark && *next == Polarity::Clear && current > 0 {
+          batches.push(current);
+          current = 0;
+        }
+        polarity = *next;
+      }
+      Command::RegionBegin => in_region = true,
+      Command::RegionEnd => {
+        in_region = false;
+        match polarity {
+          Polarity::Dark => current += 1,
+          Polarity::Clear => clears += 1,
+        }
+      }
+      other if !in_region && builds(other) => match polarity {
+        Polarity::Dark => current += 1,
+        Polarity::Clear => clears += 1,
+      },
+      _ => {}
+    }
+  }
+  if current > 0 {
+    batches.push(current);
+  }
+  let dark: usize = batches.iter().sum();
+  let total = count_constructs(gerber);
+  assert_eq!(
+    dark + clears,
+    total,
+    "the batch structure must account for every construct of the layer: {dark} dark + {clears} clear != {total} total"
+  );
+  (batches, clears)
+}
+
 /// The sizes of the dark batches a layer composes: a batch ends where the polarity goes clear, and
 /// the material after it forms the next one. Printed without composing anything, so it costs a parse.
+/// No corpus artefact has clear material (all 54 are all-dark), so the polarity fixture
+/// `fixtures/gerber/pour-with-clears.gbr` is what pins the clear side of the split.
 #[test]
 #[ignore = "prints the batch structure of a layer (parse only); run with --ignored --nocapture"]
 fn measure_the_batch_structure() {
   for layer in layers() {
     let text = corpus(&format!("{layer}.gbr"));
     let gerber = cam_gerber::parse(&text).expect("the layer parses");
-    let mut batches: Vec<usize> = Vec::new();
-    let mut current = 0_usize;
-    let mut polarity = cam_gerber::Polarity::Dark;
-    let mut in_region = false;
-    let mut clears = 0_usize;
-    for command in &gerber.commands {
-      match command {
-        Command::Polarity(next) => {
-          if polarity == cam_gerber::Polarity::Dark && *next == cam_gerber::Polarity::Clear {
-            batches.push(current);
-            current = 0;
-          }
-          polarity = *next;
-        }
-        Command::RegionBegin => in_region = true,
-        Command::RegionEnd => {
-          in_region = false;
-          current += 1;
-        }
-        Command::Flash { .. } if polarity == cam_gerber::Polarity::Clear => clears += 1,
-        other if !in_region && builds(other) => current += 1,
-        _ => {}
-      }
-    }
-    batches.push(current);
+    let (mut batches, clears) = construct_structure(&gerber);
     let polarities = gerber
       .commands
       .iter()
@@ -256,4 +290,17 @@ fn measure_the_batch_structure() {
       batches.iter().rev().take(8).collect::<Vec<_>>()
     );
   }
+}
+
+/// The polarity fixture is the one layer with both dark and clear material: one dark region, two
+/// clear regions and one clear flash, so only the pour is a dark batch and everything else is clear.
+#[test]
+fn clear_regions_and_flashes_are_not_dark_batch_material() {
+  let gerber = cam_gerber::parse(include_str!("../../../../fixtures/gerber/pour-with-clears.gbr"))
+    .expect("the polarity fixture parses");
+  let (mut batches, clears) = construct_structure(&gerber);
+  batches.sort_unstable();
+  assert_eq!(count_constructs(&gerber), 4);
+  assert_eq!(batches, vec![1]);
+  assert_eq!(clears, 3);
 }
