@@ -205,7 +205,7 @@ impl Gerber {
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image(&self, tolerance: TolerancePolicy) -> Result<Region, GerberError> {
-    self.compose(tolerance).map(|(region, _, _, _)| region)
+    self.compose(tolerance).map(|(region, _, _, _, _)| region)
   }
 
   /// Evaluate the image, and report how many boundary pieces were folded into their neighbours.
@@ -220,7 +220,7 @@ impl Gerber {
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image_folding(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
-    self.compose(tolerance).map(|(region, _, folded, _)| (region, folded))
+    self.compose(tolerance).map(|(region, _, folded, _, _)| (region, folded))
   }
 
   /// Evaluate the image, and report how many times material was applied to it.
@@ -241,7 +241,25 @@ impl Gerber {
   pub fn image_applying(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
     self
       .compose(tolerance)
-      .map(|(region, _, _, applied)| (region, applied))
+      .map(|(region, _, _, applied, _)| (region, applied))
+  }
+
+  /// Evaluate the image, and report how many balanced trees the pass built for it.
+  ///
+  /// A *tree* is one balanced pairwise union of a run of the dark batch. A run that composes is one
+  /// tree; a run the kernel refuses is divided where the refusal is and each part is unioned among
+  /// itself, so it costs more than one. The count is reported because it is what the recovery does:
+  /// a recovery that rebuilds the parts of an abandoned tree from its leaves spends a tree on
+  /// geometry the abandoned tree had already unified, and a green image cannot show that. Task 122
+  /// S9 is that the count stays at the trees a pass needs and not at the trees a restart needs.
+  ///
+  /// # Errors
+  ///
+  /// Same as [`Gerber::image_reporting`].
+  pub fn image_trees(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
+    self
+      .compose(tolerance)
+      .map(|(region, _, _, _, trees)| (region, trees))
   }
 
   /// Evaluate the parsed command stream into one image region, and report what it skipped.
@@ -268,17 +286,18 @@ impl Gerber {
   ) -> Result<(Region, Vec<Skipped>), GerberError> {
     self
       .compose(tolerance)
-      .map(|(region, skipped, _, _)| (region, skipped))
+      .map(|(region, skipped, _, _, _)| (region, skipped))
   }
 
   /// The one pass the public entry points share: the image, what it skipped, how many pieces it
-  /// folded and how many times it applied material.
+  /// folded, how many times it applied material, and how many trees it built.
   fn compose(
     &self,
     tolerance: TolerancePolicy,
-  ) -> Result<(Region, Vec<Skipped>, usize, usize), GerberError> {
+  ) -> Result<(Region, Vec<Skipped>, usize, usize, usize), GerberError> {
     let mut folds = 0_usize;
     let mut applies = 0_usize;
+    let mut trees = 0_usize;
     let mut current: Option<Point2> = None;
     let mut polarity = Polarity::Dark;
     let mut selected_aperture: Option<u32> = None;
@@ -312,6 +331,7 @@ impl Gerber {
               tolerance,
               &mut folds,
               &mut applies,
+              &mut trees,
             )?;
           }
           polarity = next;
@@ -392,6 +412,7 @@ impl Gerber {
                   tolerance,
                   &mut folds,
                   &mut applies,
+                  &mut trees,
                 )?;
                 image = apply_to_image(
                   &image,
@@ -455,6 +476,7 @@ impl Gerber {
                     tolerance,
                     &mut folds,
                     &mut applies,
+                    &mut trees,
                   )?;
                   image = apply_to_image(
                     &image,
@@ -512,6 +534,7 @@ impl Gerber {
                         tolerance,
                         &mut folds,
                         &mut applies,
+                        &mut trees,
                       )?;
                       image = apply_to_image(
                         &image,
@@ -698,6 +721,7 @@ impl Gerber {
               tolerance,
               &mut folds,
               &mut applies,
+              &mut trees,
             )?;
             image = apply_to_image(
               &image,
@@ -731,8 +755,9 @@ impl Gerber {
       tolerance,
       &mut folds,
       &mut applies,
+      &mut trees,
     )?;
-    Ok((image, skipped, folds, applies))
+    Ok((image, skipped, folds, applies, trees))
   }
 }
 
@@ -813,67 +838,166 @@ fn combine_into(
   }
 }
 
-/// A merge the balanced tree refused, named by the run of the batch it was about.
+/// A node of a tree level: the union of a contiguous run of the batch, and the command index of the
+/// run's first construct.
 ///
-/// The position is what makes a cheap recovery possible: it says *where* the refusal is, so the run
-/// can be divided there and each part unioned among itself, instead of the whole batch being applied
-/// one construct at a time into the growing image — measured at 2,214 applies against a tree that
-/// costs 2.6 s on `kicad-large-pours/silk-top`, and quadratic in the batch (task 122 S2). `start` and
-/// `middle` meet at the refused pair, `end` closes its two operands, and all three are positions in
-/// the run handed to [`union_all`] — that pair is one level below the merge that refused it.
-struct Refusal {
-  /// Where the refused merge's first operand starts.
-  start: usize,
-  /// Where the two operands that would not join meet.
-  middle: usize,
-  /// Where the second of them ends.
-  end: usize,
+/// A node is borrowed while it is still a single construct of the batch, and owned once a merge made
+/// it. That is what lets a refusal hand the nodes it already built to the recovery without copying
+/// the batch.
+struct Node<'a> {
+  /// The command index the run's first construct came from, which is what a refusal names.
+  index: usize,
+  /// The union of the run; borrowed while the run is still a single construct.
+  region: Cow<'a, Region>,
 }
 
-/// Union regions in a balanced tree. Pairwise sequential union into a growing accumulator is
-/// quadratic in layer size; combining disjoint/small constructs among themselves first keeps the
-/// operands small for most of the work.
+/// One level of a tree: the nodes covering a contiguous run of the batch, and the run they cover.
 ///
-/// A merge the kernel refuses is reported with the run it was about rather than as a lost file, so
-/// [`union_run`] can divide the batch where the refusal is. The tree itself is the one this file has
-/// always built, merge for merge, so a run it unions here is the region it always returned.
-fn union_all(
-  batch: &[(usize, Region)],
+/// All nodes but the last cover `span` constructs; the last may cover fewer, because an odd tail is
+/// carried upward instead of being merged. `base` is where the level starts in the batch and `end` is
+/// where its last node ends, so a node at `position` covers `base + position*span` up to the next
+/// boundary or `end`.
+///
+/// A level is the unit of reuse (task 122 S9). A refusal hands back the level it refused, so a part of
+/// the run can be continued from the nodes the abandoned tree had already computed instead of being
+/// rebuilt from the leaves.
+struct Level<'a> {
+  /// Where the level's first node starts in the batch.
+  base: usize,
+  /// How many constructs a full node of this level covers.
+  span: usize,
+  /// Where the level's last node ends in the batch.
+  end: usize,
+  /// The nodes, in batch order.
+  nodes: Vec<Node<'a>>,
+}
+
+impl<'a> Level<'a> {
+  /// The level of a run of the batch: one borrowed node per construct.
+  fn from_batch(batch: &'a [(usize, Region)]) -> Self {
+    Level {
+      base: 0,
+      span: 1,
+      end: batch.len(),
+      nodes: batch
+        .iter()
+        .map(|(index, region)| Node {
+          index: *index,
+          region: Cow::Borrowed(region),
+        })
+        .collect(),
+    }
+  }
+}
+
+/// A merge the balanced tree refused, divided into the parts the abandoned tree had already anchored.
+///
+/// The refusal is between two completed nodes of one level. `first` and `second` are those two nodes;
+/// `before` is the level *above* them that the tree had already merged — it covers the run before the
+/// refused pair exactly — and `after` is the rest of the refusing level. Carrying all four out is what
+/// makes the recovery a continuation of the abandoned tree instead of a restart: each part starts at
+/// the deepest level that covers it exactly, never at the leaves again (task 122 S9).
+struct Refusal<'a> {
+  /// The completed level above the run before the refused pair.
+  before: Level<'a>,
+  /// The refused merge's first operand.
+  first: Level<'a>,
+  /// The refused merge's second operand.
+  second: Level<'a>,
+  /// The rest of the level the refusal was on.
+  after: Level<'a>,
+}
+
+/// Continue a balanced tree from one level of it. Pairwise sequential union into a growing
+/// accumulator is quadratic in layer size; combining disjoint/small constructs among themselves
+/// first keeps the operands small for most of the work.
+///
+/// The level handed in is the deepest one the caller already has: the whole batch is one borrowed node
+/// per construct, and a part of a refused run is a run of nodes the abandoned tree had already merged.
+/// The merges this continues are the ones the balanced tree would have performed next, in the same
+/// order, so the result is the region that tree returns — merge for merge, not a re-pairing, because
+/// `combine` is not associative: `assemble` welds to a census-chosen point and the contraction is
+/// order-sensitive, so changing the pairing changes the image even when the geometry does not move.
+///
+/// A merge the kernel refuses is reported with the four parts of the run it was about rather than as a
+/// lost file, so [`union_run`] can apply them in batch order. `before` is the prefix of *this* level
+/// that already merged — at `span*2`, one level above the refusal — and `after` is the rest of the
+/// refusing level, both of which the recovery continues from rather than recomputing.
+fn union_all<'a>(
+  level: Level<'a>,
   tolerance: TolerancePolicy,
   folds: &mut usize,
-) -> Result<Region, Refusal> {
-  let mut level: Vec<(usize, Cow<'_, Region>)> = batch
-    .iter()
-    .map(|(index, region)| (*index, Cow::Borrowed(region)))
-    .collect();
-  let mut span = 1_usize;
-  while level.len() > 1 {
-    let mut next: Vec<(usize, Cow<'_, Region>)> = Vec::with_capacity(level.len().div_ceil(2));
-    let mut it = std::mem::take(&mut level).into_iter().enumerate();
-    while let Some((position, (index, a))) = it.next() {
+  trees: &mut usize,
+) -> Result<Region, Refusal<'a>> {
+  *trees += 1;
+  let Level {
+    base,
+    mut span,
+    end,
+    mut nodes,
+  } = level;
+  while nodes.len() > 1 {
+    let mut next: Vec<Node<'a>> = Vec::with_capacity(nodes.len().div_ceil(2));
+    let mut it = nodes.into_iter().enumerate();
+    while let Some((position, a)) = it.next() {
       match it.next() {
-        Some((_, (_, b))) => {
-          let merged = combine_into(&a, &b, BooleanOp::Union, tolerance, index, folds)
-            .map_err(|_| Refusal {
-              // Every operand at this level covers `span` constructs of the batch, so the refused
-              // pair names the constructs it was about exactly.
-              start: position * span,
-              middle: (position + 1) * span,
-              end: ((position + 2) * span).min(batch.len()),
-            })?;
-          next.push((index, Cow::Owned(merged)));
+        Some((_, b)) => {
+          let merged =
+            combine_into(&a.region, &b.region, BooleanOp::Union, tolerance, a.index, folds);
+          match merged {
+            Ok(region) => next.push(Node {
+              index: a.index,
+              region: Cow::Owned(region),
+            }),
+            Err(_) => {
+              // `next` holds the pairs of this level that already merged, so it is the level above
+              // the refused pair and covers the run before it exactly. `after` is the rest of this
+              // level: its first node is the second operand's successor and its last is this level's
+              // odd tail, if it has one.
+              let before_end = base + position * span;
+              let middle = before_end + span;
+              let after_end = (middle + span).min(end);
+              let after_nodes: Vec<Node<'a>> = it.map(|(_, node)| node).collect();
+              return Err(Refusal {
+                before: Level {
+                  base,
+                  span: span * 2,
+                  end: before_end,
+                  nodes: next,
+                },
+                first: Level {
+                  base: before_end,
+                  span,
+                  end: middle,
+                  nodes: vec![a],
+                },
+                second: Level {
+                  base: middle,
+                  span,
+                  end: after_end,
+                  nodes: vec![b],
+                },
+                after: Level {
+                  base: after_end,
+                  span,
+                  end,
+                  nodes: after_nodes,
+                },
+              });
+            }
+          }
         }
-        None => next.push((index, a)),
+        None => next.push(a),
       }
     }
-    level = next;
+    nodes = next;
     span *= 2;
   }
   Ok(
-    level
+    nodes
       .into_iter()
       .next()
-      .map(|(_, region)| region.into_owned())
+      .map(|node| node.region.into_owned())
       .unwrap_or_else(|| Region::new(Vec::new()).expect("an empty region is representable")),
   )
 }
@@ -901,12 +1025,15 @@ struct Operand<'a> {
 /// refused, 201.95 nm from one's vertex to the other's segment — it was 2,214 applies against a tree
 /// that costs 2.6 s (task 122 L2/L4). So the run is unioned as a tree, and a refusal divides it where
 /// the refusal is: the run before the refused operands, the two refused operands themselves, and the
-/// run after them are each unioned among themselves. Each part
-/// is strictly smaller than the run it came from, so the descent ends at a single construct, which
-/// is the one thing that cannot be divided any further.
+/// run after them are each unioned among themselves. Each part is strictly smaller than the run it
+/// came from, so the descent ends at a single construct, which is the one thing that cannot be
+/// divided any further.
 ///
-/// What that costs is one tree per part and two trees beyond the one that refused, so recovering
-/// from a refusal costs on the order of the union that was refused and not of the batch.
+/// What that costs is one tree per part, but each part is continued from the deepest completed level
+/// that covers it (task 122 S9): a refused operand is a single node of the refusing level, and the run
+/// before it is the level above, already merged. The recovery therefore does not rebuild geometry the
+/// abandoned tree had unified, and recovering from a refusal costs on the order of the union that was
+/// refused and not of the batch.
 ///
 /// The division is drained from an explicit worklist rather than by calling itself, because the
 /// parts are not balanced: a refusal at the *first* pair of the run leaves `after` only two
@@ -915,8 +1042,8 @@ struct Operand<'a> {
 /// of call stack on the recursion, where the one-construct-at-a-time path it replaces was a loop
 /// (task 122 R3-001). A depth bound would have to *do* something at the bound — abandon the descent
 /// and apply the rest one construct at a time, which is the quadratic cost S2 removed — so the
-/// descent is made iterative instead: the call stack is then constant and the parts are held where
-/// the batch already is, in a `Vec` of slices.
+/// descent is made iterative instead: the call stack is then constant and the parts are held on the
+/// heap as levels of the nodes already computed.
 ///
 /// The order is the one the recursive descent visited, and that is why the image does not move. The
 /// four parts are pushed in reverse so the worklist pops them in batch order, which is the order the
@@ -931,38 +1058,44 @@ fn union_run<'a>(
   batch: &'a [(usize, Region)],
   tolerance: TolerancePolicy,
   folds: &mut usize,
+  trees: &mut usize,
   operands: &mut Vec<Operand<'a>>,
 ) {
-  // What is left to divide: the run, and where it starts in `batch`.
-  let mut pending: Vec<(usize, &'a [(usize, Region)])> = vec![(0, batch)];
-  while let Some((base, run)) = pending.pop() {
-    if run.is_empty() {
+  // What is left to divide, each part already continued from the deepest level that covers it.
+  let mut pending: Vec<Level<'a>> = vec![Level::from_batch(batch)];
+  while let Some(level) = pending.pop() {
+    if level.nodes.is_empty() {
       continue;
     }
-    if run.len() == 1 {
+    if level.nodes.len() == 1 {
+      let start = level.base;
+      let end = level.end;
+      let Some(node) = level.nodes.into_iter().next() else {
+        continue;
+      };
       operands.push(Operand {
-        start: base,
-        end: base + 1,
-        index: run[0].0,
-        region: Cow::Borrowed(&run[0].1),
+        start,
+        end,
+        index: node.index,
+        region: node.region,
       });
       continue;
     }
-    match union_all(run, tolerance, folds) {
+    let start = level.base;
+    let end = level.end;
+    let index = level.nodes[0].index;
+    match union_all(level, tolerance, folds, trees) {
       Ok(region) => operands.push(Operand {
-        start: base,
-        end: base + run.len(),
-        index: run[0].0,
+        start,
+        end,
+        index,
         region: Cow::Owned(region),
       }),
       Err(refusal) => {
-        let (before, rest) = run.split_at(refusal.start);
-        let (first, rest) = rest.split_at(refusal.middle - refusal.start);
-        let (second, after) = rest.split_at(refusal.end - refusal.middle);
-        pending.push((base + refusal.end, after));
-        pending.push((base + refusal.middle, second));
-        pending.push((base + refusal.start, first));
-        pending.push((base, before));
+        pending.push(refusal.after);
+        pending.push(refusal.second);
+        pending.push(refusal.first);
+        pending.push(refusal.before);
       }
     }
   }
@@ -988,6 +1121,7 @@ fn apply_run(
   tolerance: TolerancePolicy,
   folds: &mut usize,
   applies: &mut usize,
+  trees: &mut usize,
 ) -> Result<Region, GerberError> {
   if batch.is_empty() {
     return Ok(image);
@@ -996,7 +1130,7 @@ fn apply_run(
     return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies);
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
-  union_run(batch, tolerance, folds, &mut operands);
+  union_run(batch, tolerance, folds, trees, &mut operands);
   let mut current = image;
   for operand in operands {
     let region = operand.region.into_owned();
@@ -1019,8 +1153,8 @@ fn apply_run(
         // the run again would be the same refusal: divide it and apply its halves where it was.
         // Halving is the division with nothing to go on — the image says what it refused, not where.
         let middle = run.len() / 2;
-        current = apply_run(current, &run[..middle], tolerance, folds, applies)?;
-        current = apply_run(current, &run[middle..], tolerance, folds, applies)?;
+        current = apply_run(current, &run[..middle], tolerance, folds, applies, trees)?;
+        current = apply_run(current, &run[middle..], tolerance, folds, applies, trees)?;
       }
     }
   }
@@ -1033,12 +1167,13 @@ fn flush_pending_unions(
   tolerance: TolerancePolicy,
   folds: &mut usize,
   applies: &mut usize,
+  trees: &mut usize,
 ) -> Result<Region, GerberError> {
   if pending.is_empty() {
     return Ok(image);
   }
   let batch = std::mem::take(pending);
-  apply_run(image, &batch, tolerance, folds, applies)
+  apply_run(image, &batch, tolerance, folds, applies, trees)
 }
 
 fn arc_from_gerber(
