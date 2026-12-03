@@ -79,7 +79,7 @@ piso una guarda numérica. Estado: `open`.
 | T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente      | S3, S4 | worker | —      |
 | T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
 | T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente                                                    | S5, S6 | parent | —      |
-| T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | —      |
+| T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | aeb1591 |
 
 ## Log
 
