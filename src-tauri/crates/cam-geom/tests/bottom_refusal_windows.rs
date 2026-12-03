@@ -289,19 +289,44 @@ fn the_two_overlapping_quads_compose() {
   }
 }
 /// The four layers of `kicad-2l-simple` that composed identically at both tolerances before task 120,
-/// with what they composed to: boundaries, constructs skipped, and the sum of absolute contour areas.
+/// with what they compose to at HEAD: boundaries, constructs skipped, and the sum of absolute contour
+/// areas.
 ///
-/// The numbers are task 118 L8's and they are the layer's own, not this task's: `mask-top` `126` and
-/// `140.736904126` and `outline` `8` and `10.260685835` are the two the parity golden pins, and
-/// `mask-bottom` `163` / `85.259667824` and `silk-top` `152` / `36.961021767` are the two it does not.
+/// # Why two of the four are not task 118 L8's numbers
+///
+/// L8 measured these four before `80768c5` (`return the arc stroke to the reader`), and that commit is
+/// a **reader** change: the command streams are the same (324 commands in `mask-bottom`, 42 in
+/// `outline`, before and after), and the arcs in them became consumable. Measured at `d92418e` (its
+/// parent) this test passes as written; measured at `80768c5` (the commit itself) it fails on
+/// `mask-bottom`, and the two subjects are apart as this table shows:
+///
+/// | layer | at `d92418e` — L8's subject | at `80768c5` and HEAD |
+/// | --- | --- | --- |
+/// | `mask-top` | 126, 0 skipped, 140.736904126 | unchanged |
+/// | `mask-bottom` | 163, **14 skipped, every one `an arc`** (`a stroke along an arc is not supported`), 85.259667824 | **169, 2 skipped, 99.111177423** |
+/// | `silk-top` | 152, 0 skipped, 36.961021767 | unchanged |
+/// | `outline` | 8, **8 skipped, every one `an arc`**, 10.260685835 | **2, 0 skipped, 1210.594136383** |
+///
+/// The twelve `mask-bottom` arcs and the eight `outline` arcs that the reader used to skip are swept
+/// now, and the material they draw is exactly what the counts and the areas gained: the pin's
+/// **subject** was stale, not the layer. `mask-bottom` stays one of the four, because it still answers
+/// the same question at both tolerances — the two constructs it still skips are its arcs at commands
+/// 37 and 39, of radius 0.025 under an aperture of diameter 0.15, where "the inner edge would fold
+/// over itself", and a construct the reader will not sweep is reported and counted, never dropped
+/// silently.
+///
+/// These numbers are not this file's private opinion: the corpus parity golden records the same two
+/// values at this same floor — `fixtures/corpus/kicad-2l-simple/parity.json` has `mask-bottom` 169
+/// polygons / 99.1111774231097 mm² and `outline` 2 / 1210.5941363831857 — so a number that drifts
+/// here is contradicted by a golden that ships (`scripts/parity/measure`, through `image_folding`).
 const HEALTHY_LAYERS: [(&str, usize, usize, f64); 4] = [
   ("mask-top", 126, 0, 140.736_904_126),
-  ("mask-bottom", 163, 14, 85.259_667_824),
+  ("mask-bottom", 169, 2, 99.111_177_423_11),
   ("silk-top", 152, 0, 36.961_021_767),
-  ("outline", 8, 8, 10.260_685_835),
+  ("outline", 2, 0, 1_210.594_136_383_19),
 ];
 
-/// A layer that composed before task 120 composes exactly the same afterwards, at either tolerance.
+/// The four layers compose at both tolerances, and they compose to what was measured below.
 ///
 /// Task 120 S4: "las cuatro capas … conservan estado, contornos, área y tiempo". The change this test
 /// guards is in the arrangement every layer goes through — `drop_doubled_edges`'s decision and
@@ -312,9 +337,10 @@ const HEALTHY_LAYERS: [(&str, usize, usize, f64); 4] = [
 /// the floor still answers what the one-nanometre reference answered; equality with the pinned numbers
 /// says no tolerance moved the answer at all, so a regression that moved both would still be caught.
 ///
-/// Measured after task 120 (debug, one composition each): `mask-top` 2.6 s and 2.6 s, `mask-bottom`
-/// 4.2 s and 4.2 s, `silk-top` 4.1 s and 4.1 s, `outline` 0.04 s and 0.04 s — the same times task 118
-/// L8 recorded, so the fix costs these layers nothing (task 120 S5).
+/// Measured at HEAD (debug, one composition each): `mask-top` 2.7 s and 2.7 s, `mask-bottom` 4.4 s and
+/// 4.5 s, `silk-top` 3.8 s and 3.7 s, `outline` 0.05 s and 0.05 s — within the noise of the times task
+/// 118 L8 recorded, so neither the task 120 fixes nor the arc stroke cost these layers anything
+/// (task 120 S5).
 #[test]
 fn the_four_healthy_layers_answer_the_same_at_both_tolerances() {
   for (layer, boundaries, skipped_constructs, pinned_area) in HEALTHY_LAYERS {
