@@ -857,3 +857,18 @@ piso una guarda numérica. Estado: `open`.
   lado —`image_trees_by_side`— con su testigo (T9/S12, L21); `a24599b` la doc de `image_trees_by_side` que
   R2-001 corrigió (L22); `c0cf690` la misma doc contando por largo cuántos árboles suma un rechazo en vez de
   ejemplificar (L23).
+
+- **L25 (el ítem 2 del handoff: la última copia de la imprecisión sobre lo que cuesta un rechazo, en
+  `union_run`).**
+  `lib.rs:1101` decía que el prefijo, los dos operandos rechazados y la cola «are each unioned among
+  themselves», y `:1105` que eso «costs one tree per part». Las dos frases son falsas contra el código:
+  `Refusal` lleva `first` y `second` como `nodes: vec![a]` y `vec![b]` —un nodo cada uno, del nivel que se
+  negó— y `union_run` los empuja como `Operand` **sin pasar por `union_all`**, así que no cuestan árbol; y un
+  `Level` vacío se saltea (`nodes.is_empty()`) y tampoco. El párrafo ahora dice lo que hace: el run rechazado
+  cuesta el árbol en que se intentó (`union_all` incrementa `trees` antes de dividir) y la división suma un
+  árbol por parte que todavía tenga más de un nodo —el prefijo entra como el nivel de arriba (`nodes: next`,
+  `span * 2`), la cola como el resto del nivel que se negó— y nada por una parte que ya es un nodo suelto o
+  está vacía. Commit `5158288`, comentarios sólo: `cargo fmt --check` y `cargo check -p cam-gerber
+  --all-targets` verdes. Revisión nativa `review-8476acef54e70aa1` (lente `readability`): **aprobada y
+  quemada**, sin hallazgos. Con esto el handoff queda con **dos** decisiones del owner: el techo de L11 y el
+  sujeto de `mask-bottom`.
