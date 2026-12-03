@@ -1098,15 +1098,19 @@ struct Operand<'a> {
 /// refused, 201.95 nm from one's vertex to the other's segment — it was 2,214 applies against a tree
 /// that costs 2.6 s (task 122 L2/L4). So the run is unioned as a tree, and a refusal divides it where
 /// the refusal is: the run before the refused operands, the two refused operands themselves, and the
-/// run after them are each unioned among themselves. Each part is strictly smaller than the run it
-/// came from, so the descent ends at a single construct, which is the one thing that cannot be
-/// divided any further.
+/// run after them are each continued on their own — the prefix as the level above it, the two refused
+/// operands as the single nodes they already are, the tail as the rest of the level it was on. Each
+/// part is strictly smaller than the run it came from, so the descent ends at a single construct,
+/// which is the one thing that cannot be divided any further.
 ///
-/// What that costs is one tree per part, but each part is continued from the deepest completed level
-/// that covers it (task 122 S9): a refused operand is a single node of the refusing level, and the run
-/// before it is the level above, already merged. The recovery therefore does not rebuild geometry the
-/// abandoned tree had unified, and recovering from a refusal costs on the order of the union that was
-/// refused and not of the batch.
+/// What that costs is the one tree the refused run was attempted as, plus one tree per part that still
+/// holds more than one node and nothing for a part that is already a single node, because every part
+/// is continued from the deepest completed level that covers it (task 122 S9): a refused operand is a
+/// single node of the refusing level and is applied as it is, the run before it is the level above,
+/// already merged, and the run after it starts at the refusing level. The recovery therefore does not
+/// rebuild geometry the abandoned tree had unified — a refusal whose parts are all single nodes or
+/// empty costs the one tree the run already spent — and recovering from a refusal costs on the order
+/// of the union that was refused and not of the batch.
 ///
 /// The division is drained from an explicit worklist rather than by calling itself, because the
 /// parts are not balanced: a refusal at the *first* pair of the run leaves `after` only two
