@@ -790,3 +790,70 @@ piso una guarda numérica. Estado: `open`.
   --release --test fallback_cost` da **7 passed; 0 failed; 5 ignored**. **Riesgo que queda:** la
   imprecisión de `union_run` (`lib.rs:1105` y `:1123`) que L20, L21 y L22 nombraron sigue sin tocar, no era
   parte de este hallazgo.
+- **L24 (estado para la próxima sesión: lo entregado, los dos caminos cerrados, las tres decisiones que quedan y
+  en qué estado está el arnés).**
+  **Qué quedó entregado y revisado.** La reutilización de las regiones intermedias del árbol abandonado (S9/T6,
+  commit `2935921`): el conteo de árboles de `kicad-4l-pours/silk-top` baja de **20 a 18** —y desde T9 se observa
+  partido, **2 del lote / 16 del halving**—, los puntos sumados sobre todos los niveles bajan de **3 584 213** a
+  **3 143 948**, el pico de geometría fusionada viva queda en **4 591 464 B (4,4 MiB)** —el mismo en los dos
+  diseños— y los merges van de **67,057 s a 58,756 s** medidos con el mismo instrumento y `REUSE=0`/`REUSE=1`
+  (L17). **No hay claim de tiempo:** seis corridas del mismo trabajo dieron 58,535 / 57,234 / 59,104 / 56,311 /
+  56,711 / 55,931 s, así que el «antes» cae dentro del «después» (L21), y lo que se reporta son los conteos.
+  **La imagen no se movió:** `substitute-altium/top` da el mismo `DefaultHasher` (`79e3bc6feeb0af10`, 634
+  contornos, 20 472 puntos) y el mismo FNV-1a **3 761 889 715 045 267 821**, el mismo valor en el base `3e525af`
+  que en este árbol, y `silk-top` da `polygons=1824, points=58333, area=3248.033685046205` contra el pineado
+  `3248.033685046193`, dentro de `RELATIVE_EPSILON = 1e-9`. **El corpus:** `scripts/parity/run.sh` termina en
+  `37 parsed, 5 skipped, 12 not parsed, of 54 artefacts` con «the corpus matches its goldens», **cero
+  divergencias** y ningún golden modificado; y los **12** `refused` conservan su command index y su razón —el
+  `diff` de las salidas medidas en el base `dbe95da` y en este árbol, sin la columna de segundos, es **vacío**
+  (L21). **Los linajes nativos** sobre estos commits: `review-364f9eb560c76b98` (T6/S9, **aprobada**, con R3-001
+  informativo y no bloqueante), `review-a7a5342af451914a` (T9/S12, **aprobada**, con R2-001),
+  `review-f2a9f0c7a62376e0` (**aprobada**) y `review-3dc8c401f9676f0b` (**aprobada**, sin hallazgos); y el
+  verificador independiente ya había aprobado el diff de S9 sin hallazgo bloqueante antes de todas ellas (L18).
+  **Qué se midió y NO se entrega, y por qué: dos caminos cerrados.** (a) El **scratch de la clasificación**
+  (S11/T8): `for_candidate_boundaries` alocaba un buffer por consulta y el experimento lo cambió por una marca
+  por índice de operando, con el conteo cayendo de **15 872 a 2** buffers sobre un par de 512 segmentos y la
+  imagen idéntica; el reloj se movió **0,7 %** (merges 57,362 → 56,933 s, applies 10,410 → 10,138 s) contra
+  la dispersión que este mismo host registró para trabajo idéntico —69,190 / 72,802 / 160,195 s en L16—, así
+  que **se revirtió** y los dos archivos volvieron a `b55e914` byte a byte (L19). El hallazgo durable, que no se
+  revierte con el código: si retirar la asignación que se hacía una vez por consulta no mueve la aguja, el 83 %
+  de un merge está en **las consultas mismas** —qué fronteras visita una pregunta—, no en montarlas; y los dos
+  `RegionIndex::build` de `combine` son de **dos operandos distintos**, no un build repetido que compartir, así
+  que ese mapa tampoco se reabre.
+  (b) La **reutilización del halving** de `apply_run` (S12/T9): el reparto medido es **2 árboles del lote y 16
+  del halving**, y el halving carga **39,2 s de los 55,9 s** de merges, el 70 %. `apply_run` corta en
+  `run.len() / 2`, y esas dos mitades sólo caen sobre nodos del árbol cuando `n / 2` es potencia de dos: los
+  tres sitios alineados (64, 32 y 16) son **6** de los 16 árboles y cuestan **0,001–0,009 s** cada uno, mientras
+  los cinco desalineados (10122, 5061, 2530, 1265 y 632) son los otros **10** y cargan **39,78 s** de la traza,
+  contra los 39,2 s que el lado del halving suma en merges. Reutilizar los seis ahorraría **~0,02 s de ~56 s**
+  (0,04 %, por debajo del ruido); y **mover el corte** al límite del árbol re-empareja los operandos y cambia
+  la imagen, que es exactamente el re-emparejamiento que S9 prohíbe, así que se rechazó en vez de cambiarse.
+  Sigue en pie el aviso de L18: **no hay fixture sintética del halving**, sus dos observaciones son capas del
+  corpus (`substitute-altium/top` 3/2 y `silk-top` 2/16).
+  **La familia de reutilización está agotada.** De los dos caminos, uno no se puede mostrar que ayude y el otro
+  cambia la imagen; cualquier reapertura tiene que traer una medición que supere la dispersión de este host, no
+  un argumento.
+  **Las tres decisiones que quedan, en este orden.** (1) **El techo de L11.** `silk-top` compone en ~66–67 s de
+  punta a punta contra el techo de **60 s** del arnés: subirlo a 90 (o 105) y re-pinearlo retira el punto ciego
+  —hoy esa capa no se mide nunca— al costo de **~34 s por corrida completa, para siempre**, y dejarlo en 60 la
+  deja compuesta pero **sin golden**. La evidencia ya está completa: la reutilización no cierra la brecha,
+  porque lo que queda son los diez árboles desalineados del halving y bajarlos cambia la imagen (L21), así que
+  esto es una decisión del owner y no otra unidad de trabajo. (2) **La doc de `union_run`** (`lib.rs:1105` y
+  `:1123`): repite la imprecisión que **R3-001** y **R2-001** ya corrigieron una y dos capas arriba —
+  `image_trees` en `dbe95da` (L20) e `image_trees_by_side` en `a24599b` y `c0cf690` (L22 y L23)—; tres
+  hallazgos de documentación cayeron sobre la misma idea y ésta es la **última copia**. (3) **`mask-bottom`**:
+  `bottom_refusal_windows::the_four_healthy_layers_answer_the_same_at_both_tolerances` falla con **`(169, 2)`**
+  contra el pin **`(163, 14)`**; es previo y ajeno a la reutilización —reproducido contra el `lib.rs` del base
+  `3e525af` dos veces por medios distintos, una copia temporal fuera del repo y el verificador independiente—
+  y la decisión es si se arregla el **sujeto del pin** o la **capa**.
+  **Cómo está el arnés.** RDD encendido. El proveedor de revisión nativa estuvo **no disponible** varias veces
+  sobre un mismo candidato (`provider-unavailable`, sin linaje creado, `automatic_retry: false`); se retiró un
+  `REVIEW-MAINTENANCE.lock` obsoleto con autorización del owner y **no era la causa**; el proveedor volvió solo
+  más tarde y **todo lo commiteado después está revisado**.
+  **Los commits de la sesión, en orden.** `2935921` la reutilización de las regiones intermedias en `lib.rs`
+  (S9/T6, sólo producción); `b55e914` el instrumento de niveles (T5, L16), la medición de T6 (L17) y las tres
+  sondas de la partición del rechazo (T7, L18); `f3e32d1` L19, el scratch de la clasificación medido y no
+  entregado; `dbe95da` la doc de `image_trees` que R3-001 corrigió (L20); `fa1a4d5` el reparto del conteo por
+  lado —`image_trees_by_side`— con su testigo (T9/S12, L21); `a24599b` la doc de `image_trees_by_side` que
+  R2-001 corrigió (L22); `c0cf690` la misma doc contando por largo cuántos árboles suma un rechazo en vez de
+  ejemplificar (L23).
