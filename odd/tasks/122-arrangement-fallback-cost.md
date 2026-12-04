@@ -64,7 +64,7 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   **9,51 s** (`7,61 × 1,25`, el factor de la S5 de la 119 intacto): 2,2× la medición no protege nada, y el
   principio es justamente lo que autoriza apretar en vez de subir.
   **Hueco de cobertura, registrado.** La aserción vive bajo `#[cfg(not(debug_assertions))]`
-  (`cam-import/tests/folder.rs:743`), así que `just check` y el job `gate` de CI —que corren `cargo test` en
+  en `cam-import/tests/folder.rs`, así que `just check` y el job `gate` de CI —que corren `cargo test` en
   debug— no afirman nada sobre el techo, y nada corre ese test automáticamente: `just perf` y el job `perf`
   miden `cam-geom/tests/board_compose_time.rs`, no éste.
 
@@ -248,6 +248,7 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
 | T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | —      |
 | T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | —      |
 | T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | —      |
+| T21   | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25 | S6 | worker | —      |
 
 ## Log
 
@@ -1339,3 +1340,14 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   miden `cam-geom/tests/board_compose_time.rs`, no éste. **T3 queda a la espera del verificador
   independiente**, que corre el padre: la medición de los 18 llegó por L26-L28 (T10-T13) y el techo de la
   placa se cierra en esta unidad.
+- **L39 (T3/S6: el verificador independiente da seis de seis PASS, con tres avisos cerrados aquí).** El
+  verificador de T3 pasó las seis comprobaciones y dejó tres avisos: el ancla numérica de S6 en
+  `cam-import/tests/folder.rs` caía en una línea en blanco, y **las dos miradas** —review y verificador— la
+  encontraron por separado, heredada del baseline en vez de re-derivada; el guard es el
+  `#[cfg(not(debug_assertions))]` que envuelve la aserción en `cam-import/tests/folder.rs`, y se corrigió
+  en S6. La evidencia de carga que sostiene el 1,25 quedó escrita en la doc de `ALLOWED_BOARD_FACTOR`:
+  quieto 7,28 / 7,49 / 7,32 s, carga media 8,96 s —5,8 % de margen— y carga alta 16,14 s, que
+  **falla por 70 % sin regresión**; el factor es una cota de host callado y quien automatice el test
+  tiene que aflojar factor o pin antes. El verificador vio además que el hermano `board_compose_time`
+  mantiene techos de 5,75 / 6,11 s sobre 2,27 / 2,37 s de compose (2,5×, el mismo defecto de tragarse un
+  doble): pre-existente, fuera de esta unidad y abierto como **T21**.

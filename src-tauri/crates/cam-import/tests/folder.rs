@@ -705,6 +705,12 @@ const MEASURED_BOARD_SECONDS: f64 = 7.61;
 ///   (`scripts/perf-board-compose.sh`) is dispatch-only and prints its host: a uniform shift on
 ///   another CPU class is an honest red, and the answer is to measure on the reference host, never to
 ///   widen the factor.
+/// - **The same wall under load, measured on this 16-core host with this release binary.** At load
+///   average 1.7–2.0 the board measured 7.28 / 7.49 / 7.32 s and cleared the 9.51 s ceiling by
+///   1.27–1.31×; at 3.5–4.05 it measured 8.96 s and passed with 5.8 % left; at 7.57–9.14 it measured
+///   16.14 s and **failed by 70 %** with no code change. So the factor is a quiet-host bound, and the
+///   failure it can produce is a red with no regression in it. Whoever wires this test into an
+///   automatic release run has to loosen the factor or the pin first.
 #[cfg(not(debug_assertions))]
 const ALLOWED_BOARD_FACTOR: f64 = 1.25;
 
