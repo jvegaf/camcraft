@@ -1965,9 +1965,15 @@ struct BoundaryStamp {
   marks: Vec<u32>,
   /// The mark the current query stamps; zero means "no query yet".
   generation: u32,
-  /// How many times `marks` was sized: the S11 count, one per operand index and not one per query.
+  /// How many times **this stamp's own mark buffer** was sized: the S11 count, one per operand
+  /// index and not one per query.
+  ///
+  /// This is not an allocation count for the union. It answers "was the mark buffer rebuilt per
+  /// query?" and nothing else. An allocation added *beside* the stamp in the same query loop — for
+  /// example a `vec!` inside `for_candidate_boundaries` — is invisible to this counter, because the
+  /// counter only moves when `begin_query` re-sizes `marks`.
   #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
-  allocations: usize,
+  sizings: usize,
   /// How many queries this stamp answered, so the count above can be read against real work.
   #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
   queries: usize,
@@ -1978,7 +1984,7 @@ impl BoundaryStamp {
     Self {
       marks: Vec::new(),
       generation: 0,
-      allocations: 0,
+      sizings: 0,
       queries: 0,
     }
   }
@@ -1989,7 +1995,7 @@ impl BoundaryStamp {
       // The operand's boundary count is fixed for the index's whole life, so this happens once per
       // operand index and never inside a query loop.
       self.marks = vec![0_u32; boundaries];
-      self.allocations += 1;
+      self.sizings += 1;
       self.generation = 0;
     }
     self.queries += 1;
@@ -2023,10 +2029,13 @@ impl UnionScratch {
     }
   }
 
-  /// The buffers this union allocated for its queries: one per operand index, not one per query.
+  /// How many times the union's mark buffers were sized: one per operand index, not one per query.
+  ///
+  /// This counts the stamps' own sizing only. It does **not** observe arbitrary allocations in the
+  /// query loop; one added beside the stamp in `for_candidate_boundaries` would leave this at 2.
   #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
-  fn allocations(&self) -> usize {
-    self.a.allocations + self.b.allocations
+  fn sizings(&self) -> usize {
+    self.a.sizings + self.b.sizings
   }
   /// How many membership queries the union asked, so the count can be read against real work.
   #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
@@ -2205,7 +2214,8 @@ impl RegionIndex {
     let cy = ((point.y - self.boundary_origin.y) / self.boundary_cell_size).floor() as i32;
     let extra = ((eps / self.boundary_cell_size).ceil() as i32).max(0);
     // The marks are the same size for every query this index answers, so the buffer is the caller's and
-    // not this query's; `generation` is what makes it a fresh query.
+    // not this query's; `generation` is what makes it a fresh query. The counter this feeds counts that
+    // sizing only: an allocation added beside the stamp in this loop is invisible to it.
     let generation = stamp.begin_query(self.boundaries.len());
     for dx in -extra..=extra {
       for dy in -extra..=extra {
@@ -4477,6 +4487,10 @@ mod query_scratch_tests {
   //! against three runs of identical work that spanned 69,190–160,195 s — so a wall-clock assertion would
   //! be a test of the machine and not of the kernel. The query count is reported beside the buffer count
   //! so that "two buffers" cannot be met by asking nothing.
+  //!
+  //! What the count does **not** observe: it is the stamp's own sizing count, not an allocation count
+  //! for the query loop. A `vec!` added beside the stamp inside `for_candidate_boundaries` leaves it at
+  //! 2. The equivalence tests below are what catch a stale mark, which parity can hide.
 
   use super::*;
 
@@ -4537,7 +4551,7 @@ mod query_scratch_tests {
       public_region.boundaries.len(),
       "the arrangement this test counted is not the one `combine` runs"
     );
-    (scratch.allocations(), scratch.queries())
+    (scratch.sizings(), scratch.queries())
   }
 
   #[test]
@@ -4562,5 +4576,184 @@ mod query_scratch_tests {
          segments allocates them once per operand index — twice — and it allocated {buffers} buffers"
       );
     }
+  }
+
+  /// The probes the equivalence tests ask about: a square's centre, the gap between two squares, the
+  /// sheet's corner, a point on a boundary and a point off the sheet.
+  fn probe_points() -> [Point2; 6] {
+    [
+      Point2::new(0.4, 0.4),
+      Point2::new(1.2, 1.2),
+      Point2::new(-1.0, -1.0),
+      Point2::new(0.0, 0.4),
+      Point2::new(0.8, 0.8),
+      Point2::new(5.0, 5.0),
+    ]
+  }
+
+  /// The boundary ids one query visits, in order.
+  fn visits(index: &RegionIndex, stamp: &mut BoundaryStamp, point: Point2, eps: f64) -> Vec<usize> {
+    let mut ids = Vec::new();
+    index
+      .for_candidate_boundaries(stamp, point, eps, |id, _| {
+        ids.push(id);
+        Ok(())
+      })
+      .expect("every probe sits off the boundaries or on one; the visitor never refuses");
+    ids
+  }
+
+  /// A reused mark space must answer exactly what a fresh one answers, query by query.
+  ///
+  /// This is the equivalence the reuse rests on: the reusable buffer carries a generation instead of a
+  /// fresh `vec![false; n]`, and the answer, including `OnBoundary` and the `skip` variants, has to be
+  /// bit for bit the same one the old per-query buffer gave.
+  #[test]
+  fn a_reused_stamp_answers_like_a_fresh_one() {
+    let tolerance = crate::TolerancePolicy::uniform(1.0e-9);
+    let index = RegionIndex::build(&grid_region(2, 2, 0.0), tolerance);
+    let mut reused = BoundaryStamp::new();
+    for round in 0..3 {
+      for point in probe_points() {
+        for skip in [None, Some(0_usize), Some(3)] {
+          let fresh = index.enclosed_by(&mut BoundaryStamp::new(), skip, point, tolerance);
+          let shared = index.enclosed_by(&mut reused, skip, point, tolerance);
+          assert_eq!(
+            shared, fresh,
+            "round {round}, point {point:?}, skip {skip:?}: the reused mark space answered \
+             {shared:?} where a fresh buffer answered {fresh:?}"
+          );
+        }
+      }
+    }
+  }
+
+  /// A reused mark space must visit the same boundaries a fresh one visits, every time.
+  ///
+  /// The visited set is the sharpest observable: a stale mark makes a boundary look already seen and
+  /// the query silently skips it. The parity answer can hide that — an even number of skipped
+  /// boundaries leaves the point's side unchanged — so the count is asserted here and not only the
+  /// boolean answer.
+  #[test]
+  fn a_reused_stamp_visits_every_boundary_a_fresh_one_would() {
+    let tolerance = crate::TolerancePolicy::uniform(1.0e-9);
+    let index = RegionIndex::build(&grid_region(2, 2, 0.0), tolerance);
+    let eps = numerical_band(tolerance);
+    let mut reused = BoundaryStamp::new();
+    let mut saw_a_boundary = false;
+    for round in 0..3 {
+      for point in probe_points() {
+        let fresh = visits(&index, &mut BoundaryStamp::new(), point, eps);
+        let shared = visits(&index, &mut reused, point, eps);
+        assert_eq!(
+          shared, fresh,
+          "round {round}, point {point:?}: the reused mark space visited {shared:?} where a fresh \
+           buffer visited {fresh:?}"
+        );
+        saw_a_boundary |= !fresh.is_empty();
+      }
+    }
+    assert!(
+      saw_a_boundary,
+      "no probe reached a candidate boundary, so the visit count would compare empty lists"
+    );
+  }
+
+  /// Growing the operand and wrapping the generation both start a fresh query.
+  ///
+  /// A resize re-sizes the buffer and resets the mark space; the `u32` wrap clears it. Both must leave
+  /// no mark that a later query could mistake for its own.
+  #[test]
+  fn a_resized_or_wrapped_stamp_starts_a_fresh_query() {
+    let mut stamp = BoundaryStamp::new();
+    stamp.begin_query(4);
+    let stale = stamp.begin_query(4);
+    stamp.marks.fill(stale);
+
+    let after_resize = stamp.begin_query(9);
+    assert_eq!(stamp.marks.len(), 9, "the resize did not follow the new boundary count");
+    assert_eq!(
+      stamp.sizings,
+      2,
+      "a buffer that grows once per new boundary count is sized twice over two counts, and it was \
+       sized {} times",
+      stamp.sizings
+    );
+    assert_eq!(
+      after_resize, 1,
+      "a resized mark space has to start its marks from scratch, and it returned {after_resize}"
+    );
+    assert!(
+      stamp.marks.iter().all(|&mark| mark == 0),
+      "the resize left marks from the old query behind: {:?}",
+      stamp.marks
+    );
+
+    stamp.marks.fill(7);
+    stamp.generation = u32::MAX;
+    let after_wrap = stamp.begin_query(stamp.marks.len());
+    assert_eq!(
+      after_wrap, 1,
+      "the generation wrapped to a value a later query could mistake for its own: {after_wrap}"
+    );
+    assert!(
+      stamp.marks.iter().all(|&mark| mark == 0),
+      "the wrap kept old marks that the next query would read as visited: {:?}",
+      stamp.marks
+    );
+    assert_eq!(
+      stamp.sizings,
+      2,
+      "a wrap is not a resize and must not re-size the buffer"
+    );
+  }
+
+  /// Two unions never share a scratch: each builds its own and leaves nothing behind.
+  #[test]
+  fn a_second_union_starts_with_its_own_scratch() {
+    let tolerance = crate::TolerancePolicy::uniform(1.0e-9);
+    let a = grid_region(2, 2, 0.0);
+    let b = grid_region(2, 2, 0.9);
+    let (_, first) = combine_measured(&a, &b, BooleanOp::Union, tolerance)
+      .expect("the first union of two offset grids composes");
+    let (_, second) = combine_measured(&a, &b, BooleanOp::Union, tolerance)
+      .expect("the second union of two offset grids composes");
+    assert_eq!(first.sizings(), 2, "the first union did not size one buffer per operand index");
+    assert_eq!(second.sizings(), 2, "the second union did not size one buffer per operand index");
+    assert!(
+      first.a.marks.as_ptr() != second.a.marks.as_ptr()
+        && first.b.marks.as_ptr() != second.b.marks.as_ptr(),
+      "two unions shared a mark buffer, so one could inherit the other's visited boundaries"
+    );
+    let fresh = UnionScratch::new();
+    assert_eq!(
+      (fresh.sizings(), fresh.queries()),
+      (0, 0),
+      "a new scratch starts without sizing a buffer or answering a query"
+    );
+  }
+
+  /// A reused mark space is sized once and not once per query: its size is the invariant, not the
+  /// query.
+  ///
+  /// This observes the stamp's own sizing only. An allocation added beside the stamp in
+  /// `for_candidate_boundaries` would leave the count at 1, so the equivalence tests above are what
+  /// cover that blind spot.
+  #[test]
+  fn a_reused_stamp_is_sized_once_not_once_per_query() {
+    let mut stamp = BoundaryStamp::new();
+    stamp.begin_query(128);
+    assert_eq!(stamp.sizings, 1, "one buffer for one boundary count");
+    for _ in 0..10_000_usize {
+      stamp.begin_query(128);
+    }
+    assert_eq!(
+      stamp.sizings,
+      1,
+      "the boundary count never changed, so the mark buffer must be sized once and not per query; \
+       it was sized {} times",
+      stamp.sizings
+    );
+    assert_eq!(stamp.queries, 10_001, "the loop has to have asked the query it claims to measure");
   }
 }

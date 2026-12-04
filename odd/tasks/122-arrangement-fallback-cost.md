@@ -1563,3 +1563,42 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   `classify_boundary` de cada candidata, `near_boundary`, el test de winding y el `+1` de generación. Se dejó de
   re-derivar *la estructura que prepara una consulta*, no *la consulta*: cuántas fronteras visita una pregunta
   —donde L12 midió el 83 % de `cut`+`decide`— no lo toca esta unidad.
+- **L46 (corrige el registro de L45: el guardián tiene un punto ciego, el contador dice qué cuenta, y la equivalencia queda pineada).**
+  **El punto ciego, dicho donde se encuentra.** El contador de L45 —llamado entonces `allocations`— cuenta
+  **la dimensión del buffer de marcas del propio stamp**, no las asignaciones de la unión. La consecuencia es
+  concreta: agregar `let _per_query = vec![0u32; self.boundaries.len()];` **al lado** del stamp dentro de
+  `for_candidate_boundaries` deja el guardián en verde, porque el contador sólo se mueve cuando `begin_query`
+  re-dimensiona `marks`. Lo que el guardián **sí** atrapa: que `begin_query` vuelva a `vec![0_u32; boundaries]`
+  por consulta, que el scratch se re-localice por llamada dentro de `decide_indexed` (medido en L45: «they asked
+  0 and 0 questions»), y cualquier reutilización rota que cambie la respuesta (los cinco tests de equivalencia
+  de abajo). Lo que **no** atrapa: una asignación cualquiera introducida en el bucle de consulta al lado del
+  stamp, y una ruta de consulta paralela que no reciba el scratch. El campo y el accesor ahora se llaman
+  `sizings` / `sizings()`, con el límite escrito junto al contador y junto al test.
+  **El mensaje del commit sobrestimó el guardián.** `9cb3b02` dice que «a per-query `vec!` inside `combine`
+  fails it at 128 against 2», y eso es cierto **sólo** cuando ese `vec!` *reemplaza* el dimensionado del stamp;
+  una asignación **al lado** del stamp no se ve. Este entry corrige el registro; el mensaje no se reescribe.
+  **La equivalencia, medida por el verificador independiente sobre una copia de este commit.** 1908 consultas
+  sobre cuatro variantes de `skip`, un buffer redimensionado y el wrap de `u32`: **cero discrepancias** entre
+  la marca generacional y el `vec![false; n]` fresco por consulta. 7632 consultas sobre un solo stamp
+  reutilizado: **cero asignaciones** en el bucle de consulta. Las dos capas reales de cobre son **byte a byte
+  idénticas** a un baseline **re-construido**.
+  **La equivalencia ahora vive en tests durables.** Cinco tests en `boolean::query_scratch_tests`, adaptados a
+  las convenciones del archivo: (a) la respuesta de una marca reutilizada es igual a la de una fresca, con
+  repeticiones, `OnBoundary` y las variantes de `skip`; (b) el **conteo de fronteras visitadas** coincide con el
+  de una fresca —el observable más filoso: una marca vieja **saltea** una frontera y la paridad puede ocultarlo—;
+  (c) un buffer redimensionado y el wrap de `u32` arrancan consultas frescas; (d) una segunda unión arranca con
+  su propio scratch y no hereda marcas; (e) un stamp reutilizado no se re-dimensiona por consulta (10 001
+  consultas, **1** dimensionado). Con `begin_query` privado del `+1` de generación, (a) y (b) fallan
+  («answered Some(false) where a fresh buffer answered Some(true)» y «visited [] where a fresh buffer visited
+  [0, 2, 1, 3]»), así que no son decorativos. El sexto test del verificador —un `#[global_allocator]` que
+  contaba asignaciones con una bandera global— **no se entrega**: bajo `cargo test` en paralelo las
+  asignaciones de otros tests caen en la cuenta mientras la bandera está encendida, y un mutex no lo arregla
+  porque la bandera la leen todos los hilos que asignan. Los cinco tests de equivalencia atrapan el defecto
+  silencioso de geometría y no tienen ese problema.
+  **Dos contadores `usize` viajan en release e incrementan por consulta.** `sizings` (por stamp) y `queries`
+  (por unión) no están detrás de `cfg(test)`: se pagan en producción, un incremento por consulta cada uno. El
+  release del corpus no los lee; quedan como el instrumento que el test interno lee, igual que L45 los entregó.
+  **Lo que no se re-midió.** La cifra de `silk-top` que L10 dejó escrita **no** se re-midió de forma
+  independiente: la suite de paridad de 54 artefactos (852 s) corrió **una sola vez, por el escritor**, y el
+  verificador no la repitió. Lo que el verificador sí re-construyó fue el baseline de las dos capas de cobre y
+  lo comparó byte a byte, y ese es el resultado que sostiene la equivalencia de esta unidad, no un reloj.
