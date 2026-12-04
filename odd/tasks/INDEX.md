@@ -115,7 +115,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | delivered (T5 verified; T4 refuted, T6 already delivered) | 2026-11-28 | `04e448d`     |
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
 | 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | delivered (T5 superseded; floor under 118 T2) | 2026-11-29 | `416a80a`     |
-| 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | `416a80a`     |
+| 118 | [arrangement-closure](118-arrangement-closure.md)                                   | delivered (S2 superseded, S6 moot; sub-floor refusals recorded, no unit owed) | 2026-11-29 | `5b6c557`     |
 | 119 | [board-import-performance](119-board-import-performance.md)                         | delivered                     | 2026-11-29 | `e04b917`     |
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
 | 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | delivered                     | 2026-11-29 | `7997b71`     |

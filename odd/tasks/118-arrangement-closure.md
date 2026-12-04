@@ -6,7 +6,10 @@ y al componer geometría de **líneas** con la tolerancia de comparación en una
 [117](117-arc-tolerance-procedure.md)). Es una sola causa —la regla de cierre del grafo— y por eso esta ficha
 es una: arreglarla desbloquea los arcos, el piso de tolerancia y el cobre que hoy se pierde.
 
-Estado: `open`.
+Estado: `delivered` — S1–S6 cumplidos o medidos como muertos (S2 **superseded**, S6 **moot**), T1–T3 cerrados y
+verificación independiente `pass with follow-ups` sobre `5b6c557` (L25), sin bloqueante técnico. Los dos
+rechazos sub-piso quedan registrados como hechos y **sin unidad reclamada**: esta ficha no los debe, y si
+alguien decide lo contrario, la fila a revertir es ésta y los hechos están en L9 y L24.
 
 ## Surfaces
 
@@ -79,8 +82,12 @@ Estado: `open`.
   [tarea 120](120-bottom-layers-refused.md) (`delivered`, `8582f7b`, 172,22 s según 120 L7)—;
   (b) `kicad-4l-pours/outline` y `substitute-eagle/outline` cierran con el barrido de arcos puesto —medido:
   los dos figuran `parsed` (2 polígonos / 156 puntos y 2 / 358) en sus `parity.json`; el bloqueo que S5(b)
-  esperaba, la [tarea 115](115-kernel-tangent-composition.md), está `parked (merged into 118)` y no es un
-  tercero que pueda desbloquearlo—;
+  esperaba, la [tarea 115](115-kernel-tangent-composition.md), **no** está `parked (merged into 118)` como decía
+  esta cláusula: está `delivered (T5 verified; T4 refuted, T6 already delivered)` en el INDEX, porque esta
+  ficha nunca recibió sus tres unidades y T4/T6 cerraron en la 115, y el barrido de arcos que S5(b) necesitaba
+  llegó por la entrega de arcos de esa tarea (`80768c5`, L23) y no por acá; aun así la 115 nunca fue un tercero
+  que esta ficha pudiera desbloquear, que es lo único que la cláusula quería decir (corrección registrada en
+  L25)—;
   (c) ningún artefacto pierde material más allá de la tolerancia, y los pliegues se cuentan y se reportan;
   (d) `cargo test --workspace --exclude cam-ui --exclude cam-desktop`, `cargo test --manifest-path
   src-tauri/Cargo.toml` y `./scripts/parity/run.sh` en verde, con los pines re-pineados **una sola vez** al
@@ -595,3 +602,78 @@ Estado: `open`.
   propia, así que medir de nuevo por debajo del piso mostrará un rechazo que el producto no tiene; y el
   rechazo sub-piso de `substitute-eagle/outline` (comando 109, par 67/99, ε ≤ 4,67e-6) queda registrado sin
   unidad abierta, igual que el de L9.
+- **L25 (cierre de T3: el verificador independiente devuelve `pass with follow-ups` sobre `5b6c557`, y esta
+  entrada hace las tres correcciones documentales que pidió).** Árbol `5b6c557`, limpio, verificado por un
+  verificador que no es el padre. Ninguna de las tres observaciones es un bloqueante técnico: son
+  documentales, y las tres se corrigen acá o en la spec afectada, sin reescribir ninguna entrada anterior.
+
+  **El registro del verificador, verbatim:**
+
+  > S5(d) verde — `cargo test --workspace --exclude cam-ui --exclude cam-desktop --no-fail-fast`, exit 0,
+  > 1223 verdes / 0 rojos / 17 ignorados sobre 129 binarios en 17 m 33 s — y `./scripts/parity/run.sh` verde
+  > con 54 artefactos (38 `parsed`, 0 `skipped`, 16 no parseados); los dos rojos de `cam-model` y el de
+  > `cam-ops` siguen mordiendo (mutados `>`→`>=` en `cam-model/src/lib.rs:1856` y la lista de placas vacía,
+  > los tres rojos); el re-pin del piso es uno solo y con viejo/nuevo al lado (`ce16098`: 13649→13639,
+  > 2094→2092, 472→468, 22603→22601); la placa importa por el camino de la app en 51,63 s sin capas salteadas
+  > y los dos `outline` con arcos componen en vivo (2/156/16790,592263578284 y 2/358/13410,711935235562).
+  > Veredicto: `pass with follow-ups` (tres correcciones documentales, ninguna bloqueante).
+
+  **Veredicto por `S#`, confirmado por el verificador:**
+
+  | fila     | veredicto                                                                                                                       |
+  | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+  | **S1**   | **met**: la decisión del owner está verbatim en S1 y en L1, y la unificación ocurrió (la 115 cerró en sí misma, ver corrección 1). |
+  | **S2**   | **met** como `superseded`: el entregable (la reproducción) existe y la premisa murió — las cuatro capas y los dos sobres ya no se rechazan. |
+  | **S3**   | **met**, con el ancla: `SLIVER_GUARD` (`boolean.rs:119`) sobre la banda numérica (`interior_fraction`, `:712-731`), `coincidence_band` (`:180-181`), y el caso mínimo sobrevive en `floor.rs`. |
+  | **S4**   | **met**: L20 lleva la decisión del owner verbatim y S4 su excepción acotada; el piso está en el árbol y nada se movió por caso. |
+  | **S5(a)**| **met**: la placa importa por el camino de la app en 51,63 s, sin capas salteadas, y las siete capas figuran `parsed`. |
+  | **S5(b)**| **met**: los dos `outline` con arcos componen en vivo, 2 / 156 / 16790,592263578284 y 2 / 358 / 13410,711935235562. |
+  | **S5(c)**| **met**: el re-pin es uno solo y con viejo/nuevo al lado, sólo cuatro valores de `points`, ningún área movida. |
+  | **S5(d)**| **met**: el workspace en verde (1223 / 0 / 17, 17 m 33 s) y la paridad en verde (54 artefactos, 38 `parsed`, 0 `skipped`). |
+  | **S6**   | **moot**: la parada que protegía nunca hizo falta; el árbol no quedó con una capa verde rechazada.                          |
+  | **T1**   | **delivered**, sin commit propio (L18): el diagnóstico y las rebanadas están en el árbol y verdes.                              |
+  | **T2**   | **met**: `d0d6c2e`, completado por `8582f7b` y `7997b71`.                                                                       |
+  | **T3**   | **met**, y esta fila reemplaza el `NOT MET` que L21 dejó en `:392`: de sus cuatro partes las cuatro están — corpus y piso medidos, re-pin único con viejo/nuevo al lado, ficha e INDEX cerrados acá, y verificación independiente hecha sobre `5b6c557`. |
+
+  **Corrección 1 — la 115 no está parqueada, y esta ficha nunca recibió sus unidades.** Tres lugares decían
+  `parked (merged into 118)`: la cláusula de S5(b) en `:82`, L17 en `:324` y la fila de S1 del cuadro de L21 en
+  `:380`. El árbol dice otra cosa: `odd/tasks/INDEX.md:115` es `delivered (T5 verified; T4 refuted, T6 already
+  delivered)`, porque esta ficha no recibió sus tres unidades (T4, T5, T6) y T4/T6 cerraron en la 115. Lo que
+  la spec necesitaba de la 115 —el barrido de arcos— llegó por la entrega de arcos de esa tarea (`80768c5`,
+  nombrada en L23), no por este trabajo. La cláusula de S5(b) se reescribe en la spec; **L17 y la fila de L21
+  no se tocan** y quedan cualificadas por esta entrada. Lo único que la cláusula de S5(b) quería decir sigue
+  en pie: la 115 nunca fue un tercero que esta ficha pudiera desbloquear.
+
+  **Corrección 2 — el commit que lleva el cambio de L24, y el árbol medido.** L24 dice «Árbol `211f5c5`», y
+  `211f5c5` es el **padre**: el commit que lleva su cambio (el helper `board_region_from_outline` y
+  `ncc.rs:176` con `TolerancePolicy::standard()`) es **`5b6c557`** —`git show --stat 5b6c557` nombra
+  `src-tauri/crates/cam-ops/tests/ncc.rs` y este documento—, y es el mismo árbol sobre el que el verificador
+  corrió y midió todo lo citado arriba.
+
+  **Corrección 3 — por qué L21 no corrió `cargo test --manifest-path src-tauri/Cargo.toml`, y por qué su
+  motivo escrito es falso.** L21 (`:386`) dice que ese comando «incluye `cam-ui` y `cam-desktop` como miembros
+  y arrastra las mismas dos fallas de `cam-model`». El mecanismo no es ése. Medido acá:
+  `cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml` devuelve
+  `workspace_default_members` con **un solo** paquete, `camcraft`, de los 18 miembros del workspace; sin
+  `--manifest-path`, desde la raíz, el mismo campo lista los 18. O sea que esa invocación **selecciona sólo el
+  paquete `camcraft`** y no incluye los tests de `cam-ui` ni de `cam-desktop` (ni los de `cam-model`), y las
+  pruebas de ese paquete corrieron en verde dentro de la corrida del workspace. El `no se corrió entero` de
+  L21 sigue siendo cierto como hecho; lo que no es cierto es el motivo que escribió. L21 no se reescribe.
+
+  **Lo que queda registrado y no se cierra ni se reclama.** Los dos hechos sub-piso siguen donde están, como
+  hechos medidos y **sin unidad abierta**: la pérdida de un trazo con la tolerancia estricta (L9, `command 704`
+  de `top.gbr` a ε = 1e-6) y el rechazo sub-piso de `substitute-eagle/outline` (L24, comando 109, par 67/99,
+  ε ≲ 4,68e-6 mm). Los dos viven por debajo del piso de 0,01 mm que fijan 117 S11 y S4, ningún artefacto del
+  corpus los necesita y ninguna `S#` de esta ficha los pide, así que no se cierran acá y esta ficha no los
+  reclama. También sigue en pie la segunda mitad del `Risk` de L23 (la placa del test es el contorno exterior
+  de una banda de perfil, `0,05`–`0,19` mm más grande que la línea central del borde): otro hecho registrado,
+  tampoco una deuda de esta ficha.
+
+  **Cierre.** T3 queda **met** y la ficha queda `delivered` en su `Estado:` y en la fila del INDEX, con
+  `5b6c557` como último commit. El motivo, escrito para poder revertirlo: todas las `S#` están met,
+  met-as-superseded o moot, T1–T3 están cerradas y el verificador independiente devolvió `pass with
+  follow-ups` sin bloqueante, así que nada queda debido; lo que queda registrado es de otras unidades o vive
+  por debajo del piso, y los dos hechos sub-piso nombrados arriba son la razón por la que alguien podría
+  querer volver atrás esta fila. La fila de T3 en `## Tasks` se queda con `—` por la regla de L18: ningún
+  commit lleva un cambio atribuido a T3, porque el commit de cierre es el de este documento y lo hace el padre
+  después de esta entrada.
