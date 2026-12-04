@@ -21,6 +21,11 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
 - `src-tauri/crates/cam-gerber/tests/`
 - `src-tauri/crates/cam-geom/src/boolean.rs`
 - `src-tauri/crates/cam-geom/tests/`
+- `scripts/parity/collect.py`
+- `scripts/parity/compare.py`
+- `scripts/parity/run.sh`
+- `scripts/parity/README.md`
+- `scripts/tests/parity-carried-entries.sh`
 - `odd/tasks/122-arrangement-fallback-cost.md`
 - `odd/tasks/INDEX.md`
 
@@ -1365,3 +1370,27 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   dos primeros porque ningún commit de esta sesión se declara suyo —un hash adivinado es peor que un blanco—
   y T8 porque su experimento se revirtió byte a byte y no hay nada que apuntar. El espejo de Engram es el paso
   siguiente, fuera de este documento.
+- **L41 (T14: la deuda ya estaba cerrada y el documento la seguía declarando abierta).** `c68d515`
+  («fix(parity): fail the gate on an entry nobody measured») y `5f4803b` ya cerraron los dos defectos que
+  L28 dejó anotados, y L39 los seguía llamando abiertos. Verificado sobre HEAD (`a984a7a`) por el padre y
+  por el writer ejecutando y no leyendo: `compare_value()` (`compare.py:97`) devuelve `bool` y el contador
+  incrementa detrás; `collect.py` estampa `measured: false` en la entrada que la corrida arrastró y
+  `compare.py` la convierte en divergencia en vez de comparación (`fresh[role].get("measured") is False`),
+  con el comentario que nombra la trampa: «a comparison would find `skipped` == `skipped` and report a
+  match where nothing was measured». Un pin `skipped` arrastrado hace fallar el gate con **exit 1** y nombra
+  las dos salidas: «…: the golden pins `skipped` and the check carried it through without measuring, so
+  nothing about it was checked; re-pin it with `scripts/parity/run.sh --update` or measure it with
+  `collect.py --measure-skipped`». El fixture que lo cubre ya está en el árbol:
+  `scripts/tests/parity-carried-entries.sh`, **17 verdes** re-corridos por el padre, con `(12 compared)` en
+  la corrida limpia, el exit 1 del pin arrastrado y `(11 compared)` cuando la entrada arrastrada se excluye.
+  **Por qué parecía vivo:** la trampa está dormida —54 entradas, 38 `parsed` / 16 `refused`, **0 `skipped`
+  y 0 `timeout`**, contado por el padre sobre `fixtures/corpus/*/parity.json`—, así que ninguna corrida real
+  recorre la ruta. **Deuda de autorización, corregida:** `## Surfaces` de esta ficha omitía todos los paths
+  que T14 tocó; se agregaron `scripts/parity/collect.py`, `compare.py`, `run.sh`, `README.md` y
+  `scripts/tests/parity-carried-entries.sh`. **Hueco residual, registrado y no tocado:** `collect.py
+  --measure-skipped` escribe `status: skipped` sin el marcador `measured: false`, de modo que un
+  `measured.json` armado a mano y pasado a `compare.py` compararía `skipped` == `skipped` y lo contaría;
+  `run.sh` sólo pasa `--measure-skipped` en la rama `--update`, que escribe goldens y sale antes de
+  `compare.py`, así que ninguna invocación documentada lo alcanza — no tiene llamador y no se le agrega
+  código. T14 no se reabre: queda **cerrado por `c68d515` + `5f4803b`**, que es lo que la fila de tareas ya
+  decía.
