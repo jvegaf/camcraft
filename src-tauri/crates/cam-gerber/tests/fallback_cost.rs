@@ -1036,12 +1036,18 @@ fn fnv1a(text: &str) -> u64 {
 /// `substitute-altium/top` is the corpus layer that recovers from a refusal — 634 polygons and 20,472
 /// tessellated points — so a recovery that re-pairs nodes across levels is a different region
 /// here even when the geometry does not move: `combine` is not associative, and `assemble` welds to a
-/// point chosen by the census. The pin below was measured twice: once on the base commit `3e525af`
-/// (which is the four-part division) and once on this tree (which continues the abandoned levels), and
-/// both runs print the same three numbers — 634 boundaries, 20,472 points, and the hash — so the reuse
-/// is the same tree continued and not a region that happens to sum the same. Task 122 L17 recorded the
-/// same equality through `DefaultHasher` (`79e3bc6feeb0af10`); the hash here is FNV-1a over the same
-/// rendering, and it is re-derived rather than quoted.
+/// point chosen by the census. The pin below is measured twice, on the two commits the reuse is judged
+/// between: the base commit `3e525af` (which is the four-part division) and this tree (which continues
+/// the abandoned levels) both print 634 boundaries, 20,472 points and `0xe54e70a0f416d02c`, so the reuse
+/// is the same tree continued and not a region that happens to sum the same (task 122 L47).
+///
+/// The value this pin was first written with, `0x3434eac3b577f96d` (3,761,889,715,045,267,821, which
+/// task 122 S10 quoted), is what **no** commit produces: `b55e914`, the commit that added this test,
+/// already prints `0xe54e70a0f416d02c`, and so does `3e525af`. Nothing moved the recovered region — the
+/// record was stale, and the pin is corrected here only because the base commit prints the new value
+/// too (L47). Task 122 L17 recorded `79e3bc6feeb0af10` through `DefaultHasher`; `DefaultHasher` over
+/// this rendering gives `0xcc90cfad0c9616cf`, so whatever L17 hashed is not reconstructed here and that
+/// number is used as no evidence either way. The FNV-1a below is re-derived.
 ///
 /// It is also the one corpus layer that is cheap enough to reach the **halving** side of the tree count:
 /// its 5 trees are **3 batch and 2 halving**, so the split's second side is pinned on a real layer here
@@ -1058,7 +1064,7 @@ fn fnv1a(text: &str) -> u64 {
 #[test]
 #[ignore = "composes a whole layer (6 s release, 45 s debug); run it with --ignored --nocapture"]
 fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
-  const FNV1A: u64 = 3_761_889_715_045_267_821;
+  const FNV1A: u64 = 16_523_267_919_461_142_572;
 
   let text = corpus("substitute-altium/top.gbr");
   let gerber = cam_gerber::parse(&text).expect("the layer parses");

@@ -148,7 +148,8 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   detrás** de él —**2** árboles contra los 5 del reparto de cuatro partes, **5** applies, **1** contorno,
   **201,5 mm²**—, con cada vuelo en una parte distinta para que un nodo perdido se vea; y la región de
   `substitute-altium/top` queda pineada **bit a bit** por un FNV-1a sobre `format!("{region:?}")`
-  (**3 761 889 715 045 267 821**), con **634** contornos y **20 472** puntos, el mismo valor en el commit base
+  (**16 523 267 919 461 142 572**; el **3 761 889 715 045 267 821** que esta spec citaba no lo produjo ningún
+  commit — L47), con **634** contornos y **20 472** puntos, el mismo valor en el commit base
   `3e525af` y en este árbol. El rechazo de cada fixture se afirma además con «the arrangement revisits a piece»,
   para que un fixture no deje de ejercitar el camino en silencio.
 
@@ -1602,3 +1603,28 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   independiente: la suite de paridad de 54 artefactos (852 s) corrió **una sola vez, por el escritor**, y el
   verificador no la repitió. Lo que el verificador sí re-construyó fue el baseline de las dos capas de cobre y
   lo comparó byte a byte, y ese es el resultado que sostiene la equivalencia de esta unidad, no un reloj.
+- **L47 (dos deudas de disciplina: el pin del FNV nunca coincidió con ningún commit, y el nombre del test del
+  conteo dice qué cuenta).**
+  **El pin del FNV, medido en los dos commits que la spec juzga.**
+  `the_recovered_layer_is_the_region_the_abandoned_tree_pairs` (`fallback_cost.rs`) llevaba pinneado
+  `0x3434eac3b577f96d` (3 761 889 715 045 267 821) y **no pasaba en HEAD**: imprimía
+  `0xe54e70a0f416d02c` con los otros dos pines intactos (**634** contornos y **20 472** puntos). La pregunta era
+  qué commit movió la región, y la respuesta es **ninguno**. Medido sobre copias en `mktemp -d`
+  (`git archive <commit>`), `b55e914` —el commit que **agregó** el test— ya imprime `0xe54e70a0f416d02c`, y el
+  commit base `3e525af` (la división de cuatro partes) imprime exactamente lo mismo: `boundaries=634`,
+  `points=20472`, `fnv1a=16523267919461142572`, `area=2478.897280501793830` y rendering de 847 545 bytes, los
+  dos. Ningún cambio de la línea movió la región — entre `b55e914` y HEAD el único cambio de `cam-gerber/src`
+  antes del pin medido (`fb7e57c`) es el reparto del conteo de árboles (`fa1a4d5`), que no toca geometría. El
+  registro estaba envejecido desde el minuto uno y el test es `#[ignore]`, así que nadie lo volvió a correr. Lo
+  que autoriza re-pinear no es que el número viejo molestara: es que el número **nuevo** lo imprimen los **dos
+  extremos** de la propiedad S9/S10, el árbol de cuatro partes y el que continúa los niveles abandonados.
+  `DefaultHasher` sobre el mismo rendering da `0xcc90cfad0c9616cf`, no el `79e3bc6feeb0af10` que L17 citó, así
+  que el input de L17 no se reconstruye y no se usó como evidencia en ninguna dirección. Re-pin:
+  **16 523 267 919 461 142 572**, con el comentario del test diciendo qué se midió, en qué commits y por qué el
+  valor viejo era un registro y no una región movida. S10 cita el número corregido.
+  **El nombre del test del conteo.** `a_union_allocates_its_query_scratch_once_per_operand_index` pasó a
+  `a_union_sizes_its_mark_buffer_once_per_operand_index`: el contador se llama `sizings` desde L46 justamente
+  porque cuenta el **dimensionado del buffer de marcas del stamp** y no las asignaciones de la unión (un `vec!`
+  al lado del stamp lo deja en 2). **Ninguna aserción cambió** —siguen `2` buffers y
+  `large_queries > small_queries * 10`—; se corrigieron el doc de `union_scratch_for` («buffers allocated» →
+  «mark buffers sized»), los nombres de las locales y las dos cadenas impresas.

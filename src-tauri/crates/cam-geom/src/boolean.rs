@@ -4522,7 +4522,7 @@ mod query_scratch_tests {
     Region::new(boundaries).expect("disjoint squares are a region")
   }
 
-  /// One union of two `cols` x `rows` grids, reported as (buffers allocated, queries asked).
+  /// One union of two `cols` x `rows` grids, reported as (mark buffers sized, queries asked).
   ///
   /// The count comes from the scratch **the union itself created**: `combine_measured` is `combine` with
   /// the measurement handed back, so a per-query allocation reintroduced anywhere in the production path
@@ -4554,26 +4554,31 @@ mod query_scratch_tests {
     (scratch.sizings(), scratch.queries())
   }
 
+  /// The union's own mark buffer is **sized** once per operand index, and not once per query.
+  ///
+  /// The name says `sized` and not `allocated` because that is what the number is: the counter is
+  /// `BoundaryStamp::sizings`, and it moves only when `begin_query` re-sizes `marks`. An allocation
+  /// added beside the stamp in the query loop leaves it at two (L46).
   #[test]
-  fn a_union_allocates_its_query_scratch_once_per_operand_index() {
+  fn a_union_sizes_its_mark_buffer_once_per_operand_index() {
     // The two sizes L19 used: a pair of eight segments (two boundaries each) and a pair of five hundred
     // twelve (one hundred twenty-eight each), two orders of magnitude in boundaries, pieces and queries.
-    let (small_buffers, small_queries) = union_scratch_for(1, 1);
-    let (large_buffers, large_queries) = union_scratch_for(8, 8);
+    let (small_sizings, small_queries) = union_scratch_for(1, 1);
+    let (large_sizings, large_queries) = union_scratch_for(8, 8);
     println!(
-      "8 segments: {small_buffers} buffers over {small_queries} queries; \
-       512 segments: {large_buffers} buffers over {large_queries} queries"
+      "8 segments: {small_sizings} sizings over {small_queries} queries; \
+       512 segments: {large_sizings} sizings over {large_queries} queries"
     );
     assert!(
       large_queries > small_queries * 10,
       "the two pairs have to differ by orders of magnitude in work for the count to mean anything, \
        and they asked {small_queries} and {large_queries} questions"
     );
-    for (segments, buffers) in [(8_usize, small_buffers), (512, large_buffers)] {
+    for (segments, sizings) in [(8_usize, small_sizings), (512, large_sizings)] {
       assert_eq!(
-        buffers, 2,
+        sizings, 2,
         "the boundary-visit marks are invariant across a union's own queries, so a pair of {segments} \
-         segments allocates them once per operand index — twice — and it allocated {buffers} buffers"
+         segments sizes them once per operand index — twice — and it sized them {sizings} times"
       );
     }
   }
