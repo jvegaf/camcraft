@@ -204,6 +204,8 @@ jobs:
           cargo --version
 
       # Falla si una capa compone más allá del techo declarado, y también si el instrumento no imprimió
-      # su medición: un gate que no corre es como el de NCC de la 112.
+      # su medición: un gate que no corre es como el de NCC de la 112. Desde task 122 S6 corre además el
+      # techo de la importación de la placa (`cam-import/tests/folder.rs`), que antes no corría en ningún
+      # gate: el script ejecuta los dos y falla si falta cualquiera de las dos mediciones.
       - name: Board composition gate, release (task 119 S5)
         run: bash scripts/perf-board-compose.sh

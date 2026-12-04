@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 use cam_import::{detect_role, import_folder, Detection, ImportOptions};
 use cam_model::{LayerRole, Side};
@@ -675,8 +676,13 @@ fn import_folder_groups_by_content_when_names_are_generic() {
 /// of the import's cost.
 ///
 /// The constants and the assertion are release-only, so in debug they do not exist and nothing warns
-/// about them; the test body says why. That leaves a real coverage gap: `just check` and CI run debug,
-/// so they assert nothing about this ceiling, and nothing runs this test automatically.
+/// about them; the test body says why. Two things hold the line in the default profile instead, where
+/// `just check` and CI's `gate` run: the count next door
+/// (`the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct`) pins the applies this
+/// board's copper costs, which is the property the clock only proxies and has no host in it; and the
+/// release half of this guard now runs under a named gate, `scripts/perf-board-compose.sh` (`just
+/// perf`, CI's `perf` job), which measures this test's own line against this ceiling. It is not in the
+/// default suite because it is a quiet-host bound, and `ALLOWED_BOARD_FACTOR` says what that costs.
 #[cfg(not(debug_assertions))]
 const MEASURED_BOARD_SECONDS: f64 = 7.61;
 
@@ -790,6 +796,62 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
     assert!(
       !layer.entities.is_empty(),
       "{role:?}/{side:?} carries the board's geometry, not an empty layer"
+    );
+  }
+}
+
+/// The board-scale form of task 122 S2's count: the two copper layers of `kicad-2l-simple` compose
+/// in **one** apply each, not one per construct.
+///
+/// An *apply* is one merge into the accumulated image, and one per construct is what the fallback this
+/// task removed did: task 122 measured **2,214** applies where three were needed on
+/// `kicad-large-pours/silk-top`, from a single refused union (L2). That count is the strong invariant
+/// the board's ceiling above only proxies, and it is the half of that guard the **default profile** can
+/// hold. The ceiling is a wall clock: this checkout measures that board at **53.73 s** in the default
+/// profile against **7.05 s** in release (7.6×, 2026-12-04), and the same file records **16.14 s** on a
+/// loaded host with no code change, so a debug seconds ceiling would red a box for being slow; the
+/// release ceiling stays a quiet-host bound and runs under `just perf`, which prints its host. A count
+/// has no host in it, so `just check` and CI's `gate`, which run this suite in the default profile,
+/// can assert it — and did not assert anything about this board before this test existed.
+///
+/// One apply each is measured, not chosen: `top` and `bottom` are the layers 56 % of the board's
+/// release import sits in (2.07 s each of 7.05 s), and both are composed from a single dark batch. The
+/// boundary counts beside the applies are the same ones `cam-geom/tests/board_compose_time.rs` pins
+/// (`35` and `64`), so a count of one on an empty or mis-read layer cannot pass for the property.
+#[test]
+fn the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct() {
+  const APPLIES: [(&str, usize, usize); 2] = [("top", 1, 35), ("bottom", 1, 64)];
+
+  let tolerance = ImportOptions::default().tolerance;
+  let policy = cam_geom::TolerancePolicy::uniform(tolerance);
+  for (layer, expected, boundaries) in APPLIES {
+    let path = corpus_dir("kicad-2l-simple").join(format!("{layer}.gbr"));
+    let text = fs::read_to_string(&path).unwrap_or_else(|error| {
+      panic!(
+        "fixtures/corpus is part of the repository: {} is missing: {error}",
+        path.display()
+      )
+    });
+    let gerber = cam_gerber::parse(&text).expect("the layer parses");
+    let started = Instant::now();
+    let (region, applies) = gerber
+      .image_applying(policy)
+      .unwrap_or_else(|refusal| panic!("{layer} composes at the floor: {refusal}"));
+    let seconds = started.elapsed().as_secs_f64();
+    println!(
+      "{layer}: {applies} applies, {} boundaries, {seconds:.2} s",
+      region.boundaries.len()
+    );
+    assert_eq!(
+      region.boundaries.len(),
+      boundaries,
+      "{layer} is the layer this count is about, so it composes to its {boundaries} boundaries"
+    );
+    assert_eq!(
+      applies, expected,
+      "{layer} composes in {applies} applies, and it costs {expected}: one apply per construct is \
+       the one-at-a-time fallback task 122 S2 removed (2,214 applies for a batch of two thousand \
+       constructs, L2)"
     );
   }
 }

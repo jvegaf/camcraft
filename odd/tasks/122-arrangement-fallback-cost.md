@@ -69,10 +69,19 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   release, así que el 48–49 s que esta spec citaba es historia. Por eso el techo se re-pinea **a la baja**, a
   **9,51 s** (`7,61 × 1,25`, el factor de la S5 de la 119 intacto): 2,2× la medición no protege nada, y el
   principio es justamente lo que autoriza apretar en vez de subir.
-  **Hueco de cobertura, registrado.** La aserción vive bajo `#[cfg(not(debug_assertions))]`
-  en `cam-import/tests/folder.rs`, así que `just check` y el job `gate` de CI —que corren `cargo test` en
-  debug— no afirman nada sobre el techo, y nada corre ese test automáticamente: `just perf` y el job `perf`
-  miden `cam-geom/tests/board_compose_time.rs`, no éste.
+  **Hueco de cobertura, cerrado el 2026-12-04 (L43).** La aserción vive bajo
+  `#[cfg(not(debug_assertions))]` en `cam-import/tests/folder.rs:761`, así que `just check` y el job
+  `gate` de CI —que corren `cargo test` en debug— no afirman nada sobre el techo, y nada corría ese test
+  automáticamente: `just perf` y el job `perf` medían `cam-geom/tests/board_compose_time.rs`, no éste.
+  El hueco se cierra por los dos lados que un reloj y un conteo pueden sostener cada uno: el perfil por
+  defecto afirma el **conteo** que el techo solo proxyaba (una sola aplicación por capa de cobre,
+  `folder.rs:822`), que no tiene host y por eso corre en `gate`; y el techo de reloj corre ahora en el
+  gate con nombre, `scripts/perf-board-compose.sh` (`just perf`, job `perf`), que mide este test además
+  del instrumento por capa. Un techo de segundos en debug no se entrega: el tablero mide **53,73 s** por
+  defecto contra **7,05 s** en release (L43) y el mismo archivo registra **16,14 s** en un host cargado
+  sin cambio de código, así que un techo de reloj automático rojea una máquina por ser lenta — que es
+  exactamente lo que `ALLOWED_BOARD_FACTOR` ya documenta y por lo que el gate de release es de host
+  elegido.
 
 - **S7 (el instrumento mide lo que su documentación dice, y clasifica por polaridad).** De la revisión de L13,
   verbatim: **R2-001** el comando de reproducción documentado usa `SIZES=10345`, pero esa capa tiene **10 250
@@ -255,6 +264,7 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
 | T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | `1800a13` + `3ac4e63` |
 | T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | `3ac4e63` |
 | T21   | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25 | S6 | worker | `7c5f9fb` |
+| T22   | Cerrar el hueco de cobertura del techo de la placa: el conteo de aplicaciones por capa de cobre en el perfil por defecto (el guard que `gate` sí corre) y el techo de reloj en el gate con nombre `scripts/perf-board-compose.sh`, sin aflojar ni re-pinear ninguna aserción | S6 | worker | — |
 
 ## Log
 
@@ -1413,3 +1423,36 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   guardaba nada; se levanta y el test entra a la suite. Lo que queda de S2 es el régimen degenerado —cuando
   *todo* merge rechaza, `union_run` baja a nodos sueltos y vuelve a ser cuadrático—, que ya está fijado por
   los tests de conteo de arriba y no es una ruta que la geometría del corpus ejerza.
+
+- **L43 (S6: el hueco de cobertura del techo se cierra, y se mide antes de elegir cómo).** El hueco,
+  confirmado en el perfil por defecto: `cargo test -p cam-import --test folder
+  a_corpus_board_imports_through_the_folder_import_at_the_floor -- --nocapture` en debug imprime las ocho
+  capas y **ninguna** línea `board: … against a … ceiling` —el bloque que la imprime está bajo
+  `#[cfg(not(debug_assertions))]`, `cam-import/tests/folder.rs:761`, con las constantes en `:686` y
+  `:720`— y termina verde. Medición de las tres formas antes de decidir: en debug el tablero mide **54,07
+  / 53,72 / 53,73 s** de tiempo de capas (tres corridas consecutivas) y en release **7,05 s** en la misma
+  máquina y el mismo árbol; el factor debug/release por capa es **7,36** (`top` 2,07 → 15,24) y **7,60**
+  (`bottom` 2,07 → 15,74), así que el reloj de debug sigue al producto y no al compilador, pero un techo de
+  segundos automático es la misma cota de host callado que el release ya documenta —**16,14 s** con carga,
+  sin cambio de código— y el propio archivo dice que automatizarlo exige aflojar factor o pin, que esta
+  unidad prohíbe. La forma «fixture más chico» no sobrevive: el techo es de **esta** placa. Se entrega
+  entonces lo que cada perfil puede sostener sin un reloj y sin un host:
+  **(a) el conteo, en el perfil por defecto.** `folder.rs:822`,
+  `the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct`, pinea **1** aplicación por capa de
+  cobre (`top` y `bottom`, medidas: 1 cada una) más sus **35 / 64** contornos, componiendo con
+  `image_applying` al piso de la app. Es la forma de placa del `APPLIES = 2` de la 122: el fallback que esta
+  tarea removió aplicaba 2 214 veces donde hacían falta tres (L2), y un conteo que sigue al lote no tiene
+  host. **Costo medido, dicho como se midió:** el guard nuevo solo cuesta **30,8 s** y **33,0 s** en dos
+  corridas de debug (es una composición por capa) y en release compone en paralelo con el test del tablero;
+  la suite `folder` completa —15 tests— mide **53,70 s** y **81,75 s** en dos corridas de debug (el tablero
+  solo, 54,08 s: el guard cae dentro de la ventana de un `cargo test` con hilos, o la excede cuando compiten
+  los dos) y **6,99 s** / **7,30 s** en release; no agrega minutos. Rojo demostrado bajando el pin a 2: `top composes in 1 applies, and it costs 2: one
+  apply per construct is the one-at-a-time fallback task 122 S2 removed…` en el perfil por defecto;
+  restaurado a 1, verde.
+  **(b) el reloj, en un gate con nombre.** `scripts/perf-board-compose.sh` corre ahora también
+  `cargo test -p cam-import --release --test folder a_corpus_board_imports_through_the_folder_import_at_the_floor`
+  y falla si falta la línea `board: … against a … ceiling`; `just perf` lo corre y el job `perf` de
+  `.github/workflows/ci.yml` ya ejecuta ese script (`run: bash scripts/perf-board-compose.sh`), que imprime
+  su host. Corrida: `top` 2,26 s / `bottom` 2,37 s contra 2,78 / 2,88 s y el tablero **8,02 s** contra 9,51 s,
+  todo verde, en **31 s** de pared con el build caliente. Ninguna aserción existente se tocó: los pines
+  release (7,61 × 1,25) y los de `board_compose_time` (2,22 / 2,30 × 1,25) siguen idénticos.

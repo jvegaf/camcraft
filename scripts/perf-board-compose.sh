@@ -1,34 +1,48 @@
 #!/usr/bin/env bash
 # Task 119 S5: the board-composition regression gate, in release.
 #
-# Runs the two `#[ignore]`d measurements in `cam-geom/tests/board_compose_time.rs` -- the instrument
-# task 119 T2 built to measure the indexed near-miss retry -- and fails when a copper layer composes
-# past the ceiling declared in that file (pinned release time x `ALLOWED_FACTOR`). It reuses that
-# instrument instead of carrying a second one, and it runs in release because the release number is
-# the product: the same code is ~4.3x slower in a debug build (L8).
+# Two measurements, both ceilings, both in release:
+#
+# 1. `cam-geom/tests/board_compose_time.rs`, the instrument task 119 T2 built to measure the indexed
+#    near-miss retry: fails when a copper layer composes past the ceiling declared in that file
+#    (pinned release time x `ALLOWED_FACTOR`). It reuses that instrument instead of carrying a second
+#    one, and it runs in release because the release number is the product: the same code is ~4.3x
+#    slower in a debug build (L8).
+# 2. `cam-import/tests/folder.rs`'s board import (`kicad-2l-simple`), the other quantity and the
+#    other ceiling: the sum of the folder's per-layer parse-plus-compose times against
+#    `MEASURED_BOARD_SECONDS x ALLOWED_BOARD_FACTOR` there. Task 122 S6 registered that this test ran
+#    nowhere automatically -- `just perf` and the `perf` job measured only the first instrument -- so
+#    the ceiling travelled with a gate that never asked its question. It is asked here now.
 #
 # Why a script and not just `cargo test`, like `benches/check_regression.sh`: `cargo test` exits 0
 # when a filter matches no test, so a gate whose tests were renamed or un-`#[ignore]`d would measure
-# nothing and pass. This script reads the measurement lines the instrument prints and fails when they
-# are missing. The ceiling itself is asserted by the test, not recomputed here.
+# nothing and pass. This script reads the measurement lines the instruments print and fails when they
+# are missing. The ceilings themselves are asserted by the tests, not recomputed here.
 #
-# It composes two whole copper layers (~30 s after the build), so it is not part of `just check`:
-# `just perf`, and the dispatch-only `perf` job in `.github/workflows/ci.yml`.
+# It composes two whole copper layers plus imports the board (~35 s after the build), so it is not part
+# of `just check`: `just perf`, and the dispatch-only `perf` job in `.github/workflows/ci.yml`. That
+# job prints its host because both ceilings are quiet-host bounds over wall clocks.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEST="board_compose_time"
 LAYERS=(top bottom)
+FOLDER_TEST="folder"
+FOLDER_BOARD="a_corpus_board_imports_through_the_folder_import_at_the_floor"
 
 echo "Board composition gate (release), from $WORKSPACE_ROOT:"
-echo "  instrument: src-tauri/crates/cam-geom/tests/board_compose_time.rs"
-echo "  ceiling:    the pinned release time per layer x the factor declared in that file"
+echo "  instruments: src-tauri/crates/cam-geom/tests/board_compose_time.rs"
+echo "               src-tauri/crates/cam-import/tests/folder.rs"
+echo "  ceilings:    the pinned release time per layer x the factor declared in each file"
 
 LOG="$(mktemp "${TMPDIR:-/tmp}/cam-geom-board-compose-gate.XXXXXX.log")"
 trap 'rm -f "$LOG"' EXIT
 
 cd "$WORKSPACE_ROOT"
+
+# The per-layer compose gate. `tee` keeps its output in the log the checks below read; the status is
+# the pipeline's, not `tee`'s.
 set +e
 cargo test -p cam-geom --release --test "$TEST" -- --ignored --nocapture 2>&1 | tee "$LOG"
 status=${PIPESTATUS[0]}
@@ -53,5 +67,34 @@ for layer in "${LAYERS[@]}"; do
 done
 [ "$missing" -eq 0 ] || exit 1
 
+# The board import ceiling. Same shape: run it, then require both the measurement and the ceiling line
+# the test prints on its way through, so a renamed or `#[ignore]`d test fails here instead of passing
+# with nothing measured.
 echo ""
-echo "OK: ${#LAYERS[@]} copper layers composed and measured against their declared ceiling."
+echo "Board import gate (release):"
+set +e
+cargo test -p cam-import --release --test "$FOLDER_TEST" "$FOLDER_BOARD" -- --nocapture 2>&1 \
+  | tee -a "$LOG"
+status=${PIPESTATUS[0]}
+set -e
+
+if [ "$status" -ne 0 ]; then
+  echo "" >&2
+  echo "FAIL: the board import gate failed (cargo test exit $status): the board imported past its" >&2
+  echo "      ceiling, or the test itself broke. The measurement and the ceiling are above." >&2
+  exit "$status"
+fi
+
+if ! grep -Eq "^kicad-2l-simple at tolerance [0-9.]+ mm: [0-9.]+ s of layer import" "$LOG"; then
+  echo "FAIL: no 'kicad-2l-simple ... of layer import' measurement in the output -- the gate ran nothing." >&2
+  missing=1
+fi
+if ! grep -Eq "^board: [0-9.]+ s against a [0-9.]+ s ceiling" "$LOG"; then
+  echo "FAIL: no 'board: ... against a ... ceiling' line -- the board ceiling check did not run." >&2
+  missing=1
+fi
+[ "$missing" -eq 0 ] || exit 1
+
+echo ""
+echo "OK: ${#LAYERS[@]} copper layers composed and measured against their declared ceiling, and the"
+echo "    board imported and measured against its own."
