@@ -502,6 +502,53 @@ fn a_long_run_of_adjacent_refusals_divides_without_growing_the_call_stack() {
   );
 }
 
+/// The refusal that starts the fallback names **both** constructs whose merge the kernel refused
+/// (task 122 S3).
+///
+/// A refusal inside the balanced tree is between two completed nodes of one level, and each node is
+/// named by the command index of the first construct it covers — the same index the refusal already
+/// carried for one operand. Naming only one of the two says which node the failure was discovered on
+/// and not which pair does not compose, which is the pair the caller has to look at. The kernel cannot
+/// say it: it receives two regions and refuses them, so the pair is the batch's to report.
+///
+/// The subject is the *message*, so this fixture needs a pair the kernel still refuses: two regions
+/// that do not unite ([`refusing_pair`]). The layer has no cover, so the pass ends in the error and the
+/// message is observable through the public entry point. What the message must not lose is the shape
+/// it already had — the construct the apply refused first — because `gerber.rs` and `union_tree_cost.rs`
+/// pin it.
+#[test]
+fn a_refused_batch_merge_names_both_constructs_it_refused() {
+  let text = stacked_layer(false, 1);
+  let gerber = cam_gerber::parse(&text).expect("the synthetic layer parses");
+  let constructs: Vec<usize> = gerber
+    .commands
+    .iter()
+    .enumerate()
+    .filter(|(_, command)| matches!(command, Command::RegionEnd))
+    .map(|(index, _)| index)
+    .collect();
+  let [first, second] = constructs.as_slice() else {
+    panic!("the fixture is two constructs, and it parsed to {constructs:?}");
+  };
+
+  let message = gerber
+    .image(TolerancePolicy::standard())
+    .expect_err("the pair does not unite, so the layer is refused")
+    .to_string();
+  assert!(
+    message.contains("the arrangement revisits a piece"),
+    "the fixture refuses because the arrangement cannot close, and it refused for: {message}"
+  );
+  assert!(
+    message.contains(&format!("commands {first} and {second}")),
+    "the refusal names the pair that does not compose ({first} and {second}), and it named: {message}"
+  );
+  assert!(
+    message.contains(&format!("command {second}: ")),
+    "the refusal still names the construct the apply refused ({second}): {message}"
+  );
+}
+
 /// A layer whose tree union is refused, and whose material still composes when it is divided.
 ///
 /// `substitute-altium/top` is one of the seven artefacts the corpus pins `skipped` because they never

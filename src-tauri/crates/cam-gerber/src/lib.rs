@@ -350,8 +350,9 @@ impl Gerber {
   /// Returns [`GerberError`] naming the command index for anything that leaves the rest of the file
   /// without a meaning: a draw or flash before any aperture was selected, an aperture the file
   /// never defined, a structural error in the region nesting, or a boolean that the kernel refused.
-  /// `Command` carries no source line number, so refusals and skips name the command index and use
-  /// `0` for `line`.
+  /// A refusal that came out of a batched union also names the two constructs whose merge was refused
+  /// and is the reason the batch had to be divided. `Command` carries no source line number, so
+  /// refusals and skips name the command index and use `0` for `line`.
   pub fn image_reporting(
     &self,
     tolerance: TolerancePolicy,
@@ -979,6 +980,45 @@ struct Refusal<'a> {
   second: Level<'a>,
   /// The rest of the level the refusal was on.
   after: Level<'a>,
+  /// Which two constructs the kernel would not unite.
+  refused: RefusedMerge,
+}
+
+/// The merge of two nodes that the kernel refused, named by the constructs it was about.
+///
+/// The kernel receives two regions and refuses them; it cannot say which constructs of the file those
+/// regions came from, and its error is a reason and not a pair. The tree can: every node carries the
+/// command index of the run's first construct, so the pair is `first`'s and `second`'s indices. That is
+/// all this carries — the reason is already in the message of every refusal the pass returns (task 122
+/// S3).
+#[derive(Clone, Copy)]
+struct RefusedMerge {  /// The command index the first operand's run starts at.
+  first: usize,
+  /// The command index the second operand's run starts at.
+  second: usize,
+}
+
+/// Name the pair behind a refusal when the pass cannot compose what that refusal divided.
+///
+/// A refusal inside the batch is divided and its parts composed, so it reaches the caller as a
+/// message only when the material behind it cannot be applied either. The construct the apply refused
+/// is named first, where it always was; the two constructs whose merge the tree refused follow — the
+/// division that produced this apply exists for that pair, and discarding the kernel's error left it
+/// unnamed (task 122 S3).
+fn name_refused_merge(error: GerberError, refused: Option<RefusedMerge>) -> GerberError {
+  let Some(refused) = refused else {
+    return error;
+  };
+  match error {
+    GerberError::Invalid { line, what } => GerberError::Invalid {
+      line,
+      what: format!(
+        "{what}; the batch refused the merge of commands {} and {}",
+        refused.first, refused.second
+      ),
+    },
+    other => other,
+  }
 }
 
 /// Continue a balanced tree from one level of it. Pairwise sequential union into a growing
@@ -995,7 +1035,8 @@ struct Refusal<'a> {
 /// A merge the kernel refuses is reported with the four parts of the run it was about rather than as a
 /// lost file, so [`union_run`] can apply them in batch order. `before` is the prefix of *this* level
 /// that already merged — at `span*2`, one level above the refusal — and `after` is the rest of the
-/// refusing level, both of which the recovery continues from rather than recomputing.
+/// refusing level, both of which the recovery continues from rather than recomputing. The refusal
+/// also carries the two constructs it was about, so the pair is named rather than dropped.
 fn union_all<'a>(
   level: Level<'a>,
   tolerance: TolerancePolicy,
@@ -1026,7 +1067,12 @@ fn union_all<'a>(
               // `next` holds the pairs of this level that already merged, so it is the level above
               // the refused pair and covers the run before it exactly. `after` is the rest of this
               // level: its first node is the second operand's successor and its last is this level's
-              // odd tail, if it has one.
+              // odd tail, if it has one. The pair is read before the nodes are moved into the parts
+              // they are handed out as.
+              let refused = RefusedMerge {
+                first: a.index,
+                second: b.index,
+              };
               let before_end = base + position * span;
               let middle = before_end + span;
               let after_end = (middle + span).min(end);
@@ -1056,6 +1102,7 @@ fn union_all<'a>(
                   end,
                   nodes: after_nodes,
                 },
+                refused,
               });
             }
           }
@@ -1088,6 +1135,8 @@ struct Operand<'a> {
   index: usize,
   /// The union of the run; borrowed while the run is still a single construct.
   region: Cow<'a, Region>,
+  /// The merge whose refusal this operand is a part of, when it is one.
+  refused: Option<RefusedMerge>,
 }
 
 /// Union a run of the batch as a tree, dividing it only where the kernel refuses a merge.
@@ -1130,7 +1179,9 @@ struct Operand<'a> {
 ///
 /// Every operand is the union of a *contiguous* run of `batch`, in the batch's own order, so what a
 /// construct means never depends on the recovery. Every operand records its slice in the batch's own
-/// positions so [`apply_run`] can divide one the image refuses without having to find it again.
+/// positions so [`apply_run`] can divide one the image refuses without having to find it again. A part
+/// a refusal was divided into also keeps that refusal's pair, so the division can name it if the pass
+/// cannot compose what it divided (task 122 S3).
 fn union_run<'a>(
   batch: &'a [(usize, Region)],
   tolerance: TolerancePolicy,
@@ -1138,9 +1189,11 @@ fn union_run<'a>(
   trees: &mut usize,
   operands: &mut Vec<Operand<'a>>,
 ) {
-  // What is left to divide, each part already continued from the deepest level that covers it.
-  let mut pending: Vec<Level<'a>> = vec![Level::from_batch(batch)];
-  while let Some(level) = pending.pop() {
+  // What is left to divide, each part already continued from the deepest level that covers it, and
+  // the pair whose refusal created it when it is a part of one.
+  let mut pending: Vec<(Level<'a>, Option<RefusedMerge>)> =
+    vec![(Level::from_batch(batch), None)];
+  while let Some((level, refused)) = pending.pop() {
     if level.nodes.is_empty() {
       continue;
     }
@@ -1155,6 +1208,7 @@ fn union_run<'a>(
         end,
         index: node.index,
         region: node.region,
+        refused,
       });
       continue;
     }
@@ -1167,12 +1221,22 @@ fn union_run<'a>(
         end,
         index,
         region: Cow::Owned(region),
+        refused,
       }),
       Err(refusal) => {
-        pending.push(refusal.after);
-        pending.push(refusal.second);
-        pending.push(refusal.first);
-        pending.push(refusal.before);
+        // Every part of the refusal exists because this pair was refused, so each carries it; a part
+        // that is refused again replaces it with the pair *it* was refused on.
+        let Refusal {
+          before,
+          first,
+          second,
+          after,
+          refused: pair,
+        } = refusal;
+        pending.push((after, Some(pair)));
+        pending.push((second, Some(pair)));
+        pending.push((first, Some(pair)));
+        pending.push((before, Some(pair)));
       }
     }
   }
@@ -1194,6 +1258,10 @@ fn union_run<'a>(
 /// a duration (task 122 R3-002). The trees this call builds go to `trees.halving` when `halving` says
 /// the call is one half of an operand an image refusal divided, and to `trees.batch` when the call is
 /// a run the pass was handed (task 122 S12).
+///
+/// `refused` is the pair whose refusal this call is composing a part of, if it is; an operand that is
+/// itself a part of a refusal keeps its own pair and hands that one on. It is only read when the pass
+/// cannot compose what it divided, and it is then the pair the refusal names (task 122 S3).
 fn apply_run(
   image: Region,
   batch: &[(usize, Region)],
@@ -1202,12 +1270,14 @@ fn apply_run(
   applies: &mut usize,
   trees: &mut TreeSides,
   halving: bool,
+  refused: Option<RefusedMerge>,
 ) -> Result<Region, GerberError> {
   if batch.is_empty() {
     return Ok(image);
   }
   if let [(index, region)] = batch {
-    return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies);
+    return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies)
+      .map_err(|error| name_refused_merge(error, refused));
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
   // Which side of the count this call's trees belong to: the batch the pass was handed, or a half an
@@ -1233,15 +1303,36 @@ fn apply_run(
       Ok(merged) => current = merged,
       Err(error) => {
         let run = &batch[operand.start..operand.end];
+        // The pair behind this apply: the refusal that divided this operand out, or the one the part
+        // this call is composing belongs to.
+        let pair = operand.refused.or(refused);
         if run.len() < 2 {
-          return Err(error);
+          return Err(name_refused_merge(error, pair));
         }
         // The image refused the union of this run, and that union is `operand.region`, so applying
         // the run again would be the same refusal: divide it and apply its halves where it was.
         // Halving is the division with nothing to go on — the image says what it refused, not where.
         let middle = run.len() / 2;
-        current = apply_run(current, &run[..middle], tolerance, folds, applies, trees, true)?;
-        current = apply_run(current, &run[middle..], tolerance, folds, applies, trees, true)?;
+        current = apply_run(
+          current,
+          &run[..middle],
+          tolerance,
+          folds,
+          applies,
+          trees,
+          true,
+          pair,
+        )?;
+        current = apply_run(
+          current,
+          &run[middle..],
+          tolerance,
+          folds,
+          applies,
+          trees,
+          true,
+          pair,
+        )?;
       }
     }
   }
@@ -1261,7 +1352,7 @@ fn flush_pending_unions(
   }
   let batch = std::mem::take(pending);
   // A flushed batch is the pass's own run, so its trees are the batch side of the count.
-  apply_run(image, &batch, tolerance, folds, applies, trees, false)
+  apply_run(image, &batch, tolerance, folds, applies, trees, false, None)
 }
 
 fn arc_from_gerber(
