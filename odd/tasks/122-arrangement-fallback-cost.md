@@ -5,8 +5,10 @@ de esas uniones devuelve error, `flush_pending_unions` abandona el árbol y apli
 sobre la imagen creciente** — que es O(n²) en el tamaño del lote. Medido: `kicad-large-pours/silk-top` pasa de
 **3,44 s a ~265 s** por un solo rechazo sobre dos tapas de radio 0,075 con centros a **170 nm**. Doce artefactos
 del corpus no terminan por esta causa, y es la misma que convirtió `bottom` de 15 s en 52 s cuando se subió al
-piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) ya no es la deuda: `3ac4e63` aplicó el
-piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf854` lo aprobó.
+piso una guarda numérica. Estado: `accepted` — las unidades entregadas están en el árbol y revisadas; la
+única mitad que no se entrega es la tabla por artefacto de S3, cerrada por decisión del owner («Cerrar 122 sin
+medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo por artefacto (S17) no es deuda:
+`3ac4e63` aplicó el piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf854` lo aprobó.
 
 - `src-tauri/crates/cam-gerber/src/lib.rs`
 - `src-tauri/crates/cam-gerber/tests/`
@@ -43,10 +45,29 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   fallback por bisección aplica el lote en 5,47 s y después rechaza igual en otro comando— **no se arregla
   reordenando**, se arregla haciendo que el rechazo no ocurra o que su costo no dependa del orden.
 
-- **S3 (el rechazo que dispara el fallback se nombra).** Hoy `flush_pending_unions` se traga el error del kernel:
-  no hay diagnóstico de qué constructo lo causó. La primera unidad entrega **el nombre del constructo y del par
-  que no compone**, para cada artefacto afectado, con el mismo estándar que la 114 L-clasificación usó (gdb o
-  instrumentación temporal retirada antes de reportar).
+- **S3 (el rechazo que dispara el fallback se nombra — mitad nombrada, mitad no medida por decisión del
+  owner).** `flush_pending_unions` se tragaba el error del kernel: no había diagnóstico de qué constructo lo
+  causó. La spec tiene dos mitades y hay que decir cuál vale y cuál no.
+  **(a) Entregada: el constructo y el par se nombran.** El constructo lo nombra el mensaje del apply
+  —`command {index}: polarity could not be applied`— (`lib.rs:909`), y el par lo nombra `name_refused_merge`
+  (`lib.rs:1008`) desde `4c61927`: enhebra el `RefusedMerge` por `apply_run` y lo escribe como
+  `; the batch refused the merge of commands {first} and {second}`. No es prosa suelta: lo pinea
+  `a_refused_batch_merge_names_both_constructs_it_refused` (`cam-gerber/tests/fallback_cost.rs:520`), que exige
+  en un mismo mensaje las tres piezas —la causa del kernel, el par y el constructo que el apply rechazó—, y se
+  midió sobre una capa real (L49).
+  **(b) NO entregada, cerrada por decisión del owner: la tabla por artefacto.** La spec pedía el par **para cada
+  artefacto afectado**, con el estándar de la 114 L-clasificación (gdb o instrumentación temporal retirada
+  antes de reportar). Eso no se hizo. La decisión del owner, verbatim, es **«Cerrar 122 sin medir las 11
+  capas»**, y el motivo es el costo medido de llegar a un rechazo: **226–925 s por capa** en las once. La tabla
+  queda **no medida**, que no es lo mismo que medida y vacía — ninguna celda se puede leer como «esta capa no
+  rechaza». **El método exacto, para producirla sin re-derivar nada**, es el instrumento que ya está en el
+  árbol: `BOARDS=<tablero> ROLES=<capa> cargo test -p cam-gerber --release --test fallback_cost measure_corpus
+  -- --ignored --nocapture` (`EPS=` fija la tolerancia; sin él, el piso del corpus). Imprime una línea por
+  artefacto y, cuando el pase no puede componer lo que la división dejó, el par dentro del mensaje. Corrido
+  sobre una capa, verbatim: `substitute-eagle/bottom: refused 2.900 s: line 0: command 15700: polarity could not
+  be applied: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed; the batch
+  refused the merge of commands 15700 and 15804` (L49). Esa capa es barata porque el rechazo cae temprano; las
+  once que la tabla necesita lo alcanzan después de componer casi todo el lote, y de ahí los 226–925 s.
 
 - **S4 (el tercer defecto, el de un solo `combine`).** `kicad-4l-pours/{bottom,inner1,inner2}` son superlineales
   **dentro de una sola** unión (`apply=0, flush=1`, pila en `points_identified_transitive`←`vertex_index`←
@@ -273,7 +294,7 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
 | T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | `b55e914` (L24) |
 | T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | `b55e914` (L24) |
 | T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | `b55e914` (L24) |
-| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: entregado y pineado por **conteo** (**2** buffers por unión para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de partida), sin claim de tiempo, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19, L45) | S11 | worker | — |
+| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: entregado y pineado por **conteo** (**2** buffers por unión para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de partida), sin claim de tiempo, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19, L45) | S11 | worker | `9cb3b02` + `3497cc4` (L46) |
 | T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | `fa1a4d5` (L21) |
 | T10   | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo | S13 | worker | ff846a3 |
 | T11   | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo | S14 | worker | 50909d9 |
@@ -1658,3 +1679,32 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   `bash scripts/test-worktree-tooling.sh` sale **0** con el archivo incluido. Los números medidos
   (4,00 s / 32,42 s) reemplazan también el «6 s release, 45 s debug» que el doc comment y el `#[ignore]`
   citaban: nadie los había vuelto a medir.
+
+- **L49 (cierre por decisión del owner: la tabla por artefacto de S3 no se mide, y el método queda listo).**
+  **La decisión, verbatim:** «Cerrar 122 sin medir las 11 capas». Es una **decisión y no una omisión**: la mitad
+  de S3 que nombra el par está entregada y pineada, pero la tabla de un par por artefacto afectado exige llegar
+  a un rechazo en once capas, y el costo medido de llegar a un rechazo es **226–925 s por capa**. Por eso la
+  tabla queda **no medida**, que no es lo mismo que medida y vacía: no hay ninguna celda que se pueda leer como
+  «esta capa no rechaza», y S3(b) lo dice así en vez de dejar el hueco tapado por un estado `delivered`.
+  **Lo que sí está entregado, con sus anclas.** El constructo lo nombra el mensaje del apply
+  (`lib.rs:909`, `command {index}: polarity could not be applied`), y el par lo nombra `name_refused_merge`
+  (`lib.rs:1008`) desde `4c61927`, que enhebra el `RefusedMerge` por `apply_run` y lo escribe como
+  `; the batch refused the merge of commands {first} and {second}`. El formato está pineado por
+  `a_refused_batch_merge_names_both_constructs_it_refused` (`cam-gerber/tests/fallback_cost.rs:520`), un test
+  que corre en la suite normal y exige las tres piezas en un mismo mensaje.
+  **El método, y su testigo medido.** El instrumento ya existía y no hizo falta tocarlo:
+  `BOARDS=<tablero> ROLES=<capa> cargo test -p cam-gerber --release --test fallback_cost measure_corpus
+  -- --ignored --nocapture` (`EPS=` fija la tolerancia; sin él, el piso del corpus). Corrido sobre una capa en
+  este host, con el build release caliente (`Finished ... in 0.10s`), costó **2,900 s de capa / 2,91 s de test**
+  e imprimió, verbatim:
+  `substitute-eagle/bottom: refused 2.900 s: line 0: command 15700: polarity could not be applied: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the merge of commands 15700 and 15804`.
+  Ese par coincide con la forma **B** que L5 ya había atribuido a `substitute-eagle/bottom` (15700+15804), así
+  que la línea no es un artefacto del comando. Esa capa es **barata porque el rechazo cae temprano**; las once
+  que la tabla necesita lo alcanzan después de componer casi todo el lote, y ése es el régimen donde L5 midió
+  capas que no llegan a un rechazo ni en 100 s. El testigo, entonces, verifica **el método y el formato**, no el
+  costo de las once.
+  **Las filas y el `INDEX` alineados con lo que el documento sostiene.** S3 se parte en (a) entregada y (b) no
+  medida por decisión; T8 gana su commit —`9cb3b02` + `3497cc4`, nombrados en L45/L46— porque la fila seguía
+  con `—` desde que L40 la dejó así por el experimento revertido; **T1 y T2 conservan `—`: ningún entry nombra
+  un commit suyo** —`b55e914` es T5/T6/T7, como dice L24, no T2, y un hash adivinado es peor que un blanco—.
+  La cláusula `Estado:` y la fila del `INDEX` pasan a `accepted`, con la mitad no medida nombrada.
