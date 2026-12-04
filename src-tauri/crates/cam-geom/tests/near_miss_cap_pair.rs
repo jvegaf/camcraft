@@ -37,16 +37,34 @@
 //! the four samples survive, they disagree, and the tie-break prefers keeping material.
 //!
 //! Those tails are the boundary of a sliver whose width is `r · θ/2 · sin θ` = **2.026 nm**, and the
-//! edge-identity band (`COINCIDENCE_BAND · numerical_band` in `boolean.rs`) was **2.000 nm** when this
-//! file was written. Every route the kernel has for a piece like this is decided by that band:
-//! `drop_doubled_edges` cannot call it the same edge as the other stroke's side (2.026 > 2.000), and the
-//! `unclassified` envelope cannot carry it either. The sliver missed the band by 26 pm.
+//! edge-identity band (`coincidence_band` in `boolean.rs`) is **2.000 nm**. It is `COINCIDENCE_BAND ·
+//! numerical_band`, and both factors are read off the code, not remembered: the constant is **`2.0`**
+//! (`COINCIDENCE_BAND`, `boolean.rs:110`) and the numerical band at the floor is the kernel's own
+//! resolution, `1.0e-6` mm = **1 nm** (`DEFAULT_RESOLUTION`, `tolerance.rs:118`; `numerical()` is
+//! `resolution.min(epsilon)`, `tolerance.rs:199-201`, and at the floor `epsilon` is 0.01 mm, four decades
+//! coarser, so the resolution decides). `2.0 × 1.0e-6` mm is 2 nm at every tolerance the kernel ships —
+//! the same 2.000 nm this file was written against. Every route the kernel has for a piece like this is
+//! decided by that band: `drop_doubled_edges` cannot call it the same edge as the other stroke's side
+//! (2.026 > 2.000), and the `unclassified` envelope cannot carry it either. The sliver misses the band
+//! by 26 pm.
 //!
 //! So the pair was **not** to be snapped: the arrangement was being asked to compose a 2.026 nm sliver
 //! of a 142 nm feature, and the answer was decided 1.3 % outside the band that would resolve it.
-//! Turning these layers green meant changing what "the same edge" means at the floor — a spec decision
-//! (`odd/tasks/122-arrangement-fallback-cost.md`) — so this file waited, exactly as
+//! Turning these layers green then meant changing what "the same edge" means at the floor — a spec
+//! decision (`odd/tasks/122-arrangement-fallback-cost.md`) — so this file waited, exactly as
 //! `boolean_near_tangent_cap.rs` waited for task 120's.
+//!
+//! # What composes it now, and why waiting was not needed
+//!
+//! The band was never the lever: `COINCIDENCE_BAND` is still **2.0**, and the pair composes at it.
+//! `b8579a6` (task 123) is what moved it, and it is the only change the decision path took between that
+//! commit and here: a side sample that disagrees with the closest one and whose way to its probe points
+//! **crossed a boundary** is no longer an answer about the piece. Re-measured while lifting the
+//! `#[ignore]`, with the assertions below unchanged: at `9b0dc17` — the commit that parked this file —
+//! both pairs still refuse with "the arrangement revisits a piece"; at `b8579a6` both compose to the one
+//! boundary, nine vertices and analytic area asserted below, in the default profile. The witness
+//! therefore guards the composition that already holds, and the record of the band experiment below stays
+//! because it is why the constant is not the place to look.
 //!
 //! # The decision that was taken, measured, and reverted
 //!
@@ -64,11 +82,10 @@
 //!   this file's own layer — still answers nothing after 118 s.
 //!
 //! So the 2.026 nm wedge is the right question answered at the wrong scope, and the constant went back
-//! to 2. This test is `#[ignore]`d again, with that measurement as its reason rather than a note that
-//! the work was forgotten: the numbers it asserts are the ones the geometry requires, so the day a
-//! narrower lever composes this pair it can simply be un-ignored. Its decision lives in
-//! `odd/tasks/122-arrangement-fallback-cost.md`; §`COINCIDENCE_BAND` in `boolean.rs` carries the same
-//! cost at the constant.
+//! to 2 — where it stayed, and where the pair composes anyway (`b8579a6`, above). This test is not
+//! `#[ignore]`d: the numbers it asserts are the ones the geometry requires, and they are what the suite
+//! guards. Its decision lives in `odd/tasks/122-arrangement-fallback-cost.md`; §`COINCIDENCE_BAND` in
+//! `boolean.rs` carries the same cost at the constant.
 
 use std::path::Path;
 
@@ -190,18 +207,13 @@ const COMPOSED: [(&str, usize, usize, f64); 2] = [
 /// The rounding of [`COMPOSED`]'s areas, which are quoted to seven decimals.
 const ANALYTIC_ROUNDING: f64 = 1.0e-9;
 
-/// The pair composes: what the layer is asking for and what the floor cannot do.
+/// The pair composes: what the layer is asking for and the floor delivers at `COINCIDENCE_BAND = 2.0`.
 ///
-/// Ignored, and the reason is the measurement in this file's module docs: at `COINCIDENCE_BAND = 3` the
-/// 2.026 nm sliver falls inside the edge band and the pair **does** compose to what this test asserts —
-/// one closed boundary of nine vertices carrying `2 · r · (L₁ + L₂) + π · r²` — but at that band two
-/// copper layers of `kicad-2l-simple` refuse and lose 482.19687196320746 and 901.4134638034379 mm², so
-/// 3 is not the answer and 2 is what the kernel ships. The witness stays here, un-forgotten, so the day
-/// a lever narrower than the global band closes this pair the assertion is one `#[ignore]` away from
-/// guarding it: one closed boundary carrying the union's material, at the area the geometry requires.
+/// The assertions are the geometry, not a snapshot: one closed boundary of nine vertices carrying
+/// `2 · r · (L₁ + L₂) + π · r²`. They were written while the pair refused — at that band it did, and the
+/// module docs record the band-3 experiment that composed it at the cost of two `kicad-2l-simple`
+/// layers — and they hold at the band the kernel ships since `b8579a6`, so the witness guards them.
 #[test]
-#[ignore = "a 2.026 nm sliver against the 2.000 nm edge band; the band at 3 composes it but costs \
-            kicad-2l-simple/{top,bottom} (122 measured the trade, see this file's module docs)"]
 fn the_pair_of_strokes_at_a_shared_cap_composes_at_the_floor() {
   let mut refusals: Vec<String> = Vec::new();
   for (layer, first, points, area) in COMPOSED {

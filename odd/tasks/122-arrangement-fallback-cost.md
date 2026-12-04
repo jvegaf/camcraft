@@ -1394,3 +1394,22 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   `compare.py`, así que ninguna invocación documentada lo alcanza — no tiene llamador y no se le agrega
   código. T14 no se reabre: queda **cerrado por `c68d515` + `5f4803b`**, que es lo que la fila de tareas ya
   decía.
+
+- **L42 (S2 ya está entregada en el árbol, y la ficha lo seguía negando).** `wip/122-fallback` no existe en
+  este clon —ni rama local, ni remota, ni objeto: `c669d37` no resuelve—, así que L9 prometía un respaldo
+  ausente. El fallback por constructo no está en HEAD: la cadena es `flush_pending_unions` (`lib.rs:1274`) →
+  `apply_run:1197` → `union_run:1134` → `union_all:999` con descenso al rechazar, y el propio código lo
+  documenta en `lib.rs:1119` y `:1192` («the one-construct-at-a-time path it replaces was a loop»). El
+  invariante es un **conteo** y no un tiempo: `APPLIES = 2` (`fallback_cost.rs:311`). **Medido por el padre**
+  en release sobre HEAD: `cargo test -p cam-gerber --release --test fallback_cost` da **7 verdes, 0 rojos, 5
+  ignorados**, con `recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct` y
+  `the_tree_count_is_unions_and_not_constructs` entre los verdes, y los dos guards del lote oscuro
+  (`a_batched_dark_union_that_cannot_be_merged_is_divided_where_it_refuses`,
+  `a_refusal_in_a_dark_batch_names_the_command_it_came_from`) también verdes. El par de 170 nm ya no dispara
+  el fallback: compone desde `b8579a6`. **Tercer check que no podía fallar, corregido acá:**
+  `the_pair_of_strokes_at_a_shared_cap_composes_at_the_floor` (`cam-geom/tests/near_miss_cap_pair.rs`)
+  declaraba «a 2.026 nm sliver against the 2.000 nm edge band; the band at 3 composes it but costs
+  `kicad-2l-simple/{top,bottom}`» y **pasaba con la banda vigente en `2.0`**, así que el `#[ignore]` no
+  guardaba nada; se levanta y el test entra a la suite. Lo que queda de S2 es el régimen degenerado —cuando
+  *todo* merge rechaza, `union_run` baja a nodos sueltos y vuelve a ser cuadrático—, que ya está fijado por
+  los tests de conteo de arriba y no es una ruta que la geometría del corpus ejerza.
