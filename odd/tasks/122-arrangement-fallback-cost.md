@@ -69,19 +69,30 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   release, así que el 48–49 s que esta spec citaba es historia. Por eso el techo se re-pinea **a la baja**, a
   **9,51 s** (`7,61 × 1,25`, el factor de la S5 de la 119 intacto): 2,2× la medición no protege nada, y el
   principio es justamente lo que autoriza apretar en vez de subir.
-  **Hueco de cobertura, cerrado el 2026-12-04 (L43).** La aserción vive bajo
+  **Hueco de cobertura, cerrado el 2026-12-04 (L43, corregido en L44).** La aserción de reloj vive bajo
   `#[cfg(not(debug_assertions))]` en `cam-import/tests/folder.rs:761`, así que `just check` y el job
-  `gate` de CI —que corren `cargo test` en debug— no afirman nada sobre el techo, y nada corría ese test
-  automáticamente: `just perf` y el job `perf` medían `cam-geom/tests/board_compose_time.rs`, no éste.
-  El hueco se cierra por los dos lados que un reloj y un conteo pueden sostener cada uno: el perfil por
-  defecto afirma el **conteo** que el techo solo proxyaba (una sola aplicación por capa de cobre,
-  `folder.rs:822`), que no tiene host y por eso corre en `gate`; y el techo de reloj corre ahora en el
-  gate con nombre, `scripts/perf-board-compose.sh` (`just perf`, job `perf`), que mide este test además
-  del instrumento por capa. Un techo de segundos en debug no se entrega: el tablero mide **53,73 s** por
-  defecto contra **7,05 s** en release (L43) y el mismo archivo registra **16,14 s** en un host cargado
-  sin cambio de código, así que un techo de reloj automático rojea una máquina por ser lenta — que es
-  exactamente lo que `ALLOWED_BOARD_FACTOR` ya documenta y por lo que el gate de release es de host
-  elegido.
+  `gate` de CI —que corren `cargo test` en debug— no la ejecutan. El hueco se cubre por dos lados que
+  **no se sustituyen**, y conviene decir qué sostiene cada uno y qué no:
+
+  - **El conteo, en el perfil por defecto** (`folder.rs:822`,
+    `each_copper_layer_applies_exactly_once_and_not_one_per_construct`): **exactamente una** aplicación
+    por capa de cobre —`top` y `bottom`, 1 cada una— con sus **35 / 64** contornos, compuestas con
+    `image_applying` al piso de la app. No tiene host, así que corre en `gate` con cada push. Lo que
+    **no** ve: la clase de regresión que sólo mueve el reloj. El mismo archivo registra que deshacer el
+    índice de near-miss deja `top` en **18,0 s** y `bottom` en **23,2 s** en release con la geometría
+    sin cambios (119 L7); eso no agrega aplicaciones, así que el conteo sigue en 1 y pasa.
+  - **El reloj, sólo cuando se despacha `perf`.** `scripts/perf-board-compose.sh` corre este test en
+    release y falla si falta la línea `board: … against a … ceiling`. `just perf` lo ejecuta, y el job
+    `perf` de CI lo ejecuta **sólo a pedido**: `.github/workflows/ci.yml:182` es, verbatim,
+    `if: github.event_name == 'workflow_dispatch'`. Un push o un PR normal no lo corre.
+
+  Por eso, en un push normal, `gate` atrapa un fallback que vuelva a aplicar un constructo por vez (el
+  conteo deja de ser 1) pero **no** atrapa la suba de reloj de **18,0 / 23,2 s** sin cambio de conteo:
+  ésa queda para una corrida despachada de `perf` en un host callado. Un techo de segundos en debug no
+  se entrega: el tablero mide **53,73 s** por defecto contra **7,05 s** en release (L43) y el mismo
+  archivo registra **16,14 s** en un host cargado sin cambio de código, así que un techo de reloj
+  automático rojea una máquina por ser lenta — que es exactamente lo que `ALLOWED_BOARD_FACTOR` ya
+  documenta y por lo que el gate de release es de host elegido.
 
 - **S7 (el instrumento mide lo que su documentación dice, y clasifica por polaridad).** De la revisión de L13,
   verbatim: **R2-001** el comando de reproducción documentado usa `SIZES=10345`, pero esa capa tiene **10 250
@@ -1456,3 +1467,31 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   su host. Corrida: `top` 2,26 s / `bottom` 2,37 s contra 2,78 / 2,88 s y el tablero **8,02 s** contra 9,51 s,
   todo verde, en **31 s** de pared con el build caliente. Ninguna aserción existente se tocó: los pines
   release (7,61 × 1,25) y los de `board_compose_time` (2,22 / 2,30 × 1,25) siguen idénticos.
+
+- **L44 (corrige el registro de L43: qué sostiene cada mitad del techo y qué no).** L43 decía que el
+  reloj «corre ahora en el gate con nombre `perf`» sin decir que ese job es **sólo a pedido**, y no
+  nombraba la clase de regresión que el conteo no puede ver. Lo que vale, con las cifras:
+  **(a) el conteo** (`folder.rs:822`, ahora
+  `each_copper_layer_applies_exactly_once_and_not_one_per_construct`) pinea **exactamente 1** aplicación
+  por capa de cobre —`top` y `bottom`, 1 cada una— con **35 / 64** contornos, y corre en el perfil por
+  defecto, así que `gate` lo ejecuta en cada push. **Lo que no ve:** la clase de regresión de
+  near-miss-index, cuya firma medida es `top` **18,0 s** / `bottom` **23,2 s** en release con la
+  geometría sin cambios (119 L7). Ese cambio **no agrega aplicaciones**, así que el conteo sigue en 1 y
+  pasa: el reloj es la única mitad que lo vería.
+  **(b) el reloj** corre en `scripts/perf-board-compose.sh`, pero el job `perf` de CI sólo se dispara a
+  mano: `.github/workflows/ci.yml:182` es, verbatim,
+  `if: github.event_name == 'workflow_dispatch'`. Por eso un push o un PR normal **atrapa** un retorno al
+  fallback que aplica un constructo por vez (el conteo deja de ser 1) y **no atrapa** una suba de reloj
+  de 18,0/23,2 s sin cambio de conteo; ésa queda para una corrida despachada de `perf` en un host
+  callado. La política de CI no se toca: se documenta.
+  **R2-001 (nombre que prometía de menos):** el test se llamaba
+  `the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct` pero afirmaba **exactamente
+  uno**; renombrado a `each_copper_layer_applies_exactly_once_and_not_one_per_construct` y su doc
+  comment dice «exactly one apply». **Ninguna aserción cambió:** siguen 1 aplicación y 35 / 64
+  contornos, `MEASURED_BOARD_SECONDS = 7,61`, el factor 1,25 y el gate `#[cfg(not(debug_assertions))]`
+  intactos.
+  **El gate ahora se prueba fail-closed:** `scripts/tests/perf-board-gate-failclosed.sh` corre el
+  `scripts/perf-board-compose.sh` real con `cargo` e instrumentos stub, y exige que falle cuando falta
+  la línea de techo del tablero (corrida debug), cuando el filtro no matchea ningún test (test
+  renombrado), cuando el instrumento por capa no imprime medición, o cuando `cargo` falla. Un gate
+  cuyo único lazo con una medición es una línea impresa no puede pasar midiendo nada.

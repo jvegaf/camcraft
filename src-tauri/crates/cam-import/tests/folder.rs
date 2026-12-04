@@ -678,7 +678,7 @@ fn import_folder_groups_by_content_when_names_are_generic() {
 /// The constants and the assertion are release-only, so in debug they do not exist and nothing warns
 /// about them; the test body says why. Two things hold the line in the default profile instead, where
 /// `just check` and CI's `gate` run: the count next door
-/// (`the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct`) pins the applies this
+/// (`each_copper_layer_applies_exactly_once_and_not_one_per_construct`) pins the applies this
 /// board's copper costs, which is the property the clock only proxies and has no host in it; and the
 /// release half of this guard now runs under a named gate, `scripts/perf-board-compose.sh` (`just
 /// perf`, CI's `perf` job), which measures this test's own line against this ceiling. It is not in the
@@ -800,8 +800,8 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
   }
 }
 
-/// The board-scale form of task 122 S2's count: the two copper layers of `kicad-2l-simple` compose
-/// in **one** apply each, not one per construct.
+/// The board-scale form of task 122 S2's count: each copper layer of `kicad-2l-simple` composes in
+/// **exactly one** apply, not one per construct.
 ///
 /// An *apply* is one merge into the accumulated image, and one per construct is what the fallback this
 /// task removed did: task 122 measured **2,214** applies where three were needed on
@@ -819,7 +819,7 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
 /// boundary counts beside the applies are the same ones `cam-geom/tests/board_compose_time.rs` pins
 /// (`35` and `64`), so a count of one on an empty or mis-read layer cannot pass for the property.
 #[test]
-fn the_copper_layers_apply_a_handful_of_runs_and_not_one_per_construct() {
+fn each_copper_layer_applies_exactly_once_and_not_one_per_construct() {
   const APPLIES: [(&str, usize, usize); 2] = [("top", 1, 35), ("bottom", 1, 64)];
 
   let tolerance = ImportOptions::default().tolerance;
