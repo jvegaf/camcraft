@@ -195,7 +195,11 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   sí ganó cambia lo que el corpus mide: `intersect::line_arc` ya no colapsa en un punto dos cruces de
   una recta y un círculo cuando el hueco radial queda bajo la tolerancia —tiraba la pieza de entre
   medio, defecto previo— y `drop_doubled_edges` hace contar una sola vez una frontera contribuida dos
-  veces (`5c2c72f`), con el corpus re-pinneado en `b4c1553`. Ninguna forma se aproxima a otra. Detalle
+  veces (`5c2c72f`), con el corpus re-pinneado en `b4c1553`. La forma de cuatro arcos que el barrido
+  construye no necesita guarda de cuerda: las tapas cruzan si y sólo si `R ≤ r`, que `arc_stroke` ya
+  rechaza por nombre (`src-tauri/crates/cam-gerber/src/lib.rs:2005-2017`), y que esos arcos componen
+  tubos exactos lo sostienen los goldens de paridad (`scripts/parity/run.sh` falla si dejan de componer),
+  no un test aparte. Ninguna forma se aproxima a otra. Detalle
   de [odd/tasks/036-gerber-geometry.md](../odd/tasks/036-gerber-geometry.md),
   [114](../odd/tasks/114-gerber-arc-stroke.md) y
   [115](../odd/tasks/115-kernel-tangent-composition.md).

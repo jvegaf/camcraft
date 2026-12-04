@@ -2,7 +2,7 @@
 
 El trazo de un arco (114) es geométricamente exacto y el lector ya lo emite, pero al componer una capa el motor de conjuntos lo rechaza o lo encadena mal: `kicad-4l-pours/outline` y `substitute-eagle/outline` pasan de `parsed` a `refused`, y `kicad-2l-simple/outline` pasa de 8 polígonos / 10.26 mm² a 2 / 1210.59 mm². Esta ficha arregla el motor, no la geometría.
 
-Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), y el arnés de paridad que los mide quedó arreglado en `f1cbbdf`. El alcance parado es T4 (hueco de guarda del barrido), T5 (cierre documental) y T6 (el caso de `substitute-eagle/outline`), registrado en L8 y L9. **Medido en HEAD: `substitute-eagle/outline` ya no está `refused`** — el golden lo pina `parsed` con 2 polígonos, 358 puntos y 13410.711935235562 mm², porque el barrido de la [tarea 114](114-gerber-arc-stroke.md) volvió al lector (`80768c5`) y la testigo de las tapas casi tangentes es hoy un caso resuelto (`af3de1e`); la premisa de S2, de L8 y de L9 rige con el lector de arcos parqueado (`b532cff`). Ver L-reconciliación-1 y L-reconciliación-5. La ficha no se lee como delivered.
+Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), y el arnés de paridad que los mide quedó arreglado en `f1cbbdf`. El alcance parado es T5 (cierre documental) y T6 (el caso de `substitute-eagle/outline`), registrado en L8 y L9; T4 (hueco de guarda del barrido) cerró **refutada por medición** (L10), sin entrega y sin trabajo pendiente. **Medido en HEAD: `substitute-eagle/outline` ya no está `refused`** — el golden lo pina `parsed` con 2 polígonos, 358 puntos y 13410.711935235562 mm², porque el barrido de la [tarea 114](114-gerber-arc-stroke.md) volvió al lector (`80768c5`) y la testigo de las tapas casi tangentes es hoy un caso resuelto (`af3de1e`); la premisa de S2, de L8 y de L9 rige con el lector de arcos parqueado (`b532cff`). Ver L-reconciliación-1 y L-reconciliación-5. La ficha no se lee como delivered.
 
 ## Surfaces
 
@@ -21,7 +21,7 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
 - **S2 (lo medido, verbatim, 2026-11-28).** `kicad-4l-pours/outline` y `substitute-eagle/outline`: de `parsed` (8 y 20 polígonos) a `refused`. `kicad-2l-simple/outline`: de 8 polígonos / 10.26068583471009 mm² a 2 / 1210.5941363831857 mm². `cargo test -p cam-geom --test parity` falla en `parity.rs:368`.
   Esa medición es de un estado del árbol, no de HEAD: rige con el barrido de arcos de la [tarea 114](114-gerber-arc-stroke.md) puesto y antes de que el motor lo aceptara, que es el estado que `b532cff` parqueó. En HEAD las tres capas de outline están `parsed` en el golden —`substitute-eagle/outline` 2 polígonos / 358 puntos / 13410.711935235562 mm², `kicad-4l-pours/outline` 2 / 156 / 16790.592263578284 mm², `kicad-2l-simple/outline` 2 / 120 / 1210.5941363831857 mm²— porque el barrido volvió al lector (`80768c5`) y el kernel dejó de rechazarlo. El criterio de cierre de S3 no cambia: las tres vuelven a medir lo que el lector construye. Lo que queda no es estado sino tolerancia: a ε=1e-6 `substitute-eagle/outline` todavía se rechaza y al piso de hoy (ε=0,01) compone (114, L-medición).
 - **S3 (no se debilita la prueba para pasar).** No se sube `epsilon`, no se afloja una aserción, no se saltea una capa y no se re-pinea un número sin explicación geométrica. Una capa que cambie de número se justifica o no se acepta; el criterio de cierre es que las tres capas de outline vuelvan a medir lo que el lector construye.
-- **S4 (la geometría del arco no se toca).** El barrido de 114 queda como está y sus 6 tests siguen verdes —los seis que `8ca9450` agregó al barrido (`an_arc_swept_by_a_circular_aperture_is_the_exact_tube_with_round_caps`, `a_clockwise_arc_sweeps_the_same_tube_the_other_way_round`, `an_arc_stroke_of_exactly_half_a_turn_builds`, `an_arc_stroke_wider_than_half_a_turn_is_refused_by_name`, `an_arc_stroke_no_wider_than_the_aperture_is_refused_by_name`, `a_tiny_arc_stroke_is_still_built_from_arcs`), no el total de `cam-gerber/tests/gerber.rs`, que hoy lleva 14 tests con «arc» en el nombre y 68 en total—. La única excepción es el hueco de guarda que este documento registra en T4.
+- **S4 (la geometría del arco no se toca).** El barrido de 114 queda como está y sus 6 tests siguen verdes —los seis que `8ca9450` agregó al barrido (`an_arc_swept_by_a_circular_aperture_is_the_exact_tube_with_round_caps`, `a_clockwise_arc_sweeps_the_same_tube_the_other_way_round`, `an_arc_stroke_of_exactly_half_a_turn_builds`, `an_arc_stroke_wider_than_half_a_turn_is_refused_by_name`, `an_arc_stroke_no_wider_than_the_aperture_is_refused_by_name`, `a_tiny_arc_stroke_is_still_built_from_arcs`), no el total de `cam-gerber/tests/gerber.rs`, que hoy lleva 14 tests con «arc» en el nombre y 68 en total—. La excepción que esta Spec concedía —el hueco de guarda del barrido que T4 pedía— quedó medida y refutada: no existe tal hueco (L10), así que S4 rige sin excepción; el resto de esta Spec no cambia.
 - **S5 (nada se aproxima).** Ni el motor ni el lector reemplazan una forma por otra más simple para evitar el problema.
 - **S6 (no regresión).** Las otras cuatro placas del corpus conservan sus números, `cargo test` del workspace queda verde y `./scripts/check.sh` también.
 
@@ -32,7 +32,7 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
 | T1  | Experimento confirmatorio: un test que une un `arc_stroke` con un `capsule` que arranca en su punto final, más el control con el diámetro 0.1 % distinto, para separar coincidencia de tangencia | S2, S5     | worker | `c044ff2` |
 | T2  | El arreglo que T1 confirme, en el motor, con el test de T1 como RED y las otras cuatro placas como PRESERVE                                                                                      | S2, S3, S5 | worker | `5c2c72f` |
 | T3  | Corpus: las tres capas de outline vuelven a medir lo que el lector construye; re-pin deliberado y justificado de lo que cambie legítimamente, con `cargo test -p cam-geom --test parity` verde   | S2, S3     | worker | `b4c1553` |
-| T4  | El hueco de guarda del barrido: `R · sin(sweep/2) ≥ r` además de `R > r`, rechazado por nombre cuando la cuerda es menor que el diámetro y el contorno se auto-intersecta                        | S4, S5     | worker | pendiente |
+| T4  | El hueco de guarda del barrido: `R · sin(sweep/2) ≥ r` además de `R > r`, rechazado por nombre cuando la cuerda es menor que el diámetro y el contorno se auto-intersecta — **refutada por medición**: las tapas cruzan si y sólo si `R ≤ r`, que el lector ya rechaza; no hay guarda que agregar (L10) | S4, S5     | worker | refutada   |
 | T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. El arnés de paridad de esta fila ya está entregado (`f1cbbdf`), y la corrección del GAPS sobre la testigo des-ignorada entró con la reconciliación documental de esta ficha; queda abierto el gate y el verificador | S3, S6     | worker | parcial   |
 | T6  | El caso restante de `substitute-eagle/outline`: dos arcos cuyos centros difieren 5.1e-5 mm —51 ε al ε de entonces, 0,0051 ε al ε=0,01 de hoy—, y el `far_flip` del reintento de 063 que tira una pieza; T2 excluyó la banda de coincidencia. Medido en HEAD: la testigo del kernel es un caso resuelto (`af3de1e`) y el lector de arcos volvió (`80768c5`), así que el desenlace de esta fila lo decide el owner (L-reconciliación-3) | S2, S3, S5 | worker | pendiente |
 
@@ -117,3 +117,30 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
   un `D01` en arco se rechaza —dejó de rechazarse en `80768c5`— y con la celda «Bloquea» de la fila G1.1
   del §8, que repetía lo mismo. Lo que el GAPS no puede decir todavía es que el caso esté cerrado: a
   ε=1e-6 la capa sigue rechazándose.
+- **L10 (T4 refutada por medición, no entregada ni abierta).** El hueco de guarda que L3 afirmó y que T4
+  pedía —`R · sin(|sweep|/2) ≥ r` además de `R > r`— se implementó, se llevó a GREEN y se midió contra el
+  corpus: **no es el criterio de auto-intersección**, y T4 cierra como refutada. El dominio del barrido es
+  `(0, π]`: `arc_from_gerber` lo deriva como `rem_euclid(TAU)`
+  (`src-tauri/crates/cam-gerber/src/lib.rs:1358-1378`) y `arc_stroke` rechaza `|sweep| > π + 1e-12`
+  (`:1993-2002`), así que una vuelta completa emitida por el lector se rechaza **antes** de cualquier
+  prueba de cuerda. El criterio analítico es otro: cada semicírculo de tapa es **externamente** tangente
+  al círculo interno del offset (distancia entre centros `R = (R−r) + r`) e **internamente** tangente al
+  externo (`R = (R+r) − r`) para todo barrido, así que las tapas nunca cruzan un segmento del arco; las
+  dos tapas se cruzan **si y sólo si `R ≤ r`**, caso que `arc_stroke` ya rechaza por nombre (`:2005-2017`,
+  «the inner edge would fold over itself»). Barrido numérico: 1393 ternas `(R, r, sweep)` con `R > r` y
+  `0 < sweep ≤ π` dan **0** cruces de tapa; las mismas con `R ≤ r` dan 796. Medido contra el corpus, con la
+  guarda puesta, `./scripts/parity/run.sh` sale **1** con cuatro divergencias: `kicad-2l-simple/top` pasa
+  de 4889 puntos / 482.19687196320746 mm² a 4929 / 481.878529688241, y `kicad-2l-simple/bottom` de 5086 /
+  901.4134638034379 a 5112 / 901.310078068061. La causa de esas cuatro es que **19 trazos en arco de esas
+  dos capas reales** tienen `R > r` y cuerda más corta que el diámetro de la apertura —por ejemplo
+  `R = 0.499995` con apertura `C,0.6`, cuerda 0.382681, barrido 45°; también `R = 0.149987` con `C,0.25`—:
+  son exactamente los arcos que componen los goldens pinneados, y la guarda borra geometría de tubo exacta.
+  Así que la premisa de T4 no venía de una medición sino de una afirmación analítica (L3) que nunca se había
+  medido, y la medición la refuta. El árbol quedó restaurado byte a byte contra HEAD y no se entregó nada;
+  no hay cambio de código que registrar. La tabla de tareas no tenía precedente para una fila refutada (sus
+  celdas «Commit» sólo llevaban hash, `pendiente` o `parcial`), así que el marcador **`refutada`** de la fila
+  T4 se inventó acá por ser el más honesto: dice que la fila se cerró sin entrega y sin trabajo pendiente.
+  S4 se reconcilió en el mismo paso: su excepción era este hueco y ya no existe. La propiedad que T4 quería
+  proteger ya está pinneada donde se puede ver: la afirmación «esos arcos se construyen como tubos exactos
+  de cuatro arcos» la sostienen los goldens de paridad, y si dejaran de componer `./scripts/parity/run.sh`
+  falla — no hace falta agregar un test para lo que el corpus ya guarda.
