@@ -152,7 +152,7 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   `3e525af` y en este árbol. El rechazo de cada fixture se afirma además con «the arrangement revisits a piece»,
   para que un fixture no deje de ejercitar el camino en silencio.
 
-- **S11 (una unión no vuelve a derivar lo que es invariante entre sus propias consultas — medida, no entregada).**
+- **S11 (una unión no vuelve a derivar lo que es invariante entre sus propias consultas — entregada, medida por conteo).**
   El costo de un merge está en `cut`+`decide` (L12 y L16 lo midieron en el 83 % de 330 ms para 20 000 piezas), y
   `decide` no pregunta una vez: pregunta **cuatro veces por sonda** y hasta **cinco sondas por pieza**, o sea entre
   4 y 20 consultas de pertenencia por pieza, sobre dos índices que no cambian. Todo lo que la unión consulta —los
@@ -160,15 +160,26 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   salvo **una** cosa, y ésa se alocaba por consulta: la estructura que marca qué fronteras ya visitó la consulta,
   dimensionada por el conteo de fronteras del operando. La propiedad: **una unión no re-deriva, por consulta ni
   por llamada, trabajo que es invariante entre sus propias consultas**; la reutilización **no puede cambiar el
-  resultado** y **no puede dejar estado retenido que sobreviva a la unión**. Mientras el experimento existió se
-  observó por la superficie pública: un contador de scratch daba **2** buffers por `combine` —uno por índice de
-  operando— para un par de 8 segmentos y para uno de 512, mientras las piezas y las consultas crecían dos órdenes
-  de magnitud (**192 → 2** y **15 872 → 2**), con el resultado igual bit a bit y el mismo pico de memoria (L19).
-  **Estado: la propiedad sigue enunciada y no tiene implementación en el árbol.** T8 la implementó y la midió
-  (L19); el conteo de buffers bajó como se esperaba y el reloj **no** se movió por encima del ruido de este host,
-  así que el cambio se **revirtió** y el árbol quedó como `b55e914`. La propiedad queda como el enunciado de lo
-  que hay que atacar *después* de resolver lo que L19 encontró —cuántas fronteras visita una pregunta, no cuán
-  caro es prepararla—, no como algo que el árbol ya cumpla.
+  resultado** y **no puede dejar estado retenido que sobreviva a la unión**. La propiedad se observa por **conteo**
+  y no por reloj: un contador de scratch da **2** buffers por unión —uno por índice de operando— para un par de 8
+  segmentos y para uno de 512, mientras las consultas crecen dos órdenes de magnitud (**128 → 2** y **8 192 → 2**),
+  con el resultado igual bit a bit (L45). El contador es de la operación y no de la caja: su dueño es el scratch
+  que `combine` **crea** y suelta, así que lo que se mide es la ruta de producción y no una réplica. La forma que lo
+  hace observable sin global ni `thread_local` y sin tocar la superficie pública es `combine_measured`, privada y
+  del mismo módulo, que devuelve `(Combined, UnionScratch)` y cuyo cuerpo **es** `combine` (`combine` es ella con la
+  medición descartada): un test en `boolean::query_scratch_tests` la llama y lee el conteo de ese scratch. Hacerlo
+  público exigiría un contador global o un campo nuevo en `Combined::Region`, que rompe los `match` de los dieciséis
+  crates que dependen del kernel. El experimento de L19 midió al revés, con accesores de diagnóstico sobre un
+  `thread_local`, y se fue con su reversión.
+  **Estado: implementada y pineada por conteo (L45).** T8 la implementó primero como experimento (L19): el
+  conteo de buffers bajó como se esperaba y el reloj **no** se movió por encima del ruido de este host, así que
+  aquel cambio se **revirtió** y el árbol quedó en `b55e914`. Esta unidad la vuelve a entregar **sin claim de
+  tiempo**: lo que entrega es la propiedad medida **como conteo** —un buffer de marcas por índice de operando,
+  **2** por unión, para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de
+  partida— y el scratch vive en la unión que lo crea (`combine`), lo enhebra a sus consultas y lo suelta con la
+  llamada: sin `static`, sin `thread_local` y sin estado que otra unión pueda heredar. Sigue en pie el hallazgo
+  de L19 sobre lo que **no** cubre: se dejó de re-derivar la estructura que *prepara* una consulta, no la
+  consulta; las fronteras que visita cada pregunta —donde L12 midió el 83 % de `cut`+`decide`— quedan intactas.
 
 - **S12 (el conteo de árboles se observa partido por la división que los construyó, y el halving se puede reutilizar
   sólo donde ya es un nodo completo).** `image_trees` da un total y el total no dice qué división lo paga: en
@@ -261,7 +272,7 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
 | T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | `b55e914` (L24) |
 | T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | `b55e914` (L24) |
 | T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | `b55e914` (L24) |
-| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado** (revertido byte a byte), porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
+| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: entregado y pineado por **conteo** (**2** buffers por unión para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de partida), sin claim de tiempo, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19, L45) | S11 | worker | — |
 | T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | `fa1a4d5` (L21) |
 | T10   | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo | S13 | worker | ff846a3 |
 | T11   | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo | S14 | worker | 50909d9 |
@@ -1495,3 +1506,60 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   la línea de techo del tablero (corrida debug), cuando el filtro no matchea ningún test (test
   renombrado), cuando el instrumento por capa no imprime medición, o cuando `cargo` falla. Un gate
   cuyo único lazo con una medición es una línea impresa no puede pasar midiendo nada.
+- **L45 (T8/S11: la propiedad entra medida como conteo, y se dice qué mitad no se entrega).** **Lo medido
+  en el árbol de partida.** `RegionIndex::for_candidate_boundaries` (`boolean.rs:2111` en `f36c8f6`) alocaba
+  `vec![false; self.boundaries.len()]` **por consulta**, y `enclosed_by` —que corre cuatro veces por sonda y
+  hasta cinco sondas por pieza— la llama una vez por consulta. Con el contador puesto en el sitio viejo, dos
+  uniones: un par de **8 segmentos** (2 fronteras cada operando) gastó **128 buffers en 128 consultas** y un
+  par de **512** (128 fronteras cada uno) **8 192 en 8 192**. El conteo sigue **a las consultas**; lo que sigue
+  a las fronteras es el **tamaño** del buffer, no su número.
+  **RED.** `cargo test -p cam-geom --lib query_scratch -- --nocapture` imprimió «8 segments: 128 buffers over
+  128 queries; 512 segments: 8192 buffers over 8192 queries» y falló con «a pair of 8 segments allocates them
+  once per operand index — twice — and it allocated 128 buffers» (`left: 128`, `right: 2`).
+  **GREEN.** El mismo comando, `1 passed`, con «8 segments: 2 buffers over 128 queries; 512 segments: 2 buffers
+  over 8192 queries». `cargo test -p cam-geom` completo en verde, incluidos `parity` (**4 passed**, los goldens
+  del corpus sin mover) y `region_offset` (**18 passed**).
+  **El cambio.** Un `BoundaryStamp { marks: Vec<u32>, generation: u32 }` por índice de operando, creado por
+  `combine_measured` y enhebrado como `&mut` por `combine_measured` → `combine_with_indexed` → `decide_indexed`
+  → `enclosed_by` → `for_candidate_boundaries`. Una consulta se distingue de la anterior por **generación** y no
+  por limpieza: limpiar cuesta el mismo recorrido O(fronteras) que costaba alocar, así que una reutilización que
+  limpiara ahorraría exactamente lo que gasta. El barrido del buffer ocurre **sólo** al dar la vuelta el `u32`, y
+  `marks` se dimensiona una vez porque el conteo de fronteras de un índice no cambia en su vida. Es de la
+  operación y no global: lo crea la unión, lo leen sus consultas y se suelta al volver; no hay `static`, ni
+  `thread_local`, ni estado que otra unión pueda heredar. `RegionIndex::contains`, que tiene **una sola**
+  consulta, sigue creando el suyo — una consulta no tiene entre qué reutilizar.
+  **PRESERVE, bit a bit.** `board_compose_time` en release (`--ignored --nocapture`), dos corridas sobre el mismo
+  árbol, una antes y una después de extraer `combine_measured` de `combine`: `top` **35** fronteras, **5 104**
+  vértices, **482,196871963207457 mm²**, firma **0x032b86df93efed36**; `bottom` **64** fronteras, **5 543**
+  vértices, **1** constructo saltado, **901,413463803437935 mm²**, firma **0x7e81120e7350162a** — idénticas
+  las dos veces. El reloj sí se movió: `top` **2,10 s → 2,54 s** y `bottom` **2,20 s → 2,64 s** para geometría byte
+  a byte igual, que es la misma clase de ruido que L19 documentó con 69–160 s para trabajo idéntico; los dos
+  quedan bajo los techos de 2,78 / 2,88 s y las anclas de cobre que L10 dejó escritas
+  (**482,19687196320746/35** y **901,4134638034379/64**) siguen intactas.
+  `cargo test -p cam-gerber --test fallback_cost` (**8 passed; 5 ignored**) y `cargo test -p cam-import --test
+  folder` (**15 passed**).
+  **Lo que NO se entrega, y por qué.** (1) **Ningún claim de tiempo.** Sigue en pie el hallazgo de L19: quitar
+  esta asignación **no mueve el reloj** por encima del ruido de este host, así que la propiedad se entrega como
+  lo que es —un conteo— y no como una mejora. (2) **El conteo por unión no sale de la caja.** `BoundaryStamp`,
+  `UnionScratch` y `combine_measured` son privados, así que el test vive en `boolean::query_scratch_tests`; pero el
+  scratch que cuenta **no es del test**: lo crea `combine_measured`, la misma función de la que `combine` es un
+  `map` que descarta la medición. La primera versión de este test construía su propio `UnionScratch` y se lo pasaba
+  a `combine_with_indexed`, y eso era **un guardián decorativo**: una asignación por consulta reintroducida en
+  `combine` —la única ruta que `cam-gerber` y quince crates más llaman— seguía pasando, porque el contador
+  asertado pertenecía a un scratch que el test había creado. Hacerlo visible desde `tests/` exigiría o un contador
+  global o `thread_local` —que la propiedad prohíbe— o un campo nuevo en `Combined::Region`, que rompe los `match`
+  de los dieciséis crates que dependen de `cam-geom`.
+  **El guardián se probó rompiéndolo, dos veces, sobre la ruta de producción.** (a) `begin_query` vuelto a
+  `vec![0_u32; boundaries]` por consulta: `cargo test -p cam-geom --lib query_scratch -- --nocapture` falla con
+  «it allocated 128 buffers» (`left: 128`, `right: 2`). (b) el scratch re-localizado por llamada dentro de
+  `decide_indexed` —el defecto de la clase que S11 existe para eliminar, en otro sitio—: el mismo comando falla
+  con «they asked 0 and 0 questions», porque el scratch de la unión deja de recibir las consultas. Restaurado,
+  vuelve a `1 passed` con **2** buffers sobre **128** y **8 192** consultas.
+  **Hueco que queda, dicho liso.** El contador mide el scratch **de la unión**; una ruta de consulta paralela que
+  no lo reciba —o una asignación dentro del envoltorio de `combine` que no pase por él— no la ve, y ninguna forma
+  sin contador global la vería. Lo que sí queda garantizado es que lo medido es la ruta de producción.
+  **Límite honesto de la propiedad.** Lo **invariante y ahora reutilizado**: el buffer de marcas de fronteras
+  visitadas. Lo que **sigue siendo por consulta**, y debe serlo: el recorrido de las celdas de la grilla, el
+  `classify_boundary` de cada candidata, `near_boundary`, el test de winding y el `+1` de generación. Se dejó de
+  re-derivar *la estructura que prepara una consulta*, no *la consulta*: cuántas fronteras visita una pregunta
+  —donde L12 midió el 83 % de `cut`+`decide`— no lo toca esta unidad.

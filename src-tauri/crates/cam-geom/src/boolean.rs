@@ -1944,6 +1944,97 @@ impl SegmentGrid {
   }
 }
 
+/// The boundary-visit marks one membership query needs, held for a whole union.
+///
+/// A query walks the boundary grid and must ask each boundary at most once, so it needs somewhere to
+/// remember which boundaries it has already visited. That memory is invariant across the union's own
+/// queries: the marks are sized by the operand's boundary count, and no query can change that count.
+/// A union therefore keeps one of these per operand index for its whole life — the near-miss retry
+/// included — instead of allocating one per query. Task 122 S11 states the property, and L19 measured
+/// what breaking it costs: a pair of 512 segments asked 15 872 questions and allocated 15 872 buffers.
+///
+/// A query is told apart from the previous one by `generation`, not by clearing. Clearing would cost
+/// the same walk over the boundary count that the allocation already cost, so a reuse that cleared
+/// would buy nothing; the generation wraps after `u32::MAX` queries and only then is the buffer cleared.
+///
+/// Nothing here outlives the union: it is created by [`combine`], threaded to the queries that need it,
+/// and dropped with the call. There is no `static`, no `thread_local`, and no state a later union could
+/// inherit.
+struct BoundaryStamp {
+  /// `marks[id] == generation` means boundary `id` was already visited by *this* query.
+  marks: Vec<u32>,
+  /// The mark the current query stamps; zero means "no query yet".
+  generation: u32,
+  /// How many times `marks` was sized: the S11 count, one per operand index and not one per query.
+  #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
+  allocations: usize,
+  /// How many queries this stamp answered, so the count above can be read against real work.
+  #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
+  queries: usize,
+}
+
+impl BoundaryStamp {
+  fn new() -> Self {
+    Self {
+      marks: Vec::new(),
+      generation: 0,
+      allocations: 0,
+      queries: 0,
+    }
+  }
+
+  /// Begin a query over `boundaries` boundaries and return the mark it stamps.
+  fn begin_query(&mut self, boundaries: usize) -> u32 {
+    if self.marks.len() != boundaries {
+      // The operand's boundary count is fixed for the index's whole life, so this happens once per
+      // operand index and never inside a query loop.
+      self.marks = vec![0_u32; boundaries];
+      self.allocations += 1;
+      self.generation = 0;
+    }
+    self.queries += 1;
+    self.generation = self.generation.wrapping_add(1);
+    if self.generation == 0 {
+      // The mark space wrapped, so every mark in the buffer is at least `u32::MAX` queries old and
+      // indistinguishable from a fresh one. Clear once here instead of on every query; a reuse that
+      // cleared per query would cost exactly what the allocation it replaces cost.
+      self.marks.fill(0);
+      self.generation = 1;
+    }
+    self.generation
+  }
+}
+
+/// The scratch one union owns, for the whole of its life.
+///
+/// One [`BoundaryStamp`] per operand index: [`combine`] builds two indexes and both are asked questions
+/// until they are dropped, so two buffers is the count S11 pins — for a pair of eight segments and for a
+/// pair of five hundred twelve alike.
+struct UnionScratch {
+  a: BoundaryStamp,
+  b: BoundaryStamp,
+}
+
+impl UnionScratch {
+  fn new() -> Self {
+    Self {
+      a: BoundaryStamp::new(),
+      b: BoundaryStamp::new(),
+    }
+  }
+
+  /// The buffers this union allocated for its queries: one per operand index, not one per query.
+  #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
+  fn allocations(&self) -> usize {
+    self.a.allocations + self.b.allocations
+  }
+  /// How many membership queries the union asked, so the count can be read against real work.
+  #[allow(dead_code)] // the S11 instrument, read by `query_scratch_tests`
+  fn queries(&self) -> usize {
+    self.a.queries + self.b.queries
+  }
+}
+
 /// Acceleration structure over one operand region, built once per boolean combination.
 ///
 /// Used internally by [`combine`] for the cut phase and membership probes, and exposed so tests
@@ -2035,8 +2126,11 @@ impl RegionIndex {
       return false;
     }
     let mut enclosed = 0_usize;
+    // One query is all a bare `contains` has, so its scratch is its own. The union, which asks many,
+    // keeps one per operand instead — see [`BoundaryStamp`].
+    let mut stamp = BoundaryStamp::new();
     self
-      .for_candidate_boundaries(point, tolerance.epsilon, |index, boundary| {
+      .for_candidate_boundaries(&mut stamp, point, tolerance.epsilon, |index, boundary| {
         match self.classify_boundary(index, boundary, point, tolerance.epsilon) {
           Membership::OnBoundary => Err(()),
           Membership::Inside => {
@@ -2054,6 +2148,7 @@ impl RegionIndex {
   /// filtering for the boundary-distance check. Winding/parity semantics are preserved exactly.
   fn enclosed_by(
     &self,
+    stamp: &mut BoundaryStamp,
     skip: Option<usize>,
     point: Point2,
     tolerance: crate::TolerancePolicy,
@@ -2062,7 +2157,7 @@ impl RegionIndex {
     // the free [`enclosed_by`] for why it is not `epsilon`.
     let eps = numerical_band(tolerance);
     let mut enclosed = 0_usize;
-    let result = self.for_candidate_boundaries(point, eps, |index, boundary| {
+    let result = self.for_candidate_boundaries(stamp, point, eps, |index, boundary| {
       if Some(index) == skip {
         // Same rule as the non-indexed path: parity of the boundary's winding number, without the
         // on-boundary short-circuit used for non-skipped boundaries.
@@ -2098,6 +2193,7 @@ impl RegionIndex {
 
   fn for_candidate_boundaries(
     &self,
+    stamp: &mut BoundaryStamp,
     point: Point2,
     eps: f64,
     mut visit: impl FnMut(usize, &BoundaryIndex) -> Result<(), ()>,
@@ -2108,15 +2204,17 @@ impl RegionIndex {
     let cx = ((point.x - self.boundary_origin.x) / self.boundary_cell_size).floor() as i32;
     let cy = ((point.y - self.boundary_origin.y) / self.boundary_cell_size).floor() as i32;
     let extra = ((eps / self.boundary_cell_size).ceil() as i32).max(0);
-    let mut stamp = vec![false; self.boundaries.len()];
+    // The marks are the same size for every query this index answers, so the buffer is the caller's and
+    // not this query's; `generation` is what makes it a fresh query.
+    let generation = stamp.begin_query(self.boundaries.len());
     for dx in -extra..=extra {
       for dy in -extra..=extra {
         if let Some(ids) = self.boundary_grid.get(&(cx + dx, cy + dy)) {
           for &id in ids {
-            if stamp[id] {
+            if stamp.marks[id] == generation {
               continue;
             }
-            stamp[id] = true;
+            stamp.marks[id] = generation;
             visit(id, &self.boundaries[id])?;
           }
         }
@@ -2372,6 +2470,7 @@ fn combine_with_indexed(
   op: BooleanOp,
   tolerance: crate::TolerancePolicy,
   detect_near_misses: bool,
+  scratch: &mut UnionScratch,
 ) -> Result<Combined, GeomError> {
   // One arrangement over both regions, so no piece ever straddles the predicate's answer: every
   // segment is cut where it meets the other region's boundaries as well as its own.
@@ -2475,7 +2574,16 @@ fn combine_with_indexed(
   // them once the classify-away pieces are known: see [`unclassified_nobody_carries`].
   let mut unclassified: Vec<usize> = Vec::new();
   for piece in &pieces {
-    match decide_indexed(*piece, ia, ib, op, tolerance, &near_miss_snaps)? {
+    match decide_indexed(
+      *piece,
+      ia,
+      ib,
+      op,
+      tolerance,
+      &near_miss_snaps,
+      &mut scratch.a,
+      &mut scratch.b,
+    )? {
       Some((Decision::Keep, far_flip_boundary)) => {
         survivors.push((piece.segment, piece.from_a, far_flip_boundary));
       }
@@ -2910,6 +3018,22 @@ pub fn combine(
   op: BooleanOp,
   tolerance: crate::TolerancePolicy,
 ) -> Result<Combined, GeomError> {
+  combine_measured(a, b, op, tolerance).map(|(combined, _scratch)| combined)
+}
+
+/// [`combine`], handing back the scratch the union itself allocated for its queries.
+///
+/// `combine` is this function with the measurement dropped, so the counters are the ones the
+/// **production path** used: a per-query allocation reintroduced anywhere inside `combine` — in this
+/// function, in [`combine_with_indexed`], or in the stamp below it — moves this count. A count read from
+/// a scratch the *caller* owned would not see that, which is why the union's own scratch is returned
+/// instead of accepted. The property being counted is task 122 S11; see [`BoundaryStamp::begin_query`].
+fn combine_measured(
+  a: &Region,
+  b: &Region,
+  op: BooleanOp,
+  tolerance: crate::TolerancePolicy,
+) -> Result<(Combined, UnionScratch), GeomError> {
   if !tolerance.epsilon.is_finite()
     || tolerance.epsilon <= 0.0
     || !tolerance.resolution.is_finite()
@@ -2922,10 +3046,13 @@ pub fn combine(
 
   let ia = RegionIndex::build(a, tolerance);
   let ib = RegionIndex::build(b, tolerance);
-  match combine_with_indexed(a, b, &ia, &ib, op, tolerance, false) {
-    Ok(result) => Ok(result),
+  // One scratch for the whole union, the near-miss retry included: the boundary-visit marks are
+  // invariant across every query the union asks (task 122 S11).
+  let mut scratch = UnionScratch::new();
+  let combined = match combine_with_indexed(a, b, &ia, &ib, op, tolerance, false, &mut scratch) {
+    Ok(result) => result,
     Err(err) if is_unchainable_error(&err) => {
-      let res = combine_with_indexed(a, b, &ia, &ib, op, tolerance, true);
+      let res = combine_with_indexed(a, b, &ia, &ib, op, tolerance, true, &mut scratch);
       if std::env::var_os("CAMCRAFT_TRACE_FAIL").is_some() {
         if let Err(ref e) = res {
           eprintln!(
@@ -2937,10 +3064,11 @@ pub fn combine(
           );
         }
       }
-      res
+      res?
     }
-    Err(err) => Err(err),
-  }
+    Err(err) => return Err(err),
+  };
+  Ok((combined, scratch))
 }
 
 /// Decide where a piece goes by asking the predicate on both of its sides.
@@ -2955,6 +3083,8 @@ fn decide_indexed(
   op: BooleanOp,
   tolerance: crate::TolerancePolicy,
   near_miss_snaps: &[(Point2, Point2)],
+  stamp_a: &mut BoundaryStamp,
+  stamp_b: &mut BoundaryStamp,
 ) -> Result<Option<(Decision, bool)>, GeomError> {
   let segment = piece.segment;
   let length = segment.length();
@@ -3019,10 +3149,10 @@ fn decide_indexed(
       break;
     };
     let memberships = (
-      a.enclosed_by(skip_a, left, tolerance),
-      b.enclosed_by(skip_b, left, tolerance),
-      a.enclosed_by(skip_a, right, tolerance),
-      b.enclosed_by(skip_b, right, tolerance),
+      a.enclosed_by(stamp_a, skip_a, left, tolerance),
+      b.enclosed_by(stamp_b, skip_b, left, tolerance),
+      a.enclosed_by(stamp_a, skip_a, right, tolerance),
+      b.enclosed_by(stamp_b, skip_b, right, tolerance),
     );
     let (Some(left_a), Some(left_b), Some(right_a), Some(right_b)) = memberships else {
       // A probe landed within some boundary's band; step farther out and ask again.
@@ -3190,10 +3320,10 @@ fn decide_indexed(
       while probe * 2.0 <= length && probe >= min_probe {
         if let Some((left, right)) = probe_points(segment, probe) {
           let memberships = (
-            a.enclosed_by(skip_a, left, tolerance),
-            b.enclosed_by(skip_b, left, tolerance),
-            a.enclosed_by(skip_a, right, tolerance),
-            b.enclosed_by(skip_b, right, tolerance),
+            a.enclosed_by(stamp_a, skip_a, left, tolerance),
+            b.enclosed_by(stamp_b, skip_b, left, tolerance),
+            a.enclosed_by(stamp_a, skip_a, right, tolerance),
+            b.enclosed_by(stamp_b, skip_b, right, tolerance),
           );
           match memberships {
             (Some(left_a), Some(left_b), Some(right_a), Some(right_b)) => {
@@ -4332,5 +4462,105 @@ mod vertex_census_tests {
       by_scan(&pieces, welding),
       "the census differs at the floor's weld band"
     );
+  }
+}
+
+#[cfg(test)]
+mod query_scratch_tests {
+  //! Task 122 S11: a union must not re-derive, per query nor per call, work that is invariant across
+  //! its own queries.
+  //!
+  //! The invariant here is the boundary-visit mark buffer: its size is the operand's boundary count,
+  //! and no query can change that count, so a union allocates **one buffer per operand index** and not
+  //! one per query. The assertion is a count and not a clock on purpose. L19 measured exactly this change
+  //! and the clock did not separate from this host's noise — 57,362 s → 56,933 s for `silk-top`'s merges,
+  //! against three runs of identical work that spanned 69,190–160,195 s — so a wall-clock assertion would
+  //! be a test of the machine and not of the kernel. The query count is reported beside the buffer count
+  //! so that "two buffers" cannot be met by asking nothing.
+
+  use super::*;
+
+  /// `cols` x `rows` disjoint 0.8 mm squares on a 2 mm pitch, shifted by `offset_x`.
+  ///
+  /// Two of these offset by 0.9 mm are the pair `boolean_acceleration_regression` already unions: the
+  /// squares of one grid never touch the squares of the other, so every piece is material of exactly one
+  /// operand and the union has 2 x `cols * rows` boundaries and 8 x `cols * rows` segments to classify.
+  fn grid_region(cols: i32, rows: i32, offset_x: f64) -> Region {
+    let mut boundaries = Vec::new();
+    for iy in 0..rows {
+      for ix in 0..cols {
+        let x = offset_x + ix as f64 * 2.0;
+        let y = iy as f64 * 2.0;
+        boundaries.push(
+          Contour::from_points(
+            &[
+              Point2::new(x, y),
+              Point2::new(x + 0.8, y),
+              Point2::new(x + 0.8, y + 0.8),
+              Point2::new(x, y + 0.8),
+            ],
+            true,
+          )
+          .expect("a square closes on itself"),
+        );
+      }
+    }
+    Region::new(boundaries).expect("disjoint squares are a region")
+  }
+
+  /// One union of two `cols` x `rows` grids, reported as (buffers allocated, queries asked).
+  ///
+  /// The count comes from the scratch **the union itself created**: `combine_measured` is `combine` with
+  /// the measurement handed back, so a per-query allocation reintroduced anywhere in the production path
+  /// moves this number. Building the scratch here and passing it in would not — that is the defect this
+  /// shape exists to close.
+  fn union_scratch_for(cols: i32, rows: i32) -> (usize, usize) {
+    let tolerance = crate::TolerancePolicy::uniform(1.0e-9);
+    let a = grid_region(cols, rows, 0.0);
+    let b = grid_region(cols, rows, 0.9);
+    let (combined, scratch) = combine_measured(&a, &b, BooleanOp::Union, tolerance)
+      .expect("the union of two offset grids composes");
+    let Combined::Region { region, .. } = combined else {
+      panic!("two grids of squares have material, so their union is a region");
+    };
+    // The measured path is the published one: `combine` is this function with the scratch dropped, so the
+    // two answers have to be the same region.
+    let Combined::Region {
+      region: public_region,
+      ..
+    } = combine(&a, &b, BooleanOp::Union, tolerance).expect("the union composes")
+    else {
+      panic!("two grids of squares have material, so their union is a region");
+    };
+    assert_eq!(
+      region.boundaries.len(),
+      public_region.boundaries.len(),
+      "the arrangement this test counted is not the one `combine` runs"
+    );
+    (scratch.allocations(), scratch.queries())
+  }
+
+  #[test]
+  fn a_union_allocates_its_query_scratch_once_per_operand_index() {
+    // The two sizes L19 used: a pair of eight segments (two boundaries each) and a pair of five hundred
+    // twelve (one hundred twenty-eight each), two orders of magnitude in boundaries, pieces and queries.
+    let (small_buffers, small_queries) = union_scratch_for(1, 1);
+    let (large_buffers, large_queries) = union_scratch_for(8, 8);
+    println!(
+      "8 segments: {small_buffers} buffers over {small_queries} queries; \
+       512 segments: {large_buffers} buffers over {large_queries} queries"
+    );
+    assert!(
+      large_queries > small_queries * 10,
+      "the two pairs have to differ by orders of magnitude in work for the count to mean anything, \
+       and they asked {small_queries} and {large_queries} questions"
+    );
+    for (segments, buffers) in [(8_usize, small_buffers), (512, large_buffers)] {
+      assert_eq!(
+        buffers, 2,
+        "the boundary-visit marks are invariant across a union's own queries, so a pair of {segments} \
+         segments allocates them once per operand index — twice — and it allocated {buffers} buffers"
+      );
+    }
   }
 }
