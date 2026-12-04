@@ -114,7 +114,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | delivered                     | 2026-11-28 | `bc704bc`     |
 | 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (merge not accepted, T5-T6 own, T4 refuted by measurement) | 2026-11-28 | `416a80a`     |
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
-| 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor in tree; 118 T2 built it) | 2026-11-29 | `416a80a`     |
+| 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | delivered (T5 superseded; floor under 118 T2) | 2026-11-29 | `416a80a`     |
 | 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | `416a80a`     |
 | 119 | [board-import-performance](119-board-import-performance.md)                         | delivered                     | 2026-11-29 | `e04b917`     |
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |

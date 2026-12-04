@@ -3,8 +3,10 @@
 El motor rechaza capas cuyo barrido de arco produce tapas tangentes o coincidentes (tarea 115, parqueada).
 El owner sospecha sobre-ingeniería o tolerancias demasiado estrictas y pidió medir la referencia antes de
 decidir: analizar cómo lo hace flatcam-plus, documentar sus tolerancias y su procedimiento, y recién
-después implementar. Estado: `parked` — S1–S4 entregados; el piso (S11) está en el árbol, acreditado a la
-[tarea 118](118-arrangement-closure.md) T2; lo que resta acá es la ruta (d) de T5 (L20, L28).
+después implementar. Estado: `delivered` — S1–S4 entregados (el informe, L5); el piso (S11) está en el
+árbol, acreditado a la [tarea 118](118-arrangement-closure.md) T2 (L24); y T5 cerró **superada** (L31), no
+pendiente: la ruta (d) ya está entregada donde importa y prohibida donde no. No queda trabajo que esta ficha
+deba.
 
 - `odd/reports/arc-stroke-procedure.md`
 - `odd/tasks/117-arc-tolerance-procedure.md`
@@ -58,7 +60,10 @@ después implementar. Estado: `parked` — S1–S4 entregados; el piso (S11) est
 
   La sonda es **acotada y con criterio de abandono**, no un compromiso con (b). Y el punto de partida no es
   el árbol de hoy: el barrido `arc_stroke` está revertido en `b532cff`, así que la sonda incluye
-  re-aplicarlo (su contenido está en `8ca9450`) antes de medir nada.
+  re-aplicarlo (su contenido está en `8ca9450`) antes de medir nada. **Actualización (L31):** la segunda
+  mitad de esta decisión —la ruta (d)— quedó **superada**, porque lo que pide ya está entregado donde importa
+  y aplanar dentro de `boolean::combine` lo prohíbe la [tarea 118](118-arrangement-closure.md) S4; la primera
+  mitad —la sonda (b)— se abandonó por el criterio de S8 en L9.
 
 - **S7 (retirada: no hay factor de solape que declarar en la política).** S7 pedía que el **efecto** de la
   referencia —dos barridos contiguos se solapan en vez de tocarse— viviera como decisión declarada en
@@ -149,7 +154,7 @@ después implementar. Estado: `parked` — S1–S4 entregados; el piso (S11) est
 | T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                                                                  | S1, S5     | parent | —                  |
 | T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                                                                          | S6, S7, S8 | worker | — (L9)             |
 | T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                                                                       | S8         | parent | — (L9)             |
-| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                                                                         | S6         | worker | —                  |
+| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona** — **superada (L31)**: la mitad útil ya está en el árbol (arco exacto en el lector, offset que lo preserva, disposición que lo intersecta) y aplanar dentro de `combine` lo prohíbe la [tarea 118](118-arrangement-closure.md) S4; su caso motivador está `parsed` y el rechazo residual era de líneas, no de arcos | S6         | worker | superada           |
 | T6  | Barrer el piso de tolerancia de S11: `DEFAULT_EPSILON` y `DEFAULT_CHORD` en 0,01 mm, ningún literal geométrico del kernel por debajo de una centésima sin excepción, comentarios que digan la verdad, y el corpus completo medido antes y después con los pines que se muevan re-pineados y explicados | S11, S12   | worker | `4463324` (L20)    |
 
 Commit `—` es deliberado en cinco filas. El único commit que este Log atribuye a la ficha es `4463324`, la
@@ -403,3 +408,43 @@ la 118—. El `8f4e7bb` de `wip/117-floor` que nombra L20 no existe en este repo
   frase y el razonamiento. Acá no se reescribe S11 ni se toca ninguna otra spec: esta entrada es una referencia
   cruzada, no trabajo nuevo, y **la ficha sigue `parked`** —lo que resta sigue siendo la ruta (d) de T5 (L20,
   L28)—. No se mueve ningún valor: el piso sigue en `0,01` mm y `DEFAULT_RESOLUTION` en `1.0e-6` mm (S13).
+- **L31 (T5 cerrada como `superada`: la ruta (d) ya está entregada donde importa y prohibida donde no).**
+  El veredicto es **superseded**, no `pendiente`. (d) pedía «conservar el arco en el modelo y aplanar sólo
+  dentro de `boolean::combine`» (`odd/reports/arc-stroke-procedure.md:333`), y eso se parte en una mitad que
+  el árbol ya hace y otra que una decisión registrada prohíbe:
+  (a) **lo que pide ya está entregado donde importa.** El lector construye el trazo como `Segment::Arc`
+  exacto (`src-tauri/crates/cam-gerber/src/lib.rs:1991`, llamado en `:600`; su propia doc dice que «a
+  flattened polyline would be a different shape, not a cheaper one», `:1985-1986`), el offset preserva arcos
+  (`cam-geom/src/offset.rs:276`, `:179-185`, con `ArcPolicy::Preserve` por defecto en `tolerance.rs:133`), y
+  la disposición intersecta arcos nativamente (`intersect.rs:80-85`, `line_arc` en `:178`, `arc_arc` en
+  `:240`). El único aplanado dentro de la disposición es el fallback del round-trip de bulge, y se **reporta**
+  en vez de ser silencioso (`boolean.rs:1666`, `:1697`, expuesto como `Normalized.flattened` en
+  `region.rs:41-49`), pinneado por `a_union_of_discs_keeps_its_arcs` (`boolean_operations.rs:190`) y
+  `boolean_corpus.rs:434-436`;
+  (b) **aplanar dentro de `boolean::combine` es lo que la [tarea 118](118-arrangement-closure.md) S4
+  prohíbe**: «Queda prohibido: … aplanar arcos para esquivar el caso» (`118-arrangement-closure.md:61`). La
+  decisión que reemplazó a (d) está en L20, que movió este trabajo a la 118;
+  (c) **su caso motivador está entregado.** Las dos capas de outline que L9/L10/S8(b) midieron rechazadas en
+  todas las variantes hoy están `parsed` con el arco adentro y el piso en 0,01:
+  `fixtures/corpus/substitute-eagle/parity.json` (2 polígonos / 358 puntos / 13410.711935235562 mm²) y
+  `fixtures/corpus/kicad-4l-pours/parity.json` (2 / 156 / 16790.592263578284);
+  (d) **el rechazo residual nunca fue por los arcos.** L20 y 118 L2 lo rastrean a un cierre alcanzable sobre
+  **líneas**, y S12/L27 al desplazamiento de 47 nm de `outline.gbr:175-178`: aplanar arcos en `combine` no lo
+  habría tocado; y
+  (e) por eso (d) hoy sería una **degradación neta** —no compra nada y cuesta la exactitud de la frontera
+  exportada después del primer booleano, más mover los goldens—.
+
+  **No hay RED/GREEN que aplicar:** no existe comportamiento que falle y haya que hacer pasar —la conducta que
+  (d) pedía ya está en el árbol, y la que le faltaba es justamente la que S4 prohíbe—, así que la única
+  verificación posible es documental. Implementar (d) contravendría 118 S4. **Por qué importa registrarlo:**
+  T5 estuvo en la tabla como trabajo pendiente mientras el árbol ya hacía la mitad útil y una decisión
+  registrada prohibía la otra; una fila `pendiente` sobre trabajo ya resuelto o ya prohibido es la misma
+  mentira que una entrega sin registro. **El marcador `superada` de la fila T5 se inventa acá**, por el mismo
+  motivo que 115 L10 inventó `refutada`: la tabla no tenía precedente para una fila que se cierra sin entrega
+  y sin trabajo pendiente, y `superada` es el más honesto —la fila no se entregó, la reemplazó otra decisión
+  y otra ficha—. **Estado:** con S6(d) superada y el piso acreditado a la 118 T2, no queda nada que esta
+  ficha deba. El encabezado pasa de `parked` a `delivered` —no `accepted`, porque no hay residuo que
+  aceptar, y no `parked`, porque no hay trabajo pendiente propio— y la celda de estado del `INDEX.md` lo
+  acompaña; el `desde` y el commit de esa fila no se tocan. Esta entrada supersede la cláusula final de L30
+  («la ficha sigue `parked`») y la frase «T5 nunca se hizo» del pie de la tabla de tareas. S6 queda intacta
+  salvo una oración de actualización al final; ninguna otra Spec se toca.
