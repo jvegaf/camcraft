@@ -176,18 +176,22 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `%AMRoundRect` y el lector expande la macro como cualquier otra
   (`src-tauri/crates/cam-gerber/tests/gerber.rs:15-31`), así que del hallazgo original sólo se rechaza
   por nombre la plantilla que no nombra una macro definida. Lo que sigue faltando está
-  medido: el trazo de un `D01` **a lo largo de un arco** se rechaza (`:417`), y un trazo con una
-  plantilla que no sea `C`, `O` ni una macro definida se rechaza por nombre (`:1150-1153`). El arco se
+  medido: un trazo con una plantilla que no sea `C`, `O` ni una macro definida se rechaza por nombre
+  (`:1150-1153`), y el trazo de un `D01` **a lo largo de un arco** dejó de rechazarse. El arco se
   construyó, se midió, se paró y **se retomó hasta entregar** (2026-11-29): el barrido exacto con tapas
   redondas volvió al lector (`80768c5`) después de que el motor de conjuntos dejara de rechazar su forma, y
   las dos capas del corpus que lo ejercitan —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y
   `fixtures/corpus/substitute-altium/silk-top.gbr`, con **116** trazos en arco entre las dos— **parsean**
   hoy al piso: el cobre de los contornos que se tiraba pasó de **35,354 a 16 790,592 mm²** en
   `kicad-4l-pours/outline` y de **37,718 a 13 410,712** en `substitute-eagle/outline`. El
-  alcance restante vive en [115](../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8): un desvío de
-  47 nm en `fixtures/corpus/substitute-eagle/outline.gbr:175-178` deja una lasca de tapa de 4,7e-6 mm
-  cuyas sondas caen todas en la banda de coincidencia y `decide_indexed` rechaza; la reproducción queda
-  como test ignorado en `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs`. Lo que el motor
+  alcance restante vive en [115](../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8) y se redujo: el
+  desvío de 47 nm en `fixtures/corpus/substitute-eagle/outline.gbr:175-178` deja una lasca de tapa de
+  4,7e-6 mm, y **la reproducción ya no es un test ignorado**. `decide_indexed` tomó esa negativa como
+  decisión y no como error (`af3de1e`), así que
+  `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs` no lleva `#[ignore]`: afirma el área que la
+  unión compone y la suite falla si el rechazo vuelve. Lo que queda abierto es la mitad de tolerancia: a
+  ε=1e-6 esa capa todavía se rechaza y al piso de la app (ε=0,01) compone
+  ([114](../odd/tasks/114-gerber-arc-stroke.md), L-medición). Lo que el motor
   sí ganó cambia lo que el corpus mide: `intersect::line_arc` ya no colapsa en un punto dos cruces de
   una recta y un círculo cuando el hueco radial queda bajo la tolerancia —tiraba la pieza de entre
   medio, defecto previo— y `drop_doubled_edges` hace contar una sola vez una frontera contribuida dos
@@ -741,7 +745,7 @@ la que el §3 sigue llamando «lo que sigue abierto del bloqueante».
 | G4.1 | Autolevelling: sin mapa de alturas en el stream ni código que lo intente                                              | **ALTO**       | La fase 4: `Segment` y `MoveStream` no tienen dónde guardarlo; el retrofit que falta es de segmentación                                                         |
 | G0.2 | Primitivas de conjunto: sin clipeo general contra ventana, y las coincidencias siguen siendo caso del arrangement     | **MEDIO**      | Paint y panelize (G3.7); no bloquea isolation ni NCC                                                                                                            |
 | G0.3 | Índice espacial: hay grilla propia por operación, no hay índice compartido                                            | **MEDIO**      | Performance fuera de NCC: el hit-testing y el `nearest` de paint no pasan por la grilla                                                                         |
-| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el barrido de un `D01` en arco entregado, y el corpus medido al piso | **MEDIO**      | Las placas con un `D01` en arco: se rechazan, no se aproximan; el bloqueo medido es del motor ([115](../odd/tasks/115-kernel-tangent-composition.md))           |
+| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el barrido de un `D01` en arco entregado, y el corpus medido al piso | **MEDIO**      | Las capas con un `D01` en arco parsean al piso; lo que queda es de tolerancia —a ε=1e-6 la de eagle se rechaza— y su alcance está en [115](../odd/tasks/115-kernel-tangent-composition.md) |
 | G3.7 | Sin ejecutor de paint ni de panelize, y sin nester                                                                    | **MEDIO**      | La fase 3 tardía: `Paint` y `Panelize` son parámetros sin ejecutor y no hay colocador                                                                           |
 | G6.4 | Empaquetado: andamiaje puesto, ningún release                                                                         | **MEDIO**      | La fase 6: no hay release ni artefacto publicado (`git tag` vacío, ningún job de release)                                                                       |
 | G2.5 | Tools DB: ángulo y punta de V-bit medidos y en uso; falta la relación diámetro/profundidad del drill                  | **BAJO**       | Mapear la Tools DB de FlatCAM, que necesita esa decisión de modelo; no bloquea la fase 2                                                                        |

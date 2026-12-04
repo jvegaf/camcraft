@@ -2,7 +2,7 @@
 
 El trazo de un arco (114) es geométricamente exacto y el lector ya lo emite, pero al componer una capa el motor de conjuntos lo rechaza o lo encadena mal: `kicad-4l-pours/outline` y `substitute-eagle/outline` pasan de `parsed` a `refused`, y `kicad-2l-simple/outline` pasa de 8 polígonos / 10.26 mm² a 2 / 1210.59 mm². Esta ficha arregla el motor, no la geometría.
 
-Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), y el arnés de paridad que los mide quedó arreglado en `f1cbbdf`. El alcance parado es T4 (hueco de guarda del barrido), T5 (cierre documental) y T6 (el caso de `substitute-eagle/outline`, que sigue `refused`), registrado en L8 y L9. La ficha no se lee como delivered.
+Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), y el arnés de paridad que los mide quedó arreglado en `f1cbbdf`. El alcance parado es T4 (hueco de guarda del barrido), T5 (cierre documental) y T6 (el caso de `substitute-eagle/outline`), registrado en L8 y L9. **Medido en HEAD: `substitute-eagle/outline` ya no está `refused`** — el golden lo pina `parsed` con 2 polígonos, 358 puntos y 13410.711935235562 mm², porque el barrido de la [tarea 114](114-gerber-arc-stroke.md) volvió al lector (`80768c5`) y la testigo de las tapas casi tangentes es hoy un caso resuelto (`af3de1e`); la premisa de S2, de L8 y de L9 rige con el lector de arcos parqueado (`b532cff`). Ver L-reconciliación-1 y L-reconciliación-5. La ficha no se lee como delivered.
 
 ## Surfaces
 
@@ -18,9 +18,10 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
 ## Specs
 
 - **S1 (owner, verbatim).** «arranca con g1.1» y, ante el rojo del gate, «Mantener el arco y arreglar el motor».
-- **S2 (lo medido, verbatim).** `kicad-4l-pours/outline` y `substitute-eagle/outline`: de `parsed` (8 y 20 polígonos) a `refused`. `kicad-2l-simple/outline`: de 8 polígonos / 10.26068583471009 mm² a 2 / 1210.5941363831857 mm². `cargo test -p cam-geom --test parity` falla en `parity.rs:368`.
+- **S2 (lo medido, verbatim, 2026-11-28).** `kicad-4l-pours/outline` y `substitute-eagle/outline`: de `parsed` (8 y 20 polígonos) a `refused`. `kicad-2l-simple/outline`: de 8 polígonos / 10.26068583471009 mm² a 2 / 1210.5941363831857 mm². `cargo test -p cam-geom --test parity` falla en `parity.rs:368`.
+  Esa medición es de un estado del árbol, no de HEAD: rige con el barrido de arcos de la [tarea 114](114-gerber-arc-stroke.md) puesto y antes de que el motor lo aceptara, que es el estado que `b532cff` parqueó. En HEAD las tres capas de outline están `parsed` en el golden —`substitute-eagle/outline` 2 polígonos / 358 puntos / 13410.711935235562 mm², `kicad-4l-pours/outline` 2 / 156 / 16790.592263578284 mm², `kicad-2l-simple/outline` 2 / 120 / 1210.5941363831857 mm²— porque el barrido volvió al lector (`80768c5`) y el kernel dejó de rechazarlo. El criterio de cierre de S3 no cambia: las tres vuelven a medir lo que el lector construye. Lo que queda no es estado sino tolerancia: a ε=1e-6 `substitute-eagle/outline` todavía se rechaza y al piso de hoy (ε=0,01) compone (114, L-medición).
 - **S3 (no se debilita la prueba para pasar).** No se sube `epsilon`, no se afloja una aserción, no se saltea una capa y no se re-pinea un número sin explicación geométrica. Una capa que cambie de número se justifica o no se acepta; el criterio de cierre es que las tres capas de outline vuelvan a medir lo que el lector construye.
-- **S4 (la geometría del arco no se toca).** El barrido de 114 queda como está y sus 6 tests siguen verdes. La única excepción es el hueco de guarda que este documento registra en T4.
+- **S4 (la geometría del arco no se toca).** El barrido de 114 queda como está y sus 6 tests siguen verdes —los seis que `8ca9450` agregó al barrido (`an_arc_swept_by_a_circular_aperture_is_the_exact_tube_with_round_caps`, `a_clockwise_arc_sweeps_the_same_tube_the_other_way_round`, `an_arc_stroke_of_exactly_half_a_turn_builds`, `an_arc_stroke_wider_than_half_a_turn_is_refused_by_name`, `an_arc_stroke_no_wider_than_the_aperture_is_refused_by_name`, `a_tiny_arc_stroke_is_still_built_from_arcs`), no el total de `cam-gerber/tests/gerber.rs`, que hoy lleva 14 tests con «arc» en el nombre y 68 en total—. La única excepción es el hueco de guarda que este documento registra en T4.
 - **S5 (nada se aproxima).** Ni el motor ni el lector reemplazan una forma por otra más simple para evitar el problema.
 - **S6 (no regresión).** Las otras cuatro placas del corpus conservan sus números, `cargo test` del workspace queda verde y `./scripts/check.sh` también.
 
@@ -32,8 +33,8 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
 | T2  | El arreglo que T1 confirme, en el motor, con el test de T1 como RED y las otras cuatro placas como PRESERVE                                                                                      | S2, S3, S5 | worker | `5c2c72f` |
 | T3  | Corpus: las tres capas de outline vuelven a medir lo que el lector construye; re-pin deliberado y justificado de lo que cambie legítimamente, con `cargo test -p cam-geom --test parity` verde   | S2, S3     | worker | `b4c1553` |
 | T4  | El hueco de guarda del barrido: `R · sin(sweep/2) ≥ r` además de `R > r`, rechazado por nombre cuando la cuerda es menor que el diámetro y el contorno se auto-intersecta                        | S4, S5     | worker | pendiente |
-| T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, el arnés de paridad arreglado, gate completo verde y verificador independiente                                                        | S3, S6     | worker | pendiente |
-| T6  | El caso restante de `substitute-eagle/outline`: dos arcos cuyos centros difieren 51 ε, y el `far_flip` del reintento de 063 que tira una pieza; T2 excluyó la banda de coincidencia              | S2, S3, S5 | worker | pendiente |
+| T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. El arnés de paridad de esta fila ya está entregado (`f1cbbdf`), y la corrección del GAPS sobre la testigo des-ignorada entró con la reconciliación documental de esta ficha; queda abierto el gate y el verificador | S3, S6     | worker | parcial   |
+| T6  | El caso restante de `substitute-eagle/outline`: dos arcos cuyos centros difieren 5.1e-5 mm —51 ε al ε de entonces, 0,0051 ε al ε=0,01 de hoy—, y el `far_flip` del reintento de 063 que tira una pieza; T2 excluyó la banda de coincidencia. Medido en HEAD: la testigo del kernel es un caso resuelto (`af3de1e`) y el lector de arcos volvió (`80768c5`), así que el desenlace de esta fila lo decide el owner (L-reconciliación-3) | S2, S3, S5 | worker | pendiente |
 
 ## Log
 
@@ -52,3 +53,67 @@ Estado: `parked` — para lo que entrega: T1, T2 y T3 están entregados y medido
   [tarea 117](117-arc-tolerance-procedure.md) sobre geometría de líneas. Las dos se unifican en la
   [tarea 118](118-arrangement-closure.md), que es donde vive el arreglo y donde están las tres mediciones de
   cierre. T4, T5 y T6 se siguen desde allí; el barrido de arcos espera en `8ca9450`.
+- **L-reconciliación-1 (las tres cifras de la misma capa, medido contra HEAD).** Éste es el Log, no se
+  reescribe; esta entrada dice qué mide cada cifra que ya está escrita. El golden de HEAD pina
+  `substitute-eagle/outline` en **2 polígonos / 358 puntos / 13410.711935235562 mm²** y `status: parsed`
+  (`fixtures/corpus/substitute-eagle/parity.json`), `kicad-4l-pours/outline` en 2 / 156 /
+  16790.592263578284 y `kicad-2l-simple/outline` en 2 / 120 / 1210.5941363831857. L9 imprimió para la misma
+  capa de eagle «20 polygons, 456→472 points, 29.9195→37.7184 mm²»: ese es el pin de `b4c1553`, medido con
+  el barrido de arcos **parqueado** (`b532cff`), o sea la capa construida sólo con trazos rectos. HEAD mide
+  el 2/358/13410.7119 que pineó `bc704bc` en adelante, con el barrido de vuelta en el lector (`80768c5`).
+  Las dos cifras no son la misma medición y ninguna es regresión de la otra: son dos estados del lector, y
+  entre ellos está el `--update` que la 114 hizo una sola vez. La cifra de L8 para el prototipo revertido
+  (13410.71 mm², 917 puntos) coincide con el área de HEAD hasta los dos decimales que L8 imprimió y difiere
+  en los puntos (917 contra 358), así que ese prototipo medía el mismo contorno compuesto con otro
+  teselado: es **más** cercano a HEAD que la cifra que L9 dio como entregada, y eso se lee como el mismo
+  desenlace por otro camino, no como dos resultados distintos. Dos citas de esta ficha se movieron con eso y
+  se dejan escritas, no corregidas en su entrada: `parity.rs:368` ya no cae sobre la aserción que fallaba (en
+  HEAD esa línea es `points += boundary`, dentro del cálculo del golden), y el commit que la fila T3 cita
+  —`b4c1553`— re-pineó eagle y `kicad-large-pours/silk-top`, no las tres capas: el re-pin de
+  `kicad-2l-simple/outline` a 1210.5941363831857 entró en `bc704bc`, junto con el barrido puesto.
+- **L-reconciliación-2 (qué lectura sostiene el pin del corpus).** L5 y L6 se contradicen y las dos están
+  impresas: L5 dice que «un par de tapas coincidentes … se unen sin problema», L6 dice que la segunda
+  mitad de L5 era falsa y que **sí** falla un caso de dos operandos. La mitad que L6 refuta es la
+  primera de L5, y L5 **re-pineó sobre esa lectura**: la justificación que L5 escribió («la coincidencia
+  sola no es la causa») queda muerta. El pin no queda muerto con ella, porque el número que L5 introdujo
+  —`kicad-2l-simple/outline` 2 / 1210.5941363831857— está en HEAD y volvió a medirse con el barrido puesto
+  en `bc704bc`; y la explicación que lo sostiene es la del instrumento, no la del diagnóstico: el campo de
+  área suma las fronteras, y un contorno de placa lee como aproximadamente el doble de su área encerrada
+  (`scripts/parity/measure/src/main.rs:110-115`; L5 citó `:94-101`, que en HEAD es el comentario de
+  tolerancia), y esa explicación sobrevive a L6 intacta. Conclusión: el pin está justificado por la
+  re-medición, no por la lectura sobre la que se lo tomó, y una ficha que cita un pin como evidencia de un
+  diagnóstico tiene que citar la medición aparte.
+- **L-reconciliación-3 (la fusión en 118 no fue recíproca).** L-fusion dice que T4, T5 y T6 se siguen desde
+  la [tarea 118](118-arrangement-closure.md). Verificado en HEAD, del lado que recibe no hay nada: las
+  Specs S1–S6 de 118 y sus tres filas de tareas (T1/T2/T3) no nombran el hueco de guarda del barrido
+  `R · sin(|sweep|/2) ≥ r` (T4), no nombran el cierre de `docs/GAPS_CAMCRAFT.md` (T5) —ese archivo no está
+  entre las superficies de 118, que lista `src-tauri/crates/cam-geom/**`, `cam-gerber/**`, `cam-import/**`,
+  `scripts/parity/`, `fixtures/` y su propia ficha—, y no nombran la unidad de T6 (la lasca de tapa de
+  4,7e-6 mm por el desvío de 47 nm y el `far_flip` del reintento de 063). Lo único que 118 sí hereda es el
+  **desenlace medido** de T6: S2(b) y S5(b) nombran `kicad-4l-pours/outline` y `substitute-eagle/outline`
+  como reproducción y como criterio de cierre. Un criterio de cierre no es la unidad: sin fila asignada, el
+  diagnóstico, la testigo y la aceptación de las tres siguen siendo de esta ficha. Queda registrado que la
+  transferencia existe sólo del lado que la escribe, que por eso **T4, T5 y T6 son todavía de esta ficha**,
+  y que reabrirlas acá o asentarlas en 118 es decisión del owner: esta reconciliación no mueve ninguna de
+  las tres y no edita 118.
+- **L-reconciliación-4 (el orden del Log y los números ε).** El orden de este Log está roto: L4 está
+  impresa después de L8 y antes de L9, así que el documento no va en orden de entrada. Se deja donde está
+  —la historia no se reordena— y se nombra acá: un lector que busque L4 la encuentra última antes de L9, y
+  su contenido son decisiones, no una medición, así que no pierde nada por leerla al final. Los números ε
+  tampoco tienen significado fijo: L7 escribió «5.1e-5 mm (51 ε)», que era 51 ε al ε de esa medición,
+  `1e-6`; en HEAD `DEFAULT_EPSILON = 0.01` (`src-tauri/crates/cam-geom/src/tolerance.rs:85`), así que el
+  mismo desplazamiento es **0,0051 ε**. El defecto es el mismo en el «4.7 ε» de L8 para la lasca de
+  4,7e-6 mm: al ε de hoy son 0,00047 ε. Las distancias absolutas no cambian —5,1e-5 mm y 4,7e-6 mm—; lo que
+  hay que leer con su ε al lado es la razón, y de ahora en adelante se escribe así.
+- **L-reconciliación-5 (T5, S4 y el GAPS, contra el árbol).** T5 pedía «el arnés de paridad arreglado» y esa
+  mitad ya estaba entregada en `f1cbbdf`, así que una fila `pendiente` contenía trabajo entregado: la fila
+  ahora lleva sólo lo que falta (el gate completo y el verificador independiente) y su commit dice
+  `parcial`. S4 decía «sus 6 tests» sin decir cuáles: los seis son los que el barrido agregó en `8ca9450` y
+  se nombran en S4, porque el archivo `cam-gerber/tests/gerber.rs` lleva hoy 14 tests con «arc» en el
+  nombre y 68 en total, y el 6 no es ese número. `docs/GAPS_CAMCRAFT.md` llamaba a la reproducción de las
+  tapas casi tangentes «test ignorado»: `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs` no
+  tiene `#[ignore]`, afirma el área que la unión compone y falla si el rechazo vuelve (`af3de1e`), así que
+  la frase era falsa y está corregida en el mismo párrafo, junto con la que todavía decía que el trazo de
+  un `D01` en arco se rechaza —dejó de rechazarse en `80768c5`— y con la celda «Bloquea» de la fila G1.1
+  del §8, que repetía lo mismo. Lo que el GAPS no puede decir todavía es que el caso esté cerrado: a
+  ε=1e-6 la capa sigue rechazándose.

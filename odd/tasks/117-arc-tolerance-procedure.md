@@ -3,8 +3,8 @@
 El motor rechaza capas cuyo barrido de arco produce tapas tangentes o coincidentes (tarea 115, parqueada).
 El owner sospecha sobre-ingeniería o tolerancias demasiado estrictas y pidió medir la referencia antes de
 decidir: analizar cómo lo hace flatcam-plus, documentar sus tolerancias y su procedimiento, y recién
-después implementar. Estado: `open` — S1–S4 (análisis y documento) entregables primero; la implementación
-espera la decisión del owner sobre el procedimiento, que es S5.
+después implementar. Estado: `parked` — S1–S4 entregados; el piso (S11) está en el árbol, acreditado a la
+[tarea 118](118-arrangement-closure.md) T2; lo que resta acá es la ruta (d) de T5 (L20, L28).
 
 - `odd/reports/arc-stroke-procedure.md`
 - `odd/tasks/117-arc-tolerance-procedure.md`
@@ -60,12 +60,16 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   el árbol de hoy: el barrido `arc_stroke` está revertido en `b532cff`, así que la sonda incluye
   re-aplicarlo (su contenido está en `8ca9450`) antes de medir nada.
 
-- **S7 (el solape es una decisión declarada, no un literal escondido).** Lo que se copia de la referencia es
-  el **efecto** —dos barridos contiguos se solapan en vez de tocarse—, no la forma de esconderlo. El factor
-  de solape vive en `TolerancePolicy` (o donde la política declare esa decisión) y el lector lo consume; un
-  `width / 1.999` escrito a mano en el lector es exactamente lo que este proyecto no hace. La ficha deja
-  escrito **qué número** se usa, **de dónde sale** y **qué cambia geométricamente** (el área del barrido
-  crece, la frontera se corre hacia afuera), porque eso son datos que van al cepillado.
+- **S7 (retirada: no hay factor de solape que declarar en la política).** S7 pedía que el **efecto** de la
+  referencia —dos barridos contiguos se solapan en vez de tocarse— viviera como decisión declarada en
+  `TolerancePolicy`, con **qué número** se usa, **de dónde sale** y **qué cambia geométricamente**. Esa
+  exigencia quedó sin objeto: L10 la midió y la retiró. Su decisión, citada verbatim: «A ε=1e-6 el solape del
+  0,05 % convierte dos capas pineadas-parsed en TIMEOUT y no destraba ninguna; a ε=0,01 las variantes (i) y
+  (ii) difieren en **0 de 54** artefactos.» y «Se retira según S12, y queda dicho que se midió antes de
+  retirarlo.» El efecto que S7 quería hacer explícito se midió nulo contra el piso de S11
+  (`16790,592263578335 → 16790,592282121666` mm² en `kicad-4l-pours/outline`, L10) y el solape ya no se
+  persigue; lo que queda de S7 es la parte que sí vale, que un literal escondido en el lector no es una
+  decisión.
 
 - **S8 (criterio de abandono, medido, no opinado).** La sonda se abandona si, en un solo corte de trabajo
   acotado, se cumple **cualquiera** de estas tres: (a) alguna placa del corpus que hoy está en verde pasa a
@@ -119,6 +123,14 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   re-aplicar el barrido, poner ε en el piso y correr el corpus, con y sin solape, y reportar cuál de las dos
   variantes destraba las capas. Si el solape resulta redundante, se retira en vez de quedarse por inercia.
 
+  **Medido (L9, L10), y esto es lo que S12 establece.** El «0 de 54» mide el efecto del solape sobre el
+  corpus, **no** que alguna variante destrabe capas: `substitute-eagle/outline` se rechaza en **todas** las
+  variantes (S8(b)), así que la respuesta a «cuál de las dos destraba las capas» es «ninguna». Lo que S12
+  deja firme es la primera mitad de su propio pedido —el solape es redundante y se retira por medido, no por
+  inercia— y también que la capa bloqueada no depende del solape: su causa es el desplazamiento de 47 nm de
+  `outline.gbr:175-178`, que sobrevive a las dos variantes. La segunda mitad sigue abierta y por eso el
+  trabajo pasó a la [tarea 118](118-arrangement-closure.md) (L20).
+
 - **S13 (interpretación declarada de S11: comparación contra resolución).** S11 fija el piso de la
   **tolerancia de comparación**: 0,01 mm decide cuándo dos representaciones de una frontera son la misma y
   por lo tanto qué se suelda y qué cuenta como una sola arista. No fija, ni puede fijar, la **resolución
@@ -131,14 +143,23 @@ espera la decisión del owner sobre el procedimiento, que es S5.
 
 ## Tasks
 
-| ID  | Tarea                                                                                                                                                                                                                                                                                                  | Specs      | Ruta   | Commit |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------ | ------ |
-| T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo                                                   | S2, S3, S4 | worker | —      |
-| T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                                                                  | S1, S5     | parent | —      |
-| T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                                                                          | S6, S7, S8 | worker | —      |
-| T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                                                                       | S8         | parent | —      |
-| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                                                                         | S6         | worker | —      |
-| T6  | Barrer el piso de tolerancia de S11: `DEFAULT_EPSILON` y `DEFAULT_CHORD` en 0,01 mm, ningún literal geométrico del kernel por debajo de una centésima sin excepción, comentarios que digan la verdad, y el corpus completo medido antes y después con los pines que se muevan re-pineados y explicados | S11, S12   | worker | —      |
+| ID  | Tarea                                                                                                                                                                                                                                                                                                  | Specs      | Ruta   | Commit             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------ | ------------------ |
+| T1  | Escribir `odd/reports/arc-stroke-procedure.md`: procedimiento y tolerancias de flatcam-plus con `archivo:línea`, el barrido y las tolerancias de camcraft, el contraste contra la hipótesis del owner, y las opciones de implementación con su costo                                                   | S2, S3, S4 | worker | — (L5)             |
+| T2  | Registro: fila del `INDEX.md`, estado de la ficha y memoria de Engram                                                                                                                                                                                                                                  | S1, S5     | parent | —                  |
+| T3  | Sonda (b): re-aplicar el barrido `arc_stroke` de `8ca9450`, declarar el factor de solape en la política de tolerancias y medir el corpus contra el criterio de abandono de S8                                                                                                                          | S6, S7, S8 | worker | — (L9)             |
+| T4  | Registro de la sonda: qué se midió, si se cumple o se abandona, y la ficha de (d) si corresponde                                                                                                                                                                                                       | S8         | parent | — (L9)             |
+| T5  | (d) Arco en el modelo, aplanado sólo dentro de `boolean::combine`, **si la sonda se abandona**                                                                                                                                                                                                         | S6         | worker | —                  |
+| T6  | Barrer el piso de tolerancia de S11: `DEFAULT_EPSILON` y `DEFAULT_CHORD` en 0,01 mm, ningún literal geométrico del kernel por debajo de una centésima sin excepción, comentarios que digan la verdad, y el corpus completo medido antes y después con los pines que se muevan re-pineados y explicados | S11, S12   | worker | `4463324` (L20)    |
+
+Commit `—` es deliberado en cinco filas. El único commit que este Log atribuye a la ficha es `4463324`, la
+mitad estructural de T6 (L16, L20): el piso de 0,01 mm no lo entregó esta ficha sino la
+[tarea 118](118-arrangement-closure.md) T2 —el comentario de `cam-geom/src/tolerance.rs:83-84` y `:98-100` lo
+dice— y el barrido de literales lo cerró la [tarea 121](121-tolerance-floor-sweep.md). T1 quedó entregada
+(L5) y T3/T4 medidos (L9, L10) sin commit nombrado, y T2 es del padre: el índice le asigna `9c05307`, que
+este documento no puede confirmar (L21). T5 nunca se hizo —L13 la deja pendiente y L20 mueve el trabajo a
+la 118—. El `8f4e7bb` de `wip/117-floor` que nombra L20 no existe en este repositorio (`git cat-file -t
+8f4e7bb` devuelve «Not a valid object name»), así que no se cita como entrega recuperable (L28).
 
 ## Log
 
@@ -300,3 +321,69 @@ espera la decisión del owner sobre el procedimiento, que es S5.
   medición de cierre. Lo entregado por esta ficha queda como está (`4463324`: resolución separada de ε,
   pliegues contables, guarda del panic, comentarios ciertos, instrumento con diagnóstico) y el intento
   parcial del piso está preservado en `wip/117-floor` (`8f4e7bb`).
+- **L21 (el encabezado decía `open` y era falso desde L20).** `Estado:` leía `open` mientras
+  `odd/tasks/INDEX.md:117` lee `parked (floor blocked on 118)` y L20 —la última entrada de esta ficha— cierra
+  con «parked, fusionada en la 118 … el trabajo pasa a la 118». Manda L20: el encabezado pasa a `parked` y
+  nombra el bloqueo. El índice le atribuye el commit `9c05307`, que no está nombrado en ninguna entrada de
+  este documento; esta ficha no afirma qué contiene.
+- **L22 (la autorización que citan L14 y L15 no está en este archivo).** L14 dice que se ampliaron las
+  superficies a `boolean.rs`, `intersect.rs`, `cam-geom/src/lib.rs`, `cam-import` y `scripts/parity/`, y L15
+  dice que se le entregó al writer «la sección completa (once superficies)» mediante la sección
+  `## Allowed edit surfaces`. Esa sección no existe en este documento: la única es `## Surfaces` (`:13`), con
+  tres entradas y ninguna de código. Las rutas de código se autorizaron en la
+  [tarea 118](118-arrangement-closure.md), cuya lista de superficies incluye
+  `src-tauri/crates/cam-geom/src/boolean.rs`, `src-tauri/crates/cam-geom/src/intersect.rs`,
+  `src-tauri/crates/cam-import/src/lib.rs`, `src-tauri/crates/cam-import/src/folder.rs` y `scripts/parity/`;
+  `cam-geom/src/lib.rs` no figura ahí, la cubre el directorio `src-tauri/crates/cam-geom/src/` de la
+  [tarea 121](121-tolerance-floor-sweep.md). No se agrega acá una sección que nunca existió: la autorización
+  vive donde se otorgó.
+- **L23 (S7 reescrita: el solape no se declara en la política porque se retiró).** S7 pedía que el factor de
+  solape viviera en `TolerancePolicy` con su número, su origen y su efecto geométrico. L10 lo midió y lo
+  retiró —«a ε=0,01 las variantes (i) y (ii) difieren en **0 de 54** artefactos», «Se retira según S12, y
+  queda dicho que se midió antes de retirarlo.»— sobre un efecto de
+  `16790,592263578335 → 16790,592282121666` mm² en `kicad-4l-pours/outline`. Una spec que exige declarar en
+  la política algo que la medición retiró no puede seguir pendiente; se reescribe sólo S7, con la decisión
+  de L10 citada.
+- **L24 (el piso de T6 está en el árbol, y no lo entregó esta ficha).** En HEAD
+  `cam-geom/src/tolerance.rs:85` declara `DEFAULT_EPSILON = 0.01` y `:100` `DEFAULT_CHORD = 0.01`, y los dos
+  comentarios lo atribuyen a «task 118 T2» (`:83-84`, `:98-100`); la
+  [tarea 121](121-tolerance-floor-sweep.md) cierra además el barrido de literales de S11. L11 («el piso de
+  una centésima no es alcanzable con el `boolean.rs` de hoy») era cierta para el kernel que describía; el
+  que hoy sostiene el piso es el de la 118 T2, con el desacople que diseñan L15-L19. La fila de T6 se llena
+  con lo que sí entregó esta ficha (`4463324`) y no se acredita el piso ajeno.
+- **L25 (el barrido está de vuelta en el árbol: «revertido» era cierto cuando se escribió).** L9 cierra con
+  «el barrido queda revertido» y L20 lo repite al describir el intento preservado. En HEAD `arc_stroke`
+  existe (`cam-gerber/src/lib.rs:1991`) y está en el camino de parseo (`:600`, vía `arc_stroke_of` en
+  `:2062`). Se re-aplicó después de la última entrada de este documento: ninguna lo nombra, pero
+  `git log -S'pub fn arc_stroke' -- src-tauri/crates/cam-gerber/src/lib.rs` da
+  `80768c5 feat(cam-gerber): return the arc stroke to the reader` como re-aplicación y `b532cff` como revert.
+  Que el commit lo diga el historial y no esta ficha es el hueco que se registra.
+- **L26 (el defecto de L12 en el camino de la app está resuelto en HEAD).** L12 registra
+  `cam-import/src/lib.rs:36` con `DEFAULT_TOLERANCE = 0.01` literal, que `folder.rs:584` pasa a
+  `TolerancePolicy::uniform(...)`. Hoy es `cam-import/src/lib.rs:44`
+  `pub const DEFAULT_TOLERANCE: f64 = cam_geom::DEFAULT_CHORD;`, con el test que fija la igualdad contra el
+  kernel y contra la centésima (`:303-306`), así que el camino de la app ya no transporta un literal suelto.
+  Los números de L12 —20 de 33 capas rechazadas, dos panics— son de la política vieja y no se re-midieron
+  acá.
+- **L27 (S12: qué establece el «0 de 54», y qué no).** S12 leía como pendiente «reportar cuál de las dos
+  variantes destraba las capas» y L10 responde «difieren en 0 de 54»; leídas juntas parecían contradecirse
+  con L9, donde `substitute-eagle/outline` se rechaza en **todas** las variantes. No se contradicen: el «0 de
+  54» mide el **efecto del solape**, no que una variante destrabe nada. Lo que S12 establece entonces es que
+  el solape es redundante al piso —y por eso se retira— y que la capa bloqueada no depende de él: la causa es
+  el desplazamiento de 47 nm de `outline.gbr:175-178`, que sobrevive a las dos variantes (S8(b)). S12 se
+  reescribe con esa lectura; no se declara cumplido lo que no se midió.
+- **L28 (las filas de `## Tasks`: sólo una tiene commit que el Log nombre).** El commit `4463324` de T6 es lo
+  único que este Log atribuye a la ficha. T1 quedó entregada (L5) y T3/T4 medidos (L9, L10) sin commit
+  nombrado, así que su celda dice `— (L5)` y `— (L9)` en vez de inventar un hash; T2 es del padre y el índice
+  le asigna `9c05307`, que este documento no puede confirmar (L21); T5 nunca se hizo —L13 la deja pendiente y
+  L20 mueve el trabajo a la 118—. El `8f4e7bb` de `wip/117-floor` que nombra L20 no existe en este
+  repositorio (`git cat-file -t 8f4e7bb`: «Not a valid object name»), así que no se cita como entrega
+  recuperable desde acá.
+- **L29 (el informe quedó pineado en `4b0f7ab` y varias de sus afirmaciones ya no valen para HEAD).** No se
+  edita —es una medición con su commit declarado—, pero se registra qué envejeció: §1 fija camcraft en
+  `4b0f7ab`; §4.1 afirma que `arc_stroke` «hoy no está en el árbol» (L25); §4.3 tabula
+  `DEFAULT_EPSILON = 1.0e-6` (`tolerance.rs:56`) y `DEFAULT_CHORD = 0.001` (`:59`) como valores reales, y hoy
+  son `0.01` en `:85` y `:100` con los comentarios corregidos —el defecto de L4 que el informe verificaba y
+  que su §7 deja como no arreglado ya no existe—; §6(b) dice que el solape «no es implementable mientras el
+  barrido esté revertido», y el barrido está de vuelta. §7.5 —el pareo entre `fd75f8a` y la versión
+  1.3.6— sigue abierto igual.

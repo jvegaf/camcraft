@@ -8,19 +8,6 @@ es una: arreglarla desbloquea los arcos, el piso de tolerancia y el cobre que ho
 
 Estado: `open`.
 
-- `src-tauri/crates/cam-geom/src/boolean.rs`
-- `src-tauri/crates/cam-geom/src/intersect.rs`
-- `src-tauri/crates/cam-geom/src/tolerance.rs`
-- `src-tauri/crates/cam-geom/tests/`
-- `src-tauri/crates/cam-gerber/src/lib.rs`
-- `src-tauri/crates/cam-gerber/tests/`
-- `src-tauri/crates/cam-import/src/lib.rs`
-- `src-tauri/crates/cam-import/src/folder.rs`
-- `scripts/parity/`
-- `fixtures/`
-- `odd/tasks/118-arrangement-closure.md`
-- `odd/tasks/INDEX.md`
-
 ## Surfaces
 
 - `src-tauri/crates/cam-geom/src/boolean.rs`
@@ -63,6 +50,12 @@ Estado: `open`.
   que la [tarea 047](047-arrangement-odd-degree-graph.md) T1 hizo bien y el patrón que se repite acá. Un
   diagnóstico que sólo diga «falla con ε grueso» no sirve y no se acepta como cierre de la unidad.
 
+  **Ancla del diagnóstico, contra HEAD:** la decisión que hoy veta el cruce ya no es la guarda `3ε` que L5
+  nombró. La guarda es `SLIVER_GUARD` (`boolean.rs:119`) aplicada sobre la banda **numérica** y no sobre ε
+  (`interior_fraction`, `:712-731`), y `coincidence_band` es `numerical_band * 2` (`:180-181`); el
+  `let tolerance = tolerance;` que L5 citaba no existe en el árbol. Nombrar de nuevo la decisión que deja las
+  piezas sin cerrar se hace contra esas anclas y no contra las de L5.
+
 - **S4 (se arregla la causa; el síntoma no se tapa).** Queda prohibido: subir la tolerancia, atrapar el error
   y devolver geometría degradada, aplanar arcos para esquivar el caso, o special-casear un valor concreto.
   Si el arreglo cambia qué se conserva en la clasificación, tiene que explicar por qué lo anterior estaba mal,
@@ -71,8 +64,15 @@ Estado: `open`.
 - **S5 (medición de cierre, con las tres cosas a la vez).** Con el arreglo puesto, medido con el instrumento
   del repo sobre los 54 artefactos y sobre las placas reales:
   (a) las cuatro capas de `kicad-2l-simple` cierran a ε = 0,01 mm, y `cam-import` importa la placa por el
-  camino de la app —hoy falla— con un test que lo pruebe;
-  (b) `kicad-4l-pours/outline` y `substitute-eagle/outline` cierran con el barrido de arcos puesto;
+  camino de la app con un test que lo pruebe —medido: las siete capas figuran `parsed` en
+  `fixtures/corpus/kicad-2l-simple/parity.json` y el test
+  `a_corpus_board_imports_through_the_folder_import_at_the_floor`
+  (`src-tauri/crates/cam-import/tests/folder.rs:724`) corre en verde desde la
+  [tarea 120](120-bottom-layers-refused.md) (`delivered`, `8582f7b`, 172,22 s según 120 L7)—;
+  (b) `kicad-4l-pours/outline` y `substitute-eagle/outline` cierran con el barrido de arcos puesto —medido:
+  los dos figuran `parsed` (2 polígonos / 156 puntos y 2 / 358) en sus `parity.json`; el bloqueo que S5(b)
+  esperaba, la [tarea 115](115-kernel-tangent-composition.md), está `parked (merged into 118)` y no es un
+  tercero que pueda desbloquearlo—;
   (c) ningún artefacto pierde material más allá de la tolerancia, y los pliegues se cuentan y se reportan;
   (d) `cargo test --workspace --exclude cam-ui --exclude cam-desktop`, `cargo test --manifest-path
   src-tauri/Cargo.toml` y `./scripts/parity/run.sh` en verde, con los pines re-pineados **una sola vez** al
@@ -89,7 +89,7 @@ Estado: `open`.
 | ID  | Tarea                                                                                                                                                                             | Specs      | Ruta   | Commit |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ | ------ |
 | T1  | Reproducir el rechazo por los dos caminos en tests rápidos, y nombrar la decisión de clasificación que deja las piezas sin cerrar, con caso mínimo y sin instrumentación temporal | S2, S3, S6 | worker | —      |
-| T2  | Arreglar la causa en la clasificación/cierre del arrangement, con el caso de T1 como RED y las tres mediciones de S5 como PRESERVE                                                | S4, S5     | worker | —      |
+| T2  | Arreglar la causa en la clasificación/cierre del arrangement, con el caso de T1 como RED y las tres mediciones de S5 como PRESERVE                                                | S4, S5     | worker | `d0d6c2e` |
 | T3  | Cierre: corpus y piso medidos, pines re-pineados una vez, ficha e INDEX, verificador independiente                                                                                | S5         | parent | —      |
 
 ## Log
@@ -264,3 +264,75 @@ Estado: `open`.
   **Estado de esta ficha:** el piso de una centésima está entregado; S5(a) —la importación de la placa por el
   camino de la app— **no** puede cumplirse hasta que la [tarea 120](120-bottom-layers-refused.md) arregle
   `bottom` y `silk-bottom`, y S5(b) —las capas con arcos— sigue esperando a la [115](115-kernel-tangent-composition.md).
+- **L13 (reconciliación de superficies: una sola lista, y `offset.rs` se queda).** La ficha tenía dos listas de
+  superficies que no coincidían: una sin rótulo después de `Estado:` y `## Surfaces`, y la única diferencia era
+  `src-tauri/crates/cam-geom/src/offset.rs`, presente sólo en la segunda. Se borró la lista sin rótulo (12 líneas)
+  y `## Surfaces` queda como la única lista, con `offset.rs` adentro: el clamp de `offset.rs` es un sitio del piso
+  que L12 inventarió y que la [tarea 121](121-tolerance-floor-sweep.md) barrió, así que la unión es la lista
+  correcta y no un agregado. El rótulo se queda en `## Surfaces` y no pasa a `## Allowed edit surfaces` porque
+  `scripts/check-records.sh` exige el nombre exacto `## Surfaces`.
+- **L14 (las `S#` que citan L11 y L12 son de la 117, no de esta ficha).** Esta ficha define S1–S6 y no define
+  S11 ni S13. L11 cita «117 S13» y L12 cita «S11»; las dos son specs de la
+  [tarea 117](117-arc-tolerance-procedure.md): 117 S11 es el mandato del owner que fija el piso en 0,01 mm
+  («vamos a adoptar como toleracia mas estrica debe ser 1 centesima, asi que si hay que cambiar lo que sea, se
+  cambia») y 117 S13 separa la tolerancia de comparación de la resolución de cálculo. Lo que esta ficha toma de
+  ellas es exactamente eso: el piso es de comparación y `DEFAULT_RESOLUTION` no se mueve. No se renumera nada acá
+  y no se inventa un S7–S11 propio.
+- **L15 (contradicción registrada y no resuelta: el piso está en el árbol y S4 lo prohíbe).** S4 prohíbe «subir la
+  tolerancia»; `DEFAULT_EPSILON` es hoy `0.01` (`src-tauri/crates/cam-geom/src/tolerance.rs:85`, y `:83` lo
+  atribuye a «task 118 T2»), o sea que el árbol hace exactamente lo que la spec prohíbe y ninguna entrada de esta
+  ficha lo reconcilia. Lo único que el owner dijo **acá** sobre el piso es S1/L1, verbatim: «Desbloquea los
+  arcos, el piso de una centésima y el cobre perdido de una vez» — nombra el piso como objetivo, no decide que S4
+  ceda. El mandato que sí autoriza cambiar lo que haga falta está en 117 S11, que esta ficha no cita (L14).
+  **No se inventa una decisión:** queda escrito que el piso está en el árbol sin decisión registrada en esta ficha
+  que lo autorice, y si S4 lleva una excepción para el piso es decisión del owner, no del writer ni del padre.
+- **L16 (re-cita: qué ancla de código se pudo re-establecer y qué no).** Todas las citas por número de línea de
+  L3, L4, L5 y L12 quedaron viejas contra HEAD. Re-leídas una por una, éstas son las anclas que hoy sostienen lo
+  mismo:
+  - L3, el multiplicador `*3` de la guarda de corte (`boolean.rs:537`) → `SLIVER_GUARD` en `boolean.rs:119`,
+    aplicado en `interior_fraction` (`:727-731`).
+  - L4, la guarda contra el camino vacío (`boolean.rs:1031`, `4463324`) → `filter_valid_snaps` (`:1397`) y su
+    `let Some(drop_idx) = … else { return current; }` (`:1434-1436`).
+  - L5, la guarda de `interior_fraction` (`:524-539`, `:537-539`) → `:712-731`; `coincidence_band` (`:96-98`) →
+    `:180-181`; `dedup` (`:552`) → `:742-754`; la banda de sonda en `enclosed_by` (`:853`, `:1640`) → `:1056` y
+    `:2167`; la soldadura en `assemble` (`:889`) → `:1195-1197`; `clockwise_next[end] = end` (`:944-949`) →
+    `:1235-1243`; el censo de grado del reintento (`:2145`) → `vertex_census` (`:302`) usado en `:2768`; las
+    guardas de reescritura (`:2198`, `:2234`) → `:2828-2832` y `:2868`, que L7 ya había pasado a identidad
+    exacta; `join_limit` (`:2177`) → `:2807`; `drop_doubled_edges` (`:2831`) → `:3642-3646`.
+  - L12, `contour.rs:269-278` sigue siendo el sitio correcto; `edit.rs:18` ya no es una cita válida (no hay
+    `ENDPOINT_EPSILON` en `cam-geom/src/`); el clamp de `offset.rs:158` → `:164-167`
+    (`chord.max(DEFAULT_CHORD)`); `svg.rs` `POINT_EPSILON` → `:74`, alias de `cam_geom::DEFAULT_EPSILON`;
+    `isolation.rs:547,566` → `:556,575` (`TolerancePolicy::default()`).
+
+  Las anclas de arriba se ubicaron **por contenido**, no por línea: ningún número viejo se pudo reubicar por sí
+  mismo, y por eso queda el número nuevo al lado de cada una en vez de reemplazar al anterior en su entrada. Lo
+  que no se pudo re-establecer queda dicho donde corresponde y no se completa por parecido.
+- **L17 (los dos bloqueos de S5 se movieron, y los dos miden hoy a favor).** S5(a) esperaba a la
+  [tarea 120](120-bottom-layers-refused.md), que está `delivered` (`8582f7b`): las siete capas de `kicad-2l-simple`
+  figuran `parsed` en `fixtures/corpus/kicad-2l-simple/parity.json` (`bottom` 64 polígonos, `silk-bottom` 347,
+  `top` 35) y el camino de la app tiene su test,
+  `a_corpus_board_imports_through_the_folder_import_at_the_floor`
+  (`src-tauri/crates/cam-import/tests/folder.rs:724`), medido en verde por 120 L7 (172,22 s). S5(b) esperaba a la
+  [tarea 115](115-kernel-tangent-composition.md), que está `parked (merged into 118)`: no es un tercero que pueda
+  desbloquear nada, y el instrumento ya contesta que los dos sobres se componen
+  (`kicad-4l-pours/outline` 2 polígonos / 156 puntos y `substitute-eagle/outline` 2 / 358, los dos `parsed` en sus
+  `parity.json`). S5 se reescribe con esto; no se re-mide nada nuevo acá.
+  **Contradicción en otra ficha, no tocada desde acá:** la cabecera de la 115 todavía dice que
+  `substitute-eagle/outline` «sigue `refused`», contra los `parity.json` de HEAD que lo dan `parsed`.
+- **L18 (la fila de T2 tiene commit; las otras dos `—` a propósito).** L7 atribuye a T2 «el arreglo que sí entra,
+  `d0d6c2e`», y esa fila pasa a llevar `d0d6c2e` (verificado: existe y es ancestro de HEAD). T1 y T3 quedan en
+  `—` porque ninguna entrada les atribuye un commit: L5 mide T1 sin nombrar uno y el re-pin de L11 tampoco. El
+  `—` de esas dos filas es deliberado y no un olvido.
+- **L19 (dos residuales dejan de serlo, y una deuda más que también cerró).** (a) El «no hay sonda» de L10 está
+  resuelto por la [tarea 120](120-bottom-layers-refused.md) (`delivered`, `8582f7b`): L9/L10 de esa ficha registran
+  la decisión (`unclassified_nobody_carries`) y `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs` ya no
+  lleva `#[ignore]` — su cabecera lo dice: «This was an ignored witness and it is a solved case now».
+  (b) La «deuda 2» de L12 está resuelta: `scripts/parity/README.md` documenta hoy los **dos** números de los que
+  depende `points` (la cuerda registrada y la banda de dedup, que es `DEFAULT_EPSILON`), con el re-pin de T3
+  nombrado. (c) No listado y también cerrado: la «deuda 1» de L12 —S11 sin barrer— la entregó la
+  [tarea 121](121-tolerance-floor-sweep.md) (`delivered`, `7997b71`, 68 filas inventariadas y las 8 que violaban el
+  piso subidas), y los sitios que L12 nombraba ya no son lo que L12 dice: `edit.rs:18` no es una tolerancia
+  geométrica (121 L5) y no hay `ENDPOINT_EPSILON` en el árbol, el clamp de `offset.rs` sube a `DEFAULT_CHORD`
+  (`:164-167`), `svg.rs` `POINT_EPSILON` es alias de `DEFAULT_EPSILON` (`:74`), `isolation.rs` usa
+  `TolerancePolicy::default()` (`:556,575`) y `cam-cli` también, después de haber estado en `uniform(1.0e-6)`
+  (`isolate.rs:186`, `ncc.rs:169`).

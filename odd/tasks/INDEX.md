@@ -112,10 +112,10 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 112 | [ncc-performance-regression](112-ncc-performance-regression.md)                     | delivered                     | 2026-11-28 | `b428ea3`     |
 | 113 | [gaps-g52-generate-gcode](113-gaps-g52-generate-gcode.md)                           | delivered                     | 2026-11-28 | `6321fa8`     |
 | 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | delivered                     | 2026-11-28 | `bc704bc`     |
-| 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (merged into 118)      | 2026-11-28 | `b4c1553`     |
+| 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (merge not accepted, T4-T6 own) | 2026-11-28 | `1eaef3a`     |
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
-| 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor blocked on 118) | 2026-11-29 | `9c05307`     |
-| 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | —             |
+| 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | parked (floor in tree; 118 T2 built it) | 2026-11-29 | `1eaef3a`     |
+| 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | `9b0f636`     |
 | 119 | [board-import-performance](119-board-import-performance.md)                         | delivered                     | 2026-11-29 | `e04b917`     |
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
 | 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | delivered                     | 2026-11-29 | `7997b71`     |
