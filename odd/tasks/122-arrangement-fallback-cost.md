@@ -52,11 +52,21 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   cambiar de resultado por este trabajo. Los pines no se mueven acá — se mueven una sola vez, cuando la
   [tarea 114](114-gerber-arc-stroke.md) re-pinee el corpus al piso.
 
-- **S6 (el techo de la placa no se sube para tapar esto).** El techo de 40,38 s de la
-  [tarea 119](119-board-import-performance.md) falla hoy con el barrido de arcos puesto (48–49 s). Ese número
-  **no se re-pinea** mientras una parte medida de la suba sea este defecto: un techo que protege un bug no
-  protege nada. Se re-pinea cuando el fallback deje de costar, y entonces el delta que quede será geometría
-  recuperada y se explicará como tal.
+- **S6 (el techo de la placa no se sube para tapar esto, y hoy se aprieta).** El principio no cambia: un techo
+  **no se re-pinea** mientras una parte medida de la suba sea este defecto, porque un techo que protege un bug
+  no protege nada. Lo que cambió es el hecho sobre el que se juzgaba, y las tres piezas que lo vencen: el
+  techo de 40,38 s de la [tarea 119](119-board-import-performance.md) **ya no existe en el código** —era
+  `MEASURED_BOARD_SECONDS = 32,30 × ALLOWED_BOARD_FACTOR = 1,25`—, el vigente es **17,30 s**
+  (`MEASURED_BOARD_SECONDS = 13,84`) re-derivado por `6735032` al cierre de la
+  [tarea 114](114-gerber-arc-stroke.md) por `d4be18f` (el índice de un solo `combine`, S4) más el cobre
+  recuperado de la 114 —**no** por el fallback—, y el tablero mide hoy **7,36–7,89 s** en tres corridas
+  release, así que el 48–49 s que esta spec citaba es historia. Por eso el techo se re-pinea **a la baja**, a
+  **9,51 s** (`7,61 × 1,25`, el factor de la S5 de la 119 intacto): 2,2× la medición no protege nada, y el
+  principio es justamente lo que autoriza apretar en vez de subir.
+  **Hueco de cobertura, registrado.** La aserción vive bajo `#[cfg(not(debug_assertions))]`
+  (`cam-import/tests/folder.rs:743`), así que `just check` y el job `gate` de CI —que corren `cargo test` en
+  debug— no afirman nada sobre el techo, y nada corre ese test automáticamente: `just perf` y el job `perf`
+  miden `cam-geom/tests/board_compose_time.rs`, no éste.
 
 - **S7 (el instrumento mide lo que su documentación dice, y clasifica por polaridad).** De la revisión de L13,
   verbatim: **R2-001** el comando de reproducción documentado usa `SIZES=10345`, pero esa capa tiene **10 250
@@ -220,7 +230,7 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
 | T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente      | S3, S4 | worker | —      |
 | T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
-| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente                                                    | S5, S6 | parent | —      |
+| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente (medición y techo de la placa cerrados, L38; falta el verificador)                                                    | S5, S6 | parent | —      |
 | T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | aeb1591 |
 | T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | —        |
 | T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | — |
@@ -1313,3 +1323,19 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   (`collect.py:614` devuelve 0 incondicional) y el contador `(0 compared)` está muerto (`compare_value`
   devuelve `None`). La trampa está **dormida** hoy: 54 entradas, 38 `parsed` / 16 `refused`, 0 `skipped` y 0
   `timeout`.
+- **L38 (T3/S6: la premisa del techo estaba vencida, y el techo se aprieta en vez de subir).** S6 se juzgó
+  sobre un hecho que ya no existe, y lo refutan tres piezas: el 40,38 s era `32,30 × 1,25` y no está en el
+  código; el vigente es **17,30 s** (`MEASURED_BOARD_SECONDS = 13,84`), re-derivado por `6735032` al cierre de
+  la 114 por `d4be18f` (el índice de un solo `combine`, S4) más el cobre recuperado de la 114, **no** por el
+  fallback; y el tablero mide hoy **7,89 / 7,61 / 7,36 s** en tres corridas release del test de carpeta, así
+  que el 48–49 s que S6 citaba ya no se reproduce. Desglose por capa de la primera corrida: `bottom` 2,39,
+  `top` 2,06, `silk-bottom` 1,68, `mask-bottom` 0,86, `silk-top` 0,53, `mask-top` 0,37, `outline` 0,01,
+  `drill` 0,00.
+  El techo se re-pinea a **9,51 s** = **7,61 × 1,25**, con el factor de la 119 S5 **intacto**, y **aprieta**
+  —1,8× por debajo de los 17,30 s— en vez de subir, porque 2,2× la medición no protege nada y el principio de
+  S6 es justamente lo que autoriza apretar. El hueco de cobertura queda escrito en la propia S6: la aserción
+  vive bajo `#[cfg(not(debug_assertions))]`, así que `just check` y el job `gate` de CI —que corren en
+  debug— no afirman nada sobre el techo, y nada corre ese test automáticamente: `just perf` y el job `perf`
+  miden `cam-geom/tests/board_compose_time.rs`, no éste. **T3 queda a la espera del verificador
+  independiente**, que corre el padre: la medición de los 18 llegó por L26-L28 (T10-T13) y el techo de la
+  placa se cierra en esta unidad.

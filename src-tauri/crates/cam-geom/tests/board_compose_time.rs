@@ -113,8 +113,9 @@ const TOP_COMPOSE_BASELINE: f64 = 4.60;
 const BOTTOM_COMPOSE_BASELINE: f64 = 4.89;
 
 /// What a layer may cost before this gate fails: **1.25×** the baselines above — 5.75 s for `top`,
-/// 6.11 s for `bottom`. The board's ceiling in `cam-import/tests/folder.rs` is the same factor over
-/// the same measurement, 13.84 s × 1.25 = 17.30 s.
+/// 6.11 s for `bottom`. The board's ceiling in `cam-import/tests/folder.rs` applies the same factor to
+/// a different quantity — the sum of a folder import's per-layer parse-plus-compose times, 7.61 s ×
+/// 1.25 = 9.51 s — so only the factor is shared, not the measurement.
 ///
 /// S5 proposed 2×, adjustable if the measurement shows more noise. The factor is **re-derived** here
 /// from the re-pinned numbers rather than carried over from task 119, because both walls of the

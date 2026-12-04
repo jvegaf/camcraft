@@ -651,50 +651,56 @@ fn import_folder_groups_by_content_when_names_are_generic() {
 }
 
 /// What the eight layers of `kicad-2l-simple` cost to import at the app's floor, measured in
-/// **release** on 2026-12-01: `top` 5.00 s, `bottom` 4.92 s, `silk-bottom` 2.28 s, `silk-top`
-/// 0.69 s, `mask-bottom` 0.81 s, `mask-top` 0.44 s, `outline` 0.01 s, `drill` 0.00 s. Fourteen release
-/// runs of this test were taken on 2026-12-01 and spanned 9.79–14.15 s; 13.84 s is the median of the
-/// first ten, which is the pin.
+/// **release** on 2026-12-04: `top` 2.06 s, `bottom` 2.39 s, `silk-bottom` 1.68 s, `mask-bottom`
+/// 0.86 s, `silk-top` 0.53 s, `mask-top` 0.37 s, `outline` 0.01 s, `drill` 0.00 s. Three consecutive
+/// release runs of this test that day summed to **7.89 / 7.61 / 7.36 s** of layer time, and 7.61 s is
+/// the median of the three, which is the pin.
 ///
-/// The number this replaces was **32.30 s** from task 119 L8 (2026-11-29), and it moved for two
-/// reasons, neither of them a change of policy. The first removed the time: the arrangement stopped
-/// rebuilding its snap closure and sweeping its boundary once per probe (`d4be18f`, task 122), which
-/// took its log-log slope from 2.27 to 1.24 and 2.9× off each copper layer. The second added
-/// geometry, as the task that opened at 176.62 s in debug (L4) planned: the reader strokes the arc a
-/// `D01` walks (task 114), so the constructs it used to skip on the two copper layers are composed.
-/// The same import that task pinned at 32.30 s now costs 13.84 s, without losing a layer.
+/// The number this replaces was **13.84 s** (2026-12-01), carried with a **17.30 s** ceiling — 2.2×
+/// what the board costs today, wide enough to hide a doubling. What moved it is task 122's work: the
+/// arrangement fallback no longer applies the rest of a rejected batch one construct at a time (fewer
+/// trees are built, and the recovered region is reused instead of rebuilt), and the single-combine
+/// index (`d4be18f`) stopped rebuilding the snap closure and sweeping the boundary once per probe.
+/// The per-layer breakdown above, from the 7.89 s run, is the evidence of where the remaining time
+/// sits: the two copper layers are 4.45 s of it (56 %) and the two silk layers 2.21 s (28 %), so no
+/// other layer on this board is worth attributing.
 ///
-/// The sum is of `layer_timings`, which the folder import records per layer, both layers that import
-/// and layers it refuses: the document build after them costs 0.01 s on this board (176.62 s of layers
-/// against 176.63 s of test, L4), so this is the whole of the import's cost.
+/// `MEASURED_BOARD_SECONDS` is a **sum of per-layer parse-plus-compose times** that `import_folder`
+/// records in `layer_timings`, not a per-layer compose baseline: `cam-geom/tests/board_compose_time.rs`
+/// measures a different quantity — one layer's compose, against its own `TOP_COMPOSE_BASELINE` and
+/// `BOTTOM_COMPOSE_BASELINE` — so the two gates share a factor and nothing else.
 ///
-/// The constants and the assertion are release-only for the reason the previous paragraph gives: in
-/// debug they do not exist, so nothing warns about them.
+/// The sum covers both layers that import and layers the folder refuses: the document build after them
+/// costs 0.01 s on this board (176.62 s of layers against 176.63 s of test, L4), so this is the whole
+/// of the import's cost.
+///
+/// The constants and the assertion are release-only, so in debug they do not exist and nothing warns
+/// about them; the test body says why. That leaves a real coverage gap: `just check` and CI run debug,
+/// so they assert nothing about this ceiling, and nothing runs this test automatically.
 #[cfg(not(debug_assertions))]
-const MEASURED_BOARD_SECONDS: f64 = 13.84;
+const MEASURED_BOARD_SECONDS: f64 = 7.61;
 
-/// What the board may cost before this test fails: **1.25×** the measurement above — 17.30 s.
+/// What the board may cost before this test fails: **1.25×** the measurement above — **9.51 s**.
 ///
-/// S5 proposed 2×, adjustable when the measurement shows more noise than that. The factor is
-/// **re-derived** here from the re-pinned numbers rather than carried over from 32.30 s, and it is the
-/// same factor and the same window as the per-layer gate in `cam-geom/tests/board_compose_time.rs`,
-/// which argues it at length:
+/// S5 proposed 2×, adjustable when the measurement shows more noise than that. The factor is kept
+/// unchanged from the re-pin before this one, where it was **re-derived** from the measured numbers
+/// rather than carried over from 32.30 s; it is the same factor as the per-layer gate in
+/// `cam-geom/tests/board_compose_time.rs`, over a different quantity (that file argues the factor):
 ///
-/// - **The band, measured.** Fourteen release runs of this test on 2026-12-01 spanned 9.79–14.15 s
-///   around the 13.84 s pin, a 1.45× min-to-max spread that is the host's ambient load and not the
-///   board (the two copper layers are 70 % of it and inherit their own spread of the same size;
-///   nineteen runs of each of them put their widest at 1.12× and 1.16× of their per-layer pins).
+/// - **The band, measured.** The three release runs behind this pin on 2026-12-04 spanned 7.36–7.89 s
+///   around the 7.61 s pin, a 1.07× min-to-max spread that is the host's ambient load and not the
+///   board. The widest of them sits 21 % under the 9.51 s ceiling.
 /// - **What it must catch, measured.** Undoing the near-miss index put `top` at 18.0 s and `bottom`
-///   at 23.2 s in release (task 119 L7), 3.9× and 4.7× of today's per-layer pins. Either one alone
-///   lands the board at ≥ 27 s and both together at ~45 s, against this 17.30 s ceiling: a
-///   `top`-only undo fails it by 57 % and a full one by 163 %. The 40.38 s this ceiling was would have
-///   passed the `top`-only undo outright, and would not have redded until the board cost 2.9× the
-///   13.84 s now measured — which is the regression the re-pin is for.
-/// - **Why 1.25 and not 2.** At 2× (27.68 s) the `top`-only undo (27.24 s) would pass by 1.6 %; the
-///   1.25 wall is the one that fails on the regression this task removed. Below 1.25 the ceiling
-///   starts to sit in the host's own 1.45× min-to-max band, against a pin that can only be one
-///   number, so 1.25 is as tight as a wall clock measured on a loaded host can be.
-/// - **What it costs, said plainly.** A board 22 % above the widest run measured so far reds out with
+///   at 23.2 s in release (task 119 L7), 8.7× and 9.7× of today's per-layer times. Either one alone
+///   lands the board at ≥ 23.55 s and both together at ~44.7 s, against this 9.51 s ceiling: a
+///   `top`-only undo fails it by 148 % and a full one by 365 %. The 17.30 s ceiling this one replaces
+///   would not have redded until the board cost 2.27× the 7.61 s now measured, and the 40.38 s before
+///   it not until 5.3× — which is the regression the re-pin is for.
+/// - **Why 1.25 and not 2.** Below 1.25 the 9.51 s wall starts to sit inside this host's own
+///   min-to-max band, against a pin that can only be one number; above it the regressions measured
+///   here stay caught (≥ 23.55 s either way), so 1.25 is as tight as a wall clock measured on a loaded
+///   host can be while still clearing today's widest run by 21 %.
+/// - **What it costs, said plainly.** A board 21 % above the widest run measured so far reds out with
 ///   no code change in it. That is why the assertion is release-only and why the CI gate next to it
 ///   (`scripts/perf-board-compose.sh`) is dispatch-only and prints its host: a uniform shift on
 ///   another CPU class is an honest red, and the answer is to measure on the reference host, never to
@@ -745,12 +751,12 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
     let ceiling = MEASURED_BOARD_SECONDS * ALLOWED_BOARD_FACTOR;
     eprintln!(
       "board: {measured:.2} s against a {ceiling:.2} s ceiling ({MEASURED_BOARD_SECONDS:.2} s measured \
-       in release on 2026-12-01 x {ALLOWED_BOARD_FACTOR})"
+       in release on 2026-12-04 x {ALLOWED_BOARD_FACTOR})"
     );
     assert!(
       measured < ceiling,
       "kicad-2l-simple imports in {measured:.2} s of layer time, past the {ceiling:.2} s ceiling: \
-       {MEASURED_BOARD_SECONDS:.2} s measured in release on 2026-12-01 x {ALLOWED_BOARD_FACTOR}, the \
+       {MEASURED_BOARD_SECONDS:.2} s measured in release on 2026-12-04 x {ALLOWED_BOARD_FACTOR}, the \
        factor task 119 S5 allows (the constants above say why 1.25 and not 2)"
     );
   }
