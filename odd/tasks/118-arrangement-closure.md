@@ -56,10 +56,18 @@ Estado: `open`.
   `let tolerance = tolerance;` que L5 citaba no existe en el árbol. Nombrar de nuevo la decisión que deja las
   piezas sin cerrar se hace contra esas anclas y no contra las de L5.
 
-- **S4 (se arregla la causa; el síntoma no se tapa).** Queda prohibido: subir la tolerancia, atrapar el error
-  y devolver geometría degradada, aplanar arcos para esquivar el caso, o special-casear un valor concreto.
-  Si el arreglo cambia qué se conserva en la clasificación, tiene que explicar por qué lo anterior estaba mal,
-  no sólo hacer pasar el caso.
+- **S4 (se arregla la causa; el síntoma no se tapa).** Queda prohibido: subir la tolerancia **para que un
+  caso concreto pase** —tapar el síntoma con un número—, atrapar el error y devolver geometría degradada,
+  aplanar arcos para esquivar el caso, o special-casear un valor concreto. Si el arreglo cambia qué se
+  conserva en la clasificación, tiene que explicar por qué lo anterior estaba mal, no sólo hacer pasar el
+  caso.
+  **La excepción, y por qué no es lo prohibido:** el piso de comparación de `0,01` mm (`DEFAULT_EPSILON` y
+  `DEFAULT_CHORD`) **no** es la tolerancia subida para tapar un caso; es una decisión del owner con su
+  argumento de máquina, registrada en L20. Lo que esta spec prohíbe es subir la tolerancia *para hacer pasar
+  un caso*; fijarla contra la capacidad de la máquina que va a mecanizar la pieza es lo contrario: no hay
+  ningún caso que la necesite, y el número es más fino, no más flojo, de lo que la máquina puede repetir.
+  La excepción cubre exactamente ese piso y nada más: no autoriza a moverlo por caso, ni a relajarlo cuando
+  un test se ponga rojo.
 
 - **S5 (medición de cierre, con las tres cosas a la vez).** Con el arreglo puesto, medido con el instrumento
   del repo sobre los 54 artefactos y sobre las placas reales:
@@ -336,3 +344,29 @@ Estado: `open`.
   (`:164-167`), `svg.rs` `POINT_EPSILON` es alias de `DEFAULT_EPSILON` (`:74`), `isolation.rs` usa
   `TolerancePolicy::default()` (`:556,575`) y `cam-cli` también, después de haber estado en `uniform(1.0e-6)`
   (`isolate.rs:186`, `ncc.rs:169`).
+- **L20 (decisión del owner, verbatim, y con ella S4 deja de contradecir el árbol).** L15 dejó registrada la
+  contradicción y explícitamente sin resolver: el piso está en el árbol y S4 prohibía «subir la tolerancia».
+  El owner dio ahora el argumento que lo autoriza, en sus palabras:
+
+  > ese valor de resolucion maxima lo decidi yo porque las maquinas que van a mecanizar las pcbs no tienen una precision mayor de 0,05 mm
+
+  **Lo que esa frase resuelve.** El piso es una decisión del owner y su argumento es la **capacidad de la
+  máquina**: una fresadora de PCB de escritorio no sostiene mejor que `0,05` mm, así que una tolerancia de
+  comparación de `0,01` mm es **5× más fina que la máquina** y no puede descartar exactitud que la máquina
+  hubiera podido mantener. Eso no es «subir la tolerancia para tapar un caso» —el modo de falla que S4
+  prohíbe—: es fijar el número contra lo que la máquina puede repetir, y el número es **más fino**, no más
+  flojo, que la máquina. La prohibición y la decisión no se oponen porque apuntan a cosas distintas: una
+  prohíbe mover la tolerancia **para que un caso concreto pase**, la otra fija la tolerancia **para que el
+  kernel no persiga precisión que la pieza no puede tener**.
+  **Qué cambia en la ficha y qué no.** Se reescribe sólo S4, que ahora lleva la excepción explícita con su
+  referencia a esta entrada, y conserva sus otras prohibiciones (atrapar el error y devolver geometría
+  degradada, aplanar arcos para esquivar el caso, special-casear un valor concreto) y su exigencia de explicar
+  todo cambio en lo que se conserva. Ninguna otra `S#` se toca y **no se mueve ningún valor**: el piso sigue
+  siendo `DEFAULT_EPSILON = DEFAULT_CHORD = 0,01` en `src-tauri/crates/cam-geom/src/tolerance.rs` y
+  `DEFAULT_RESOLUTION` sigue en `1.0e-6` (117 S13). Lo único que se corrige en ese archivo es documentación:
+  el comentario de `DEFAULT_RESOLUTION` decía «one micrometre» para `1.0e-6` mm, que es un **nanómetro** —el
+  mismo error de mil que el comentario de `DEFAULT_EPSILON` ya corregía en `:83-84`—, y el mismo error en la
+  descripción de `numerical()`, que llamaba «micrometre» a la resolución del kernel; la justificación que
+  rodea a los dos sigue siendo cierta con nanómetro (tres décadas sobre el ruido de `1.0e-9` mm, y `47×` más
+  fino que la característica de 47 nm) y no lo sería con micrómetro. La decisión autorizante de 117 S11 queda
+  citada desde la [tarea 117](117-arc-tolerance-procedure.md) L30, que no se reabre.

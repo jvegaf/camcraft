@@ -387,3 +387,19 @@ la 118—. El `8f4e7bb` de `wip/117-floor` que nombra L20 no existe en este repo
   que su §7 deja como no arreglado ya no existe—; §6(b) dice que el solape «no es implementable mientras el
   barrido esté revertido», y el barrido está de vuelta. §7.5 —el pareo entre `fd75f8a` y la versión
   1.3.6— sigue abierto igual.
+- **L30 (el mandato de S11 ya tiene su decisión autorizante por escrito, y no reabre esta ficha).** S11 fija el
+  piso en una centésima con la autorización del owner para cambiar lo que haga falta, pero la spec no decía
+  **por qué** ese número —el argumento estaba en S9, la repetibilidad de la máquina, y la
+  [tarea 118](118-arrangement-closure.md) L15 registró la consecuencia: su S4 prohibía «subir la tolerancia» y
+  el piso estaba en el árbol sin decisión que lo cubriera—. El owner dio el argumento que faltaba, en sus
+  palabras:
+
+  > ese valor de resolucion maxima lo decidi yo porque las maquinas que van a mecanizar las pcbs no tienen una precision mayor de 0,05 mm
+
+  Es el mismo argumento de máquina de S9, ahora dicho como **decisión sobre el piso**: `0,01` mm es 5× más fino
+  que el `0,05` mm que una fresadora de PCB de escritorio puede sostener, así que no descarta exactitud que la
+  máquina pudiera haber mantenido. **Dónde vive la excepción:** en la [tarea 118](118-arrangement-closure.md)
+  S4, que es la spec que prohibía subir la tolerancia; su S4 reescrita lleva la exención y su L20 guarda la
+  frase y el razonamiento. Acá no se reescribe S11 ni se toca ninguna otra spec: esta entrada es una referencia
+  cruzada, no trabajo nuevo, y **la ficha sigue `parked`** —lo que resta sigue siendo la ruta (d) de T5 (L20,
+  L28)—. No se mueve ningún valor: el piso sigue en `0,01` mm y `DEFAULT_RESOLUTION` en `1.0e-6` mm (S13).

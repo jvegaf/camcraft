@@ -99,7 +99,7 @@ pub const DEFAULT_EPSILON: f64 = 0.01;
 /// height, until task 118 T2.
 pub const DEFAULT_CHORD: f64 = 0.01;
 
-/// The kernel's canonical computational resolution, in millimetres (one micrometre).
+/// The kernel's canonical computational resolution, in millimetres (one nanometre).
 ///
 /// Not a precision target: it is the granularity at which the arrangement tells pieces apart, and it
 /// exists so that a coarse [`DEFAULT_EPSILON`] cannot double as a minimum feature size. It is
@@ -192,7 +192,7 @@ impl TolerancePolicy {
   /// It is [`Self::resolution`], never above [`Self::epsilon`]: the ordering between the two only holds
   /// one way (a resolution coarser than the comparison tolerance would fuse what the caller calls one
   /// edge), so a caller who compares at one nanometre gets a band no coarser than one nanometre while a
-  /// caller at the hundredth-of-a-millimetre floor gets the kernel's own micrometre. For a policy whose
+  /// caller at the hundredth-of-a-millimetre floor gets the kernel's own nanometre. For a policy whose
   /// comparison tolerance is at or below the kernel's resolution it is therefore exactly `epsilon`; for
   /// the floor this crate ships, which compares four decades coarser than the resolution, it is the
   /// resolution — so a coarse comparison tolerance cannot double as a minimum feature size (task 118).
