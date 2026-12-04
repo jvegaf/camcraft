@@ -5,7 +5,8 @@ de esas uniones devuelve error, `flush_pending_unions` abandona el árbol y apli
 sobre la imagen creciente** — que es O(n²) en el tamaño del lote. Medido: `kicad-large-pours/silk-top` pasa de
 **3,44 s a ~265 s** por un solo rechazo sobre dos tapas de radio 0,075 con centros a **170 nm**. Doce artefactos
 del corpus no terminan por esta causa, y es la misma que convirtió `bottom` de 15 s en 52 s cuando se subió al
-piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entregado pero inválido: reabrirlo.
+piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) ya no es la deuda: `3ac4e63` aplicó el
+piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf854` lo aprobó.
 
 - `src-tauri/crates/cam-gerber/src/lib.rs`
 - `src-tauri/crates/cam-gerber/tests/`
@@ -230,25 +231,25 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
 | T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente      | S3, S4 | worker | —      |
 | T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
-| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente (medición y techo de la placa cerrados, L38; falta el verificador)                                                    | S5, S6 | parent | —      |
+| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente (medición y techo de la placa cerrados, L38; verificador corrido: **seis de seis PASS**, sin commit propio porque no escribió nada)                                                    | S5, S6 | parent | `960a35f` + `986b2b2` |
 | T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | aeb1591 |
-| T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | —        |
-| T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | — |
-| T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | — |
-| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado**, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
-| T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | — |
+| T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | `b55e914` (L24) |
+| T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | `b55e914` (L24) |
+| T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | `b55e914` (L24) |
+| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: medido y **no entregado** (revertido byte a byte), porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19) | S11 | worker | — |
+| T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | `fa1a4d5` (L21) |
 | T10   | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo | S13 | worker | ff846a3 |
 | T11   | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo | S14 | worker | 50909d9 |
 | T12   | Corregir los cuatro `skipped` envejecidos a `refused` con la razón del kernel, y reescribir el área exportada de `kicad-large-pours/silk-top`; el golden dice lo que el medidor imprime (S15) | S15 | worker | b4dc1b4 |
 | T13   | Nombrar el instrumento de cada cifra en la justificación del techo: 74 s es el medidor de paridad y ~66–67 s es `Gerber::image`, sin mezclarlos (S16, R2-001) | S16 | worker | 2576efc |
-| T14   | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada | S15 | — | —      |
-| T15   | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — deuda registrada, no arreglada | S16 | — | —      |
-| T16   | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))` | S17 | worker | —      |
-| T17   | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore | S17 | worker | —      |
-| T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | —      |
-| T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | —      |
-| T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | —      |
-| T21   | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25 | S6 | worker | —      |
+| T14   | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada | S15 | — | `c68d515` + `5f4803b` |
+| T15   | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — anclas arregladas en `5f410a9` (L37) | S16 | — | `5f410a9` |
+| T16   | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))` | S17 | worker | `aff399f` |
+| T17   | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore | S17 | worker | `aff399f` |
+| T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | `aff399f` |
+| T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | `1800a13` + `3ac4e63` |
+| T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | `3ac4e63` |
+| T21   | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25 | S6 | worker | `7c5f9fb` |
 
 ## Log
 
@@ -1351,3 +1352,16 @@ piso una guarda numérica. Estado: `open` — el techo por artefacto (S17) entre
   tiene que aflojar factor o pin antes. El verificador vio además que el hermano `board_compose_time`
   mantiene techos de 5,75 / 6,11 s sobre 2,27 / 2,37 s de compose (2,5×, el mismo defecto de tragarse un
   doble): pre-existente, fuera de esta unidad y abierto como **T21**.
+- **L40 (el pedido del owner: verificar la sincronización ODD/Engram — y no lo estaban).** Dieciséis filas de
+  la tabla `## Tasks` seguían con `—` en la columna `Commit`, el `INDEX` de la 122 decía `open` / `—` y la
+  cláusula `Estado:` del encabezado ya era falsa: decía que el techo por artefacto (S17) estaba «entregado
+  pero inválido: reabrirlo» cuando `3ac4e63` ya lo había cerrado. **Lo corregido acá**, con cada hash
+  verificado con `git log --oneline` antes de escribirlo: T14 `c68d515` + `5f4803b`, T15 `5f410a9`, T16
+  `aff399f`, T17 `aff399f`, T18 `aff399f`, T19 `1800a13` + `3ac4e63`, T20 `3ac4e63`, T21 `7c5f9fb` y T3
+  `960a35f` + `986b2b2`, más el veredicto de **seis de seis PASS** del verificador de T3 en su propia fila
+  —sin commit, porque no escribió nada—, la cláusula `Estado:` reescrita a lo que el árbol sostiene y el
+  `INDEX` de la 122 con `7c5f9fb`. **Lo que quedó sin hash y por qué:** T5, T6, T7 y T9 quedaron atribuidos
+  por el log —`b55e914` y `fa1a4d5`, ningún commit lo declara en su `Spec:`—; T1, T2 y T8 siguen con `—`, los
+  dos primeros porque ningún commit de esta sesión se declara suyo —un hash adivinado es peor que un blanco—
+  y T8 porque su experimento se revirtió byte a byte y no hay nada que apuntar. El espejo de Engram es el paso
+  siguiente, fuera de este documento.

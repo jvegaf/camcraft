@@ -119,5 +119,5 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 119 | [board-import-performance](119-board-import-performance.md)                         | delivered                     | 2026-11-29 | `e04b917`     |
 | 120 | [bottom-layers-refused](120-bottom-layers-refused.md)                               | delivered                     | 2026-11-29 | `8582f7b`     |
 | 121 | [tolerance-floor-sweep](121-tolerance-floor-sweep.md)                               | delivered                     | 2026-11-29 | `7997b71`     |
-| 122 | [arrangement-fallback-cost](122-arrangement-fallback-cost.md)                       | open                          | 2026-11-29 | —             |
+| 122 | [arrangement-fallback-cost](122-arrangement-fallback-cost.md)                       | open                          | 2026-11-29 | `7c5f9fb`     |
 | 123 | [coincident-disc-material-loss](123-coincident-disc-material-loss.md)               | delivered                     | 2026-11-30 | `b8579a6`     |
