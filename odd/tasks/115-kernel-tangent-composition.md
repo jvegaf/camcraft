@@ -2,7 +2,7 @@
 
 El trazo de un arco (114) es geométricamente exacto y el lector ya lo emite, pero al componer una capa el motor de conjuntos lo rechaza o lo encadena mal: `kicad-4l-pours/outline` y `substitute-eagle/outline` pasan de `parsed` a `refused`, y `kicad-2l-simple/outline` pasa de 8 polígonos / 10.26 mm² a 2 / 1210.59 mm². Esta ficha arregla el motor, no la geometría.
 
-Estado: `parked` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), el arnés de paridad que los mide quedó arreglado en `f1cbbdf`, T4 (hueco de guarda del barrido) cerró **refutada por medición** (L10) y T6 cerró **`refutada` como `already delivered`**: su caso motivador no se reproduce en HEAD (L-T6). Lo único que falta para cerrar la ficha es la cuarta parte de T5, el **verificador independiente**; las otras tres —el GAPS actualizado (`416a80a`, `169576f`), el arnés de paridad (`f1cbbdf`) y el gate— están medidas y con su evidencia en L-T5. **Medido en HEAD: `substitute-eagle/outline` ya no está `refused`** — el golden lo pina `parsed` con 2 polígonos, 358 puntos y 13410.711935235562 mm², porque el barrido de la [tarea 114](114-gerber-arc-stroke.md) volvió al lector (`80768c5`) y la testigo de las tapas casi tangentes es hoy un caso resuelto (`af3de1e`); la premisa de S2, de L8 y de L9 rige con el lector de arcos parqueado (`b532cff`). Ver L-reconciliación-1, L-reconciliación-3, L-reconciliación-5 y L-T5. La ficha no se lee como delivered.
+Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb715`, `5c2c72f`, `b4c1553`), el arnés de paridad que los mide quedó arreglado en `f1cbbdf`, T4 (hueco de guarda del barrido) cerró **refutada por medición** (L10) y T6 cerró **`refutada` como `already delivered`**: su caso motivador no se reproduce en HEAD (L-T6). La cuarta parte de T5 —el **verificador independiente**— se corrió sobre esta ficha y devolvió **`pass with follow-ups`**: su registro verbatim está en L-T5-verificador, sus cuatro partes quedan satisfechas y sus cuatro hallazgos documentales se corrigieron en esta misma entrada (120 L12, 117:3, los comentarios de cuatro tests y la celda de commit de la fila 115 del INDEX). Con T4 refutada, T6 ya entregada y T5 satisfecha, la ficha no tiene trabajo restante: cierra `delivered`, no por haber arreglado las cuatro filas sino porque las que no se arreglaron se midieron y se cerraron con lo que la medición dijo (L10, L-T6), y por eso no se lee como una ficha con deudas ocultas. **Medido en HEAD: `substitute-eagle/outline` ya no está `refused`** —el golden lo pina `parsed` con 2 polígonos, 358 puntos y 13410.711935235562 mm², porque el barrido de la [tarea 114](114-gerber-arc-stroke.md) volvió al lector (`80768c5`) y la testigo de las tapas casi tangentes es hoy un caso resuelto (`af3de1e`)—; la premisa de S2, de L8 y de L9 rige con el lector de arcos parqueado (`b532cff`). Ver L-reconciliación-1, L-reconciliación-3, L-reconciliación-5, L-T5 y L-T5-verificador.
 
 ## Surfaces
 
@@ -33,7 +33,7 @@ Estado: `parked` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb71
 | T2  | El arreglo que T1 confirme, en el motor, con el test de T1 como RED y las otras cuatro placas como PRESERVE                                                                                      | S2, S3, S5 | worker | `5c2c72f` |
 | T3  | Corpus: las tres capas de outline vuelven a medir lo que el lector construye; re-pin deliberado y justificado de lo que cambie legítimamente, con `cargo test -p cam-geom --test parity` verde   | S2, S3     | worker | `b4c1553` |
 | T4  | El hueco de guarda del barrido: `R · sin(sweep/2) ≥ r` además de `R > r`, rechazado por nombre cuando la cuerda es menor que el diámetro y el contorno se auto-intersecta — **refutada por medición**: las tapas cruzan si y sólo si `R ≤ r`, que el lector ya rechaza; no hay guarda que agregar (L10) | S4, S5     | worker | refutada   |
-| T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. El arnés de paridad de esta fila ya está entregado (`f1cbbdf`), y la corrección del GAPS sobre la testigo des-ignorada entró con la reconciliación documental de esta ficha; queda abierto el verificador independiente (L-T5) | S3, S6     | worker | parcial   |
+| T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. Sus cuatro partes están satisfechas: el GAPS lo tocaron `416a80a` y `169576f`, el arnés de paridad lo arregló `f1cbbdf`, el gate está medido y el verificador independiente se corrió sobre `04e448d` con veredicto `pass with follow-ups`, registrado en L-T5-verificador | S3, S6     | worker | entregada |
 | T6  | El caso restante de `substitute-eagle/outline`: dos arcos cuyos centros difieren 5.1e-5 mm —51 ε al ε de entonces, 0,0051 ε al ε=0,01 de hoy—, y el `far_flip` del reintento de 063 que tira una pieza; T2 excluyó la banda de coincidencia. Medido en HEAD: la testigo del kernel es un caso resuelto (`af3de1e`) y el lector de arcos volvió (`80768c5`), así que la fila cierra como `refutada`, ya entregada por el árbol (L-T6) | S2, S3, S5 | worker | refutada   |
 
 ## Log
@@ -191,3 +191,53 @@ Estado: `parked` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cffb71
   pasó —la fila afirmaba un defecto pendiente, la medición lo desmiente, no se entregó nada y no queda nada
   por hacer—, mientras que `superada` diría que el trabajo se movió a otra ficha, y L-reconciliación-3 ya
   registró que 118 no lo recibió.
+- **L-T5-verificador (T5 satisfecha y la ficha cerrada `delivered`: las cuatro partes, con el registro del
+  verificador).** La cuarta parte de T5 —el verificador independiente que L-T5 nombró como lo único que
+  faltaba— se corrió sobre esta ficha y su veredicto es **`pass with follow-ups`**. Su línea, verbatim:
+  > T5 part (d) is satisfied: an independent verification was performed on branch `master` at HEAD `04e448d`
+  > and its evidence is this record — T6's motivating case measured at exactly its pin with arcs live, the
+  > near-tangent witness green non-ignored at `uniform(1e-6)`, T4's refutation reproduced from the real
+  > corpus arcs (19 of them, `R > r`, chord < diameter), the three gates green, with four
+  > documentation-staleness follow-ups outside T5's four parts.
+  Las cuatro partes de T5, una por una, con lo que satisface cada una. (a) **`docs/GAPS_CAMCRAFT.md`
+  actualizado con lo medido** — `416a80a` (la testigo des-ignorada, el trazo de arco que ya no se rechaza y
+  la celda «Bloquea» de la fila G1.1 del §8) y `169576f` (la guarda de cuerda que no hace falta), 18 líneas
+  de reconciliación sobre el estado real del árbol. (b) **El arnés de paridad arreglado** — `f1cbbdf`
+  corrige `scripts/parity/measure/Cargo.toml`, que apuntaba a un `crates/` que no existe desde
+  `scripts/parity/measure/`; sin él ningún número de esta ficha se puede medir. (c) **El gate completo
+  verde** — los tres gates que L-T5 midió por partes vuelven a salir 0 en este paso, y el corpus entero lo
+  re-mide `cargo test -p cam-geom --test parity` con **4 passed** a `TolerancePolicy::standard()` (L-T6).
+  (d) **El verificador independiente** — corrido, con el registro de arriba, y no por el autor de la fila:
+  es un acto del orquestador, que es lo que L-T5 exigía para no re-interpretar la parte como «las tres
+  anteriores». La fila T5 pasa de `parcial` a **`entregada`**: ése es el marcador que esta tabla no tenía
+  —sus celdas «Commit» llevaban hash, `pendiente`, `parcial` o el `refutada` que L10 inventó— y aquí el
+  hash no se puede escribir todavía, porque el commit que entrega esta fila es el que este paso prepara y
+  el writer no commitea; un hash de HEAD en esa celda diría que `04e448d` entregó T5, que es falso. La
+  ficha cierra por su cuenta: ver la entrada siguiente.
+  **Los cuatro hallazgos documentales del verificador, y dónde queda cada uno corregido.** (1)
+  `odd/tasks/120-bottom-layers-refused.md:164` afirmaba que lo parqueado en 115 era «sólo el **lector** de
+  arcos (`b532cff`), no esta pregunta del kernel»; falsa desde `80768c5`, que restauró el trazo: se registra
+  en la [tarea 120](120-bottom-layers-refused.md) L12 sin editar su L7, porque el Log no se reescribe. (2)
+  los cuatro tests de testigo justificaban su banda con un `IMAGE_TOLERANCE_MM` de `tests/parity.rs` que ya
+  no existe —parity mide `standard()` desde `d92418e`—: el comentario de
+  `boolean_near_tangent_cap.rs`, `boolean_doubled_edge.rs`, `boolean_coincident_caps.rs` y
+  `boolean_shared_cap_join.rs` dice ahora que el corpus mide a `standard()` y que el `1e-6` del test es
+  **más estricto**, no la tolerancia del corpus. (3) `117-arc-tolerance-procedure.md:3` aseveraba en
+  presente que el motor rechaza estas capas, cuando al piso compone: pasa a pasado, con el presente en la
+  línea siguiente. (4) la celda «último commit» de la fila 115 del INDEX decía `416a80a` y el estado que
+  describe lo fijó `04e448d`: se corrige a `04e448d`, con el retraso de un commit que la columna tiene por
+  construcción (siempre nombra el último commit que tocó el documento *antes* del que lo entrega).
+  **Una sonda durable, y la otra no hacía falta.** El verificador ofreció dos. El pin del águila **ya está
+  pinneado** por `scripts/parity/run.sh`: si un guarda de cuerda moviera `substitute-eagle/outline`, el
+  golden dejaría de medir y la paridad fallaría, así que duplicarlo sería un segundo registro del mismo
+  hecho. El conteo de **19 arcos** no estaba pinneado como hecho nombrado —estaba sólo impreso en L10—, así
+  que se agrega `src-tauri/crates/cam-geom/tests/corpus_arc_chords.rs`: lee las dos capas reales que L10
+  nombró (`kicad-2l-simple/top.gbr` y `bottom.gbr`) y afirma que 19 trazos en arco tienen `R > r` y cuerda
+  más corta que el diámetro de la apertura, o sea exactamente los que la guarda de T4 habría borrado. Corre
+  en 0,04 s y falla si el corpus o el guarda cambian; no hay RED que exhibir porque el hecho ya es cierto
+  en el árbol y el test lo nombra, no lo crea.
+  **Estado final.** Con T4 refutada (L10), T6 ya entregada (L-T6) y T5 satisfecha acá, esta ficha no tiene
+  trabajo restante: `delivered`. La decisión no se apoya en que las cuatro filas de T5 estén «hechas» sino
+  en lo que cada una mide —dos filas se cerraron porque la medición desmintió su premisa, una porque el
+  árbol ya la había entregado—, y eso es lo que se registra para que un lector futuro no lea el cierre como
+  cuatro entregas.

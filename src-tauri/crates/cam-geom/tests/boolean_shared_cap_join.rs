@@ -19,7 +19,9 @@ use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::region::Region;
 use cam_geom::{primitive, Arc, Contour, Point2, Segment, TolerancePolicy};
 
-/// The tolerance the corpus measurement uses (`tests/parity.rs`, `IMAGE_TOLERANCE_MM`).
+/// The corpus measures at `TolerancePolicy::standard()`, the kernel's floor, since `d92418e`
+/// (`tests/parity.rs`); this test's `1e-6` is **stricter** than the corpus, not the tolerance the
+/// corpus uses.
 const TOLERANCE: TolerancePolicy = TolerancePolicy::uniform(1.0e-6);
 /// The aperture both strokes are drawn with (D11 in the file).
 const APERTURE: f64 = 0.08;

@@ -238,3 +238,11 @@ medido y escrito. La única pieza que no queda cerrada es el **techo de tiempo d
   **Estado final de la ficha:** S1-S5 cumplidas y verificadas; S6 cumplida con el techo diferido y declarado;
   cinco mecanismos cerrados en la raíz sin mover una sola banda; el límite de 2,5 nm documentado como decisión
   de sobre y no como deuda.
+- **L12 (una frase de L7 quedó vieja; el registro es éste, no una reescritura).** L7 termina diciendo «lo que
+  sigue parqueado en 115 es sólo el **lector** de arcos (`b532cff`), no esta pregunta del kernel». Es cierto
+  para el estado que L7 midió y **falso desde `80768c5`**, que restauró el trazo de arcos en el lector: hoy
+  `substitute-eagle/outline` parsea con arcos vivos y mide exactamente su pin (2 polígonos / 358 puntos /
+  13410.711935235562 mm²), así que en 115 no queda parqueado el lector ni la pregunta del kernel. Lo encontró
+  el verificador independiente de la [tarea 115](115-kernel-tangent-composition.md) y se anota acá porque el
+  Log no se reescribe: la entrada de L7 se lee con esta al lado. No cambia nada de esta ficha —los cinco
+  mecanismos y su aceptación siguen como L7–L11 los midieron—.

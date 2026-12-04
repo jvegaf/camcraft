@@ -1,6 +1,8 @@
 # 117 — el barrido de arcos frente a flatcam-plus: qué tolera y qué procedimiento usa
 
-El motor rechaza capas cuyo barrido de arco produce tapas tangentes o coincidentes (tarea 115, parqueada).
+El motor rechazaba capas cuyo barrido de arco producía tapas tangentes o coincidentes: las rechazó
+mientras la composición no cerraba (tarea 115, parqueada entonces) y hoy las compone al piso de
+tolerancia, con la testigo de las tapas casi tangentes verde incluso a `uniform(1e-6)` (115, L-T5-verificador).
 El owner sospecha sobre-ingeniería o tolerancias demasiado estrictas y pidió medir la referencia antes de
 decidir: analizar cómo lo hace flatcam-plus, documentar sus tolerancias y su procedimiento, y recién
 después implementar. Estado: `delivered` — S1–S4 entregados (el informe, L5); el piso (S11) está en el
