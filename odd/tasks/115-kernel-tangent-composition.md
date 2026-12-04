@@ -241,3 +241,20 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
   en lo que cada una mide —dos filas se cerraron porque la medición desmintió su premisa, una porque el
   árbol ya la había entregado—, y eso es lo que se registra para que un lector futuro no lea el cierre como
   cuatro entregas.
+- **L-retiro-1 (retiro de un añadido propio: `corpus_arc_chords.rs`, 2026-12-04).** Se elimina el test que
+  agregó L-T5-verificador para nombrar los **19 arcos** del corpus que la guarda de cuerda de T4 habría
+  borrado. Que quede claro qué es y qué no es: esto es el **retiro de un añadido mío**, no un defecto
+  encontrado en el árbol; nada del kernel, del corpus ni de los goldens cambia, y ningún comportamiento se
+  modifica. El test existía para que el número fuera un hecho nombrado y pudiera fallar a la vista en vez de
+  vivir sólo en prosa, y esa intención era correcta. El problema es el medio: el test era un recorrido Gerber
+  hecho a mano, de 110 líneas, y dos revisiones consecutivas le encontraron defectos reales —primero que su
+  recorrido quedaba obsoleto después de un arco que no encadenaba con el anterior (corregido en `ccf9ed0`),
+  después que su guarda «esté o no dentro de una región» es **inalcanzable para arcos dentro de una región**,
+  porque esa rama hace `continue` antes de la aserción—. Los dos eran defectos del test, no del producto. Eso
+  es la señal: el hecho que el test fijaba **ya está guardado por algo más fuerte**. Si apareciera una guarda
+  de cuerda, los arcos afectados dejarían de componer y los goldens del corpus se moverían, con lo cual
+  `scripts/parity/run.sh` fallaría: la paridad ya sostiene ese hecho, y el test añadía un nombre, no una
+  comprobación. Un recorrido a mano que necesitó dos correcciones en dos revisiones es una carga delante de
+  un hecho que la paridad ya mide, no una guarda adicional. Retirarlo no borra el número: los **19 arcos**
+  fueron reproducidos de forma independiente por el verificador (L-T5-verificador) y **el número 19 sigue en
+  pie en L10**, que es donde vive el registro de la refutación de T4.
