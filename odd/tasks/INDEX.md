@@ -112,7 +112,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 112 | [ncc-performance-regression](112-ncc-performance-regression.md)                     | delivered                     | 2026-11-28 | `b428ea3`     |
 | 113 | [gaps-g52-generate-gcode](113-gaps-g52-generate-gcode.md)                           | delivered                     | 2026-11-28 | `6321fa8`     |
 | 114 | [gerber-arc-stroke](114-gerber-arc-stroke.md)                                       | delivered                     | 2026-11-28 | `bc704bc`     |
-| 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (merge not accepted, T5-T6 own, T4 refuted by measurement) | 2026-11-28 | `416a80a`     |
+| 115 | [kernel-tangent-composition](115-kernel-tangent-composition.md)                     | parked (T5's independent verifier absent; T4 refuted, T6 already delivered) | 2026-11-28 | `416a80a`     |
 | 116 | [cam-geom-unused-dependency](116-cam-geom-unused-dependency.md)                     | delivered                     | 2026-11-29 | `f079884`     |
 | 117 | [arc-tolerance-procedure](117-arc-tolerance-procedure.md)                           | delivered (T5 superseded; floor under 118 T2) | 2026-11-29 | `416a80a`     |
 | 118 | [arrangement-closure](118-arrangement-closure.md)                                   | open                          | 2026-11-29 | `416a80a`     |

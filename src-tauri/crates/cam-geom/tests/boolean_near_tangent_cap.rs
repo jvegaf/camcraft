@@ -17,9 +17,12 @@
 //! piece has room for lands inside one of their bands, and the layer went with it. With that answer
 //! made a decision instead of an error (`odd/tasks/120-bottom-layers-refused.md`, T2 continued) the
 //! union composes and this test asserts its area. It is no longer ignored, so the suite fails if the
-//! refusal ever comes back. What remains parked is the *reader*: `substitute-eagle/outline` only
-//! parses today because the arc reader is parked (`b532cff`), which is
-//! `odd/tasks/115-kernel-tangent-composition.md` T6/L8 and not this kernel question.
+//! refusal ever comes back. The *reader* is no longer parked either: `80768c5` restored the arc
+//! stroke, so `substitute-eagle/outline` parses today with arcs live and measures exactly its pin —
+//! two polygons, 358 points, 13410.711935235562 mm²
+//! (`fixtures/corpus/substitute-eagle/parity.json`) — and what used to be
+//! `odd/tasks/115-kernel-tangent-composition.md` T6/L8 closed as already delivered, not as a reader
+//! question still open (its L-T6).
 
 use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::region::Region;
