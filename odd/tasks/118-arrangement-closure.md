@@ -370,3 +370,78 @@ Estado: `open`.
   rodea a los dos sigue siendo cierta con nanómetro (tres décadas sobre el ruido de `1.0e-9` mm, y `47×` más
   fino que la característica de 47 nm) y no lo sería con micrómetro. La decisión autorizante de 117 S11 queda
   citada desde la [tarea 117](117-arc-tolerance-procedure.md) L30, que no se reabre.
+- **L21 (Step 0: lo que esta ficha todavía debe, medido contra `f425407` antes de planear nada).** Cinco
+  unidades de este árbol ya se habían caído al medirlas (T14, S2 de la 115, T4, T5(d), T6), así que esta vez
+  se mide primero y no se escribe código. Árbol limpio, `HEAD f425407`; las únicas escrituras son entradas de
+  log. Comandos corridos enteros, en el orden en que aparecen abajo.
+
+  | fila                    | veredicto | qué lo decide |
+  | ----------------------- | --------- | ------------- |
+  | **S1**                  | **met** | La decisión del owner está verbatim en S1 y en L1, y la unificación ocurrió: la 115 está `parked (merged into 118)` en el INDEX y el piso se entregó acá (`ce16098`). |
+  | **S2(a)** tolerancia    | **superseded** (entregable cumplido, premisa muerta) | El rechazo **ya no se reproduce** en HEAD: `cargo test -p cam-geom --test arrangement_closure --test floor` da **6 verdes en 5,86 s + 0,12 s**, y `cargo test -p cam-import --test folder a_corpus_board_imports_through_the_folder_import_at_the_floor` da **1 verde, 8 archivos, 55,89 s de import, ninguna capa salteada** — o sea las cuatro capas de L2 ya no se rechazan. Las rebanadas existen y son la reproducción (RED de T2 en `51be2d9`, hoy PRESERVE). |
+  | **S2(b)** arcos         | **superseded** | Tampoco se reproduce: los dos sobres están `parsed` en sus `parity.json` y `./scripts/parity/run.sh` cierra en verde. No hay en el árbol un test rápido que reproduzca *el rechazo* por arcos porque no hay rechazo que reproducir; la clase quedó cubierta por los testigos de la 115 (`boolean_near_tangent_cap.rs` sin `#[ignore]`, L19) y no por un test de esta ficha. |
+  | **S3**                  | **met** (con ancla histórica) | El nombre y el caso mínimo están: L5 nombró la decisión, y el caso sobrevive como `floor.rs::a_crossing_twenty_five_microns_from_a_piece_end_is_still_a_cut`, verde en 0,12 s. El objeto del diagnóstico **cambió de forma** y S3 lo dice: `interior_fraction` ya no lleva la guarda `3ε` sino `sliver = numerical.epsilon * SLIVER_GUARD` (`boolean.rs:727`, con `numerical` en `:711` y las preguntas numéricas en `:715-721`), `SLIVER_GUARD` sigue en `:119` y `coincidence_band` en `:180-181`; `grep -rn "let tolerance = tolerance" src-tauri/crates/cam-geom/src/` no devuelve nada. El desacople lo hizo `7997b71` (121), posterior a L5. |
+  | **S4**                  | **met** | L20 existe y lleva la decisión del owner verbatim; S4 lleva escrita la excepción con su referencia a L20. En el árbol `DEFAULT_EPSILON` (`tolerance.rs:85`) y `DEFAULT_CHORD` (`:100`) valen `0.01`, `DEFAULT_RESOLUTION` (`:118`) sigue en `1.0e-6`. |
+  | **S5(a)**               | **met** | Medido, no citado: el test de la app corre verde en HEAD (arriba: 8 archivos, 55,89 s, sin `skipped`) y las siete capas figuran `parsed` en `fixtures/corpus/kicad-2l-simple/parity.json`. |
+  | **S5(b)**               | **met** | `kicad-4l-pours/outline` 2 polígonos / 156 puntos / 16790,592263578284 mm² y `substitute-eagle/outline` 2 / 358 / 13410,711935235562, los dos `parsed` en HEAD y los dos dentro de la corrida verde de paridad. |
+  | **S5(c)**               | **met, con un límite dicho** | El diferencial que la sostiene es de una sola vez y está en L11/L12: el re-pin (`ce16098`) movió **sólo cuatro valores de `points`** (13649→13639, 2094→2092, 472→468, 22603→22601) y ningún área ni polígono, sobre los 54 artefactos. Los pliegues **se cuentan y se reportan**: el instrumento imprime `folded` (`scripts/parity/measure/src/main.rs`) y esta corrida midió tres artefactos con pliegues — `kicad-2l-simple/bottom` 87, `kicad-2l-simple/top` 79, `kicad-4l-pours/silk-top` 6 — sin pinearlo, por diseño. **Límite:** no hay instrumento permanente que compare el piso contra otra tolerancia sobre el corpus entero (el medidor construye `standard()` y sólo éso); lo que hay es el diferencial de una vez más el test por rebanada, que exige área igual a 1e-9 mm². |
+  | **S5(d)**               | **NOT MET** | `cargo test --workspace --exclude cam-ui --exclude cam-desktop` en HEAD: **rojo**, 18 m 04 s, dos fallas en `cam-model`: `a_cost_record_exactly_on_the_tolerance_still_loads` (`document.rs:2035`) y `a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads` (`:2296`), «the record sits on the tolerance, not past it: 0.26». Causa exacta: el fixture hace `0.25 + DEFAULT_TOLERANCE` y afirma `|x − 0.25| ≤ DEFAULT_TOLERANCE`; con `1e-6` la suma era exacta, con `0.01` da `0.010000000000000009`, así que falla la **precondición del test**, no la regla del producto (`NESTING_COST_FRACTION_TOLERANCE = cam_geom::DEFAULT_TOLERANCE`, `cam-model/src/lib.rs:1797`, comparación inclusiva en `:1856`, promesa en `:1786-1795`, todo intacto). `./scripts/parity/run.sh`: **verde**, 54 artefactos comparados (38 `parsed`, 0 `skipped`, 16 no parseados), «the corpus matches its goldens», 1 m 37 s. El tercer comando, `cargo test --manifest-path src-tauri/Cargo.toml`, **no se corrió entero** porque incluye `cam-ui` y `cam-desktop` como miembros y arrastra las mismas dos fallas de `cam-model`; el re-pin sí fue **una sola vez** y con viejo y nuevo al lado (`ce16098`: las cuatro filas de arriba, ningún área movida). |
+  | **S6**                  | **moot** | La condición de parada que S6 protege —entregar el diagnóstico y abrir el arreglo aparte— nunca hizo falta: diagnóstico y arreglo entraron en el mismo corte y el árbol no quedó con una capa verde rechazada. Medido: ninguna capa de `kicad-2l-simple` se saltea y la placa entera importa en 55,89 s, muy por debajo de los dos minutos que S6 llama defecto. |
+  | **T1**                  | **entregado** (commit `—`, por L18) | S2 y S3 en sustancia: L5 nombra la decisión con su caso mínimo y las rebanadas están en `arrangement_closure.rs` (fueron sus witnesses `#[ignore]`, hoy verdes). |
+  | **T2**                  | **met** | `d0d6c2e` verificado como ancestro de HEAD; el cierre lo completan `8582f7b` (120) y `7997b71` (121), y el resultado se mide arriba: seis verdes rápidos, placa importada, paridad verde. |
+  | **T3**                  | **NOT MET** | De sus cuatro partes, dos: el corpus y el piso están medidos y el re-pin fue uno solo con viejo/nuevo al lado (**hecho**), pero (a) S5(d) no está verde por las dos fallas de `cam-model` y (b) la ficha sigue `Estado: open` con la fila del INDEX en `416a80a` cuando el documento cambió por última vez en `f0e6a4c`, y no hay verificación independiente del estado final —L12 verificó el piso, no la ficha—. |
+
+  **Lo que esta ficha todavía debe.** Una sola unidad, y no es ésta: las dos pruebas de `cam-model` que la
+  mudanza del piso rompió. El resto de S1–S6 está cumplido o medido como muerto. La unidad es acotada y
+  tiene una pregunta que no es de estilo: `src-tauri/crates/cam-model/tests/document.rs:2035` y `:2296`
+  afirman que una fracción **exactamente** a una tolerancia de la derivada carga, y con `0.01` esa suma deja
+  de ser exacta en binario (`0.25 + 0.01 − 0.25 = 0.010000000000000009`), así que lo que falla es la
+  aritmética del fixture y no el chequeo. Quien la tome decide una de dos, y la decisión decide qué se
+  corrige: si la inclusividad en el borde **debe** sobrevivir al piso —el comentario del módulo
+  (`cam-model/src/lib.rs:1786-1795`) la promete y el chequeo (`:1856`) la implementa tal cual—, el chequeo
+  necesita un margen de redondeo y los dos tests quedan como están; si no debe sobrevivir, lo que está mal
+  son los dos tests **y** esa promesa. Ninguna de las dos es una decisión del writer ni del padre, y
+  `cam-model` no está en `## Surfaces`, así que la unidad se abre aparte y no se cuela por esta ficha.
+  Aparte de eso, la ficha no debe nada más: `Estado:` y la fila del INDEX quedan como están porque el cierre
+  lo secuencia el padre, y la verificación independiente se pide sobre el árbol que salga de esa unidad.
+- **L22 (la unidad de `cam-model`: el veredicto es (i), el producto tiene razón y el test no).** Medido primero,
+  como L21 pide, contra `f425407`: `cargo test -p cam-model --test document exactly_on_the_tolerance` da
+  **0 verdes / 2 rojos** y las dos precondiciones revientan —`the utilisation sits exactly on the tolerance:
+  0.26` en `document.rs:2035` y `the record sits on the tolerance, not past it: 0.26` en `:2296`—, que es
+  exactamente L21/S5(d).
+  **La promesa del producto, verbatim** (`cam-model/src/lib.rs:1786-1795`): «Utilisation and waste are
+  dimensionless fractions, so this is an absolute tolerance, and the comparison is inclusive: a fraction
+  exactly the tolerance away from the one the document derives still loads.», implementada tal cual como
+  `(recorded - derived).abs() > NESTING_COST_FRACTION_TOLERANCE` (`:1856`).
+  **Por qué (i) y no (ii).** El borde **sí** es alcanzable exactamente en `f64`, así que la inclusividad no es
+  vacía: en un documento que no colocó nada la derivación es `0.0` y un `0.01` registrado queda **exactamente**
+  `DEFAULT_TOLERANCE` de distancia (`0.01 - 0.0 == DEFAULT_TOLERANCE`, afirmado como igualdad en el test).
+  Lo que es cierto es lo otro: en una derivación de `0,25` el borde **no es representable** —`0.25 + 0.01`
+  redondea a `0.26000000000000000888178419700125`, distancia `0.010000000000000009`, un paso de redondeo
+  **más allá** de la tolerancia—, o sea que el test pedía una igualdad que ningún `f64` de esa vecindad puede
+  dar. Descartada también (iii): `:1856` hace lo que la promesa dice, no lo contrario.
+  **El arreglo, sólo en el test** (`cam-model/src/lib.rs` queda con **diff cero**, ningún comentario cambió
+  porque nada de lo que dice es falso): el test 1 construye el borde sobre la derivación que sí lo aguanta
+  —nada colocado ⇒ `0.0` derivado—, afirma la igualdad exacta `utilisation - 0.0 == tolerance` y exige el
+  rechazo del **siguiente** `f64` por encima (helper `next_above`, con `f64::from_bits(bits + 1)` porque
+  `f64::next_up` es posterior al MSRV del workspace, `1.80`); el test 2 mide la otra fracción contra una
+  medición real: la placa exactamente cubierta (hoja de `500 × 100`) deriva utilización `1.0` y desperdicio
+  `0.0`, así que un desperdicio registrado igual a la tolerancia está exactamente en el borde y su siguiente
+  `f64` se rechaza. Los dos comentarios dicen por qué una derivación de un cuarto no puede llevar el borde,
+  en vez de comparar con un margen sin decirlo.
+  **Prueba de que sigue mordiendo.** Mutado localmente `>` → `>=` en `lib.rs:1856` (una sola ocurrencia) y
+  restaurado después: los dos tests fallan —
+  `NestingCostFractionMismatch { field: "utilisation", recorded: 0.01, derived: 0.0, tolerance: 0.01 }` y su
+  gemelo con `field: "waste"`—, o sea que quitar la inclusividad no pasa inadvertido.
+  **Medición.** `cargo test -p cam-model`: **verde**, 76 + 4 tests, 0 rojos. `cargo test --workspace
+  --exclude cam-ui --exclude cam-desktop`: **rojo**, pero ya **no** por `cam-model` y **no** en verde: el
+  único rojo es `cam-ops --test ncc envelope_covers_non_copper_area_on_corpus_layers` (`ncc.rs:212`,
+  «expected to verify E4.1 envelope coverage on at least one corpus board boundary», o sea `checked == 0`),
+  determinista también aislado (`cargo test -p cam-ops --test ncc
+  envelope_covers_non_copper_area_on_corpus_layers`: 1 rojo en 0,47 s). **Es previo y estaba tapado:** la
+  corrida de HEAD de L21 aborta en `cam-model`, que se compila y corre **antes** que `cam-ops`, así que nunca
+  llegó a ese binario; corrida entera con `--no-fail-fast`, los totales son **1222 verdes / 1 rojo / 17
+  ignorados sobre 129 binarios en 17 m 44 s**, y el único rojo es ése. Ninguna fuente que ese test compile
+  difiere de HEAD (`git diff` toca sólo `cam-model/tests/document.rs` y esta ficha), y `cam-ops` no está en
+  las superficies de esta unidad. **S5(d) queda así:** los dos bloqueos de `cam-model` están resueltos y el
+  rojo que queda es uno previo de `cam-ops` que la corrida de L21 no llegó a ejecutar.

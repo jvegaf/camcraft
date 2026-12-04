@@ -2014,13 +2014,25 @@ fn a_nesting_section_without_a_cost_record_still_loads() {
 
 #[test]
 fn a_cost_record_exactly_on_the_tolerance_still_loads() {
-  // The comparison is inclusive — `|recorded - derived| <= tolerance` — so a record one tolerance away
-  // from what the document derives is the last accepted one, and one more step is refused. It lives on
-  // the five-part sheet for a reason: that derivation is 0.25 and 0.75, which are exact in binary,
-  // while `0.125 + 1e-6` computes a distance of 1.000000000001e-06 and would be refused — a boundary
-  // test on the 0.125 fixture would be testing the wrong side of the tolerance.
+  // The comparison is inclusive — `|recorded - derived| <= tolerance` — so a fraction `tolerance`
+  // away from the one the document derives is the last accepted one, and the very next `f64` above it
+  // is refused.
+  //
+  // The boundary is only measured if it is *exactly* representable, and a derivation of a quarter
+  // cannot carry it: `0.25 + 0.01` rounds to 0.26000000000000000888178419700125, whose distance from
+  // 0.25 is 0.010000000000000009 — one rounding step **past** the tolerance. 0.25 and 0.75 are exact
+  // in binary, but the tolerance is not: `0.01` needs bits 58 places below the 2^-2 of 0.25, and the
+  // sum cannot hold them, so a record built by adding the tolerance to a quarter derivation sits past
+  // the boundary rather than on it. The derivation that carries the boundary exactly is the one where
+  // nothing was used — the document derives a utilisation of zero, and a recorded `0.01` is exactly
+  // `tolerance` away from it, which is what makes this a test of the check and not of the fixture.
   let tolerance = cam_geom::DEFAULT_TOLERANCE;
-  let mut document = five_parts_on_one_sheet();
+  let mut document = a_document_that_placed_nothing();
+  assert_eq!(
+    document.nesting_utilisation(),
+    None,
+    "nothing is placed, so the derivation is the zero the rule falls back to"
+  );
   {
     let cost = document
       .nesting
@@ -2028,20 +2040,17 @@ fn a_cost_record_exactly_on_the_tolerance_still_loads() {
       .expect("a section")
       .cost
       .insert(NestingCost {
-        sheets_used: 1,
-        utilisation: 0.25 + tolerance,
-        waste: 1.0 - (0.25 + tolerance),
+        sheets_used: 0,
+        utilisation: tolerance,
+        waste: 1.0,
       });
-    assert!(
-      (cost.utilisation - 0.25).abs() <= tolerance,
+    assert_eq!(
+      cost.utilisation - 0.0,
+      tolerance,
       "the utilisation sits exactly on the tolerance: {}",
       cost.utilisation
     );
-    assert!(
-      (cost.waste - 0.75).abs() <= tolerance,
-      "and so does the waste: {}",
-      cost.waste
-    );
+    assert_eq!(cost.waste - 1.0, 0.0, "and the waste is the one derived");
   }
   document
     .validate()
@@ -2054,7 +2063,7 @@ fn a_cost_record_exactly_on_the_tolerance_still_loads() {
     .cost
     .as_mut()
     .expect("a cost record")
-    .utilisation = 0.25 + 2.0 * tolerance;
+    .utilisation = next_above(tolerance);
   let error = refusal(&document);
   assert!(
     matches!(
@@ -2122,6 +2131,24 @@ fn five_parts_on_one_sheet() -> Document {
     cost: None,
   });
   document
+}
+
+/// The five-part nesting with nothing placed on it, so the derivation cannot be answered.
+fn a_document_that_placed_nothing() -> Document {
+  let mut document = five_parts_on_one_sheet();
+  let nesting = document.nesting.as_mut().expect("a section");
+  nesting.placements.clear();
+  nesting.parts[0].instances = 0;
+  document
+}
+
+/// The very next `f64` above `value`.
+///
+/// `f64::next_up` says this in one call, but it is newer than this workspace's MSRV
+/// (`rust-version = "1.80"`). For the positive, finite value used here this is the same step: the
+/// significand goes up by one and the exponent stays.
+fn next_above(value: f64) -> f64 {
+  f64::from_bits(value.to_bits() + 1)
 }
 
 #[test]
@@ -2277,12 +2304,27 @@ fn a_cost_record_whose_waste_is_not_the_complement_is_refused() {
 
 #[test]
 fn a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads() {
-  // The comparison is inclusive — `|recorded - derived| <= tolerance` — so the last accepted record is
-  // one tolerance away from what the document derives and one more step is refused. The derivation is
-  // the 0.25 of the five-part sheet, whose fractions are exact in binary, so this measures the check
-  // and not the rounding of the fixture.
+  // The same inclusive boundary measured against a derivation that is a real measurement and not the
+  // zero the rule falls back to, and on the other fraction. A sheet exactly covered by its placements
+  // derives a utilisation of 1.0 and a waste of 0.0 — both exact in binary — so a recorded waste of
+  // `tolerance` is exactly the tolerance away from the derivation, and one more step is refused. The
+  // waste side only carries an exact boundary here: every derivation a partly used sheet produces is
+  // large enough that `derived + 0.01` rounds, for the reason the test above states.
   let tolerance = cam_geom::DEFAULT_TOLERANCE;
   let mut document = five_parts_on_one_sheet();
+  // 5 x 100 x 100 = 50 000 mm² of placed footprint on the one 500 x 100 = 50 000 mm² sheet the
+  // placements name, so the utilisation is 1.0 and its complement is exactly 0.0.
+  document
+    .nesting
+    .as_mut()
+    .expect("a section")
+    .sheets[0]
+    .height = Length::from_mm(100.0);
+  assert_eq!(
+    document.nesting_utilisation(),
+    Some(1.0),
+    "the placements cover the whole sheet"
+  );
   let cost = document
     .nesting
     .as_mut()
@@ -2290,13 +2332,14 @@ fn a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads() {
     .cost
     .insert(NestingCost {
       sheets_used: 1,
-      utilisation: 0.25 + tolerance,
-      waste: 1.0 - (0.25 + tolerance),
+      utilisation: 1.0,
+      waste: tolerance,
     });
-  assert!(
-    (cost.utilisation - 0.25).abs() <= tolerance,
+  assert_eq!(
+    cost.waste - 0.0,
+    tolerance,
     "the record sits on the tolerance, not past it: {}",
-    cost.utilisation
+    cost.waste
   );
   document
     .validate()
@@ -2309,14 +2352,13 @@ fn a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads() {
     .cost
     .as_mut()
     .expect("a cost record");
-  cost.utilisation = 0.25 + 2.0 * tolerance;
-  cost.waste = 1.0 - cost.utilisation;
+  cost.waste = next_above(tolerance);
   let error = refusal(&document);
   assert!(
     matches!(
       error,
       ModelError::NestingCostFractionMismatch {
-        field: "utilisation",
+        field: "waste",
         ..
       }
     ),
