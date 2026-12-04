@@ -629,6 +629,15 @@ fn measure_truncated_stream_ladder() {
 /// artefacts — which is how a board that carries a hanging layer is measured one layer at a time —
 /// and `EPS` overrides the tolerance (`1e-6` is where `kicad-large-pours/silk-top` is refused; the
 /// goldens are pinned at the floor).
+///
+/// `CHORD` is the second half of that one tolerance, and it exists because `EPS` cannot separate the
+/// two: `TolerancePolicy::uniform(e)` sets **both** `epsilon` (the comparison / dedup band) and
+/// `chord` (the arc tessellation error) to `e`, so a `points` column taken with `EPS` alone follows
+/// their sum and nothing says which of the two it came from. `CHORD`, when it is set, replaces only
+/// `chord` and leaves `epsilon` at `EPS` — `EPS=0.01 CHORD=0.001` is a layer compared at the floor
+/// and tessellated ten times finer. Both are parsed the same way and both fail the same way on
+/// nonsense; with `CHORD` unset the policy is exactly the one `EPS` alone builds, so a matrix
+/// measured before this variable existed still reproduces number for number.
 #[test]
 #[ignore = "measures whole layers; run it with --ignored --nocapture"]
 fn measure_corpus() {
@@ -643,6 +652,11 @@ fn measure_corpus() {
   let tolerance = match std::env::var("EPS") {
     Ok(text) => TolerancePolicy::uniform(text.parse().expect("a tolerance")),
     Err(_) => TolerancePolicy::standard(),
+  };
+  // Only `chord`, and only when asked for: unset must leave the policy `EPS` alone builds.
+  let tolerance = match std::env::var("CHORD") {
+    Ok(text) => tolerance.with_chord(text.parse().expect("a tolerance")),
+    Err(_) => tolerance,
   };
   for board in boards {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -684,10 +698,13 @@ fn measure_corpus() {
             .map(|boundary| boundary.tessellate(tolerance).len())
             .sum();
           println!(
-            "{board}/{role}: ok {elapsed:.3} s, polygons={}, area={:.12}, points={points}, skipped={}",
+            "{board}/{role}: ok {elapsed:.3} s, polygons={}, area={:.12}, points={points}, \
+             skipped={}, eps={:.6}, chord={:.6}",
             region.boundaries.len(),
             area(&region),
-            skipped.len()
+            skipped.len(),
+            tolerance.epsilon,
+            tolerance.chord
           );
         }
         Err(error) => println!("{board}/{role}: refused {elapsed:.3} s: {error}"),
