@@ -445,3 +445,62 @@ Estado: `open`.
   difiere de HEAD (`git diff` toca sólo `cam-model/tests/document.rs` y esta ficha), y `cam-ops` no está en
   las superficies de esta unidad. **S5(d) queda así:** los dos bloqueos de `cam-model` están resueltos y el
   rojo que queda es uno previo de `cam-ops` que la corrida de L21 no llegó a ejecutar.
+- **L23 (el rojo de `cam-ops` que quedó en L22: el veredicto es (c) — el test era vacuo, y su premisa nunca fue
+  una placa).** Medido primero, como L21 pide. `cargo test -p cam-ops --test ncc
+  envelope_covers_non_copper_area_on_corpus_layers` en HEAD: **0 verdes / 1 rojo**, 0,56 s, `ncc.rs:212`,
+  `checked == 0`. Instrumentado el selector, lo que hace hoy es esto: `kicad-2l-simple/outline.gbr` compone
+  **2 contornos** y una región de **11,219 mm²** (610,907 y −599,688 mm²); `substitute-altium` **2** y
+  **189,646** (14 494,924 y −14 305,278); `kicad-4l-pours` **2** y **37,513** (8 414,052 y −8 376,540);
+  `kicad-large-pours` **2** y **51,814**; `substitute-easyeda` **2** y **73,433**; `substitute-eagle`
+  **no compone** («the arrangement revisits a piece, so its pieces cannot be chained closed»). La causa no es
+  el sobre: el `outline` del corpus es un **trazo de perfil**, no una placa rellena —el borde se dibuja con
+  apertura circular de `0,1` mm (KiCad) o `0,2032`–`0,381` mm (sustitutos), así que la imagen compuesta es la
+  **banda** que barrió esa apertura: un anillo de `perímetro × apertura`— y el test colocaba el cobre en la
+  **media de los vértices** de un contorno, punto que en un anillo cae en el agujero, nunca en el material. De
+  ahí `checked == 0`: no es que el producto dejara de producir el borde, es que el test nunca comprobó una
+  placa.
+  **Cuándo se fue a cero, con evidencia.** El test no cambió desde `8d0ad9d` (2026-11-21, `git blame` de las
+  215 líneas del cuerpo: todas de ese commit, salvo el `join` de `59b55dc`) y el corpus tampoco
+  (`git log -- fixtures/corpus/*/outline.gbr` → sólo `1e7cb07`). Corrido el **mismo test** en copias del
+  árbol viejo: en `8d0ad9d` **verde**, y el instrumentado muestra cómo pasaba — `kicad-2l-simple` componía
+  **8 contornos** con **10,261 mm²** y `substitute-eagle` **20** con **37,718 mm²**: con los arcos `G75`
+  todavía sin devolver, el perfil se leía como una serie de **dashes desconectados**, y el cobre caía dentro de
+  **un dash** (`mean (141.75, -94.25) contains=true`) cuya área era la de una franja de 10 mm², no la de una
+  placa. Bisectado: en `d92418e` (2026-11-30, padre de `80768c5`) **sigue verde con los mismos 8 / 20
+  contornos**; en `80768c5` —*feat(cam-gerber): return the arc stroke to the reader*, 2026-12-01, la entrega
+  de arcos de la 115— **rojo**, porque los 20 arcos `G75` del perfil cierran el `outline` en una banda continua
+  (2 contornos) y ya no queda dash donde meter el cobre. O sea: el rojo lo destapó el arco, pero el test
+  pasaba **por accidente desde que se escribió**; su `checked >= 1` nunca verificó una placa. Es (c), con el
+  mecanismo de (a): cambió la *interpretación* del corpus, no el corpus.
+  **El arreglo, sólo en el test** (`cam-ops/src` queda con **diff cero**, y también `cam-geom` y `cam-gerber`):
+  nuevo `board_region_from_outline` deriva la placa del **contorno exterior** de la banda —el de mayor
+  |área firmada|— y documenta por qué (la banda es material sólo en el borde: ningún punto interior de la placa
+  está en ella, así que un cobre colocado ahí jamás solapa). El cobre sigue siendo sintético (`0,4 × 0,4` mm en
+  el centro de la caja de la placa) para que el test siga siendo barato —**0,18 s** el test solo, **4,11 s** el
+  binario entero—, y la aserción no cambia: `|área(envelope) − (área(placa) − área(placa ∩ cobre))| ≤ 1e-5 ·
+  escala + 1e-3`. La lista de placas pasa de `[kicad-2l-simple, substitute-eagle, substitute-altium]` (donde
+  sólo la primera «pasaba» y ninguna comprobaba nada) a las **cinco** que hoy componen un borde:
+  `kicad-2l-simple`, `kicad-4l-pours`, `kicad-large-pours`, `substitute-altium`, `substitute-easyeda`. Ninguna
+  puede faltar: cada paso que antes hacía `continue` ahora **rompe con el nombre de la placa y el motivo**, y el
+  cierre son dos guardas —`!boards.is_empty()` y `checked == boards.len()`— más `checked >= 1`, así que
+  `checked == 0` ya no puede pasar y una placa que deje de componer tampoco. `substitute-eagle` queda fuera con
+  el motivo medido en el comentario: su banda de perfil se rechaza hoy —el defecto de esta misma ficha, visto
+  por primera vez sobre geometría del corpus— y ésa es una unidad aparte, no algo que este test tape.
+  **Prueba de que sigue mordiendo, con tres mutaciones locales y revertidas.** (i) Añadido
+  `substitute-eagle` a la lista: rojo —
+  `a corpus board boundary: "substitute-eagle: line 0: command 109: polarity could not be applied: edit
+  refused: the arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the
+  merge of commands 67 and 99"`. (ii) Lista vacía: rojo —
+  `this check must name at least one corpus board: a guard that verifies nothing cannot fail`. (iii) En
+  `cam-ops/src/ncc.rs`, `subtract_region` devolviendo el minuendo (el cobre unido deja de restarse): rojo —
+  `kicad-2l-simple: envelope 610.9065039886189 expected 610.746503988619 (board 610.9065039886189 copper
+  0.15999999999985448)`.
+  **Medición.** `cargo test -p cam-ops`: **verde**, 142 verdes / 0 rojos / 4 ignorados sobre 12 binarios.
+  `cargo test --workspace --exclude cam-ui --exclude cam-desktop --no-fail-fast`: **verde**, **1223 verdes / 0
+  rojos / 17 ignorados sobre 129 binarios**, exit 0 —los 1222 + 1 de L22, ahora que este rojo cerró—;
+  `rustfmt --check` limpio. **S5(d) queda VERDE:** ya no hay rojo previo que tape nada.
+  **Risk:** el `outline` de `substitute-eagle` sigue rechazado por la composición («the arrangement revisits a
+  piece»), o sea que el defecto que da nombre a esta ficha es todavía reproducible sobre geometría del corpus y
+  ninguna otra placa lo ejercita; y la placa se deriva del contorno exterior de una banda de perfil, `0,05`–
+  `0,19` mm más grande que la línea central del borde, así que este test verifica la identidad de área del
+  sobre contra esa placa y no la semántica del borde del `outline`. Las dos cosas necesitan unidad propia.

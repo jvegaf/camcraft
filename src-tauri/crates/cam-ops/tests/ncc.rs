@@ -1,7 +1,7 @@
 //! Behaviour tests for non-copper clearing envelope (E4.1).
 
 use cam_geom::region::Region;
-use cam_geom::{Contour, Point2, TolerancePolicy};
+use cam_geom::{Bounds, Contour, Point2, TolerancePolicy};
 use cam_ops::{
   ncc_fill_lines, ncc_fill_rings, ncc_fill_seed, ncc_rest_region, non_copper_envelope,
   swept_band_region, unite_copper,
@@ -123,92 +123,116 @@ fn envelope_rejects_negative_margin_or_offset() {
   assert!(err.to_string().contains("copper offset"), "{err}");
 }
 
+/// The board a corpus outline describes, as a region an envelope can be computed against.
+///
+/// A corpus outline is a **profile stroke**, not a filled board: the edge is drawn with a circular
+/// aperture (`0.1` mm on the KiCad boards, `0.2032`–`0.381` mm on the substitutes), so the composed
+/// image is the band that aperture swept. A closed band normalizes to two loops — the board grown by
+/// half the aperture and the hole it encloses: `kicad-2l-simple` is `610.907` and `-599.688` mm² for a
+/// `15.25 × 40` mm board, i.e. an `11.2` mm² band along its edge — and the board is the interior of
+/// the outer loop. The boundary is therefore the loop with the largest |signed area|.
+///
+/// Returning the whole band instead, as this test did until task 118 L23, cannot check a board at
+/// all: the band is material only along the edge, so no point inside the board is in it and a copper
+/// placement there never overlaps. The band is only material where a *fragment* of the profile lies,
+/// which is why the check reported one "boundary" per board while the outline was read as a series of
+/// disconnected dashes.
+fn board_region_from_outline(board: &str, tol: TolerancePolicy) -> Result<Region, String> {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let path = root.join(format!("fixtures/corpus/{board}/outline.gbr"));
+  let text = std::fs::read_to_string(&path).map_err(|e| format!("{board}: {e}"))?;
+  let gerber = cam_gerber::parse(&text).map_err(|e| format!("{board}: {e}"))?;
+  let image = gerber.image(tol).map_err(|e| format!("{board}: {e}"))?;
+  let outer = image
+    .boundaries
+    .iter()
+    .max_by(|a, b| {
+      a.signed_area()
+        .abs()
+        .partial_cmp(&b.signed_area().abs())
+        .expect("a signed area is a finite number")
+    })
+    .ok_or_else(|| format!("{board}: the outline composed no boundary"))?;
+  Region::new(vec![outer.clone()])
+    .and_then(|region| region.normalize(tol).map(|normalized| normalized.region))
+    .map_err(|e| format!("{board}: the board from the outline's outer loop: {e}"))
+}
+
 #[test]
 fn envelope_covers_non_copper_area_on_corpus_layers() {
   // E4.1 criterion: cobertura del área de no-cobre dentro de tolerancia en el corpus.
   // Bounded/fast check on real corpus board outlines: the envelope covers exactly the non-copper
-  // area inside the boundary (area(boundary) - area(united_copper)), within tolerance.
-  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  // area inside the board — `area(board) - area(board ∩ united_copper)` — within tolerance.
+  //
+  // `substitute-eagle` is absent on purpose: its outline carries 20 `G75` arcs and the band its
+  // stroke composes is refused — "the arrangement revisits a piece, so its pieces cannot be chained
+  // closed" — so no board region can be derived from it today. That refusal is task 118's own defect
+  // measured on corpus geometry (L23), not a premise this check may quietly drop.
   let tol = TolerancePolicy::uniform(1.0e-6);
-  let boards = ["kicad-2l-simple", "substitute-eagle", "substitute-altium"];
+  let boards = [
+    "kicad-2l-simple",
+    "kicad-4l-pours",
+    "kicad-large-pours",
+    "substitute-altium",
+    "substitute-easyeda",
+  ];
+  assert!(
+    !boards.is_empty(),
+    "this check must name at least one corpus board: a guard that verifies nothing cannot fail"
+  );
+
   let mut checked = 0usize;
-
   for board in boards {
-    let boundary_path = root.join(format!("fixtures/corpus/{board}/outline.gbr"));
-    let Ok(boundary_text) = std::fs::read_to_string(&boundary_path) else {
-      continue;
-    };
-    let Ok(boundary_gerber) = cam_gerber::parse(&boundary_text) else {
-      continue;
-    };
-    let Ok(boundary_image) = boundary_gerber.image(tol) else {
-      continue;
-    };
-    if boundary_image.boundaries.is_empty() {
-      continue;
-    }
-    let Ok(boundary_region) = Region::new(boundary_image.boundaries.clone())
-      .and_then(|r| r.normalize(tol).map(|n| n.region))
-    else {
-      continue;
-    };
-    let boundary_area = region_area(&boundary_region);
-    if boundary_area <= 1.0e-6 {
-      continue;
-    }
+    // A board that cannot supply its boundary is a failure to report, never a board to skip.
+    let board_region = board_region_from_outline(board, tol).expect("a corpus board boundary");
+    let board_area = region_area(&board_region);
+    assert!(
+      board_area > 0.0,
+      "{board}: the composed board encloses {board_area} mm²"
+    );
 
-    // Synthetic copper fully inside the board's bounding box, small enough to avoid edge cases.
-    // Place a tiny synthetic copper inside the boundary.
-    let mut placed = None;
-    for boundary in &boundary_region.boundaries {
-      let verts: Vec<_> = boundary.vertices().iter().map(|v| v.point).collect();
-      if verts.is_empty() {
-        continue;
-      }
-      let mean_x = verts.iter().map(|p| p.x).sum::<f64>() / verts.len() as f64;
-      let mean_y = verts.iter().map(|p| p.y).sum::<f64>() / verts.len() as f64;
-      for (cx, cy) in [(mean_x, mean_y)] {
-        if !boundary_region.contains(Point2::new(cx, cy), tol) {
-          continue;
-        }
-        let d = 0.2_f64;
-        let copper = vec![rect(cx - d, cy - d, cx + d, cy + d)];
-        let Ok(united) = unite_copper(&copper, tol) else {
-          continue;
-        };
-        let copper_area = region_area(&united);
-        if copper_area <= 1.0e-9 {
-          continue;
-        }
-        let Ok(envelope) = non_copper_envelope(&boundary_region, &copper, 0.0, 0.0, tol) else {
-          continue;
-        };
-        let actual = region_area(&envelope);
-        // Copper must overlap boundary to make this a meaningful coverage check.
-        let overlap =
-          cam_ops::penetration::intersection_area(&boundary_region, &united, tol).unwrap_or(0.0);
-        if overlap <= 1.0e-9 {
-          continue;
-        }
-        let expected = (boundary_area - overlap).max(0.0);
-        placed = Some((actual, expected, overlap));
-        break;
-      }
-      if placed.is_some() {
-        break;
-      }
+    // Synthetic copper at the board's centre: bounded and fast, and a dropped keep-out still shows,
+    // because the copper's own area is far above the tolerance the assertion below allows.
+    let mut bounds = Bounds::empty();
+    for boundary in &board_region.boundaries {
+      bounds = bounds.union(boundary.bounds());
     }
-    let Some((actual, expected, copper_area)) = placed else {
-      continue;
-    };
-    let scale = boundary_area.max(1.0);
+    let centre = bounds.center();
+    assert!(
+      board_region.contains(centre, tol),
+      "{board}: the board's centre ({}, {}) is not inside the composed board",
+      centre.x,
+      centre.y
+    );
+    let d = 0.2_f64;
+    let copper = vec![rect(centre.x - d, centre.y - d, centre.x + d, centre.y + d)];
+    let united = unite_copper(&copper, tol).expect("the united synthetic copper");
+    let copper_area = region_area(&united);
+    let envelope =
+      non_copper_envelope(&board_region, &copper, 0.0, 0.0, tol).expect("the envelope");
+    let actual = region_area(&envelope);
+    let overlap = cam_ops::penetration::intersection_area(&board_region, &united, tol)
+      .expect("the board ∩ copper area");
+    assert!(
+      overlap > 0.5 * copper_area,
+      "{board}: the synthetic copper overlaps the board by {overlap} of {copper_area} mm², so this \
+       check could not see a dropped keep-out"
+    );
+    let expected = (board_area - overlap).max(0.0);
+    let scale = board_area.max(1.0);
     assert!(
       (actual - expected).abs() <= 1.0e-5 * scale + 1.0e-3,
-      "{board}: envelope {actual} expected {expected} (boundary {boundary_area} copper {copper_area})"
+      "{board}: envelope {actual} expected {expected} (board {board_area} copper {copper_area})"
     );
     checked += 1;
   }
 
+  assert_eq!(
+    checked,
+    boards.len(),
+    "every named corpus board must be checked, and {checked} of {} were",
+    boards.len()
+  );
   assert!(
     checked >= 1,
     "expected to verify E4.1 envelope coverage on at least one corpus board boundary"
