@@ -44,8 +44,14 @@ fn short_chord_arcs(layer: &str) -> Vec<(usize, f64, f64, f64)> {
       Command::SelectAperture(code) => aperture = Some(*code),
       Command::RegionBegin => in_region = true,
       Command::RegionEnd => in_region = false,
-      Command::Arc { to, offset, .. } if !in_region => {
-        let start = current.unwrap_or_else(|| panic!("{layer}: command {index} arcs from nowhere"));
+      Command::Arc { to, offset, .. } => {
+        // An arc leaves the pen at its end point whether or not it is inside a region, so the next
+        // command is measured from that point and not from a stale one (R3-001).
+        let start = current.replace(*to);
+        if in_region {
+          continue;
+        }
+        let start = start.unwrap_or_else(|| panic!("{layer}: command {index} arcs from nowhere"));
         let code = aperture.unwrap_or_else(|| panic!("{layer}: command {index} arcs with no aperture"));
         let selected = gerber
           .apertures
@@ -69,6 +75,14 @@ fn short_chord_arcs(layer: &str) -> Vec<(usize, f64, f64, f64)> {
         }
       }
       _ => {}
+    }
+    if let Command::Arc { to, .. } = command {
+      assert_eq!(
+        current,
+        Some(*to),
+        "{layer}: command {index} leaves the tracked point at the previous command's end, so the \
+         next arc would be measured from a stale start point"
+      );
     }
   }
   found
