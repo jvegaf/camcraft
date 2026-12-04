@@ -7,7 +7,7 @@
 //! two tests are the instrument that measured it, layer by layer, before and after.
 //!
 //! They are `#[ignore]`d because each composes a whole copper layer — 18 s and 23 s in release before
-//! T2, 13 s and 15 s after it, ~5 s today — which does not belong in a suite that runs on every
+//! T2, 13 s and 15 s after it, ~2 s today — which does not belong in a suite that runs on every
 //! change. Task 119 T3
 //! wired them as the `perf` regression gate instead of writing a second instrument:
 //! `scripts/perf-board-compose.sh` (`just perf`, and the dispatch-only `perf` job in
@@ -27,10 +27,10 @@
 //! | `top` | 17.95–18.26 s → 13.14–13.55 s | 4 → 3 | 5.34 s → 0.040 s |
 //! | `bottom` | 22.93–23.47 s → 15.16–15.43 s | 7 → 7 | 8.88 s → 0.052 s |
 //!
-//! Those are history: the pins below were re-measured on 2026-12-01, after the arc stroke came back to
-//! the reader (task 114) and after the index task 122 built (`d4be18f`) removed the time. Both layers
-//! compose in **3.29–5.14 s** and **3.62–5.65 s** in release now; the constants below say which run is
-//! pinned, why, and what the same two moves did to the board.
+//! Those are history: the pins below were re-measured on 2026-12-04, after the arc stroke came back to
+//! the reader (task 114), after the index task 122 built (`d4be18f`), and after task 122's arrangement
+//! work. Both layers compose in about **2.2 s** and **2.3 s** in release now; the constants below say
+//! which run is pinned, why, and what the same moves did to the board.
 //!
 //! # Two changes, and which one moved what
 //!
@@ -94,73 +94,61 @@ const BOTTOM_SKIPPED: usize = 1;
 const BOTTOM_AREA: f64 = 901.413_463_803_437_935;
 const BOTTOM_SIGNATURE: u64 = 0x7e81_120e_7350_162a;
 
-/// What each copper layer costs to compose in **release** on 2026-12-01 (`cargo test --release`,
-/// `TolerancePolicy::uniform(0.01)`), nineteen runs per layer over the session: **3.29–5.14 s** for
-/// `top` and **3.62–5.65 s** for `bottom`, with 4.60 s and 4.89 s pinned here — the medians of the ten
-/// runs taken one layer at a time. The other nine ran both layers at once, the shape
-/// `scripts/perf-board-compose.sh` uses. The first (cold) run of each, straight after the release
-/// build, was 4.85 s and 4.95 s and the quietest were the last ones at 3.29 / 3.62 s: what moves a run
-/// on this host is its ambient load and not its temperature, and the pins sit on the loud half of the
-/// session because the factor below has to clear the loud half.
+/// What each copper layer costs to compose in **release** on 2026-12-04 (`cargo test --release`,
+/// `TolerancePolicy::uniform(0.01)`), three consecutive runs of the gate, one layer at a time:
+/// **2.22 / 2.21 / 2.23 s** for `top` and **2.30 / 2.27 / 2.33 s** for `bottom`. The medians —
+/// **2.22 s** and **2.30 s** — are the pins. All three runs composed to the same structural figures
+/// and the same signatures (`top`: 35 boundaries, 5104 vertices, 0 skipped,
+/// 482.196871963207457 mm², `0x032b86df93efed36`; `bottom`: 64 boundaries, 5543 vertices, 1 skipped,
+/// 901.413463803437935 mm², `0x7e81120e7350162a`), so what moved between the runs was the clock and
+/// not the geometry.
 ///
-/// These replace **13.15 s** and **14.96 s** from 2026-11-29 (task 119 L8, the run that closed T2),
-/// and the two layers moved for opposite reasons, which is why neither number is a rescaled old one:
-/// the index of task 122 (`d4be18f`: rebuild the snap closure once per combine instead of once per
-/// probe, and sweep the boundary once instead of per probe) took the arrangement's log-log slope from
-/// **2.27 to 1.24** and with it 2.9× of the time; the arc stroke of task 114 added the geometry back
-/// that the reader used to skip. The ratio below is stated against these two numbers and nothing else.
-const TOP_COMPOSE_BASELINE: f64 = 4.60;
-const BOTTOM_COMPOSE_BASELINE: f64 = 4.89;
+/// These replace the **4.60 s** and **4.89 s** pinned on 2026-12-01, whose ceilings were **5.75 s**
+/// and **6.11 s**; the ceilings under these pins are **2.78 s** and **2.88 s**. The time fell for the
+/// reason the board's ceiling fell with it: task 122's arrangement work (the fallback no longer applies
+/// the rest of a rejected batch one construct at a time, so fewer trees are built and the recovered
+/// region is reused) and the single-combine index (`d4be18f`: rebuild the snap closure once per
+/// combine instead of once per probe, and sweep the boundary once instead of per probe). The same two
+/// moves took the board's own ceiling from 17.30 s to 9.51 s;
+/// `cam-import/tests/folder.rs` carries that measurement and the per-layer breakdown. The ratio below
+/// is stated against these two numbers and nothing else.
+const TOP_COMPOSE_BASELINE: f64 = 2.22;
+const BOTTOM_COMPOSE_BASELINE: f64 = 2.30;
 
-/// What a layer may cost before this gate fails: **1.25×** the baselines above — 5.75 s for `top`,
-/// 6.11 s for `bottom`. The board's ceiling in `cam-import/tests/folder.rs` applies the same factor to
-/// a different quantity — the sum of a folder import's per-layer parse-plus-compose times, 7.61 s ×
-/// 1.25 = 9.51 s — so only the factor is shared, not the measurement.
+/// What a layer may cost before this gate fails: **1.25×** the baselines above — **2.78 s** for `top`,
+/// **2.88 s** for `bottom`. The factor is **unchanged**: task 119 S5 set it and this re-pin replaced the
+/// numbers under it, not the factor. The board's ceiling in `cam-import/tests/folder.rs` applies the
+/// same factor to a different quantity — the sum of a folder import's per-layer parse-plus-compose
+/// times, 7.61 s × 1.25 = 9.51 s — so only the factor is shared, not the measurement.
 ///
-/// S5 proposed 2×, adjustable if the measurement shows more noise. The factor is **re-derived** here
-/// from the re-pinned numbers rather than carried over from task 119, because both walls of the
-/// window moved when the pins did:
-///
-/// - **The band, measured.** Nineteen release runs of each layer on 2026-12-01, ten one layer at a
-///   time and nine with both running as the gate runs them: `top` 3.29–5.14 s, `bottom`
-///   3.62–5.65 s, board 9.79–14.15 s over fourteen runs, on a host whose load average ran 5–10 with
-///   one browser process holding a core. The widest run is therefore **1.12×** the `top` pin and
-///   **1.16×** the `bottom` one, and the quietest are 26–29 % under them. The band is the host's
-///   ambient load, not the code: a quieter machine measured these layers at 3.16 s and 3.46 s before
-///   this work. The pins are the medians of the one-at-a-time runs rather than the quieter ones on
-///   purpose — a 1.25 ceiling over a 3.2–3.9 s pin would be 4.1–4.9 s, and this host produced 5.14 s
-///   and 5.65 s with nothing changed in the tree, which is the false red the pin exists to avoid.
+/// - **The band, measured.** The three release runs behind this pin on 2026-12-04 spanned 2.21–2.23 s
+///   on `top` and 2.27–2.33 s on `bottom`, a 1.01× and 1.03× min-to-max spread that is the host's
+///   ambient load and not the layers. The widest of each sits 0.5 % and 1.3 % over its pin, so the
+///   2.78 s and 2.88 s ceilings clear it by about 23 %; the quietest sit 0.5–1.3 % under the pins.
 /// - **What it must catch, measured.** Undoing the near-miss index means putting the unindexed
 ///   sibling scan back, which measured 18.0 s for `top` and 23.2 s for `bottom` in release (task 119
-///   L7) — **3.9×** and **4.7×** of today's pins, where it was 1.37× and 1.55× of the old ones,
-///   because the fix removed far more time than it did then. The stroke pushes that up rather than
-///   down: it replaced the 82 / 99 skipped constructs with real segments, and the unindexed retry is
-///   quadratic in the segments of a combine. A 2× ceiling (9.20 s / 9.78 s) would fail on that undo
-///   too, so the undo alone does not force 1.25; the noise does, and 1.25 is the tighter of the two
-///   walls it allows.
-/// - **Where 1.25 lands, in the band.** The window is **[1.12×, 3.9×]** on `top` and **[1.16×, 4.7×]**
-///   on `bottom` — the widest run measured at the bottom, the cheapest undo at the top. 1.25 sits
-///   12 % above the widest `top` run and 8 % above the widest `bottom` one, and 3.1× below the
-///   cheapest undo, so it is set by the noise again, but from the other side than in task 119: there
-///   the factor sat 8 % over the band and 9.5 % under the `top` undo, and the undo was the wall that
-///   squeezed it. It is **not** tightened to 1.15 for a reason this session measured: 1.15 × 4.89 s
-///   is 5.62 s, and `bottom` came in at 5.65 s on the run taken while the machine was busiest, so a
-///   factor that looked generous against the pins would have redded on the widest run without a code
-///   change in the tree.
-/// - **What it costs, said plainly.** A layer 12 % (or 8 %, on `bottom`) above the widest run
-///   measured reds out with no code change in it (5.75 s against a widest `top` of 5.14 s, 6.11 s
-///   against 5.65 s). That is the price of a wall clock that is mostly ambient load. Two things keep
-///   it from being a gate that reds for nothing: a dispatch run starts on a rested machine while the
-///   pin is the median of a loaded session, and the job prints its host. A uniform shift on another
-///   CPU class is an honest red, resolved by measuring on the reference host or re-pinning the
-///   baseline there — never by widening the factor.
+///   L7) — **8.1×** and **10.1×** of today's pins, where it was 3.9× and 4.7× of the old ones,
+///   because this work removed far more time than the old pins already reflected. The stroke pushes
+///   that up rather than down: it replaced the 82 / 99 skipped constructs with real segments, and the
+///   unindexed retry is quadratic in the segments of a combine. A 2× ceiling (4.44 s / 4.60 s) would
+///   fail on that undo too, so the undo alone does not force 1.25; it is left where task 119 put it.
+/// - **Where 1.25 lands, in the band.** The window is **[1.01×, 8.1×]** on `top` and **[1.03×, 10.1×]**
+///   on `bottom` — the widest run at the bottom, the cheapest undo at the top. 1.25 sits ~23 % above
+///   the widest run measured and 6.5× below the cheapest undo, so the noise is the wall that sets it
+///   and the undo is caught with margin.
+/// - **What it costs, said plainly.** A layer ~23 % above the widest run measured reds out with no
+///   code change in it. That is the price of a wall clock that is mostly ambient load. This is a
+///   **quiet-host bound**: `cam-import/tests/folder.rs` measured the board's own wall at 16.14 s under
+///   load average 7.57–9.14 — 70 % over its ceiling with nothing changed in the tree — and the same
+///   applies here. This test is `#[ignore]`d and run by `just perf` and CI's `perf` job, not by the
+///   default suite; a loaded host can red it without a code change, and a uniform shift on another CPU
+///   class is an honest red, resolved by measuring on the reference host or re-pinning the baseline
+///   there — never by widening the factor.
 ///
-/// What it does **not** claim: a regression that costs less than this host's own spread is not caught,
-/// so `top` alone (3.9×) and `bottom` alone (4.7×) are caught with margin, and a code change worth
-/// +10 % hides inside the 1.56× min-to-max band these two layers produced on this host in one session.
-/// Correctness
-/// has its own pins: `param_inside`'s phantom intersections are caught by the signatures above, not
-/// here.
+/// What it does **not** claim: a regression that costs less than this ceiling hides inside it, so
+/// `top` alone (8.1×) and `bottom` alone (10.1×) are caught with margin and a code change worth +20 %
+/// does not red here. Correctness has its own pins: `param_inside`'s phantom intersections are caught
+/// by the signatures above, not here.
 const ALLOWED_FACTOR: f64 = 1.25;
 
 /// The policy `cam_import::folder` applies: `TolerancePolicy::uniform(DEFAULT_TOLERANCE)`, and
@@ -205,12 +193,12 @@ fn assert_within_gate(layer: &str, seconds: f64, baseline: f64) {
   let ceiling = baseline * ALLOWED_FACTOR;
   eprintln!(
     "{layer}: {seconds:.2} s against a {ceiling:.2} s ceiling ({baseline:.2} s pinned in release on \
-     2026-12-01 x {ALLOWED_FACTOR})"
+     2026-12-04 x {ALLOWED_FACTOR})"
   );
   assert!(
     seconds < ceiling,
     "{layer} composes in {seconds:.2} s, past the {ceiling:.2} s ceiling: {baseline:.2} s measured in \
-     release on 2026-12-01 x {ALLOWED_FACTOR}, the factor task 119 S5 allows (the constants above say \
+     release on 2026-12-04 x {ALLOWED_FACTOR}, the factor task 119 S5 allows (the constants above say \
      why 1.25 and not 2)"
   );
 }
@@ -253,7 +241,7 @@ fn compose(layer: &str) -> (usize, usize, f64, u64, f64) {
 }
 
 #[test]
-#[ignore = "composes a whole copper layer (~5 s in release); run with --release, one layer at a time"]
+#[ignore = "composes a whole copper layer (~2 s in release); run with --release, one layer at a time"]
 fn top_layer_composes_within_the_bound() {
   let (boundaries, skipped, area, signature, seconds) = compose("top");
   assert_eq!(
@@ -273,7 +261,7 @@ fn top_layer_composes_within_the_bound() {
 }
 
 #[test]
-#[ignore = "composes a whole copper layer (~5 s in release); run with --release, one layer at a time"]
+#[ignore = "composes a whole copper layer (~2 s in release); run with --release, one layer at a time"]
 fn bottom_layer_composes_within_the_bound() {
   let (boundaries, skipped, area, signature, seconds) = compose("bottom");
   assert_eq!(
