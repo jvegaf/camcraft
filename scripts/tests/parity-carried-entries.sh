@@ -88,6 +88,7 @@ header = {
 measured = {"status": "parsed", "polygons": 1, "contour_area_mm2": 1.0, "points": 4}
 zero = {"polygons": 0, "contour_area_mm2": 0.0, "points": 0}
 carried = {"skipped": {"status": "skipped", **zero}, "timeout": {"status": "timeout", **zero}}
+carried["diverged"] = {**measured, "polygons": 2}
 
 for slug in compare.EXPECTED_BOARDS:
     board = corpus / slug
@@ -130,6 +131,11 @@ expect_lacks "the run does not also claim the corpus matches its goldens" \
 # Eleven of twelve: the carried entry was not compared, so it is not counted, and a green number that
 # counted it would be the same lie in a smaller font.
 expect_contains "and the counter excludes the carried entry" "$WORK/out" "(11 compared)"
+
+echo "== a real divergence from a measured golden is also summarised by the counter =="
+build_goldens diverged
+expect_fail "a measured artefact whose number disagrees with its golden fails the gate" run_gate
+expect_contains "and the run that failed still says how many entries it compared" "$WORK/out" "(12 compared)"
 
 echo "== the deliberate speedup stays usable, but says it is degraded =="
 build_goldens timeout
