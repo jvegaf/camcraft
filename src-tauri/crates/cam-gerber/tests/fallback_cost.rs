@@ -1054,15 +1054,22 @@ fn fnv1a(text: &str) -> u64 {
 /// and on `kicad-4l-pours/silk-top` at 16; both pins move if the counter attributes a tree to the wrong
 /// division (task 122 S12).
 ///
-/// `#[ignore]`d because it composes a whole layer (6 s in release on this host, 45 s in debug), the
-/// same reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is:
+/// `#[ignore]`d because it composes a whole layer (4.0 s in release on this host, 32.4 s in debug), the
+/// same reason [`a_layer_whose_union_is_refused_still_composes_from_its_runs`] is; `#[ignore]` is kept
+/// because the default profile pays 8x the release wall clock for it, and the gate that makes it fire
+/// runs in release:
 ///
 /// ```text
 /// cargo test -p cam-gerber --release --test fallback_cost \
 ///   the_recovered_layer_is_the_region_the_abandoned_tree_pairs -- --ignored --nocapture
 /// ```
+///
+/// That command is not advice: `scripts/perf-board-compose.sh` runs exactly it in release, next to the
+/// layer and board ceilings, and fails when the `substitute-altium/top: boundaries=...` line below is
+/// missing. So the pin is asked on `just perf` and the dispatch-only `perf` job, and a rename or a
+/// filter that matches nothing fails the gate instead of passing with nothing composed (task 122 T22).
 #[test]
-#[ignore = "composes a whole layer (6 s release, 45 s debug); run it with --ignored --nocapture"]
+#[ignore = "composes a whole layer (4.0 s release, 32.4 s debug); scripts/perf-board-compose.sh runs it with --ignored --nocapture"]
 fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
   const FNV1A: u64 = 16_523_267_919_461_142_572;
 

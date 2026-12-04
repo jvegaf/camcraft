@@ -1628,3 +1628,33 @@ piso contra el encabezado, el corpus quedó re-migrado y `review-3923be2fc44cf85
   al lado del stamp lo deja en 2). **Ninguna aserción cambió** —siguen `2` buffers y
   `large_queries > small_queries * 10`—; se corrigieron el doc de `union_scratch_for` («buffers allocated» →
   «mark buffers sized»), los nombres de las locales y las dos cadenas impresas.
+- **L48 (T22: el pin de la capa recuperada entra en un gate con nombre — el noveno guard de su forma).**
+  `the_recovered_layer_is_the_region_the_abandoned_tree_pairs` (`fallback_cost.rs`) tenía pin —**634**
+  contornos, **20 472** puntos, `3 batch / 2 halving` y el FNV **16 523 267 919 461 142 572**—, tenía el
+  comando ejecutable en su doc comment y **ningún gate que lo corriera**: en un push normal no lo ejecutaba
+  nada, la misma forma que la S6 cerró para el techo de la placa en L43/L44. **Dónde corre ahora.**
+  `scripts/perf-board-compose.sh` gana un tercer paso, con la forma que el script ya usa: `set +e … | tee -a`
+  y el estado por `PIPESTATUS`, y después `grep` sobre el log de la línea que el test imprime. El comando,
+  exacto, es `cargo test -p cam-gerber --release --test fallback_cost
+  the_recovered_layer_is_the_region_the_abandoned_tree_pairs -- --ignored --nocapture`; el paso falla si
+  falta `^substitute-altium/top: boundaries=…, points=…, trees=… (… batch / … halving), fnv1a=`, así que un
+  caso renombrado —donde `cargo test` sale 0 sin componer nada— no pasa. Ninguna aserción se tocó: los pines
+  release de `board_compose_time` (1,96 / 2,05 s contra 2,78 / 2,88 s) y el del tablero (6,53 contra 9,51 s)
+  siguen idénticos.
+  **Costo, medido y dicho.** El test solo mide **4,00–4,05 s** en release en este host (mi primera corrida
+  editada incluyó 8,18 s de recompilación, y no es su costo). Medido back-to-back con el build caliente: los
+  dos pasos viejos cuestan **9,37 / 10,82 s** de pared y el paso nuevo **4,75 / 5,12 s** (los 4 s del test más
+  el arranque de `cargo`), o sea el gate pasa de ~10 a ~15 s de trabajo: **+45 %**, y la corrida completa con
+  los tres pasos midió **12,88 s**. Es aceptable porque es el único lugar donde el pin se pregunta, el gate
+  es dispatch-only y el mismo test en debug es **32,42 s**.
+  **El `#[ignore]` queda, y ahora es inocuo.** El perfil por defecto paga **32,42 s** por una composición de
+  capa entera; el gate lo corre en release con `--ignored`, así que lo que lo hace disparar es el gate y no
+  el atributo.
+  **Fail-closed probado.** `scripts/tests/perf-board-gate-failclosed.sh` gana tres casos para este paso con
+  el `cargo` stub y un fixture nuevo: la línea de medición ausente, el filtro que no matchea ningún test, y
+  el `cargo test` ausente/fallando —el stub pasó a devolver el exit por `--test` para que el tercer paso
+  pueda fallar sin que falle primero el primero—. Cada `expect_contains` exige el mensaje concreto del gate,
+  no sólo un exit distinto de cero. **15 passed, 0 failed** (antes 9), y
+  `bash scripts/test-worktree-tooling.sh` sale **0** con el archivo incluido. Los números medidos
+  (4,00 s / 32,42 s) reemplazan también el «6 s release, 45 s debug» que el doc comment y el `#[ignore]`
+  citaban: nadie los había vuelto a medir.
