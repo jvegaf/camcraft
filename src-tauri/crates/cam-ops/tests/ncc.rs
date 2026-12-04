@@ -164,16 +164,22 @@ fn envelope_covers_non_copper_area_on_corpus_layers() {
   // Bounded/fast check on real corpus board outlines: the envelope covers exactly the non-copper
   // area inside the board — `area(board) - area(board ∩ united_copper)` — within tolerance.
   //
-  // `substitute-eagle` is absent on purpose: its outline carries 20 `G75` arcs and the band its
-  // stroke composes is refused — "the arrangement revisits a piece, so its pieces cannot be chained
-  // closed" — so no board region can be derived from it today. That refusal is task 118's own defect
-  // measured on corpus geometry (L23), not a premise this check may quietly drop.
-  let tol = TolerancePolicy::uniform(1.0e-6);
+  // The corpus is measured under the policy the app ships — the kernel's floor — and not under a
+  // literal of this test's own. It carried `uniform(1.0e-6)` until task 118 L24, four decades *below*
+  // the floor that 117 S11 set, and at that tolerance the kernel refuses to compose some layers at
+  // all: `substitute-eagle/outline` reports "the arrangement revisits a piece, so its pieces cannot
+  // be chained closed" at `epsilon = 1e-6` and composes its two boundaries (`13410.712` mm², the
+  // pin in `fixtures/corpus/substitute-eagle/parity.json`) at `epsilon = 0.01`. The refusal was a
+  // property of the test's tolerance, not of the corpus — the parity measurer builds `standard()`,
+  // which is why the same file is pinned `parsed` — so the board list below names every board whose
+  // outline composes at the floor, as the measurer sees them.
+  let tol = TolerancePolicy::standard();
   let boards = [
     "kicad-2l-simple",
     "kicad-4l-pours",
     "kicad-large-pours",
     "substitute-altium",
+    "substitute-eagle",
     "substitute-easyeda",
   ];
   assert!(

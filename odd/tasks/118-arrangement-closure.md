@@ -504,3 +504,94 @@ Estado: `open`.
   ninguna otra placa lo ejercita; y la placa se deriva del contorno exterior de una banda de perfil, `0,05`–
   `0,19` mm más grande que la línea central del borde, así que este test verifica la identidad de área del
   sobre contra esa placa y no la semántica del borde del `outline`. Las dos cosas necesitan unidad propia.
+- **L24 (la contradicción de L23: el que mentía era el helper, no el golden, y se corrige acá).** Step 0 otra
+  vez: medir antes de escribir. Árbol `211f5c5`, el mismo árbol que el `0d6667b` del handoff (`9f0ad84` en los
+  dos). Las únicas escrituras de esta entrada son el helper del test y este log.
+
+  **Las dos cadenas, con línea.**
+  - Paridad: `scripts/parity/run.sh:79` ejecuta `$TARGET/release/parity-measure`
+    (`scripts/parity/measure/src/main.rs:25` `main`) → `:36` `measure_gerber(path)` → `:78`
+    `cam_gerber::parse` → **`:100` `gerber.image_folding(cam_geom::TolerancePolicy::standard())`**; `points`
+    sale de `:125` `tessellate(standard())`.
+  - ncc: `src-tauri/crates/cam-ops/tests/ncc.rs:162` `envelope_covers_non_copper_area_on_corpus_layers` →
+    `:193` `board_region_from_outline(board, tol)` → `:140` el helper → `:144` `cam_gerber::parse` →
+    **`:145` `gerber.image(tol)`**, con `tol` en `:176`. En `0d6667b`/`211f5c5` ese `:176` era
+    `TolerancePolicy::uniform(1.0e-6)`.
+
+  **Dónde divergen: ni el lector ni el ensamblado.** `image` (`src-tauri/crates/cam-gerber/src/lib.rs:231`) y
+  `image_folding` (`:246`) son los dos `self.compose(tolerance)`, y su doc (`:224-229`) dice que las tres
+  devuelven la misma geometría para el mismo archivo; no hay pliegues de por medio (`folded = 0` en todas las
+  corridas). La divergencia es **una sola: la política de tolerancia.** `standard()` lleva
+  `epsilon = chord = 0,01` y `resolution = 1e-6` (`tolerance.rs:128-138`); `uniform(1e-6)` lleva
+  `epsilon = chord = 1e-6` con el mismo `resolution` (`:144-154`) — o sea `epsilon` cuatro décadas **por
+  debajo del piso de 0,01** que fijan 117 S11 y 118 S4.
+
+  **Medición, el mismo archivo `fixtures/corpus/substitute-eagle/outline.gbr`** (instrumento desechable en
+  `/tmp/w118-FtwTm5`, path-deps a `cam-geom` y `cam-gerber`, fuera del árbol; binario en
+  `/tmp/w118-target/release/w118`):
+
+  | política                        | `image` / `image_folding`                                        |
+  | ------------------------------- | ---------------------------------------------------------------- |
+  | `standard()` (ε = 0,01)         | **OK** 2 contornos, 13410,711935235562 mm², 358 puntos, 0,04 s   |
+  | `uniform(0,01)`                 | idéntico al anterior (2 / 13410,711935235562 / 358)              |
+  | `uniform(1e-6)`                 | **RECHAZADA**, `command 109 … revisits a piece`                  |
+  | `standard().with_epsilon(1e-6)` | **RECHAZADA**, el mismo mensaje                                  |
+  | `standard().with_chord(1e-6)`   | **OK** 2 / 13410,711935235562 / **6043** puntos, sin rechazo     |
+
+  Las tres filas que rechazan traen el mensaje completo: `line 0: command 109: polarity could not be applied:
+  edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused
+  the merge of commands 67 and 99`. Eso separa las tres cosas: **el eje que decide es `epsilon`**, el lector no
+  interviene (`image` y `image_folding` coinciden hasta en el rechazo) y la cuerda sólo mueve `points` (358
+  contra 6043) sin rechazar nunca. El golden tiene razón: a la política que el producto construye el archivo
+  compone, y su número pineado (2 / 13410,711935235562 / 358) es exactamente lo medido.
+
+  **El umbral del rechazo, barrido con la misma política (`standard().with_epsilon`) y el mismo archivo:**
+  rechaza a `1e-6`, `1,5e-6`, `2e-6`, `3e-6`, `3,5e-6`, `3,9e-6`, `4e-6`, `4,1e-6`, `4,5e-6`, `4,51e-6`,
+  `4,55e-6`, `4,6e-6`, `4,64e-6`, `4,65e-6`, `4,655e-6`, `4,66e-6`, `4,665e-6`, `4,669e-6` y `4,67e-6`, y
+  compone desde `4,7e-6` hasta `0,01` inclusive: un acantilado en ε ≈ `4,68e-6` mm, cuatro órdenes por debajo
+  del piso, no una propiedad del sobre.
+
+  **Veredicto: el helper estaba mal y el golden no.** (a) La política que el test construía no es la que
+  ningún camino del producto construye: `cam-gerber`, `cam-import`, `cam-ops`, `cam-cli` y el medidor de
+  paridad llevan `standard()`/`default()`, y `uniform(1e-6)` es el literal sub-piso que la
+  [tarea 121](121-tolerance-floor-sweep.md) sacó de `cam-cli` (L19) y que quedó en este test. (b) 117 S11 fija
+  que nada en el kernel compare más fino que `0,01`, así que el rechazo a ε ≤ `4,67e-6` es la respuesta a una
+  entrada que el kernel no está obligado a soportar: el mensaje es real, lo falso es que hable del corpus.
+  (c) Lo que L23 excluyó con ese rechazo no era el defecto de esta ficha: a la política con la que la ficha se
+  cerró (`ce16098`, `d0d6c2e`, L21) el sobre compone, así que «el defecto que da nombre a esta ficha es
+  todavía reproducible sobre geometría del corpus» queda **falso medido**, y la última oración de L23 se
+  corrige acá. De L23 sobrevive su `Risk` segunda mitad (la placa es el contorno exterior de una banda de
+  perfil), que este cambio no toca.
+
+  **La corrección, sólo en el test** (`cam-ops/src`, `cam-geom/src` y `cam-gerber/src` con **diff cero**;
+  ningún golden ni fixture tocado, ningún re-pin): `ncc.rs:176` pasa de `uniform(1.0e-6)` a
+  `TolerancePolicy::standard()` —la política que construye el medidor de paridad y la que lleva la app, no un
+  literal del test— con el porqué medido en el comentario, y `substitute-eagle` entra en la lista de seis
+  placas; el comentario de la ausencia («that refusal is task 118's own defect measured on corpus geometry
+  (L23)») se reemplaza por la medición de arriba. El resto del test no cambia: la aserción de área, el cobre
+  sintético y las guardas siguen como L23 las dejó.
+
+  **Prueba de que sigue mordiendo, mutación local y revertida:** `ncc.rs:176` de vuelta a `uniform(1.0e-6)`,
+  con `substitute-eagle` en la lista, da **rojo** con el mensaje exacto — `a corpus board boundary:
+  "substitute-eagle: line 0: command 109: polarity could not be applied: edit refused: the arrangement
+  revisits a piece, so its pieces cannot be chained closed; the batch refused the merge of commands 67 and
+  99"`—, o sea que una placa nombrada que deje de componer sigue rompiendo en vez de saltearse.
+
+  **Medición.** `cargo test -p cam-ops --test ncc`: **verde**, 14 verdes / 0 rojos / 4 ignorados, 4,24 s (el
+  test solo, 0,41 s). `./scripts/parity/run.sh`: **verde**, «the corpus matches its goldens», 54 artefactos
+  comparados (38 `parsed`, 0 `skipped`, 16 no parseados), con `substitute-eagle/outline` medido
+  2 / 13410,711935235562 / 358, `folded` 0, 0,039 s. `rustfmt --check
+  src-tauri/crates/cam-ops/tests/ncc.rs`: limpio.
+
+  **La unidad que queda, si alguien la quiere abrir, y por qué no es ésta.** El rechazo sub-piso es
+  reproducible y acotado: `fixtures/corpus/substitute-eagle/outline.gbr`, comando **109** (aplicación de
+  polaridad de un lote), con el lote negándose a unir los comandos **67 y 99**, bajo
+  `standard().with_epsilon(ε)` con ε ≤ `4,67e-6` mm. Es la misma familia que L9 —el camino de lectura y
+  ensamblado de `cam-gerber` con la tolerancia estricta perdiendo cobre—, no el cierre del arrangement que da
+  nombre a esta ficha, y ningún artefacto del corpus lo necesita: los goldens viven en el piso. No se arregla
+  acá.
+
+  **Risk:** el test ahora depende de que las seis placas compongan a `standard()` y no bajo una política
+  propia, así que medir de nuevo por debajo del piso mostrará un rechazo que el producto no tiene; y el
+  rechazo sub-piso de `substitute-eagle/outline` (comando 109, par 67/99, ε ≤ 4,67e-6) queda registrado sin
+  unidad abierta, igual que el de L9.
