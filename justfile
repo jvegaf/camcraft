@@ -42,6 +42,9 @@ tauri-dev:
   pnpm codegen
   pnpm tauri dev
 
+run:
+  just tauri-dev
+
 build:
   pnpm build
 
