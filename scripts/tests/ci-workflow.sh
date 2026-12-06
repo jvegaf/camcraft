@@ -329,8 +329,14 @@ CAM_OPS_README="$REPO_ROOT/src-tauri/crates/cam-ops/benches/README.md"
 expect_contains "the cam-ops bench README cites the measured microsecond dispersion" \
   "$CAM_OPS_README" "±18 %"
 CAM_GEOM_README="$REPO_ROOT/src-tauri/crates/cam-geom/benches/README.md"
-expect_contains "the cam-geom bench README cites its own measured dispersion" \
-  "$CAM_GEOM_README" " % mín→máx"
+# One measured dispersion row per declared bench, and no pinned value: an honest re-pin changes the
+# numbers, never the count, and a README that lost a row fails here.
+CAM_GEOM_KERNEL="$REPO_ROOT/src-tauri/crates/cam-geom/benches/kernel.rs"
+geom_declared_benches="$(grep -oE 'bench_function\("[^"]+"' "$CAM_GEOM_KERNEL" 2>/dev/null | wc -l | tr -d ' ')"
+geom_dispersion_rows="$(grep -c ' % mín→máx' "$CAM_GEOM_README" 2>/dev/null || true)"
+[ -n "$geom_dispersion_rows" ] || geom_dispersion_rows=0
+expect_equal "the cam-geom bench README carries one measured dispersion row per declared bench" \
+  "$geom_declared_benches" "$geom_dispersion_rows"
 expect_contains "the cam-geom bench README names the corpus bench as the one that decides the gate" \
   "$CAM_GEOM_README" "mide ~15 ms y es el que decide"
 expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
