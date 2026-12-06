@@ -320,19 +320,42 @@ else
 fi
 
 # `parity` y `bench` son dispatch-only y no son el lugar de un chequeo barato: el paso no se cuela ahí.
-awk '
-  /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
-    if ($0 == "  parity:") { inside = 1; next }
-    if (inside) { exit }
-  }
-  inside { print }
-' "$CI" >"$WORK/parity-job.txt"
+#
+# Tarea 126 T7 (S8): los cuatro tests de integridad del corpus dejaron de correr en cada push y ahora
+# sólo los corre este job, a pedido. El contrato fija las dos mitades: que estén `#[ignore]`d en la
+# suite por defecto y que este job —y sólo este— los invoque con `--ignored`.
+echo "== parity corre a pedido los cuatro tests de corpus que la suite ya no corre =="
+job_block parity >"$WORK/parity-job.txt"
 
 if [ ! -s "$WORK/parity-job.txt" ]; then
   fail "the parity job could not be read from the workflow"
 else
   expect_missing "parity does not run the GAPS states gate" "$WORK/parity-job.txt" \
     "check-gaps-states.sh"
+  expect_contains "parity runs the corpus-integrity tests the default suite ignores" \
+    "$WORK/parity-job.txt" "cargo test -p cam-geom --test parity -- --ignored"
+  expect_missing "parity is no longer a migration placeholder that prints and exits" \
+    "$WORK/parity-job.txt" "Parity gate (migration placeholder)"
+  expect_missing "parity no longer claims the corpus gate is disabled" \
+    "$WORK/parity-job.txt" "deshabilitado durante"
+  expect_no_swallow_on "the parity test line does not swallow its failure" \
+    "$WORK/parity-job.txt" "cargo test -p cam-geom --test parity"
+fi
+
+# La otra mitad de la misma decisión: los cuatro tests tienen que estar ignorados por defecto, o la
+# suite seguiría pagando sus 696 s en cada push aunque el job exista. Se cuentan en la fuente porque
+# ahí es donde vive el atributo.
+PARITY_TESTS="$REPO_ROOT/src-tauri/crates/cam-geom/tests/parity.rs"
+if [ ! -f "$PARITY_TESTS" ]; then
+  fail "the corpus-integrity tests are missing: $PARITY_TESTS"
+else
+  expect_equal "parity.rs declares four corpus-integrity tests" "4" \
+    "$(grep -c '^#\[test\]$' "$PARITY_TESTS")"
+  expect_equal "all four corpus-integrity tests are ignored by default" "4" \
+    "$(grep -c '^#\[ignore = ' "$PARITY_TESTS")"
+  expect_contains "the ignore reason names the measured cost" "$PARITY_TESTS" "696 s"
+  expect_contains "the ignore reason names the dispatch-only parity job" "$PARITY_TESTS" \
+    "parity job"
 fi
 
 # --- tarea 126: la forma nueva del gate -------------------------------------

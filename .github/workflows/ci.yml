@@ -337,23 +337,26 @@ jobs:
       - name: Run the Rust doctests
         run: cargo test --doc $SHARD_ARGS
 
-  # Deuda anotada donde el código va a volver: el paso de scope que decida si medir tiene que
-  # degradar a medir cuando `github.event.before` no es alcanzable (push forzado, rama recién creada,
-  # base ausente). Ese `git diff` sobre un commit que no está en el clon aborta el paso bajo `set -e` y
-  # el job falla en vez de medir. La decisión de `changes` ya resuelve esa parte para la suite de Rust;
-  # `parity` sigue sin medir nada, así que el problema no llega a darse acá.
+  # El corpus de `cam-geom/tests/parity.rs` —6 boards, 8 roles por board, provenance y goldens— corre
+  # sólo acá desde la tarea 126 (S8): en cada push esos cuatro tests medían **696 s de los 945 s** que
+  # el shard `rust-a` gastaba ejecutando tests, así que están `#[ignore]`d en la suite por defecto. El
+  # costo es explícito y no se disimula: **un corpus roto ya no se detecta en cada PR, sólo cuando un
+  # humano despacha `parity`.** Sigue siendo dispatch-only y su nombre no se toca.
   parity:
     name: parity
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Los cuatro tests miden 696 s medidos: 10 minutos los cortaban antes de terminar, así que 30 queda
+    # en la escala de `perf`.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Parity gate (migration placeholder)
-        run: |
-          echo "Parity corpus gate deshabilitado durante migración Tauri."
-          echo "Se reactivará cuando el pipeline CAM/prev se reintegre."
+      # `--ignored` es la mitad que hace que esto no sea un placeholder: corre exactamente los cuatro
+      # tests que el resto de la suite saltea. Falla con la regresión: sin `continue-on-error`, sin
+      # `|| true`.
+      - name: Run the corpus-integrity tests the default suite ignores
+        run: cargo test -p cam-geom --test parity -- --ignored
 
   # Corre de verdad los dos arneses de regresión de `src-tauri/crates/*/benches/check_regression.sh`
   # (S4/T2) más la medición reproducible de la placa grande de NCC (S2/T1).
