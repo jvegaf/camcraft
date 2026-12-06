@@ -270,10 +270,14 @@ else
   # El baseline es un tiempo absoluto de un i7-10875H de 16 CPUs: el job tiene que negarse a comparar
   # en otro host, no imprimir un número que parezca una regresión de código. El guard vive en el
   # arnés (`--check-host`), así que un host distinto falla con el modelo esperado y el encontrado.
-  expect_contains "bench refuses to compare on a host that is not the reference" \
-    "$WORK/bench-job.txt" "check_regression.sh --check-host"
-  expect_no_swallow_on "the host guard line does not swallow its failure" "$WORK/bench-job.txt" \
-    "check_regression.sh --check-host"
+  expect_contains "bench refuses to compare on a host that is not the reference for cam-geom" \
+    "$WORK/bench-job.txt" "src-tauri/crates/cam-geom/benches/check_regression.sh --check-host"
+  expect_contains "bench refuses to compare on a host that is not the reference for cam-ops" \
+    "$WORK/bench-job.txt" "src-tauri/crates/cam-ops/benches/check_regression.sh --check-host"
+  expect_no_swallow_on "the cam-geom host guard line does not swallow its failure" \
+    "$WORK/bench-job.txt" "cam-geom/benches/check_regression.sh --check-host"
+  expect_no_swallow_on "the cam-ops host guard line does not swallow its failure" \
+    "$WORK/bench-job.txt" "cam-ops/benches/check_regression.sh --check-host"
 fi
 
 # La verdad medida reemplaza el anuncio viejo: los baselines estaban pinneados en la era de la
@@ -290,12 +294,17 @@ expect_contains "the workflow documents the re-pin mode of the harness" "$CI" "-
 # concentrado en un bench bloquea «en cualquier host»— también se fijan acá, porque es justo la frase
 # que la medición desmintió para los de microsegundos.
 echo "== el gate de rendimiento decide por escala, no por una lista de benches =="
-HARNESS="$REPO_ROOT/src-tauri/crates/cam-ops/benches/check_regression.sh"
-expect_contains "the harness declares the 1 ms scale boundary" "$HARNESS" "INFORMATIVE_MAX_MS=1"
-expect_contains "the harness reads the measured time from Criterion's interval" "$HARNESS" \
-  "time: [low mid high]"
-expect_contains "an informational bench still prints its change line" "$HARNESS" \
-  "[informational]"
+for CRATE in cam-ops cam-geom; do
+  HARNESS="$REPO_ROOT/src-tauri/crates/$CRATE/benches/check_regression.sh"
+  expect_contains "the $CRATE harness declares the 1 ms scale boundary" "$HARNESS" \
+    "INFORMATIVE_MAX_MS=1"
+  expect_contains "the $CRATE harness reads the measured time from Criterion's interval" "$HARNESS" \
+    "time: [low mid high]"
+  expect_contains "the $CRATE harness prints an informational bench's change line" "$HARNESS" \
+    "[informational]"
+  expect_contains "the $CRATE harness exposes the host guard to CI" "$HARNESS" "--check-host"
+  expect_contains "the $CRATE harness has an in-place --bless" "$HARNESS" "--bless"
+done
 expect_contains "the workflow documents the 1 ms scale boundary" "$CI" "es menor a 1 ms"
 expect_contains "the workflow cites the microsecond variance as evidence" "$CI" "+16,3 %"
 
@@ -305,16 +314,25 @@ expect_contains "the workflow cites the microsecond variance as evidence" "$CI" 
 # —copia en el lugar, con git como rollback— y, para un re-pin serio, la mediana de N=3 corridas en
 # el host de referencia. El README no puede volver a documentar el procedimiento que falló.
 echo "== el README de los benches documenta la receta de re-pin que se usa =="
-BENCH_README="$REPO_ROOT/src-tauri/crates/cam-ops/benches/README.md"
-expect_missing "the bench README drops the removed single-run save-baseline procedure" \
-  "$BENCH_README" "--save-baseline committed"
-expect_contains "the bench README documents --bless as the in-place write" "$BENCH_README" \
-  "check_regression.sh --bless"
-expect_contains "the bench README names git as the rollback" "$BENCH_README" \
-  "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
-expect_contains "the bench README requires the median of N=3 runs for a serious re-pin" \
-  "$BENCH_README" "mediana de N=3 corridas"
-expect_contains "the bench README cites the measured microsecond dispersion" "$BENCH_README" "±18 %"
+for CRATE in cam-ops cam-geom; do
+  BENCH_README="$REPO_ROOT/src-tauri/crates/$CRATE/benches/README.md"
+  expect_missing "the $CRATE bench README drops the removed single-run save-baseline procedure" \
+    "$BENCH_README" "--save-baseline committed"
+  expect_contains "the $CRATE bench README documents --bless as the in-place write" \
+    "$BENCH_README" "check_regression.sh --bless"
+  expect_contains "the $CRATE bench README names git as the rollback" "$BENCH_README" \
+    "git checkout -- src-tauri/crates/$CRATE/benches/baselines"
+  expect_contains "the $CRATE bench README requires the median of N=3 runs for a serious re-pin" \
+    "$BENCH_README" "mediana de N=3 corridas"
+done
+CAM_OPS_README="$REPO_ROOT/src-tauri/crates/cam-ops/benches/README.md"
+expect_contains "the cam-ops bench README cites the measured microsecond dispersion" \
+  "$CAM_OPS_README" "±18 %"
+CAM_GEOM_README="$REPO_ROOT/src-tauri/crates/cam-geom/benches/README.md"
+expect_contains "the cam-geom bench README cites its own measured dispersion" \
+  "$CAM_GEOM_README" "9,8 % mín→máx"
+expect_contains "the cam-geom bench README says both kernel benches are under 1 ms" \
+  "$CAM_GEOM_README" "los dos benches de cam-geom están bajo 1 ms"
 expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
 expect_missing "the workflow no longer claims any single-bench red blocks on any host" "$CI" \
   "es real en cualquier host y bloquea."
@@ -325,70 +343,77 @@ expect_missing "the workflow no longer claims any single-bench red blocks on any
 # imprima lo que Criterion imprimiría. El host se stubbea al de referencia para que el guard no tape
 # la rama que se quiere medir; el directorio de trabajo es el `mktemp -d` del test, nunca el repo.
 echo "== el arnés no falla por un bench de microsegundos ni deja pasar uno de 509 ms =="
-BENCH_FIXTURE="$WORK/bench-fixture"
-BENCHES_DIR="$BENCH_FIXTURE/src-tauri/crates/cam-ops/benches"
-mkdir -p "$BENCHES_DIR/baselines/criterion/ops_micro/committed" \
-  "$BENCHES_DIR/baselines/criterion/ops_large/committed" \
-  "$BENCH_FIXTURE/bin" "$WORK/bench-tmp"
-cp "$HARNESS" "$BENCHES_DIR/check_regression.sh"
-printf 'bench_function("ops/micro", micro);\nbench_function("ops/large", large);\n' \
-  >"$BENCHES_DIR/toolpaths.rs"
-: >"$BENCHES_DIR/baselines/criterion/ops_micro/committed/estimates.json"
-: >"$BENCHES_DIR/baselines/criterion/ops_large/committed/estimates.json"
+for BENCH_SPEC in cam-ops:toolpaths:ops cam-geom:kernel:geom; do
+  IFS=: read -r CRATE BENCH BENCH_PREFIX <<<"$BENCH_SPEC"
+  HARNESS="$REPO_ROOT/src-tauri/crates/$CRATE/benches/check_regression.sh"
+  BENCH_FIXTURE="$WORK/bench-fixture-$CRATE"
+  BENCHES_DIR="$BENCH_FIXTURE/src-tauri/crates/$CRATE/benches"
+  ID_MICRO="$BENCH_PREFIX/micro"
+  ID_LARGE="$BENCH_PREFIX/large"
+  DIR_MICRO="${BENCH_PREFIX}_micro"
+  DIR_LARGE="${BENCH_PREFIX}_large"
+  mkdir -p "$BENCHES_DIR/baselines/criterion/$DIR_MICRO/committed" \
+    "$BENCHES_DIR/baselines/criterion/$DIR_LARGE/committed" \
+    "$BENCH_FIXTURE/bin" "$WORK/bench-tmp"
+  cp "$HARNESS" "$BENCHES_DIR/check_regression.sh"
+  printf 'bench_function("%s", micro);\nbench_function("%s", large);\n' "$ID_MICRO" "$ID_LARGE" \
+    >"$BENCHES_DIR/$BENCH.rs"
+  : >"$BENCHES_DIR/baselines/criterion/$DIR_MICRO/committed/estimates.json"
+  : >"$BENCHES_DIR/baselines/criterion/$DIR_LARGE/committed/estimates.json"
 
-cat >"$BENCH_FIXTURE/bin/cargo" <<'STUB'
+  cat >"$BENCH_FIXTURE/bin/cargo" <<'STUB'
 #!/usr/bin/env bash
 cat "$CRITERION_FIXTURE_OUTPUT"
 STUB
-cat >"$BENCH_FIXTURE/bin/lscpu" <<'STUB'
+  cat >"$BENCH_FIXTURE/bin/lscpu" <<'STUB'
 #!/usr/bin/env bash
 echo "Model name:          Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz"
 STUB
-cat >"$BENCH_FIXTURE/bin/nproc" <<'STUB'
+  cat >"$BENCH_FIXTURE/bin/nproc" <<'STUB'
 #!/usr/bin/env bash
 echo 16
 STUB
-chmod +x "$BENCH_FIXTURE"/bin/*
+  chmod +x "$BENCH_FIXTURE"/bin/*
 
-run_bench_fixture() { # criterion-output out-file err-file
-  env PATH="$BENCH_FIXTURE/bin:$PATH" CRITERION_FIXTURE_OUTPUT="$1" TMPDIR="$WORK/bench-tmp" \
-    bash "$BENCHES_DIR/check_regression.sh" >"$2" 2>"$3"
-}
+  run_bench_fixture() { # criterion-output out-file err-file
+    env PATH="$BENCH_FIXTURE/bin:$PATH" CRITERION_FIXTURE_OUTPUT="$1" TMPDIR="$WORK/bench-tmp" \
+      bash "$BENCHES_DIR/check_regression.sh" >"$2" 2>"$3"
+  }
 
-cat >"$WORK/criterion-micro-regressed.txt" <<'OUT'
-ops/micro                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
+  cat >"$WORK/criterion-micro-regressed-$CRATE.txt" <<OUT
+$ID_MICRO                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
                          change: [+16.3000% +16.3000% +16.3000%] (p = 0.00 < 0.05)
                          Performance has regressed.
-ops/large                time:   [509.100 ms 509.400 ms 509.700 ms]
+$ID_LARGE                time:   [509.100 ms 509.400 ms 509.700 ms]
                          change: [-55.0000% -55.0000% -55.0000%] (p = 0.00 < 0.05)
                          Performance has improved.
 OUT
-run_bench_fixture "$WORK/criterion-micro-regressed.txt" "$WORK/bench-micro.out" \
-  "$WORK/bench-micro.err"
-micro_status=$?
-expect_equal "a sub-millisecond bench above the threshold does not fail the gate" "0" \
-  "$micro_status"
-expect_contains "the sub-millisecond bench still prints its change line" "$WORK/bench-micro.out" \
-  "[informational] ops/micro"
-expect_contains "the sub-millisecond bench keeps the measured change visible" \
-  "$WORK/bench-micro.out" "+16.3000%"
+  run_bench_fixture "$WORK/criterion-micro-regressed-$CRATE.txt" \
+    "$WORK/bench-micro-$CRATE.out" "$WORK/bench-micro-$CRATE.err"
+  micro_status=$?
+  expect_equal "[$CRATE] a sub-millisecond bench above the threshold does not fail the gate" "0" \
+    "$micro_status"
+  expect_contains "[$CRATE] the sub-millisecond bench still prints its change line" \
+    "$WORK/bench-micro-$CRATE.out" "[informational] $ID_MICRO"
+  expect_contains "[$CRATE] the sub-millisecond bench keeps the measured change visible" \
+    "$WORK/bench-micro-$CRATE.out" "+16.3000%"
 
-cat >"$WORK/criterion-large-regressed.txt" <<'OUT'
-ops/micro                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
+  cat >"$WORK/criterion-large-regressed-$CRATE.txt" <<OUT
+$ID_MICRO                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
                          change: [-4.1000% -4.1000% -4.1000%] (p = 0.00 < 0.05)
                          Performance has improved.
-ops/large                time:   [509.100 ms 509.400 ms 509.700 ms]
+$ID_LARGE                time:   [509.100 ms 509.400 ms 509.700 ms]
                          change: [+18.0000% +18.0000% +18.0000%] (p = 0.00 < 0.05)
                          Performance has regressed.
 OUT
-run_bench_fixture "$WORK/criterion-large-regressed.txt" "$WORK/bench-large.out" \
-  "$WORK/bench-large.err"
-large_status=$?
-expect_equal "a bench at 509 ms above the threshold still blocks" "1" "$large_status"
-expect_contains "the blocking bench is reported as blocking" "$WORK/bench-large.err" \
-  "[blocking] ops/large"
-expect_missing "the sub-millisecond bench is never reported as blocking" \
-  "$WORK/bench-large.err" "[blocking] ops/micro"
+  run_bench_fixture "$WORK/criterion-large-regressed-$CRATE.txt" \
+    "$WORK/bench-large-$CRATE.out" "$WORK/bench-large-$CRATE.err"
+  large_status=$?
+  expect_equal "[$CRATE] a bench at 509 ms above the threshold still blocks" "1" "$large_status"
+  expect_contains "[$CRATE] the blocking bench is reported as blocking" \
+    "$WORK/bench-large-$CRATE.err" "[blocking] $ID_LARGE"
+  expect_missing "[$CRATE] the sub-millisecond bench is never reported as blocking" \
+    "$WORK/bench-large-$CRATE.err" "[blocking] $ID_MICRO"
 
 # Un guard que aborta bajo `set -euo pipefail` antes de imprimir su rechazo no dice por qué: el peor
 # caso tiene que ser «no pude leer el host» y aun así el rechazo documentado, no un error seco del
@@ -476,16 +501,16 @@ expect_contains "the --bless branch copies in place, into the committed tree" "$
 echo "== un --bless que falla a mitad dice cómo revertirlo con git =="
 BASELINES="$BENCHES_DIR/baselines/criterion"
 BENCH_TARGET="$BENCH_FIXTURE/target/criterion"
-mkdir -p "$BASELINES/ops_micro/committed" "$BASELINES/ops_large/committed" \
-  "$BENCH_TARGET/ops_micro/new" "$BENCH_TARGET/ops_large/new"
+mkdir -p "$BASELINES/$DIR_MICRO/committed" "$BASELINES/$DIR_LARGE/committed" \
+  "$BENCH_TARGET/$DIR_MICRO/new" "$BENCH_TARGET/$DIR_LARGE/new"
 printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
-  >"$BASELINES/ops_micro/committed/estimates.json"
+  >"$BASELINES/$DIR_MICRO/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
-  >"$BASELINES/ops_large/committed/estimates.json"
+  >"$BASELINES/$DIR_LARGE/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
-  >"$BENCH_TARGET/ops_micro/new/estimates.json"
+  >"$BENCH_TARGET/$DIR_MICRO/new/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 4000000.0\n  }\n}\n' \
-  >"$BENCH_TARGET/ops_large/new/estimates.json"
+  >"$BENCH_TARGET/$DIR_LARGE/new/estimates.json"
 
 BLESS_FAIL_BIN="$WORK/bench-bin-bless-fail"
 mkdir -p "$BLESS_FAIL_BIN"
@@ -494,50 +519,50 @@ cat >"$BLESS_FAIL_BIN/cp" <<STUB
 #!/usr/bin/env bash
 for arg in "\$@"; do
   case "\$arg" in
-    *ops_large*) echo "cp: injected failure" >&2; exit 1 ;;
+    *$DIR_LARGE*) echo "cp: injected failure" >&2; exit 1 ;;
   esac
 done
 exec $REAL_CP "\$@"
 STUB
 chmod +x "$BLESS_FAIL_BIN/cp"
 env PATH="$BLESS_FAIL_BIN:$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
-  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
   bash "$BENCHES_DIR/check_regression.sh" --bless \
   >"$WORK/bless-fail.out" 2>"$WORK/bless-fail.err"
 bless_fail_status=$?
-expect_equal "a half-way --bless fails with a non-zero exit" "1" "$bless_fail_status"
-expect_contains "the failed --bless names the bench whose copy failed" "$WORK/bless-fail.err" \
-  "for 'ops/large'"
-expect_contains "the failed --bless prints the exact git recovery command" \
-  "$WORK/bless-fail.err" "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
-expect_missing "the failed --bless claims nothing was touched" "$WORK/bless-fail.err" \
+expect_equal "[$CRATE] a half-way --bless fails with a non-zero exit" "1" "$bless_fail_status"
+expect_contains "[$CRATE] the failed --bless names the bench whose copy failed" \
+  "$WORK/bless-fail.err" "for '$ID_LARGE'"
+expect_contains "[$CRATE] the failed --bless prints the exact git recovery command" \
+  "$WORK/bless-fail.err" "git checkout -- src-tauri/crates/$CRATE/benches/baselines"
+expect_missing "[$CRATE] the failed --bless claims nothing was touched" "$WORK/bless-fail.err" \
   "Nothing was swapped"
-expect_contains "the bench copied before the failure already holds the new measurement" \
-  "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
-expect_contains "the bench that failed to copy is still the old baseline" \
-  "$BASELINES/ops_large/committed/estimates.json" "2000000.0"
+expect_contains "[$CRATE] the bench copied before the failure already holds the new measurement" \
+  "$BASELINES/$DIR_MICRO/committed/estimates.json" "3000.0"
+expect_contains "[$CRATE] the bench that failed to copy is still the old baseline" \
+  "$BASELINES/$DIR_LARGE/committed/estimates.json" "2000000.0"
 
 # El camino exitoso: copia en su lugar, sale 0, reporta qué bench movió con su número, dice que el
 # cambio está sin commitear e imprime los dos comandos que reemplazan al rollback propio:
 # `git diff` para revisarlo y `git checkout -- <baselines>` para revertirlo.
 env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
-  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
   bash "$BENCHES_DIR/check_regression.sh" --bless \
   >"$WORK/bless-ok.out" 2>"$WORK/bless-ok.err"
 bless_ok_status=$?
-expect_equal "a --bless whose copies all succeed exits 0" "0" "$bless_ok_status"
-expect_contains "the successful --bless installs the fresh measurement" \
-  "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
-expect_contains "the successful --bless installs every fresh measurement" \
-  "$BASELINES/ops_large/committed/estimates.json" "4000000.0"
-expect_contains "the successful --bless reports each bench it updated with its number" \
-  "$WORK/bless-ok.out" "ops/micro: 0.003 ms"
-expect_contains "the successful --bless says the change is not committed" "$WORK/bless-ok.out" \
-  "NOT committed"
-expect_contains "the successful --bless prints the review command" "$WORK/bless-ok.out" \
+expect_equal "[$CRATE] a --bless whose copies all succeed exits 0" "0" "$bless_ok_status"
+expect_contains "[$CRATE] the successful --bless installs the fresh measurement" \
+  "$BASELINES/$DIR_MICRO/committed/estimates.json" "3000.0"
+expect_contains "[$CRATE] the successful --bless installs every fresh measurement" \
+  "$BASELINES/$DIR_LARGE/committed/estimates.json" "4000000.0"
+expect_contains "[$CRATE] the successful --bless reports each bench it updated with its number" \
+  "$WORK/bless-ok.out" "$ID_MICRO: 0.003 ms"
+expect_contains "[$CRATE] the successful --bless says the change is not committed" \
+  "$WORK/bless-ok.out" "NOT committed"
+expect_contains "[$CRATE] the successful --bless prints the review command" "$WORK/bless-ok.out" \
   "git diff"
-expect_contains "the successful --bless prints the revert command" "$WORK/bless-ok.out" \
-  "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
+expect_contains "[$CRATE] the successful --bless prints the revert command" "$WORK/bless-ok.out" \
+  "git checkout -- src-tauri/crates/$CRATE/benches/baselines"
 expect_equal "a successful --bless leaves no scratch tree beside the baseline" "1" \
   "$(find "$BENCHES_DIR/baselines" -maxdepth 1 -mindepth 1 -name 'criterion*' | wc -l)"
 expect_equal "the installed tree keeps the per-bench layout it had" "2" \
@@ -548,37 +573,40 @@ expect_equal "the installed tree keeps the per-bench layout it had" "2" \
 # prechequeo exige el conjunto completo: con una medición presente y otra ausente no se copia nada.
 # Se usa un fixture propio para no depender del estado que dejaron los casos anteriores.
 echo "== un --bless con mediciones incompletas no toca ningún baseline =="
-PARTIAL_BENCHES="$WORK/bench-partial/src-tauri/crates/cam-ops/benches"
+PARTIAL_BENCHES="$WORK/bench-partial-$CRATE/src-tauri/crates/$CRATE/benches"
 PARTIAL_BASELINES="$PARTIAL_BENCHES/baselines/criterion"
-PARTIAL_TARGET="$WORK/bench-partial/target/criterion"
-mkdir -p "$PARTIAL_BASELINES/ops_micro/committed" "$PARTIAL_BASELINES/ops_large/committed" \
-  "$PARTIAL_TARGET/ops_micro/new"
+PARTIAL_TARGET="$WORK/bench-partial-$CRATE/target/criterion"
+mkdir -p "$PARTIAL_BASELINES/$DIR_MICRO/committed" "$PARTIAL_BASELINES/$DIR_LARGE/committed" \
+  "$PARTIAL_TARGET/$DIR_MICRO/new"
 cp "$HARNESS" "$PARTIAL_BENCHES/check_regression.sh"
-printf 'bench_function("ops/micro", micro);\nbench_function("ops/large", large);\n' \
-  >"$PARTIAL_BENCHES/toolpaths.rs"
+printf 'bench_function("%s", micro);\nbench_function("%s", large);\n' "$ID_MICRO" "$ID_LARGE" \
+  >"$PARTIAL_BENCHES/$BENCH.rs"
 printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
-  >"$PARTIAL_BASELINES/ops_micro/committed/estimates.json"
+  >"$PARTIAL_BASELINES/$DIR_MICRO/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
-  >"$PARTIAL_BASELINES/ops_large/committed/estimates.json"
+  >"$PARTIAL_BASELINES/$DIR_LARGE/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
-  >"$PARTIAL_TARGET/ops_micro/new/estimates.json"
+  >"$PARTIAL_TARGET/$DIR_MICRO/new/estimates.json"
 
 env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
-  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
   bash "$PARTIAL_BENCHES/check_regression.sh" --bless \
   >"$WORK/bless-partial.out" 2>"$WORK/bless-partial.err"
 partial_status=$?
-expect_equal "an incomplete --bless fails with a non-zero exit" "1" "$partial_status"
-expect_contains "the refused --bless names the bench with no fresh measurement" \
-  "$WORK/bless-partial.err" "Missing fresh measurement for 'ops/large'"
-expect_contains "the refused --bless says the committed baseline is unchanged" \
+expect_equal "[$CRATE] an incomplete --bless fails with a non-zero exit" "1" "$partial_status"
+expect_contains "[$CRATE] the refused --bless names the bench with no fresh measurement" \
+  "$WORK/bless-partial.err" "Missing fresh measurement for '$ID_LARGE'"
+expect_contains "[$CRATE] the refused --bless says the committed baseline is unchanged" \
   "$WORK/bless-partial.err" "Nothing was copied: the committed baseline is unchanged."
-expect_contains "the bench that had a fresh measurement keeps its committed baseline" \
-  "$PARTIAL_BASELINES/ops_micro/committed/estimates.json" "1000.0"
-expect_missing "the refused --bless does not copy the measurement it did find" \
-  "$PARTIAL_BASELINES/ops_micro/committed/estimates.json" "3000.0"
-expect_contains "the bench with no fresh measurement keeps its committed baseline" \
-  "$PARTIAL_BASELINES/ops_large/committed/estimates.json" "2000000.0"
+expect_contains "[$CRATE] the bench that had a fresh measurement keeps its committed baseline" \
+  "$PARTIAL_BASELINES/$DIR_MICRO/committed/estimates.json" "1000.0"
+expect_missing "[$CRATE] the refused --bless does not copy the measurement it did find" \
+  "$PARTIAL_BASELINES/$DIR_MICRO/committed/estimates.json" "3000.0"
+expect_contains "[$CRATE] the bench with no fresh measurement keeps its committed baseline" \
+  "$PARTIAL_BASELINES/$DIR_LARGE/committed/estimates.json" "2000000.0"
+
+done
+
 
 echo "== el job perf corre el gate de la placa en release y falla con la regresión =="
 awk '
