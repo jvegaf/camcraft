@@ -373,6 +373,132 @@ expect_contains "the blocking bench is reported as blocking" "$WORK/bench-large.
 expect_missing "the sub-millisecond bench is never reported as blocking" \
   "$WORK/bench-large.err" "[blocking] ops/micro"
 
+# Un guard que aborta bajo `set -euo pipefail` antes de imprimir su rechazo no dice por qué: el peor
+# caso tiene que ser «no pude leer el host» y aun así el rechazo documentado, no un error seco del
+# shell. Se prueba con shims que existen y fallan, en el scratch del test, nunca en el repo. El host
+# de este test es el de referencia, así que cada caso fuerza además un conteo de CPUs distinto: el
+# rechazo es determinista aunque el modelo real coincida.
+echo "== el guard del host rechaza con su mensaje aunque el sondeo del host falle =="
+HOST_FAIL_BIN="$WORK/bench-bin-host-fail"
+mkdir -p "$HOST_FAIL_BIN"
+cat >"$HOST_FAIL_BIN/lscpu" <<'STUB'
+#!/usr/bin/env bash
+echo "lscpu: cannot read /sys/devices/system/cpu" >&2
+exit 1
+STUB
+cat >"$HOST_FAIL_BIN/nproc" <<'STUB'
+#!/usr/bin/env bash
+exit 1
+STUB
+cat >"$HOST_FAIL_BIN/getconf" <<'STUB'
+#!/usr/bin/env bash
+exit 1
+STUB
+chmod +x "$HOST_FAIL_BIN"/*
+env PATH="$HOST_FAIL_BIN:$BENCH_FIXTURE/bin:$PATH" \
+  bash "$BENCHES_DIR/check_regression.sh" --check-host \
+  >"$WORK/host-fail.out" 2>"$WORK/host-fail.err"
+host_fail_status=$?
+expect_equal "a failing host probe still exits with the guard's refusal" "1" "$host_fail_status"
+expect_contains "a failing host probe still prints the documented refusal" "$WORK/host-fail.err" \
+  "REFUSING TO COMPARE ON THIS HOST"
+expect_contains "the refusal still names the expected reference host" "$WORK/host-fail.err" \
+  "expected: Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz with 16 CPUs"
+expect_contains "the refusal says the CPU count could not be read, not nothing" \
+  "$WORK/host-fail.err" "with unknown CPUs"
+
+# El otro caso del mismo hallazgo: `lscpu` existe y sale 0 pero no imprime modelo. Una salida vacía no
+# es un match: el rechazo tiene que seguir saliendo y nombrando el conteo que sí pudo leer.
+HOST_EMPTY_BIN="$WORK/bench-bin-host-empty"
+mkdir -p "$HOST_EMPTY_BIN"
+cat >"$HOST_EMPTY_BIN/lscpu" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat >"$HOST_EMPTY_BIN/nproc" <<'STUB'
+#!/usr/bin/env bash
+echo 8
+STUB
+chmod +x "$HOST_EMPTY_BIN"/*
+env PATH="$HOST_EMPTY_BIN:$BENCH_FIXTURE/bin:$PATH" \
+  bash "$BENCHES_DIR/check_regression.sh" --check-host \
+  >"$WORK/host-empty.out" 2>"$WORK/host-empty.err"
+host_empty_status=$?
+expect_equal "an empty probe output still exits with the guard's refusal" "1" \
+  "$host_empty_status"
+expect_contains "an empty probe output still prints the documented refusal" \
+  "$WORK/host-empty.err" "REFUSING TO COMPARE ON THIS HOST"
+expect_contains "the refusal reports the count it did read" "$WORK/host-empty.err" "with 8 CPUs"
+
+# El re-pin tiene que ser atómico en la práctica: si una copia falla a mitad de camino, el baseline
+# commiteado queda entero como estaba y el mensaje dice qué falló. Se fuerza el fallo con un `cp` shim
+# que rechaza sólo la copia de `ops_large`, que es la segunda del bucle: sin staging, `ops_micro` ya
+# estaría pisado cuando el script corta.
+echo "== un --bless que falla a mitad deja el baseline entero como estaba =="
+BASELINES="$BENCHES_DIR/baselines/criterion"
+BENCH_TARGET="$BENCH_FIXTURE/target/criterion"
+mkdir -p "$BASELINES/ops_micro/committed" "$BASELINES/ops_large/committed" \
+  "$BENCH_TARGET/ops_micro/new" "$BENCH_TARGET/ops_large/new"
+printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
+  >"$BASELINES/ops_micro/committed/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
+  >"$BASELINES/ops_large/committed/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
+  >"$BENCH_TARGET/ops_micro/new/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 4000000.0\n  }\n}\n' \
+  >"$BENCH_TARGET/ops_large/new/estimates.json"
+
+BLESS_FAIL_BIN="$WORK/bench-bin-bless-fail"
+mkdir -p "$BLESS_FAIL_BIN"
+REAL_CP="$(command -v cp)"
+cat >"$BLESS_FAIL_BIN/cp" <<STUB
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  case "\$arg" in
+    *ops_large*) echo "cp: injected failure" >&2; exit 1 ;;
+  esac
+done
+exec $REAL_CP "\$@"
+STUB
+chmod +x "$BLESS_FAIL_BIN/cp"
+env PATH="$BLESS_FAIL_BIN:$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  bash "$BENCHES_DIR/check_regression.sh" --bless \
+  >"$WORK/bless-fail.out" 2>"$WORK/bless-fail.err"
+bless_fail_status=$?
+expect_equal "a half-way --bless fails with a non-zero exit" "1" "$bless_fail_status"
+expect_contains "the failed --bless names the bench whose copy failed" "$WORK/bless-fail.err" \
+  "for 'ops/large'"
+expect_contains "the failed --bless says the committed baseline is unchanged" \
+  "$WORK/bless-fail.err" "the committed baseline at $BASELINES is unchanged"
+expect_contains "the bench copied before the failure is still the old baseline" \
+  "$BASELINES/ops_micro/committed/estimates.json" "1000.0"
+expect_missing "the bench copied before the failure was not half-updated" \
+  "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
+expect_contains "the bench that failed to copy is still the old baseline" \
+  "$BASELINES/ops_large/committed/estimates.json" "2000000.0"
+leftover_bless=$(find "$BENCHES_DIR/baselines" -maxdepth 1 \
+  \( -name 'criterion.incoming.*' -o -name 'criterion.previous.*' \) | wc -l)
+expect_equal "a failed --bless leaves no staging or backup tree behind" "0" "$leftover_bless"
+
+# La otra mitad: cuando todas las copias salen bien, el árbol nuevo se instala entero y no queda
+# scratch. Sin esto, el staging podría estar bien construido y nunca llegar a su lugar.
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  bash "$BENCHES_DIR/check_regression.sh" --bless \
+  >"$WORK/bless-ok.out" 2>"$WORK/bless-ok.err"
+bless_ok_status=$?
+expect_equal "a --bless whose copies all succeed exits 0" "0" "$bless_ok_status"
+expect_contains "the successful --bless installs the fresh measurement" \
+  "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
+expect_contains "the successful --bless installs every fresh measurement" \
+  "$BASELINES/ops_large/committed/estimates.json" "4000000.0"
+leftover_ok=$(find "$BENCHES_DIR/baselines" -maxdepth 1 \
+  \( -name 'criterion.incoming.*' -o -name 'criterion.previous.*' \) | wc -l)
+expect_equal "a successful --bless leaves no staging or backup tree behind" "0" "$leftover_ok"
+expect_equal "the installed tree keeps the per-bench layout it had" "2" \
+  "$(find "$BASELINES" -maxdepth 1 -mindepth 1 -type d | wc -l)"
+
 echo "== el job perf corre el gate de la placa en release y falla con la regresión =="
 awk '
   /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
