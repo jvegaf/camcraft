@@ -50,11 +50,11 @@ dispersión medida entre corridas del mismo binario contra los mismos baselines 
 
 | bench                                        | tiempo medido (baseline commiteado) | dispersión entre corridas                                                                     |
 | -------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| `geom/combine_union_rect_overlap`            | ~0,155 ms (0,154595 ms)             | 9,1 % mín→máx (3 corridas de re-pin: 0,161125 / 0,154595 / 0,147756 ms)                       |
-| `geom/offset_circle`                         | ~0,066 ms (0,066312 ms)             | 12,4 % mín→máx (3 corridas de re-pin: 0,066312 / 0,068001 / 0,060513 ms)                     |
-| `geom/offset_contours_kicad_large_pours_top` | ~15,052 ms (15,051759 ms)           | 2,44 % mín→máx (T3, 3 corridas del mismo binario: 14,370 / 14,612 / 14,264 ms); 8,0 % mín→máx en las 3 corridas de re-pin (15,504 / 15,052 / 14,350 ms) |
+| `geom/combine_union_rect_overlap`            | ~0,075 ms (0,074973 ms)             | 3,6 % mín→máx (3 corridas de re-pin en host quieto: 0,077684 / 0,074973 / 0,076123 ms)        |
+| `geom/offset_circle`                         | ~0,033 ms (0,033292 ms)             | 2,5 % mín→máx (3 corridas de re-pin en host quieto: 0,033546 / 0,032713 / 0,033292 ms)        |
+| `geom/offset_contours_kicad_large_pours_top` | ~8,057 ms (8,056736 ms)             | 5,1 % mín→máx (3 corridas de re-pin en host quieto: 7,934991 / 8,336614 / 8,056736 ms); 2,44 % en las 3 corridas del mismo binario que midió T3 |
 
-Para el bench de corpus, las tres corridas del re-pin midieron 15,504 / 15,052 / 14,350 ms (8,0 %
+Para el bench de corpus, las tres corridas del re-pin midieron 7,934991 / 8,336614 / 8,056736 ms (5,1 %
 mín→máx), así que tampoco conviene sobrestimar su estabilidad: el baseline tiene que ser la mediana,
 no una corrida suelta.
 
