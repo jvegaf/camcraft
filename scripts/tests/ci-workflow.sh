@@ -3,6 +3,11 @@
 # only run when a human dispatches them. The job names stay because a job name is the status context:
 # renaming one would silently drop any future requirement built on it. No check is required today, and
 # `parity`/`bench`/`perf` cannot be required while they are dispatch-only.
+#
+# Since task 126, `gate` is the umbrella: it waits for `policy`, `changes`, `frontend` and the two
+# Rust shards and fails when one of them failed, when a job that had to run was skipped, or when the
+# cheap checks it runs itself (this file, the GAPS states gate) fail. A skipped job is only acceptable
+# when the `changes` decision said that work was not needed — a skip is not a green.
 set -uo pipefail
 # shellcheck source=scripts/tests/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -18,9 +23,11 @@ if [ ! -f "$CI" ]; then
 fi
 
 # The workflow is parsed by indentation rather than with PyYAML: this test has to run on a bare shell
-# with `grep`/`awk`/`sed`/`python3`, and only three things are read — the triggers, their branch
-# lists, and each job's `name:`/`if:`. Both the flow list (`branches: [master]`) and the block list
-# (`branches:` plus `- master`) are understood, so reformatting the file does not silently pass.
+# with `grep`/`awk`/`sed`/`python3`, and only a few things are read — the triggers, their branch
+# lists, and each job's `name:`/`if:`/`needs:`. Both the flow list (`branches: [master]`,
+# `needs: [ changes, rust-a ]`) and the block list (`branches:` plus `- master`) are understood and
+# normalized to one token per entry, so the whitespace a formatter puts inside the brackets is not
+# something an assertion can trip on.
 cat >"$WORK/parse.py" <<'PY'
 import re
 import sys
@@ -84,17 +91,21 @@ def flow_list(value):
     return [part.strip().strip("\"'") for part in value[1:-1].split(",") if part.strip()]
 
 
-def branches(index, value):
+def sequence(index, value):
+    """An ordered list, whatever form it is written in: `[a, b]`, a bare `a`, or `a:` plus `- a`."""
     if value:
         parsed = flow_list(value)
-        if parsed is None:
-            raise SystemExit(f"ERROR: unsupported branches form: {value!r}")
-        return parsed
+        if parsed is not None:
+            return parsed
+        if value.startswith(("[", "{")):
+            raise SystemExit(f"ERROR: unsupported list form: {value!r}")
+        # YAML reads a bare scalar as a one-entry list: `needs: changes` means `needs: [changes]`.
+        return [value.strip().strip("\"'")]
     out = []
     for i in nested(index):
         text = items[i][1]
         if not text.startswith("- "):
-            raise SystemExit(f"ERROR: unsupported branches entry: {text!r}")
+            raise SystemExit(f"ERROR: unsupported list entry: {text!r}")
         out.append(text[2:].strip().strip("\"'"))
     return out
 
@@ -113,7 +124,7 @@ for i in immediate(on_index):
         if found is None:
             continue
         branches_index, branches_value = found
-        print(f"{key}_branches=" + " ".join(branches(branches_index, branches_value)))
+        print(f"{key}_branches=" + " ".join(sequence(branches_index, branches_value)))
 
 jobs_index = top_index("jobs")
 if jobs_index is None:
@@ -128,6 +139,12 @@ for i in immediate(jobs_index):
         field, field_value = key_of(items[j][1])
         if field in ("name", "if"):
             print(f"{key}_{field}={field_value}")
+        elif field == "needs":
+            # An ordered list, normalized to one token per job: `[ changes, rust-a ]`, `[changes,
+            # rust-a]` and the `- changes` block form all read the same. Which whitespace a
+            # formatter chose around the brackets and commas is not something the contract asserts;
+            # which jobs the umbrella waits for, and in what order, is.
+            print(f"{key}_needs=" + " ".join(sequence(j, field_value)))
 PY
 
 if ! python3 "$WORK/parse.py" "$CI" >"$PARSED" 2>"$WORK/parse-err"; then
@@ -272,17 +289,24 @@ else
     "$WORK/perf-job.txt" "scripts/perf-board-compose.sh"
 fi
 
+# The block of one job, read by indentation: from `  <job>:` to the next job. The shape of every
+# section below is the same, and the repetition that was here once per job is what made adding a
+# fifth one a copy-paste exercise.
+job_block() { # job
+  awk -v want="  $1:" '
+    /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
+      if ($0 == want) { inside = 1; next }
+      if (inside) { exit }
+    }
+    inside { print }
+  ' "$CI"
+}
+
 # El job `gate` corre los chequeos baratos del repositorio, entre ellos el gate de estados de los
 # hallazgos de `docs/GAPS_CAMCRAFT.md` §3: tiene que estar y tiene que bloquear. Igual que `bench`, se
 # lee el bloque por indentación: desde `  gate:` hasta el próximo job.
 echo "== el job gate corre el gate de estados de los hallazgos y no lo silencia =="
-awk '
-  /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
-    if ($0 == "  gate:") { inside = 1; next }
-    if (inside) { exit }
-  }
-  inside { print }
-' "$CI" >"$WORK/gate-job.txt"
+job_block gate >"$WORK/gate-job.txt"
 
 if [ ! -s "$WORK/gate-job.txt" ]; then
   fail "the gate job could not be read from the workflow"
@@ -296,19 +320,311 @@ else
 fi
 
 # `parity` y `bench` son dispatch-only y no son el lugar de un chequeo barato: el paso no se cuela ahí.
-awk '
-  /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
-    if ($0 == "  parity:") { inside = 1; next }
-    if (inside) { exit }
-  }
-  inside { print }
-' "$CI" >"$WORK/parity-job.txt"
+#
+# Tarea 126 T7 (S8): los cuatro tests de integridad del corpus dejaron de correr en cada push y ahora
+# sólo los corre este job, a pedido. El contrato fija las dos mitades: que estén `#[ignore]`d en la
+# suite por defecto y que este job —y sólo este— los invoque con `--ignored`.
+echo "== parity corre a pedido los cuatro tests de corpus que la suite ya no corre =="
+job_block parity >"$WORK/parity-job.txt"
 
 if [ ! -s "$WORK/parity-job.txt" ]; then
   fail "the parity job could not be read from the workflow"
 else
   expect_missing "parity does not run the GAPS states gate" "$WORK/parity-job.txt" \
     "check-gaps-states.sh"
+  expect_contains "parity runs the corpus-integrity tests the default suite ignores" \
+    "$WORK/parity-job.txt" "cargo test -p cam-geom --test parity -- --ignored"
+  expect_missing "parity is no longer a migration placeholder that prints and exits" \
+    "$WORK/parity-job.txt" "Parity gate (migration placeholder)"
+  expect_missing "parity no longer claims the corpus gate is disabled" \
+    "$WORK/parity-job.txt" "deshabilitado durante"
+  expect_no_swallow_on "the parity test line does not swallow its failure" \
+    "$WORK/parity-job.txt" "cargo test -p cam-geom --test parity"
+fi
+
+# La otra mitad de la misma decisión: los cuatro tests tienen que estar ignorados por defecto, o la
+# suite seguiría pagando sus 696 s en cada push aunque el job exista. Se cuentan en la fuente porque
+# ahí es donde vive el atributo.
+PARITY_TESTS="$REPO_ROOT/src-tauri/crates/cam-geom/tests/parity.rs"
+if [ ! -f "$PARITY_TESTS" ]; then
+  fail "the corpus-integrity tests are missing: $PARITY_TESTS"
+else
+  expect_equal "parity.rs declares four corpus-integrity tests" "4" \
+    "$(grep -c '^#\[test\]$' "$PARITY_TESTS")"
+  expect_equal "all four corpus-integrity tests are ignored by default" "4" \
+    "$(grep -c '^#\[ignore = ' "$PARITY_TESTS")"
+  expect_contains "the ignore reason names the measured cost" "$PARITY_TESTS" "696 s"
+  expect_contains "the ignore reason names the dispatch-only parity job" "$PARITY_TESTS" \
+    "parity job"
+fi
+
+# --- tarea 126: la forma nueva del gate -------------------------------------
+#
+# `gate` deja de ser donde se prueba y pasa a ser donde se decide: cuelga de los jobs que sí prueban
+# y emite un veredicto. Los invariantes que lo hacen honesto son cuatro: que espere a todos, que corra
+# siempre (`if: always()`), que distinga `skipped` de `failure`, y que su veredicto falle cuando un
+# shard que tenía que correr no corrió. Un job salteado que se ve igual que un job verde es la forma
+# silenciosa de no verificar nada.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_PREFIX
+DECISION="$REPO_ROOT/scripts/ci-changed-paths.sh"
+
+echo "== el paraguas gate espera a todos y falla por ellos =="
+job_block gate >"$WORK/gate-job.txt"
+expect_equal "gate waits for the decision, the frontend, both Rust shards and policy" \
+  "changes frontend rust-a rust-b policy" "$(value gate_needs)"
+expect_equal "gate runs even when a needed job failed" "always()" "$(value gate_if)"
+expect_contains "gate still runs the workflow shape check" "$WORK/gate-job.txt" \
+  "bash scripts/tests/ci-workflow.sh"
+for needed in changes frontend rust-a rust-b policy; do
+  expect_contains "the gate verdict reads needs.$needed.result" "$WORK/gate-job.txt" \
+    "needs.$needed.result"
+done
+expect_contains "the gate verdict distinguishes a skipped job from a failed one" \
+  "$WORK/gate-job.txt" 'skipped)'
+expect_missing "gate no longer runs the Rust suite itself: it aggregates" \
+  "$WORK/gate-job.txt" "cargo test"
+
+# El veredicto no se juzga leyendo el bloque: se extrae el `run:` del paso y se corre con resultados
+# simulados. Un `skipped` aceptado cuando el shard tenía que correr es exactamente el verde silencioso
+# que la tarea 126 prohíbe, y un grep por la palabra «skipped» no lo distingue.
+python3 - "$CI" "$WORK/gate-verdict.sh" <<'PY'
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+step = next(i for i, line in enumerate(lines) if "Umbrella verdict" in line)
+run_at = next(i for i in range(step, len(lines)) if lines[i].strip() == "run: |")
+indent = len(lines[run_at]) - len(lines[run_at].lstrip()) + 2
+block = []
+for line in lines[run_at + 1:]:
+    if line.strip() and (len(line) - len(line.lstrip())) < indent:
+        break
+    block.append(line[indent:] if line.strip() else "")
+Path(sys.argv[2]).write_text("\n".join(block) + "\n", encoding="utf-8")
+PY
+
+if [ ! -s "$WORK/gate-verdict.sh" ]; then
+  fail "the gate verdict step could not be extracted from the workflow"
+elif ! bash -n "$WORK/gate-verdict.sh"; then
+  fail "the gate verdict step is not valid shell"
+else
+  # The happy path supplies a `success` for every job the umbrella reads, `policy` included; a case
+  # that wants a different state passes it as an override.
+  verdict_status() { # env...
+    env POLICY_RESULT=success CHANGES_RESULT=success FRONTEND_RESULT=success \
+      RUST_A_RESULT=success RUST_B_RESULT=success RUST_CHANGED=false "$@" \
+      bash "$WORK/gate-verdict.sh" >"$WORK/verdict.out" 2>&1
+    echo $?
+  }
+
+  expect_equal "a change with no Rust input lets both shards be skipped" "0" \
+    "$(verdict_status RUST_A_RESULT=skipped RUST_B_RESULT=skipped)"
+  expect_equal "a shard that had to run and was skipped fails the umbrella" "1" \
+    "$(verdict_status RUST_A_RESULT=skipped RUST_CHANGED=true)"
+  expect_contains "the umbrella says a required shard was skipped, not merely missing" \
+    "$WORK/verdict.out" "was skipped, but this change set needed it"
+  expect_equal "a red shard fails the umbrella" "1" \
+    "$(verdict_status RUST_A_RESULT=failure RUST_CHANGED=true)"
+  expect_equal "a red frontend fails the umbrella" "1" \
+    "$(verdict_status FRONTEND_RESULT=failure)"
+  expect_equal "a failed change decision fails the umbrella, even if the shards skipped" "1" \
+    "$(verdict_status CHANGES_RESULT=failure RUST_CHANGED= RUST_A_RESULT=skipped RUST_B_RESULT=skipped)"
+  # `policy` has no condition either: the cheap checks always run, so a skip is not a green.
+  expect_equal "a red policy job fails the umbrella" "1" \
+    "$(verdict_status POLICY_RESULT=failure)"
+  expect_equal "a cancelled policy job fails the umbrella" "1" \
+    "$(verdict_status POLICY_RESULT=cancelled)"
+  expect_equal "a skipped policy job fails the umbrella: the cheap checks always run" "1" \
+    "$(verdict_status POLICY_RESULT=skipped)"
+  expect_contains "the umbrella names the skipped policy job as needed" \
+    "$WORK/verdict.out" "FAIL policy was skipped, but this change set needed it"
+  expect_equal "a cancelled Rust shard fails the umbrella, not just a red one" "1" \
+    "$(verdict_status RUST_A_RESULT=cancelled RUST_CHANGED=true)"
+fi
+
+# El job que decide tiene que ser barato y tiene que fallar abierto. Las dos cosas se prueban: que
+# exista y corra la decisión, y que la decisión, sin base, conteste «corre todo».
+echo "== el job changes decide, es barato y falla abierto =="
+job_block changes >"$WORK/changes-job.txt"
+if [ ! -s "$WORK/changes-job.txt" ]; then
+  fail "the changes decision job could not be read from the workflow"
+else
+  expect_contains "changes runs the changed-paths decision" "$WORK/changes-job.txt" \
+    "bash scripts/ci-changed-paths.sh"
+  expect_contains "changes exposes the rust verdict as a job output" "$WORK/changes-job.txt" \
+    'rust: ${{ steps.'
+  expect_contains "changes exposes the reason as a job output" "$WORK/changes-job.txt" \
+    'reason: ${{ steps.'
+  expect_contains "changes fetches full history so the base commit is reachable" \
+    "$WORK/changes-job.txt" "fetch-depth: 0"
+  expect_missing "changes does not swallow the decision with continue-on-error" \
+    "$WORK/changes-job.txt" "continue-on-error"
+fi
+
+if [ ! -f "$DECISION" ]; then
+  fail "the changed-paths decision is missing: $DECISION"
+else
+  SCRATCH="$WORK/changes-scratch"
+  mkdir -p "$SCRATCH"
+  git -C "$SCRATCH" init -q
+  git -C "$SCRATCH" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  # Sin `--base` ni `BASE_SHA`: el caso de `workflow_dispatch` y de un evento sin `before`.
+  ( cd "$SCRATCH" && env -u BASE_SHA -u HEAD_SHA -u GITHUB_OUTPUT bash "$DECISION" ) \
+    >"$WORK/changes-failopen.txt" 2>&1
+  echo $? >"$WORK/changes-failopen-status"
+  expect_equal "with no base the decision still exits 0 (it decides, it does not crash)" "0" \
+    "$(cat "$WORK/changes-failopen-status")"
+  expect_contains "with no base the decision runs the Rust suite" \
+    "$WORK/changes-failopen.txt" "rust=true"
+  expect_contains "with no base the decision says it is running everything" \
+    "$WORK/changes-failopen.txt" "run everything"
+  expect_contains "with no base the decision names the reason" \
+    "$WORK/changes-failopen.txt" "reason=no-base"
+fi
+
+# La lista de paths que dispara Rust no puede quedar como convención oral: si alguien la achica, la
+# suite deja de correr para ese path y nadie se entera. Se lee del script, no de un comentario.
+echo "== la lista de paths que dispara Rust es explícita =="
+if [ ! -f "$DECISION" ]; then
+  fail "the changed-paths decision is missing: $DECISION"
+else
+  awk '/^RUST_PATHS=\(/{inside=1; next} inside && /^\)/{exit} inside{print}' "$DECISION" \
+    | sed 's/^ *//' >"$WORK/rust-paths.txt"
+  for entry in Cargo.toml Cargo.lock src-tauri fixtures scripts .github justfile; do
+    expect_contains "the Rust trigger list names «$entry»" "$WORK/rust-paths.txt" "$entry"
+  done
+  if grep -Fxq "src" "$WORK/rust-paths.txt"; then
+    fail "the Rust trigger list must not carry a bare «src»: the Svelte app lives there"
+  else
+    pass "the Rust trigger list does not swallow the frontend source tree"
+  fi
+fi
+
+# S6: el reparto en shards no puede dejar un crate sin correr. La lista de crates se lee del workflow
+# y se compara contra `cargo metadata`, así que un crate nuevo que nadie asigna falla acá en vez de
+# dormir para siempre. `cam-ui` y `cam-desktop` son las dos exclusiones ya decididas (necesitan un
+# display que un runner no tiene) y quedan fuera del conjunto esperado, no del guard.
+echo "== los shards de Rust cubren el workspace entero y no se solapan =="
+shard_count=$(grep -cE '^[[:space:]]*RUST_CRATES:' "$CI" || true)
+expect_equal "the workflow declares exactly two Rust crate lists" "2" "$shard_count"
+expect_missing "the unsharded workspace run is gone" "$CI" "cargo test --workspace"
+sed -n 's/^[[:space:]]*RUST_CRATES:[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$CI" >"$WORK/shards.txt"
+
+if ! command -v cargo >/dev/null 2>&1; then
+  fail "cargo is not available: the shard coverage guard cannot compare against cargo metadata"
+elif ! cargo metadata --no-deps --format-version 1 --offline >"$WORK/metadata.json" \
+  2>"$WORK/metadata.err"; then
+  fail "cargo metadata could not be read: the shard coverage guard cannot run"
+  sed 's/^/      /' "$WORK/metadata.err" >&2
+else
+  python3 - "$WORK/metadata.json" "$WORK/shards.txt" >"$WORK/shards-verdict.txt" 2>&1 <<'PY'
+import json
+import sys
+from pathlib import Path
+
+metadata = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+lists = [line.split() for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
+         if line.strip()]
+
+# The two exclusions this workspace has already decided: they need a display to build and run.
+EXCLUDED = {"cam-ui", "cam-desktop"}
+
+if len(lists) != 2:
+    print(f"fail the workflow must declare exactly two shard crate lists (found {len(lists)})")
+    sys.exit(0)
+
+members = {package["name"] for package in metadata["packages"]}
+expected = members - EXCLUDED
+first, second = set(lists[0]), set(lists[1])
+assigned = first | second
+
+missing = sorted(expected - assigned)
+extra = sorted(assigned - expected)
+overlap = sorted(first & second)
+
+if missing:
+    print("fail a workspace crate has no shard: " + ", ".join(missing))
+else:
+    print("ok the shards cover every workspace member except cam-ui and cam-desktop")
+
+if extra:
+    print("fail a shard names a crate that is excluded or not a workspace member: "
+          + ", ".join(extra))
+else:
+    print("ok no shard names an excluded or foreign crate")
+
+if overlap:
+    print("fail the two shards are not disjoint: " + ", ".join(overlap))
+else:
+    print("ok the two shards are disjoint")
+PY
+  while IFS= read -r line; do
+    case "$line" in
+      ok\ *) pass "${line#ok }" ;;
+      fail\ *) fail "${line#fail }" ;;
+      *) printf '      %s\n' "$line" >&2 ;;
+    esac
+  done <"$WORK/shards-verdict.txt"
+fi
+
+# L1 dentro de cada shard: construir y correr son dos pasos, para que el log diga cuánto es compilar y
+# cuánto es correr. Y S6: los doctests corren explícitamente, porque el paso de los tests usa
+# `--lib --bins --tests` y no los incluye.
+echo "== cada shard mide el build aparte y corre sus doctests =="
+for shard in rust-a rust-b; do
+  job_block "$shard" >"$WORK/$shard-job.txt"
+  if [ ! -s "$WORK/$shard-job.txt" ]; then
+    fail "the $shard job could not be read from the workflow"
+    continue
+  fi
+  expect_equal "shard $shard waits for the change decision" \
+    "needs.changes.outputs.rust == 'true'" "$(value "${shard}_if")"
+  expect_equal "shard $shard keeps its job name" "$shard" "$(value "${shard}_name")"
+  expect_contains "shard $shard declares its crate list" "$WORK/$shard-job.txt" "RUST_CRATES:"
+  expect_contains "shard $shard builds the test binaries as its own step (L1)" \
+    "$WORK/$shard-job.txt" "run: cargo test --no-run"
+  expect_contains "shard $shard runs the tests in a second step (L1)" \
+    "$WORK/$shard-job.txt" "run: cargo test --lib --bins --tests"
+  expect_contains "shard $shard runs the doctests explicitly (S6)" \
+    "$WORK/$shard-job.txt" "run: cargo test --doc"
+  expect_contains "shard $shard remembers a red run in the cache (L4)" \
+    "$WORK/$shard-job.txt" "cache-on-failure: true"
+  expect_contains "shard $shard names its cache key explicitly (L4)" \
+    "$WORK/$shard-job.txt" "shared-key:"
+  expect_missing "shard $shard does not swallow a failure" \
+    "$WORK/$shard-job.txt" "continue-on-error"
+  expect_no_swallow_on "the $shard test step does not swallow its failure" \
+    "$WORK/$shard-job.txt" "run: cargo test --lib --bins --tests"
+  build_line=$(grep -n 'run: cargo test --no-run' "$WORK/$shard-job.txt" | head -1 | cut -d: -f1)
+  test_line=$(grep -n 'run: cargo test --lib --bins --tests' "$WORK/$shard-job.txt" | head -1 | cut -d: -f1)
+  doc_line=$(grep -n 'run: cargo test --doc' "$WORK/$shard-job.txt" | head -1 | cut -d: -f1)
+  if [ -n "$build_line" ] && [ -n "$test_line" ] && [ "$build_line" -lt "$test_line" ] \
+    && [ -n "$doc_line" ] && [ "$test_line" -lt "$doc_line" ]; then
+    pass "shard $shard builds, then tests, then doctests, in that order"
+  else
+    fail "shard $shard does not order build < tests < doctests"
+  fi
+done
+
+# El frontend sale de `gate` para dejar de pagar el reloj de Rust, pero no se va del workflow: los
+# tests de vitest siguen corriendo en cada push y cada PR.
+echo "== el frontend tiene su propio job y sigue corriendo siempre =="
+job_block frontend >"$WORK/frontend-job.txt"
+if [ ! -s "$WORK/frontend-job.txt" ]; then
+  fail "the frontend job could not be read from the workflow"
+else
+  expect_contains "frontend runs the vitest suite" "$WORK/frontend-job.txt" "pnpm test"
+  expect_contains "frontend generates the Panda CSS the tests import" "$WORK/frontend-job.txt" \
+    "pnpm codegen"
+  expect_missing "frontend does not swallow a failure" "$WORK/frontend-job.txt" "continue-on-error"
+  expect_no_swallow_on "the frontend test step does not swallow its failure" \
+    "$WORK/frontend-job.txt" "pnpm test"
+  if grep -Fq "if:" "$WORK/frontend-job.txt"; then
+    fail "frontend must not be skipped: the frontend suite is cheap and always relevant"
+  else
+    pass "frontend has no condition that could skip it"
+  fi
 fi
 
 summary
+

@@ -8,8 +8,12 @@
 //! regression through while looking green.
 //!
 //! It lives here because the corpus is judged against the kernel's own conventions (a refused layer
-//! has no polygons and no area), and it needs no parser to run: that is what makes it the part of the
-//! harness `cargo test --workspace` can execute on its own.
+//! has no polygons and no area), and it needs no parser to run. Until task 126 that also made it the
+//! part of the harness `cargo test --workspace` could execute on its own. It no longer runs on every
+//! push: these four tests measure **696 s of the 945 s** the `rust-a` shard spends executing tests, so
+//! they are `#[ignore]`d and only the dispatch-only `parity` job in `.github/workflows/ci.yml` runs
+//! them with `--ignored`. The cost is explicit and not disguised: **a broken corpus is no longer
+//! detected on every PR, only when a human dispatches `parity`.**
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -93,6 +97,7 @@ fn read_json(path: &Path) -> serde_json::Value {
 }
 
 #[test]
+#[ignore = "structural corpus check, 696 s of the rust-a shard; run by the dispatch-only parity job"]
 fn every_board_carries_its_six_roles_and_its_provenance() {
   let slugs: Vec<String> = boards()
     .iter()
@@ -169,6 +174,7 @@ fn every_board_carries_its_six_roles_and_its_provenance() {
 }
 
 #[test]
+#[ignore = "structural corpus check, 696 s of the rust-a shard; run by the dispatch-only parity job"]
 fn every_golden_pins_exactly_the_artefacts_the_board_has() {
   for board in boards() {
     let slug = board
@@ -220,6 +226,7 @@ fn every_golden_pins_exactly_the_artefacts_the_board_has() {
 }
 
 #[test]
+#[ignore = "structural corpus check, 696 s of the rust-a shard; run by the dispatch-only parity job"]
 fn a_refused_artefact_is_pinned_without_geometry() {
   for board in boards() {
     let slug = board
@@ -377,6 +384,7 @@ fn measure_artefact(artefact: &Path) -> serde_json::Value {
 /// is deliberately skipped — a test cannot bound a process, so those are `scripts/parity/run.sh`'s job,
 /// where `timeout(1)` can stop one. Together the two cover the whole corpus; neither covers it alone.
 #[test]
+#[ignore = "structural corpus check, 696 s of the rust-a shard; run by the dispatch-only parity job"]
 fn every_artefact_pinned_as_parsed_measures_the_same_in_the_workspace_suite() {
   for board in boards() {
     let slug = board
