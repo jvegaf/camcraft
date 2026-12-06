@@ -41,5 +41,32 @@ fn bench_offset_circle(c: &mut Criterion) {
   });
 }
 
-criterion_group!(kernel, bench_combine_union, bench_offset_circle);
+// Region contour offset on a real kicad-large-pours top copper layer (S5 dispersion / blocking gate).
+fn bench_offset_contours_kicad_large_pours_top(c: &mut Criterion) {
+  let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    .join("../../../fixtures/corpus/kicad-large-pours/top.gbr");
+  let text = std::fs::read_to_string(&path).expect("read top.gbr");
+  let gerber = cam_gerber::parse(&text).expect("parse top.gbr");
+  let tolerance = TolerancePolicy::uniform(1.0e-6);
+  let region = gerber.image(tolerance).expect("image top.gbr");
+  let options = OffsetOptions::standard();
+
+  c.bench_function("geom/offset_contours_kicad_large_pours_top", |bench| {
+    bench.iter(|| {
+      let mut total = 0usize;
+      for contour in &region.boundaries {
+        let out = offset_contour(black_box(contour), -0.05, &options).expect("offset contour");
+        total += out.contour.vertices().len();
+      }
+      black_box(total);
+    })
+  });
+}
+
+criterion_group!(
+  kernel,
+  bench_combine_union,
+  bench_offset_circle,
+  bench_offset_contours_kicad_large_pours_top
+);
 criterion_main!(kernel);
