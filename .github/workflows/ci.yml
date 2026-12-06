@@ -226,6 +226,10 @@ jobs:
   # a cada shard su propia clave en vez de una compartida para que las dos no peleen por guardar el
   # mismo key: cada shard se calienta solo a partir de su segunda corrida.
   #
+  # La clave tiene que nombrar el perfil de compilación (`tests-opt2`, el `[profile.test]` con
+  # `opt-level = 2`): `Swatinem/rust-cache` no lo incluye por su cuenta, y una clave compartida entre
+  # perfiles restaura artefactos que cargo descarta y recompila enteros —el ahorro se pierde dos veces.
+  #
   # Linker: `lld`, instalado en el mismo `apt-get` que las dependencias del sistema, así que no hay
   # nada que adivinar sobre la imagen del runner. `mold` no se usa porque no viene en `ubuntu-latest` y
   # agregarlo costaría un repo de terceros para una ganancia que no está medida. **Riesgo declarado**:
@@ -265,7 +269,7 @@ jobs:
         with:
           workspaces: |
             . -> target
-          shared-key: rust-shard-a
+          shared-key: rust-shard-a-tests-opt2
           cache-on-failure: true
 
       - name: Resolve the shard's packages
@@ -319,7 +323,7 @@ jobs:
         with:
           workspaces: |
             . -> target
-          shared-key: rust-shard-b
+          shared-key: rust-shard-b-tests-opt2
           cache-on-failure: true
 
       - name: Resolve the shard's packages
