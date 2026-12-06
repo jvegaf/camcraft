@@ -47,8 +47,8 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
     `workbenchState`, aplica y guarda el tema y dispara los handlers de la página);
   - **pages** siguen siendo `src/routes/+page.svelte` y `src/routes/workbench/+page.svelte`, que solo
     cambian el import y el tag.
-  El átomo `Button`/`IconButton` existente no se duplica: se reusa donde encaje y `RibbonCommand` cubre la
-  densidad del ribbon.
+    El átomo `Button`/`IconButton` existente no se duplica: se reusa donde encaje y `RibbonCommand` cubre la
+    densidad del ribbon.
 - **S4 (catálogo e inventario no se editan a mano).** `inventory.generated.ts` solo lo escribe
   `pnpm ds:inventory`; `catalog.ts` lleva una entrada por componente inventariado y `catalog.test.ts` fija
   el largo del inventario derivado. **Defecto de línea base descubierto acá:** los cinco componentes
@@ -80,15 +80,15 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
 
 ## Tasks
 
-| ID  | Tarea                                                                                                                                     | Specs       | Ruta   | Commit |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ | ------ |
-| T0  | Desbloqueo: registrar en `catalog.ts` y en el inventario los cinco `ToolLibrary*` ya commiteados y ajustar la aserción de largo          | S4          | worker | —      |
-| T1  | Átomos `RibbonCommand` y `RibbonTab`: recipes, tests, barrels, catálogo                                                                   | S3, S5      | worker | —      |
-| T2  | Moléculas `RibbonGroup` y `RibbonTabs`: recipes, tests, barrels, catálogo                                                                 | S3, S5      | worker | —      |
+| ID  | Tarea                                                                                                                                                       | Specs                  | Ruta   | Commit |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------ | ------ |
+| T0  | Desbloqueo: registrar en `catalog.ts` y en el inventario los cinco `ToolLibrary*` ya commiteados y ajustar la aserción de largo                             | S4                     | worker | —      |
+| T1  | Átomos `RibbonCommand` y `RibbonTab`: recipes, tests, barrels, catálogo                                                                                     | S3, S5                 | worker | —      |
+| T2  | Moléculas `RibbonGroup` y `RibbonTabs`: recipes, tests, barrels, catálogo                                                                                   | S3, S5                 | worker | —      |
 | T3  | Organismo `RibbonToolbar` (identidad, pestaña Home, grupos File/Job/Workspace, buscador, tema y settings) reemplazando `TopBar` en las dos rutas, expandido | S1, S2, S3, S5, S6, S7 | worker | —      |
-| T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                        | S2, S6      | worker | —      |
-| T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                        | S3, S5, S7  | worker | —      |
-| T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                            | S8          | parent | —      |
+| T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                                         | S2, S6                 | worker | —      |
+| T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                                          | S3, S5, S7             | worker | —      |
+| T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                                             | S8                     | parent | —      |
 
 ## Log
 
