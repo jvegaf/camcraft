@@ -14,10 +14,11 @@
 # Measured on this machine: frontend build ~4 s, `cargo build -p camcraft` ~3 s incremental, each
 # cold capture ~3.4 s (window at 0.38 s, first real paint ~1.3 s, 2 s settle, grim). Two cold
 # captures of the same state differ by 89/1296000 px (0.007 %) and 133/1296000 px (0.010 %), well
-# inside the tolerance (max_pct=0.50, max_channel=2*4*total). The only region that varies is the
-# live perf HUD (FPS avg/min/1% low) in the bottom-right of the workbench; everything else is
-# pixel-identical. No scene freezes the HUD: it is not needed for a stable capture, and saying so
-# here keeps a frozen-HUD workaround from entering the harness as folklore.
+# inside the tolerance `scripts/lib/ui-diff.py` declares (shared with scripts/ui-review-sway.sh, so
+# the two gates cannot drift). The only region that varies is the live perf HUD (FPS avg/min/1% low)
+# in the bottom-right of the workbench; everything else is pixel-identical. No scene freezes the HUD:
+# it is not needed for a stable capture, and saying so here keeps a frozen-HUD workaround from
+# entering the harness as folklore.
 #
 # Why the env vars that are here ARE here, and the ones that are missing:
 #   - WLR_BACKENDS=headless + WLR_RENDERER=pixman: no GPU, no seat.
@@ -111,7 +112,9 @@ require_tauri_scene() {
   local id=$1 renderer
   renderer=$(jq -r --arg id "$id" '.scenes[] | select(.id == $id) | .renderer // empty' "$MANIFEST")
   if [[ -z "$renderer" ]]; then
-    echo "escena desconocida: $id (ver fixtures/ui/manifest.json)" >&2
+    # A typo is not a scene of the other renderer: sending the operator to the egui harness would
+    # only get the same id rejected there. Name the ids that do exist instead.
+    echo "escena desconocida: $id (escenas tauri: $(jq -r '[.scenes[] | select(.renderer == "tauri") | .id] | join(", ")' "$MANIFEST"))" >&2
     exit 2
   fi
   if [[ "$renderer" != "tauri" ]]; then
@@ -177,10 +180,13 @@ capture_scene() { # id output
       printf '%s\n' "$recents" >"$data_home/me.jvegaf.camcraft/camcraft/recents.json"
     fi
 
+    # Both pids are guarded: under `set -u` an unguarded expansion in the EXIT trap runs before the
+    # variable is assigned and the unbound-variable error buries the failure that triggered the trap.
+    # The explicit 0 keeps a false guard from turning into a nonzero exit status of its own.
     cleanup() {
       [[ -n "${app_pid:-}" ]] && { kill "$app_pid" 2>/dev/null || true; wait "$app_pid" 2>/dev/null || true; }
-      kill "$sway_pid" 2>/dev/null || true
-      wait "$sway_pid" 2>/dev/null || true
+      [[ -n "${sway_pid:-}" ]] && { kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" 2>/dev/null || true; }
+      return 0
     }
     trap cleanup EXIT
 
@@ -256,84 +262,9 @@ PY
   )
 }
 
-# --- same-state comparison: reuse scripts/ui-review-sway.sh's algorithm ---
+# --- comparison against the reference (scripts/lib/ui-diff.py owns the tolerance) ---
 compare() { # reference actual diff
-  local a=$1 b=$2 diff=$3
-  python3 - "$a" "$b" "$diff" <<'PY'
-import sys, struct, zlib, os
-ref_p, act_p, diff_p = sys.argv[1:4]
-
-def read_png(path):
-    with open(path,'rb') as f: data=f.read()
-    i=8; ihdr=None; idat=b''; ct=6
-    while i < len(data):
-        length=struct.unpack('>I',data[i:i+4])[0]
-        ctype=data[i+4:i+8]; chunk=data[i+8:i+8+length]; i+=12+length
-        if ctype==b'IHDR':
-            w,h,bit,cm,comp,filt,inter=struct.unpack('>IIBBBBB',chunk); ihdr=(w,h); ct=cm
-        elif ctype==b'IDAT': idat+=chunk
-        elif ctype==b'IEND': break
-    w,h=ihdr
-    bpp = 3 if ct == 2 else 4
-    raw=zlib.decompress(idat); stride=w*bpp
-    def paeth(a,b,c):
-        p=a+b-c; pa,pb,pc=abs(p-a),abs(p-b),abs(p-c)
-        return a if pa<=pb and pa<=pc else (b if pb<=pc else c)
-    recon=bytearray(h*stride); j=0
-    for row in range(h):
-        fb=raw[j]; j+=1
-        cur=bytearray(raw[j:j+stride]); j+=stride
-        off=row*stride
-        for k in range(stride):
-            a=recon[off+k-bpp] if k>=bpp else 0
-            b=recon[(row-1)*stride+k] if row>0 else 0
-            c=recon[(row-1)*stride+k-bpp] if row>0 and k>=bpp else 0
-            if fb==0: v=cur[k]
-            elif fb==1: v=(cur[k]+a)&255
-            elif fb==2: v=(cur[k]+b)&255
-            elif fb==3: v=(cur[k]+((a+b)//2))&255
-            elif fb==4: v=(cur[k]+paeth(a,b,c))&255
-            else: v=cur[k]
-            recon[off+k]=v
-    if bpp == 3:
-        rgba=bytearray(w*h*4)
-        for i in range(w*h):
-            rgba[i*4:i*4+3]=recon[i*3:i*3+3]; rgba[i*4+3]=255
-        recon=rgba
-    return w,h,recon
-
-def write_png(path,w,h,rgba):
-    raw=bytearray(); stride=w*4
-    for row in range(h):
-        raw.append(0); raw.extend(rgba[row*stride:(row+1)*stride])
-    comp=zlib.compress(bytes(raw))
-    def chunk(t,d):
-        return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
-    out=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))
-    out+=chunk(b'IDAT',comp)+chunk(b'IEND',b'')
-    with open(path,'wb') as f: f.write(out)
-
-rw,rh,ref=read_png(ref_p); aw,ah,act=read_png(act_p)
-if (rw,rh)!=(aw,ah):
-    print(f"SIZE_MISMATCH ref={rw}x{rh} actual={aw}x{ah}"); sys.exit(2)
-total=rw*rh; diff_px=0; channel=0; diff_img=bytearray(total*4)
-pix_threshold=int(os.environ.get('UI_REVIEW_PIXEL_THRESHOLD','16'))
-for i in range(0,total*4,4):
-    p=(abs(ref[i]-act[i])+abs(ref[i+1]-act[i+1])
-       +abs(ref[i+2]-act[i+2])+abs(ref[i+3]-act[i+3]))
-    channel+=p
-    if p>pix_threshold:
-        diff_px+=1; diff_img[i:i+4]=bytes([255,0,0,max(80,min(255,p))])
-    else:
-        g=(ref[i]+ref[i+1]+ref[i+2])//3; diff_img[i:i+4]=bytes([g//3,g//3,g//3,255])
-pct=diff_px*100.0/total
-write_png(diff_p,rw,rh,diff_img)
-print(f"{act_p} vs {ref_p}: {diff_px}/{total} px ({pct:.3f}%), channel_diff={channel}")
-max_pct=0.50; max_channel=total*4*2
-ok = pct<=max_pct and channel<=max_channel
-print(f"tolerance pct<={max_pct} channel<={max_channel}: {'OK' if ok else 'FAIL'}")
-sys.exit(0 if ok else 1)
-PY
+  python3 "$ROOT/scripts/lib/ui-diff.py" --style svelte "$1" "$2" "$3"
 }
 
 run_capture() { # id
