@@ -20,7 +20,6 @@ const snippet = (text: string) =>
 
 const regions = {
   topBar: 'top bar region',
-  toolRail: 'tool rail region',
   viewport: 'viewport region',
   viewportHud: 'hud region',
   browser: 'browser region',
@@ -67,7 +66,6 @@ describe('WorkbenchTemplate', () => {
   it('renders the content of every named region slot', () => {
     const { container } = render(WorkbenchTemplate, {
       topBar: snippet(regions.topBar),
-      toolRail: snippet(regions.toolRail),
       browser: snippet(regions.browser),
       inspector: snippet(regions.inspector),
       viewport: snippet(regions.viewport),
@@ -82,10 +80,13 @@ describe('WorkbenchTemplate', () => {
     }
   });
 
+  // 124 T5 (S3 + S7): the old viewport `ToolRail` was folded into the ribbon's `Board` group and
+  // deleted, so the frame must not promise a region nothing fills any more.
   it('keeps the frame when a region has no content', () => {
     const { container } = render(WorkbenchTemplate, {});
 
-    expect(container.querySelectorAll('[data-slot]')).toHaveLength(7);
+    expect(container.querySelector('[data-slot="toolRail"]')).toBeNull();
+    expect(container.querySelectorAll('[data-slot]')).toHaveLength(6);
     for (const region of container.querySelectorAll('[data-slot]')) {
       expect(region.textContent).toBe('');
     }
@@ -112,11 +113,33 @@ describe('WorkbenchTemplate', () => {
     expect(frame.querySelectorAll('[data-region="backdrop"]')).toHaveLength(1);
   });
 
-  // The artboard `.board-svg` is `inset:52px 0 34px 0` inside `.shell`; the frame insets the
-  // viewport to the same 52px top plus the 34px side/bottom gutter, so the gridded backdrop reads in
-  // the gutter (095 T3 item 6 / L8c). The four values are pinned on the recipe that emits the
-  // viewport class, and that class is checked above to be the one the rendered region wears.
-  it('resolves the viewport inset to 52/34/34/34 through the template recipe', () => {
+  // 124 T5 (S3 + S7): the rail's commands live in the ribbon's `Board` group now, so the recipe must
+  // not keep generating a slot and a `display: contents` rule for a region nothing renders.
+  it('declares no recipe slot for the removed tool rail', () => {
+    const recipe = (
+      camcraftPreset as unknown as {
+        theme: {
+          extend: {
+            slotRecipes: {
+              workbenchTemplate: {
+                slots: string[];
+                base: Record<string, unknown>;
+              };
+            };
+          };
+        };
+      }
+    ).theme.extend.slotRecipes.workbenchTemplate;
+
+    expect(recipe.slots).not.toContain('toolRail');
+    expect(recipe.base).not.toHaveProperty('toolRail');
+  });
+
+  // The frame insets the viewport below the ribbon plus the 4px gutter the artboard drew, and by
+  // the 34px side/bottom gutter, so the gridded backdrop reads in the gutter (095 T3 item 6 / L8c,
+  // 124 T4 S6). The values are pinned on the recipe that emits the viewport class, and that class is
+  // checked above to be the one the rendered region wears.
+  it('resolves the viewport inset to the ribbon height plus 4px and the 34px gutter', () => {
     const recipe = (
       camcraftPreset as unknown as {
         theme: {
@@ -132,7 +155,7 @@ describe('WorkbenchTemplate', () => {
     ).theme.extend.slotRecipes.workbenchTemplate;
 
     expect(recipe.base.viewport).toMatchObject({
-      top: '52px',
+      top: 'calc(var(--ribbon-h) + 4px)',
       right: '34px',
       bottom: '34px',
       left: '34px'

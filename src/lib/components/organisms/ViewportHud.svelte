@@ -11,7 +11,7 @@ import { workbenchState } from '../workbench/workbench.svelte';
 const hud = css({
   position: 'absolute',
   right: '356px',
-  top: '64px',
+  top: 'calc(var(--ribbon-h) + 16px)',
   display: 'flex',
   gap: '8px',
   zIndex: '20'

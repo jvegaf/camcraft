@@ -12,7 +12,7 @@ export const inventory: ComponentEntry[] = [
     test: 'src/lib/components/atoms/Button.test.ts',
     consumers: [
       'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/ToolRail.svelte'
+      'src/lib/components/organisms/ToolLibraryPage.svelte'
     ]
   },
   {
@@ -29,10 +29,11 @@ export const inventory: ComponentEntry[] = [
     test: 'src/lib/components/atoms/Icon.test.ts',
     consumers: [
       'src/lib/components/atoms/IconButton.svelte',
+      'src/lib/components/atoms/RibbonCommand.svelte',
       'src/lib/components/molecules/CommandSearch.svelte',
       'src/lib/components/molecules/PanelRow.svelte',
-      'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/ToolRail.svelte'
+      'src/lib/components/organisms/RibbonToolbar.svelte',
+      'src/lib/components/organisms/SettingsDialog.svelte'
     ]
   },
   {
@@ -40,7 +41,7 @@ export const inventory: ComponentEntry[] = [
     name: 'IconButton',
     layer: 'atom',
     test: 'src/lib/components/atoms/IconButton.test.ts',
-    consumers: ['src/lib/components/organisms/TopBar.svelte']
+    consumers: ['src/lib/components/organisms/RibbonToolbar.svelte']
   },
   {
     path: 'src/lib/components/atoms/KeyHint.svelte',
@@ -48,6 +49,20 @@ export const inventory: ComponentEntry[] = [
     layer: 'atom',
     test: 'src/lib/components/atoms/KeyHint.test.ts',
     consumers: ['src/lib/components/molecules/CommandSearch.svelte']
+  },
+  {
+    path: 'src/lib/components/atoms/RibbonCommand.svelte',
+    name: 'RibbonCommand',
+    layer: 'atom',
+    test: 'src/lib/components/atoms/RibbonCommand.test.ts',
+    consumers: ['src/lib/components/organisms/RibbonToolbar.svelte']
+  },
+  {
+    path: 'src/lib/components/atoms/RibbonTab.svelte',
+    name: 'RibbonTab',
+    layer: 'atom',
+    test: 'src/lib/components/atoms/RibbonTab.test.ts',
+    consumers: ['src/lib/components/molecules/RibbonTabs.svelte']
   },
   {
     path: 'src/lib/components/atoms/StatusDot.svelte',
@@ -62,8 +77,8 @@ export const inventory: ComponentEntry[] = [
     layer: 'molecule',
     test: 'src/lib/components/molecules/CommandSearch.test.ts',
     consumers: [
-      'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/TopBar.svelte'
+      'src/lib/components/organisms/RibbonToolbar.svelte',
+      'src/lib/components/organisms/SettingsDialog.svelte'
     ]
   },
   {
@@ -94,6 +109,20 @@ export const inventory: ComponentEntry[] = [
     ]
   },
   {
+    path: 'src/lib/components/molecules/RibbonGroup.svelte',
+    name: 'RibbonGroup',
+    layer: 'molecule',
+    test: 'src/lib/components/molecules/RibbonGroup.test.ts',
+    consumers: ['src/lib/components/organisms/RibbonToolbar.svelte']
+  },
+  {
+    path: 'src/lib/components/molecules/RibbonTabs.svelte',
+    name: 'RibbonTabs',
+    layer: 'molecule',
+    test: 'src/lib/components/molecules/RibbonTabs.test.ts',
+    consumers: ['src/lib/components/organisms/RibbonToolbar.svelte']
+  },
+  {
     path: 'src/lib/components/organisms/BoardCanvas.svelte',
     name: 'BoardCanvas',
     layer: 'organism',
@@ -113,6 +142,13 @@ export const inventory: ComponentEntry[] = [
     layer: 'organism',
     test: 'src/lib/components/organisms/OperationInspector.test.ts',
     consumers: ['src/routes/workbench/+page.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/RibbonToolbar.svelte',
+    name: 'RibbonToolbar',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/RibbonToolbar.test.ts',
+    consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
   },
   {
     path: 'src/lib/components/organisms/SettingsDialog.svelte',
@@ -136,18 +172,39 @@ export const inventory: ComponentEntry[] = [
     consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
   },
   {
-    path: 'src/lib/components/organisms/ToolRail.svelte',
-    name: 'ToolRail',
+    path: 'src/lib/components/organisms/ToolLibraryDetail.svelte',
+    name: 'ToolLibraryDetail',
     layer: 'organism',
-    test: 'src/lib/components/organisms/ToolRail.test.ts',
-    consumers: ['src/routes/workbench/+page.svelte']
+    test: 'src/lib/components/organisms/ToolLibraryDetail.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
   },
   {
-    path: 'src/lib/components/organisms/TopBar.svelte',
-    name: 'TopBar',
+    path: 'src/lib/components/organisms/ToolLibraryPage.svelte',
+    name: 'ToolLibraryPage',
     layer: 'organism',
-    test: 'src/lib/components/organisms/TopBar.test.ts',
-    consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
+    test: 'src/lib/components/organisms/ToolLibraryPage.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryPanel.svelte',
+    name: 'ToolLibraryPanel',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryPanel.test.ts',
+    consumers: ['src/lib/components/organisms/SettingsDialog.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryPreview.svelte',
+    name: 'ToolLibraryPreview',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryPreview.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryTree.svelte',
+    name: 'ToolLibraryTree',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryTree.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
   },
   {
     path: 'src/lib/components/organisms/ViewportHud.svelte',

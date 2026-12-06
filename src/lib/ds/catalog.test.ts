@@ -49,9 +49,10 @@ describe('catalog manifest', () => {
       'board-canvas',
       'cam-object-browser',
       'operation-inspector',
+      'ribbon-toolbar',
       'settings-dialog',
       'status-bar',
-      'top-bar',
+      'tool-library-panel',
       'viewport-hud'
     ]);
     for (const entry of notRenderable) {
@@ -64,8 +65,10 @@ describe('catalog manifest', () => {
 
   it('credits an atom only to the file that names it, not to its barrel siblings', () => {
     // Before 102 every importer of `atoms/index.ts` counted as a consumer of all six atoms: three
-    // files x six atoms. With the named binding, `ToolRail` (Button, Icon) no longer credits
-    // `Glyph`, `KeyHint` or `StatusDot`, and each atom keeps only its real importers.
+    // files x six atoms. With the named binding, a component no longer credits `Glyph`, `KeyHint`
+    // or `StatusDot` through the barrel, and each atom keeps only its real importers. The tool
+    // library page names `Button` alone through the barrel, so it credits no other atom. 124 T5
+    // removes `ToolRail`, so its `Button` and `Icon` credits go with it.
     const atoms = Object.fromEntries(
       inventory
         .filter(component => component.layer === 'atom')
@@ -76,17 +79,20 @@ describe('catalog manifest', () => {
     );
 
     expect(atoms).toEqual({
-      Button: ['SettingsDialog.svelte', 'ToolRail.svelte'],
+      Button: ['SettingsDialog.svelte', 'ToolLibraryPage.svelte'],
       Glyph: ['SettingsDialog.svelte'],
       Icon: [
         'IconButton.svelte',
+        'RibbonCommand.svelte',
         'CommandSearch.svelte',
         'PanelRow.svelte',
-        'SettingsDialog.svelte',
-        'ToolRail.svelte'
+        'RibbonToolbar.svelte',
+        'SettingsDialog.svelte'
       ],
-      IconButton: ['TopBar.svelte'],
+      IconButton: ['RibbonToolbar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
+      RibbonCommand: ['RibbonToolbar.svelte'],
+      RibbonTab: ['RibbonTabs.svelte'],
       StatusDot: ['PanelRow.svelte']
     });
   });
@@ -101,8 +107,10 @@ describe('catalog manifest', () => {
     expect(board.layers.reduce((total, layer) => total + layer.inUse, 0)).toBe(
       inUse.length
     );
-    // 102 S3: no fallback re-inflates a zero. Today no component ends at zero; the list is derived,
-    // so the board can say so whenever one does.
+    // 102 S3: no fallback re-inflates a zero. 124 L7 shipped the two ribbon atoms together with the
+    // two molecules so the atoms already had a real consumer; 124 T3 makes `RibbonToolbar` the file
+    // that names the molecules and the command atom it fills their rows with, so the list is empty.
+    // The assertion stays so any component that ends at zero is reported instead of hidden.
     expect(zero.map(component => component.name)).toEqual([]);
   });
 
@@ -158,8 +166,13 @@ describe('catalog manifest', () => {
 
   it('stops counting the workbench page as a component', () => {
     // The shell became the body of `src/routes/workbench/+page.svelte` (101 T2), so the derived
-    // inventory drops from 21 to 20 components and nothing carries the old name.
-    expect(inventory).toHaveLength(20);
+    // inventory dropped from 21 to 20 components and nothing carries the old name. 124 T0 registers
+    // the five `ToolLibrary*` organisms that were committed without a catalog entry, so the same
+    // derived inventory counted 25. 124 T1 + T2 add the two ribbon atoms and the two ribbon
+    // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
+    // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
+    // into the ribbon and deletes it, so the derived count drops to 28.
+    expect(inventory).toHaveLength(28);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

@@ -9,7 +9,8 @@ import KeyHint from '../atoms/KeyHint.svelte';
 // searches anything itself.
 //
 // Without `onquery` there is nothing that could consume the text, so the field renders in the same
-// honest state `ToolRail` uses for the actions the app cannot run yet: a real `disabled` input plus
+// honest state the ribbon's `Board` group (`Layers`, `Origin`) uses for the actions the app cannot
+// run yet: a real `disabled` input plus
 // its reason as text (`aria-describedby`) instead of an enabled field that swallows what the
 // operator types. The reason takes the place of the shortcut hint, because a `⌘K` hint would
 // advertise an accelerator for a command that does not exist.
