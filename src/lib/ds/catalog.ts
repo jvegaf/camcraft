@@ -11,11 +11,15 @@ import Glyph from '$lib/components/atoms/Glyph.svelte';
 import Icon from '$lib/components/atoms/Icon.svelte';
 import IconButton from '$lib/components/atoms/IconButton.svelte';
 import KeyHint from '$lib/components/atoms/KeyHint.svelte';
+import RibbonCommand from '$lib/components/atoms/RibbonCommand.svelte';
+import RibbonTab from '$lib/components/atoms/RibbonTab.svelte';
 import StatusDot from '$lib/components/atoms/StatusDot.svelte';
 import CommandSearch from '$lib/components/molecules/CommandSearch.svelte';
 import FloatCard from '$lib/components/molecules/FloatCard.svelte';
 import PanelRow from '$lib/components/molecules/PanelRow.svelte';
 import PanelSection from '$lib/components/molecules/PanelSection.svelte';
+import RibbonGroup from '$lib/components/molecules/RibbonGroup.svelte';
+import RibbonTabs from '$lib/components/molecules/RibbonTabs.svelte';
 import BoardCanvas from '$lib/components/organisms/BoardCanvas.svelte';
 import CamObjectBrowser from '$lib/components/organisms/CamObjectBrowser.svelte';
 import OperationInspector from '$lib/components/organisms/OperationInspector.svelte';
@@ -233,6 +237,49 @@ export const CATALOG: readonly CatalogEntry[] = [
     ]
   },
   {
+    slug: 'ribbon-command',
+    name: 'RibbonCommand',
+    layer: 'atom',
+    purpose:
+      'One ribbon command: glyph and label in the big size, glyph only when collapsed.',
+    path: 'src/lib/components/atoms/RibbonCommand.svelte',
+    component: asCatalogComponent(RibbonCommand),
+    renderable: true,
+    states: [
+      {
+        label: 'big',
+        props: { icon: 'folder', label: 'New', onclick: noop }
+      },
+      {
+        label: 'mini',
+        props: { icon: 'save', label: 'Save', size: 'mini', onclick: noop }
+      },
+      {
+        label: 'disabled with reason',
+        props: {
+          icon: 'layers',
+          label: 'Layers',
+          disabled: true,
+          reason: '— not available yet: the layer tree is not wired.'
+        }
+      }
+    ]
+  },
+  {
+    slug: 'ribbon-tab',
+    name: 'RibbonTab',
+    layer: 'atom',
+    purpose:
+      'One ribbon tab; the selected state draws the 2px sel indicator in CSS.',
+    path: 'src/lib/components/atoms/RibbonTab.svelte',
+    component: asCatalogComponent(RibbonTab),
+    renderable: true,
+    states: [
+      { label: 'idle', props: { label: 'Board', onclick: noop } },
+      { label: 'selected', props: { label: 'Home', selected: true } }
+    ]
+  },
+  {
     slug: 'command-search',
     name: 'CommandSearch',
     layer: 'molecule',
@@ -338,6 +385,52 @@ export const CATALOG: readonly CatalogEntry[] = [
           ontoggle: noop
         },
         content: 'Section rows.'
+      }
+    ]
+  },
+  {
+    slug: 'ribbon-group',
+    name: 'RibbonGroup',
+    layer: 'molecule',
+    purpose: 'Ribbon group: a commands row and the group caption below it.',
+    path: 'src/lib/components/molecules/RibbonGroup.svelte',
+    component: asCatalogComponent(RibbonGroup),
+    renderable: true,
+    states: [
+      { label: 'one command', props: { label: 'File' }, content: 'New' },
+      { label: 'two commands', props: { label: 'File' }, content: 'New · Open' }
+    ]
+  },
+  {
+    slug: 'ribbon-tabs',
+    name: 'RibbonTabs',
+    layer: 'molecule',
+    purpose: 'Ribbon tab strip: receives the active id and reports the press.',
+    path: 'src/lib/components/molecules/RibbonTabs.svelte',
+    component: asCatalogComponent(RibbonTabs),
+    renderable: true,
+    states: [
+      {
+        label: 'home active',
+        props: {
+          tabs: [
+            { id: 'home', label: 'Home' },
+            { id: 'board', label: 'Board' }
+          ],
+          active: 'home',
+          onselect: noop
+        }
+      },
+      {
+        label: 'board active',
+        props: {
+          tabs: [
+            { id: 'home', label: 'Home' },
+            { id: 'board', label: 'Board' }
+          ],
+          active: 'board',
+          onselect: noop
+        }
       }
     ]
   },

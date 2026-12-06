@@ -1,0 +1,50 @@
+<script lang="ts">
+import { cx } from 'styled-system/css';
+import { visuallyHidden } from 'styled-system/patterns';
+import { ribbonCommand as ribbonCommandRecipe } from 'styled-system/recipes';
+import Icon from './Icon.svelte';
+import type { IconName } from './icons';
+
+// Atom (124 T1, S3 + S5): one command of the ribbon band — glyph, label and, when the command
+// cannot run, the reason it cannot. No store, no Tauri, no app state: the caller owns the action.
+//
+// The accessible name is always `aria-label`, never the visible label. The collapsed strip renders
+// the `mini` size, which drops the label span, and a disabled command carries its reason as
+// visually hidden text: `aria-label` keeps the button named after the command, so the reason is in
+// the DOM for a screen reader instead of a hover-only tooltip that promises nothing.
+interface Props {
+  icon: IconName;
+  label: string;
+  disabled?: boolean;
+  reason?: string;
+  size?: 'big' | 'mini';
+  onclick?: () => void;
+  class?: string;
+}
+
+let {
+  icon,
+  label,
+  disabled = false,
+  reason,
+  size = 'big',
+  onclick,
+  class: className = ''
+}: Props = $props();
+</script>
+
+<button
+  type="button"
+  class={cx(ribbonCommandRecipe({ size }), className)}
+  aria-label={label}
+  {disabled}
+  {onclick}
+>
+  <Icon name={icon} size={size === 'big' ? 'lg' : 'sm'} />
+  {#if size === 'big'}
+    <span>{label}</span>
+  {/if}
+  {#if reason}
+    <span class={visuallyHidden()}>{reason}</span>
+  {/if}
+</button>

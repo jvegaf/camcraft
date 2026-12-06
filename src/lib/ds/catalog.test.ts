@@ -86,6 +86,7 @@ describe('catalog manifest', () => {
       Glyph: ['SettingsDialog.svelte'],
       Icon: [
         'IconButton.svelte',
+        'RibbonCommand.svelte',
         'CommandSearch.svelte',
         'PanelRow.svelte',
         'SettingsDialog.svelte',
@@ -93,6 +94,8 @@ describe('catalog manifest', () => {
       ],
       IconButton: ['TopBar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
+      RibbonCommand: [],
+      RibbonTab: ['RibbonTabs.svelte'],
       StatusDot: ['PanelRow.svelte']
     });
   });
@@ -107,9 +110,15 @@ describe('catalog manifest', () => {
     expect(board.layers.reduce((total, layer) => total + layer.inUse, 0)).toBe(
       inUse.length
     );
-    // 102 S3: no fallback re-inflates a zero. Today no component ends at zero; the list is derived,
-    // so the board can say so whenever one does.
-    expect(zero.map(component => component.name)).toEqual([]);
+    // 102 S3: no fallback re-inflates a zero. 124 L7 ships the two ribbon atoms together with the
+    // two molecules so the atoms already have a real consumer; `RibbonToolbar` (T3) is the file that
+    // finally names the molecules and the command atom it fills their rows with. The assertion stays
+    // so any other component that ends at zero is reported instead of hidden.
+    expect(zero.map(component => component.name)).toEqual([
+      'RibbonCommand',
+      'RibbonGroup',
+      'RibbonTabs'
+    ]);
   });
 
   it('finds an entry by slug and returns undefined for anything else', () => {
@@ -166,8 +175,9 @@ describe('catalog manifest', () => {
     // The shell became the body of `src/routes/workbench/+page.svelte` (101 T2), so the derived
     // inventory dropped from 21 to 20 components and nothing carries the old name. 124 T0 registers
     // the five `ToolLibrary*` organisms that were committed without a catalog entry, so the same
-    // derived inventory now counts 25.
-    expect(inventory).toHaveLength(25);
+    // derived inventory counted 25. 124 T1 + T2 add the two ribbon atoms and the two ribbon
+    // molecules delivered as one unit (L7), which makes 29.
+    expect(inventory).toHaveLength(29);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

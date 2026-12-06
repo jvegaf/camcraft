@@ -30,6 +30,7 @@ export const inventory: ComponentEntry[] = [
     test: 'src/lib/components/atoms/Icon.test.ts',
     consumers: [
       'src/lib/components/atoms/IconButton.svelte',
+      'src/lib/components/atoms/RibbonCommand.svelte',
       'src/lib/components/molecules/CommandSearch.svelte',
       'src/lib/components/molecules/PanelRow.svelte',
       'src/lib/components/organisms/SettingsDialog.svelte',
@@ -49,6 +50,20 @@ export const inventory: ComponentEntry[] = [
     layer: 'atom',
     test: 'src/lib/components/atoms/KeyHint.test.ts',
     consumers: ['src/lib/components/molecules/CommandSearch.svelte']
+  },
+  {
+    path: 'src/lib/components/atoms/RibbonCommand.svelte',
+    name: 'RibbonCommand',
+    layer: 'atom',
+    test: 'src/lib/components/atoms/RibbonCommand.test.ts',
+    consumers: []
+  },
+  {
+    path: 'src/lib/components/atoms/RibbonTab.svelte',
+    name: 'RibbonTab',
+    layer: 'atom',
+    test: 'src/lib/components/atoms/RibbonTab.test.ts',
+    consumers: ['src/lib/components/molecules/RibbonTabs.svelte']
   },
   {
     path: 'src/lib/components/atoms/StatusDot.svelte',
@@ -93,6 +108,20 @@ export const inventory: ComponentEntry[] = [
       'src/lib/components/organisms/CamObjectBrowser.svelte',
       'src/lib/components/organisms/OperationInspector.svelte'
     ]
+  },
+  {
+    path: 'src/lib/components/molecules/RibbonGroup.svelte',
+    name: 'RibbonGroup',
+    layer: 'molecule',
+    test: 'src/lib/components/molecules/RibbonGroup.test.ts',
+    consumers: []
+  },
+  {
+    path: 'src/lib/components/molecules/RibbonTabs.svelte',
+    name: 'RibbonTabs',
+    layer: 'molecule',
+    test: 'src/lib/components/molecules/RibbonTabs.test.ts',
+    consumers: []
   },
   {
     path: 'src/lib/components/organisms/BoardCanvas.svelte',

@@ -306,16 +306,128 @@ export const commandSearchRecipe = defineSlotRecipe({
   }
 });
 
+// --- Ribbon toolbar (124 T1 + T2, S3) -----------------------------------------------------------
+// Geometry from `design/ribbon-toolbar/02-tabbed-ribbon.html`. The band is 64px: the group is a
+// 48px commands row plus a 14px caption; a big command is 58×48 with a 20px icon and a 10px label
+// stacked; the collapsed strip swaps the big command for a 28×24 icon-only one.
+
+export const ribbonCommandRecipe = defineRecipe({
+  className: 'ribbonCommand',
+  description: 'Camcraft ribbon command (big labelled or mini icon-only)',
+  base: {
+    display: 'grid',
+    alignContent: 'center',
+    justifyItems: 'center',
+    gap: '5px',
+    flex: 'none',
+    border: '1px solid transparent',
+    borderRadius: 'panel',
+    background: 'transparent',
+    color: 'text',
+    fontFamily: 'sans',
+    cursor: 'pointer',
+    transition:
+      'background 120ms ease, color 120ms ease, border-color 120ms ease',
+    // The visible label is dimmer than the glyph until the command is hovered.
+    '& span': {
+      fontSize: '10px',
+      lineHeight: '1',
+      color: 'textDim',
+      whiteSpace: 'nowrap'
+    },
+    _hover: {
+      background: 'raised',
+      borderColor: 'hairline',
+      '& span': { color: 'text' }
+    },
+    _focusVisible: focusRing,
+    _disabled: {
+      color: 'textOff',
+      cursor: 'not-allowed',
+      '& span': { color: 'textOff' },
+      _hover: { background: 'transparent', borderColor: 'transparent' }
+    }
+  },
+  variants: {
+    size: {
+      big: { w: '58px', h: '48px', gridTemplateRows: '20px 11px' },
+      mini: { w: '28px', h: '24px', gridTemplateRows: '14px' }
+    }
+  },
+  defaultVariants: { size: 'big' }
+});
+
+export const ribbonTabRecipe = defineRecipe({
+  className: 'ribbonTab',
+  description: 'Camcraft ribbon tab (active indicator drawn in CSS)',
+  base: {
+    h: '32px',
+    px: '12px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    flex: 'none',
+    border: 'none',
+    borderBottom: '2px solid transparent',
+    background: 'transparent',
+    color: 'textDim',
+    fontFamily: 'sans',
+    fontSize: '12px',
+    fontWeight: '500',
+    cursor: 'pointer',
+    transition: 'color 120ms ease, border-color 120ms ease',
+    _hover: { color: 'text' },
+    _focusVisible: focusRing
+  },
+  variants: {
+    // The 2px bottom indicator is the same recipe's selected variant: not a second prop.
+    selected: {
+      true: { color: 'textHi', borderBottomColor: 'sel' },
+      false: {}
+    }
+  },
+  defaultVariants: { selected: false }
+});
+
+export const ribbonGroupRecipe = defineSlotRecipe({
+  className: 'ribbonGroup',
+  description: 'Camcraft ribbon command group (commands row plus its caption)',
+  slots: ['root', 'row', 'caption'],
+  base: {
+    root: {
+      display: 'grid',
+      gridTemplateRows: '48px 14px',
+      alignContent: 'center',
+      px: '10px',
+      flex: 'none',
+      borderLeft: '1px solid',
+      borderColor: 'hairline'
+    },
+    row: { display: 'flex', alignItems: 'center', gap: '2px' },
+    caption: {
+      alignSelf: 'center',
+      fontSize: '10px',
+      lineHeight: '1',
+      letterSpacing: '.09em',
+      textTransform: 'uppercase',
+      color: 'textOff',
+      whiteSpace: 'nowrap'
+    }
+  }
+});
+
 export const primitiveRecipes = {
   icon: iconRecipe,
   iconButton: iconButtonRecipe,
   atomButton: atomButtonRecipe,
   statusDot: statusDotRecipe,
-  keyHint: keyHintRecipe
+  keyHint: keyHintRecipe,
+  ribbonCommand: ribbonCommandRecipe,
+  ribbonTab: ribbonTabRecipe
 };
 
 export const primitiveSlotRecipes = {
   panelSection: panelSectionRecipe,
   panelRow: panelRowRecipe,
-  commandSearch: commandSearchRecipe
+  commandSearch: commandSearchRecipe,
+  ribbonGroup: ribbonGroupRecipe
 };
