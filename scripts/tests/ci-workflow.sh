@@ -4,10 +4,10 @@
 # renaming one would silently drop any future requirement built on it. No check is required today, and
 # `parity`/`bench`/`perf` cannot be required while they are dispatch-only.
 #
-# Since task 126, `gate` is the umbrella: it waits for `changes`, `frontend` and the two Rust shards
-# and fails when one of them failed, when a shard that had to run was skipped, or when the cheap
-# checks it runs itself (this file, the GAPS states gate) fail. A skipped job is only acceptable when
-# the `changes` decision said that work was not needed — a skip is not a green.
+# Since task 126, `gate` is the umbrella: it waits for `policy`, `changes`, `frontend` and the two
+# Rust shards and fails when one of them failed, when a job that had to run was skipped, or when the
+# cheap checks it runs itself (this file, the GAPS states gate) fail. A skipped job is only acceptable
+# when the `changes` decision said that work was not needed — a skip is not a green.
 set -uo pipefail
 # shellcheck source=scripts/tests/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -347,12 +347,12 @@ DECISION="$REPO_ROOT/scripts/ci-changed-paths.sh"
 
 echo "== el paraguas gate espera a todos y falla por ellos =="
 job_block gate >"$WORK/gate-job.txt"
-expect_equal "gate waits for the decision, the frontend and both Rust shards" \
-  "changes frontend rust-a rust-b" "$(value gate_needs)"
+expect_equal "gate waits for the decision, the frontend, both Rust shards and policy" \
+  "changes frontend rust-a rust-b policy" "$(value gate_needs)"
 expect_equal "gate runs even when a needed job failed" "always()" "$(value gate_if)"
 expect_contains "gate still runs the workflow shape check" "$WORK/gate-job.txt" \
   "bash scripts/tests/ci-workflow.sh"
-for needed in changes frontend rust-a rust-b; do
+for needed in changes frontend rust-a rust-b policy; do
   expect_contains "the gate verdict reads needs.$needed.result" "$WORK/gate-job.txt" \
     "needs.$needed.result"
 done
@@ -385,10 +385,12 @@ if [ ! -s "$WORK/gate-verdict.sh" ]; then
 elif ! bash -n "$WORK/gate-verdict.sh"; then
   fail "the gate verdict step is not valid shell"
 else
+  # The happy path supplies a `success` for every job the umbrella reads, `policy` included; a case
+  # that wants a different state passes it as an override.
   verdict_status() { # env...
-    env CHANGES_RESULT=success FRONTEND_RESULT=success RUST_A_RESULT=success \
-      RUST_B_RESULT=success RUST_CHANGED=false "$@" bash "$WORK/gate-verdict.sh" \
-      >"$WORK/verdict.out" 2>&1
+    env POLICY_RESULT=success CHANGES_RESULT=success FRONTEND_RESULT=success \
+      RUST_A_RESULT=success RUST_B_RESULT=success RUST_CHANGED=false "$@" \
+      bash "$WORK/gate-verdict.sh" >"$WORK/verdict.out" 2>&1
     echo $?
   }
 
@@ -404,6 +406,17 @@ else
     "$(verdict_status FRONTEND_RESULT=failure)"
   expect_equal "a failed change decision fails the umbrella, even if the shards skipped" "1" \
     "$(verdict_status CHANGES_RESULT=failure RUST_CHANGED= RUST_A_RESULT=skipped RUST_B_RESULT=skipped)"
+  # `policy` has no condition either: the cheap checks always run, so a skip is not a green.
+  expect_equal "a red policy job fails the umbrella" "1" \
+    "$(verdict_status POLICY_RESULT=failure)"
+  expect_equal "a cancelled policy job fails the umbrella" "1" \
+    "$(verdict_status POLICY_RESULT=cancelled)"
+  expect_equal "a skipped policy job fails the umbrella: the cheap checks always run" "1" \
+    "$(verdict_status POLICY_RESULT=skipped)"
+  expect_contains "the umbrella names the skipped policy job as needed" \
+    "$WORK/verdict.out" "FAIL policy was skipped, but this change set needed it"
+  expect_equal "a cancelled Rust shard fails the umbrella, not just a red one" "1" \
+    "$(verdict_status RUST_A_RESULT=cancelled RUST_CHANGED=true)"
 fi
 
 # El job que decide tiene que ser barato y tiene que fallar abierto. Las dos cosas se prueban: que

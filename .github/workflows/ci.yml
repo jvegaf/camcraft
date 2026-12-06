@@ -2,13 +2,14 @@ name: CI
 
 # Un solo tronco, `master`. Un push o un pull request corre el paraguas `gate` y nada más.
 #
-# La forma (tarea 126): `gate` ya no es donde se prueba, es donde se decide. Cuatro jobs cuelgan de él
-# por `needs` — `changes` (¿este cambio toca Rust?), `frontend` (vitest) y los dos shards de la suite
+# La forma (tarea 126): `gate` ya no es donde se prueba, es donde se decide. Cinco jobs cuelgan de él
+# por `needs` — `policy` (la forma del workflow y el gate de estados de GAPS, en su propio job y sin
+# instalar nada), `changes` (¿este cambio toca Rust?), `frontend` (vitest) y los dos shards de la suite
 # de Rust, `rust-a` y `rust-b`. `gate` corre igual (`if: always()`) los dos chequeos baratos que no
-# dependen de nada —la forma del workflow y el gate de estados de GAPS— y después emite el veredicto:
-# falla si un job que hacía falta falló, y también si un shard que tenía que correr se salteó. Un
-# `skipped` no es un verde: es un estado que el paraguas sólo acepta cuando `changes` dijo que ese
-# trabajo no hacía falta, y lo distingue de `failure` en el log.
+# dependen de nada —los mismos de `policy`, porque el contrato del paraguas pide que los corra él y no
+# que confíe en otro job— y después emite el veredicto: falla si un job que hacía falta falló, y también
+# si un shard que tenía que correr se salteó. Un `skipped` no es un verde: es un estado que el paraguas
+# sólo acepta cuando `changes` dijo que ese trabajo no hacía falta, y lo distingue de `failure` en el log.
 #
 # El nombre `gate` no se toca: el nombre de un job **es** su status context, y renombrarlo borra en
 # silencio cualquier requisito futuro construido sobre él. Hoy no hay ningún check requerido.
@@ -32,12 +33,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # El paraguas. Se queda con lo que no depende de instalar nada y con el veredicto sobre los demás:
-  # así el fallo barato —la forma del workflow, un hallazgo de GAPS sin estado— sigue llegando en
-  # segundos y sigue bloqueando aunque los jobs caros estén rojos o salteados.
+  # El paraguas. Emite el veredicto sobre los cinco jobs que hacen el trabajo: falla si uno que hacía
+  # falta falló —`policy` incluido—, si uno se canceló, y si un shard que tenía que correr se salteó,
+  # aunque los jobs caros estén rojos. Corre además los dos chequeos baratos él mismo, por contrato: el
+  # rojo barato no espera a nadie porque `policy` lo adelanta en paralelo, pero el veredicto del paraguas
+  # no depende de que otro job los haya corrido.
   gate:
     name: gate
-    needs: [ changes, frontend, rust-a, rust-b ]
+    needs: [ changes, frontend, rust-a, rust-b, policy ]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -66,6 +69,7 @@ jobs:
       # como un verde y el PR pasaría sin que nadie corriera la suite.
       - name: Umbrella verdict (a needed job failed, or a Rust shard that had to run was skipped)
         env:
+          POLICY_RESULT: ${{ needs.policy.result }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           RUST_A_RESULT: ${{ needs.rust-a.result }}
@@ -94,7 +98,9 @@ jobs:
             esac
           }
 
-          # `changes` y `frontend` no tienen condición: si no corrieron, algo se rompió.
+          # `policy`, `changes` y `frontend` no tienen condición: si no corrieron, algo se rompió. Un
+          # `policy` rojo o cancelado bloquea acá igual que cualquier otro job que hacía falta.
+          verdict policy "${POLICY_RESULT:-}" yes
           verdict changes "$CHANGES_RESULT" yes
           verdict frontend "$FRONTEND_RESULT" yes
 
@@ -112,6 +118,27 @@ jobs:
           verdict rust-b "$RUST_B_RESULT" "$rust_must_run" "$why"
 
           exit "$status"
+
+  # El fallo barato, sin `needs` y sin instalar nada: la forma del workflow y el gate de estados de
+  # GAPS corren en paralelo con todo lo demás, así que una violación del contrato o un hallazgo de GAPS
+  # sin estado llegan en segundos en vez de esperar el reloj de Rust. Antes vivían sólo dentro de `gate`,
+  # que ahora tiene `needs`: cualquier fallo barato se enteraba recién al terminar el job más lento.
+  # `gate` lo espera por `needs` y lo juzga como a cualquier otro job —rojo o cancelado bloquea el
+  # paraguas—. Los dos chequeos siguen también dentro de `gate`, que es el contrato escrito: este job
+  # adelanta el veredicto, no lo reemplaza.
+  policy:
+    name: policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check workflow shape (one trunk, dispatch-only parity/bench, job names, shards)
+        run: bash scripts/tests/ci-workflow.sh
+
+      - name: Check GAPS findings keep id, state and citation
+        run: bash scripts/check-gaps-states.sh
 
   # La decisión barata: ¿este cambio toca un input de Rust? La lógica vive en
   # `scripts/ci-changed-paths.sh` y su test en `scripts/tests/ci-changed-paths.sh`; acá sólo se la

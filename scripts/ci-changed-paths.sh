@@ -25,6 +25,9 @@ set -uo pipefail
 # entry here is a silent skip. A directory entry matches the directory itself and everything below it.
 # `scripts/**` is here because the shell tooling and its tests live there and the Rust jobs build
 # alongside it; `.github/**` because a workflow change must be proven by a run, not assumed.
+# `.cargo/**` and `rust-toolchain.toml` are here because both change how Rust builds —the first adds
+# flags, registries or a runner config, the second pins which toolchain Cargo uses— and neither
+# touches a line of `Cargo.toml`.
 RUST_PATHS=(
   Cargo.toml
   Cargo.lock
@@ -32,6 +35,8 @@ RUST_PATHS=(
   fixtures
   scripts
   .github
+  .cargo
+  rust-toolchain.toml
   justfile
 )
 

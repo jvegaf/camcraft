@@ -46,6 +46,19 @@ commit_files() { # dir path...
   git -C "$dir" rev-parse HEAD
 }
 
+# A commit that deletes paths it already had. The deletion is recorded in the index and the commit;
+# the blob stays in history, so nothing is lost and no working-tree file has to be removed by force.
+commit_deletion() { # dir path...
+  local dir=$1
+  shift
+  local path
+  for path in "$@"; do
+    git -C "$dir" update-index --force-remove "$path"
+  done
+  git -C "$dir" -c user.email=t@t -c user.name=t commit -qm "remove $*"
+  git -C "$dir" rev-parse HEAD
+}
+
 # The decision is read from two machine lines so a wording change in the prose does not break the
 # test, and the exit code is always 0: a decision that cannot be made is not a failure of the job, it
 # is "run everything".
@@ -103,7 +116,7 @@ fi
 
 echo "== cada entrada de la lista de paths de Rust lo dispara =="
 for path in Cargo.toml Cargo.lock src-tauri/src/lib.rs fixtures/corpus/board.kicad_pcb \
-  scripts/check.sh .github/workflows/ci.yml justfile; do
+  scripts/check.sh .github/workflows/ci.yml justfile .cargo/config.toml rust-toolchain.toml; do
   repo="$WORK/one-$(echo "$path" | tr '/.' '__')"
   mkdir -p "$repo"
   git_fixture "$repo"
@@ -122,6 +135,35 @@ done
 echo "== un cambio vacío no corre nada =="
 decide "$REPO" --base "$BASE" --head "$BASE"
 expect_verdict "an empty diff needs no suite" false no-changes
+
+# Un fuente de Rust **borrado** sigue siendo un cambio de Rust: el diff tiene que nombrarlo, o la
+# desaparición de un crate pasaría sin que corra un solo test.
+echo "== borrar un fuente de Rust también dispara la suite =="
+DELETED="$WORK/deleted"
+mkdir -p "$DELETED"
+git_fixture "$DELETED"
+deleted_base=$(commit_files "$DELETED" src-tauri/src/lib.rs)
+deleted_head=$(commit_deletion "$DELETED" src-tauri/src/lib.rs)
+decide "$DELETED" --base "$deleted_base" --head "$deleted_head"
+expect_verdict "deleting a Rust source triggers the Rust suite" true rust-input-changed
+if grep -Fq "rust input changed: src-tauri/src/lib.rs" "$WORK/out"; then
+  pass "the decision names the deleted Rust source"
+else
+  fail "the decision does not name the deleted Rust source"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
+
+# El prefijo no es el directorio: `src-tauriX/a` no es un input de Rust, y tratarlo como uno sería el
+# error opuesto, correr Rust por cualquier cosa que empiece igual.
+echo "== un path que sólo comparte prefijo no dispara la suite =="
+PREFIX="$WORK/prefix"
+mkdir -p "$PREFIX"
+git_fixture "$PREFIX"
+prefix_base=$(git -C "$PREFIX" rev-parse HEAD)
+prefix_head=$(commit_files "$PREFIX" src-tauriX/a)
+decide "$PREFIX" --base "$prefix_base" --head "$prefix_head"
+expect_verdict "a path that only shares the src-tauri prefix does not trigger Rust" \
+  false no-rust-input
 
 echo "== falla abierto: sin base, corre todo =="
 # `workflow_dispatch` has no `before` and no `pull_request`, so the base arrives empty.

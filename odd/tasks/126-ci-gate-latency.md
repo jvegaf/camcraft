@@ -44,7 +44,7 @@ suite Rust. Estado: `in_progress`.
 - **S5 (L2 falla abierto: ante la duda, corre).** El salteo de Rust se decide por los paths cambiados. Si el
   diff no se puede determinar —push forzado, rama nueva, base ausente, `before` no alcanzable— **se corre
   Rust igual**. Nunca se saltea por no saber. La lista de paths que dispara Rust es generosa y explícita
-  (`Cargo.toml`, `Cargo.lock`, `src-tauri/**`, `fixtures/**`, `scripts/**`, `.github/**`, `justfile`), y un
+  (`Cargo.toml`, `Cargo.lock`, `.cargo/**`, `rust-toolchain.toml`, `src-tauri/**`, `fixtures/**`, `scripts/**`, `.github/**`, `justfile`), y un
   assert en `ci-workflow.sh` fija que exista, en vez de quedar como convención oral.
 - **S6 (L3 no deja huecos).** Si la suite se reparte por crate, **un crate nuevo sin shard falla el gate**, no
   duerme para siempre: un guard compara los crates de los shards contra `cargo metadata` (members menos las
@@ -82,6 +82,28 @@ suite Rust. Estado: `in_progress`.
   nombre de un job **es** su status context, y renombrarlo borra en silencio cualquier requisito futuro
   construido sobre él. `gate` sobrevive como paraguas; los jobs nuevos (frontend, shards de Rust, changes)
   cuelgan de él vía `needs`.
+- **L6 (verificación independiente: cuatro hallazgos, uno bloqueante).** El verificador reprodujo la matriz de
+  fail-open entera (13 casos, incluidos force push, `before` inalcanzable, clon shallow y directorio sin git),
+  comparó los shards contra `cargo metadata` (16 crates esperados, unión exacta, disjuntos, y un crate nuevo
+  de prueba que efectivamente rompe el gate), comprobó que el `--doc` es load-bearing (un doctest roto falla
+  con `--doc` y pasa con `--lib --bins --tests`) y que la equivalencia de targets con el comando viejo es
+  113 == 113. Sobre el contrato: **cero aserciones previas debilitadas o borradas** (las 34 etiquetas de
+  baseline están entre las 88 actuales, y 10 mutaciones negativas dan rojo cada una).
+  Lo que falló fue la **política escrita**: el comentario de `gate` afirmaba que el fallo barato «sigue
+  llegando en segundos», y con `needs:` eso dejó de ser cierto — `gate` arranca después del job más lento.
+- **L7 (la reparación devolvió la propiedad en vez de retocar la prosa).** Se agregó un job **`policy`** sin
+  `needs` ni instalaciones (checkout + chequeo de forma + gate de GAPS, lo mismo que `gate` corre adentro)
+  para que un fallo barato vuelva a llegar en segundos; `gate` lo espera y su veredicto lo juzga con
+  `must_run=yes`. Se restauró la frase de política que había quedado borrada (el gate documental completo
+  vive en `scripts/check.sh`), se sumaron a `RUST_PATHS` los dos inputs que faltaban (`.cargo`,
+  `rust-toolchain.toml`: un cambio en cualquiera contestaba `rust=false`) y se pinearon los probes que el
+  verificador dejó sin commitear: shard cancelado, borrado de un fuente Rust, y prefijo que no debe disparar.
+  **Regresión reparada de paso:** al mergear #7 después de #6, el índice volvió la fila 124 a `in_progress`
+  pisando el `delivered` que había puesto `194f088`, y la fila 126 se perdió en el rebase. Las dos quedaron
+  bien acá. Es el daño que el cruce de dos PRs sobre la misma tabla produce sin conflicto visible.
+- **L8 (proceso).** El primer intento de esta unidad —cuatro arreglos en tres archivos— se colgó sin tocar
+  nada: unidad demasiado grande para un payload. Partida en dos (`policy` + paths, después contrato + índice)
+  cerró sin drama. El árbol estaba limpio tras el cuelgue, verificado antes de relanzar.
 - **L5 (riesgo declarado).** `Risk: item 5` — es entrega/entorno: se cambia cómo se decide qué corre en CI, y
   un path list corto o un shard incompleto produce verdes que no verifican nada. Por eso S5 (fail-open),
   S6 (guard de cobertura) y T6 (verificador independiente + medición post-merge).
