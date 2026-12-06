@@ -139,6 +139,58 @@ for var in WEBKIT_DISABLE_COMPOSITING_MODE LIBGL_ALWAYS_SOFTWARE; do
   fi
 done
 
+echo "== the frontend bundle is fresh by source mtimes, not by its existence =="
+# A `build/` that exists is not a `build/` that matches the checkout: the harness used to skip
+# `pnpm build` whenever index.html was present, so the capture showed UI the sources had already
+# removed (task 125, S6). These assertions pin the decision and its refusal branch; the real rebuild
+# path is exercised by `just ui-review <scene>`.
+if grep -Fq 'frontend_newer_than_bundle' "$HARNESS" \
+  && grep -Fq 'build/index.html' "$HARNESS" \
+  && grep -Eq -- '-newer' "$HARNESS"; then
+  pass "the harness compares source mtimes against build/index.html"
+else
+  fail "the harness does not decide freshness from source mtimes vs build/index.html"
+fi
+if grep -Fq 'find "$ROOT/src" -type f -newer' "$HARNESS"; then
+  pass "the freshness check walks src/"
+else
+  fail "the freshness check does not walk src/"
+fi
+for config in svelte.config.js panda.config.ts package.json pnpm-lock.yaml; do
+  if grep -Fq "$config" "$HARNESS"; then
+    pass "the freshness check considers $config"
+  else
+    fail "the freshness check ignores $config"
+  fi
+done
+if grep -Eq 'REBUILD_FRONTEND:-0.*== 1' "$HARNESS"; then
+  pass "REBUILD_FRONTEND=1 still forces a frontend build"
+else
+  fail "REBUILD_FRONTEND=1 no longer forces a frontend build"
+fi
+if grep -Fq 'bundle viejo, no se captura' "$HARNESS" \
+  && grep -Fq 'es más nuevo que build/index.html' "$HARNESS" \
+  && grep -Eq 'stale%' "$HARNESS"; then
+  pass "a still-stale bundle is refused and names the culprit file"
+else
+  fail "a still-stale bundle is not refused with the culprit file named"
+fi
+stale_line=$(grep -n 'bundle viejo, no se captura' "$HARNESS" | head -1 | cut -d: -f1)
+capture_line=$(grep -n '^run_capture()' "$HARNESS" | head -1 | cut -d: -f1)
+if [ -n "$stale_line" ] && [ -n "$capture_line" ] && [ "$stale_line" -lt "$capture_line" ]; then
+  pass "the stale check runs before any capture"
+else
+  fail "the stale check does not run before the capture path"
+fi
+# The build script is the only lever that makes cargo re-expand `tauri::generate_context!` without
+# editing a source file: touching build.rs re-runs it, which recompiles the crate that embeds ../build.
+if grep -Eq 'touch[[:space:]]+"\$ROOT/src-tauri/build\.rs"' "$HARNESS" \
+  && grep -Fq 'generate_context' "$HARNESS"; then
+  pass "the harness touches src-tauri/build.rs and explains the re-embed"
+else
+  fail "the harness does not force cargo to re-embed the bundle via src-tauri/build.rs"
+fi
+
 echo "== paint is detected by content, not by a fixed sleep =="
 if grep -Fq "identify -format '%k'" "$HARNESS"; then
   pass "the harness counts unique colours with identify"

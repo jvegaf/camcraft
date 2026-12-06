@@ -195,8 +195,11 @@ describe('workbench page', () => {
     render(WorkbenchPage, {});
 
     const hud = screen.getByLabelText('Viewport status');
-    expect(hud.textContent).toContain('2D Board');
-    expect(hud.textContent).toContain(' · Grid 1 mm');
+    // The HUD names the 3D viewport the app draws and claims no grid unit: there is no 2D mode and
+    // no grid control behind a `Grid 1 mm` claim in the viewport.
+    expect(hud.textContent).toContain('3D Viewport');
+    expect(hud.textContent).not.toContain('2D Board');
+    expect(hud.textContent).not.toMatch(/grid/i);
     expect(screen.getByText('X —')).toBeTruthy();
     expect(screen.getByText('mm · Grid 1 mm · GRBL')).toBeTruthy();
   });

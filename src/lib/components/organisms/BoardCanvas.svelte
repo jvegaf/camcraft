@@ -5,6 +5,7 @@ import {
   setPointerPosition,
   setSelection
 } from '$lib/components/workbench/workbench.svelte';
+import { isDebugView } from '$lib/ds/debug';
 
 type Point3Dto = { x: number; y: number; z: number };
 type Line3Dto = { start: Point3Dto; end: Point3Dto };
@@ -23,8 +24,13 @@ type SceneSnapshotDto = {
 };
 
 let container: HTMLDivElement | undefined = $state();
-let fpsText = $state('FPS: --');
+const showDiagnostics = isDebugView();
+// Operator information, never gated on the debug predicate: the loading state and a scene error stay
+// visible for everyone. The scene/FPS readout is developer chrome and lives in `statsText`, which is
+// only mounted when `showDiagnostics` is true (`$lib/ds/debug`).
 let statusText = $state('Loading scene...');
+let statsText = $state('');
+let fpsText = $state('FPS: --');
 
 const wrap = css({
   position: 'absolute',
@@ -322,7 +328,8 @@ onMount(() => {
     ro = new ResizeObserver(resize);
     ro.observe(container);
 
-    statusText = `Scene: ${snapshot.vertices.length} verts, ${snapshot.triangles.length} tris`;
+    statsText = `Scene: ${snapshot.vertices.length} verts, ${snapshot.triangles.length} tris`;
+    statusText = '';
 
     let last = performance.now();
     const tick = (now: number) => {
@@ -381,5 +388,10 @@ onMount(() => {
 </script>
 
 <div class={wrap} bind:this={container}>
-  <div class={hud}>{statusText}{'\n'}{fpsText}</div>
+  {#if statusText || showDiagnostics}
+    <div class={hud}>
+      {#if statusText}<div>{statusText}</div>{/if}
+      {#if showDiagnostics}<div>{statsText}{'\n'}{fpsText}</div>{/if}
+    </div>
+  {/if}
 </div>

@@ -80,6 +80,32 @@ describe('RibbonCommand', () => {
     expect(disabled.hasAttribute('disabled')).toBe(true);
   });
 
+  it('states the reason to the pointer through the native title, keeping the hidden text', () => {
+    render(RibbonCommand, {
+      icon: 'layers',
+      label: 'Layers',
+      disabled: true,
+      reason: '— not available yet: the layer tree is not wired.'
+    });
+
+    const button = screen.getByRole('button', { name: 'Layers' });
+    const hidden = screen.getByText(
+      '— not available yet: the layer tree is not wired.'
+    );
+    expect(button.contains(hidden)).toBe(true);
+    expect(button.getAttribute('title')).toBe(
+      '— not available yet: the layer tree is not wired.'
+    );
+  });
+
+  it('draws no title when a command is enabled or carries no reason', () => {
+    render(RibbonCommand, { icon: 'folder', label: 'New' });
+
+    expect(
+      screen.getByRole('button', { name: 'New' }).getAttribute('title')
+    ).toBeNull();
+  });
+
   it('renders a disabled command with its reason as text in the DOM', async () => {
     const user = userEvent.setup();
     const onclick = vi.fn();
@@ -94,13 +120,17 @@ describe('RibbonCommand', () => {
     const button = screen.getByRole('button', { name: 'Layers' });
     expect(button.hasAttribute('disabled')).toBe(true);
 
-    // The reason is read as text, never a hover-only tooltip; the visually hidden span does not
-    // rename the command, because `aria-label` stays the accessible name.
+    // The reason is text in the DOM for a screen reader and the same text is the native `title`,
+    // so an operator looking at a dead button is told why it is dead. Two channels, one wording:
+    // the hidden span does not rename the command, because `aria-label` stays the accessible name.
     const reason = screen.getByText(/not available yet/);
     expect(reason.textContent).toBe(
       '— not available yet: the layer tree is not wired.'
     );
     expect(button.contains(reason)).toBe(true);
+    expect(button.getAttribute('title')).toBe(
+      '— not available yet: the layer tree is not wired.'
+    );
     expect(button.getAttribute('aria-label')).toBe('Layers');
 
     // A disabled command keeps native disabled semantics: no focus, no press.

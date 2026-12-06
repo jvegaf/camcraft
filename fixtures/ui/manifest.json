@@ -119,7 +119,7 @@
         "Ribbon toolbar expandido: franja de pestañas Home y grupos File, Board y Job",
         "Object browser panel",
         "Operation inspector sobre el viewport",
-        "Board canvas y su viewport HUD con el perf readout en vivo",
+        "Board canvas 3D y su HUD de viewport, sin el readout de desarrollo (detrás de ?debug=1)",
         "Status bar"
       ],
       "roadmap_gaps": []

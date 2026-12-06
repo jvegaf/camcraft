@@ -9,9 +9,11 @@ import type { IconName } from './icons';
 // cannot run, the reason it cannot. No store, no Tauri, no app state: the caller owns the action.
 //
 // The accessible name is always `aria-label`, never the visible label. The collapsed strip renders
-// the `mini` size, which drops the label span, and a disabled command carries its reason as
-// visually hidden text: `aria-label` keeps the button named after the command, so the reason is in
-// the DOM for a screen reader instead of a hover-only tooltip that promises nothing.
+// the `mini` size, which drops the label span, and a disabled command carries its reason twice: as
+// visually hidden text and as the native `title`. The hidden text is what a screen reader gets, the
+// `title` is what the pointer gets, so an operator looking at a dead button is told why it is dead
+// instead of finding nothing. `aria-label` keeps the button named after the command, so neither
+// channel renames it.
 interface Props {
   icon: IconName;
   label: string;
@@ -41,6 +43,7 @@ let {
   type="button"
   class={cx(ribbonCommandRecipe({ size, tone }), className)}
   aria-label={label}
+  title={reason}
   {disabled}
   {onclick}
 >
