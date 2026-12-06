@@ -1,0 +1,27 @@
+{
+  "title": "Camcraft — Top bar como ribbon toolbar",
+  "brief": "Reemplazar la top bar pasiva (marca, proyecto, buscador al medio, iconos a la derecha) por un ribbon toolbar que exponga los comandos reales del workbench agrupados, absorba la tool rail flotante que hoy come canvas y devuelva el centro de la acción al proyecto. Tres direcciones: fila compacta de 56 px con grupos rotulados, ribbon con pestañas de 96 px colapsable, y strip densa de iconos de 72 px.",
+  "artboards": [
+    {
+      "file": "01-compact-row.html",
+      "title": "Compact ribbon · una fila de 56 px",
+      "tradeoff": "Solo +8 px de cromo y recupera el overlay de la tool rail, con los 11 comandos siempre visibles y agrupados. Paga con labels de 9 px: funciona a 1440, no a 1024, y la jerarquía depende solo del rótulo de grupo.",
+      "width": 1440,
+      "height": 1340
+    },
+    {
+      "file": "02-tabbed-ribbon.html",
+      "title": "Ribbon con pestañas · 96 px colapsable",
+      "tradeoff": "Máxima discoverability (iconos de 20 px, label visible, pestañas como espacio de crecimiento) y el operador decide el costo de viewport colapsando a 34 px. Paga con el doble de cromo por defecto y una banda que se ve vacía con solo 8 comandos reales.",
+      "width": 1440,
+      "height": 1500
+    },
+    {
+      "file": "03-dense-icon-strip.html",
+      "title": "Dense icon strip · 72 px sin labels",
+      "tradeoff": "Un solo nivel, tiles de 38×38 y densidad alta sin estado de pestaña ni colapso. Paga con el descubrimiento delegado a tooltip y la tira más difícil de escanear de las tres.",
+      "width": 1440,
+      "height": 1540
+    }
+  ]
+}

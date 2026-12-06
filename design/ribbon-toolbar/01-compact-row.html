@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camcraft — 01 Compact ribbon</title>
+<style>
+  :root {
+    --bg-app:#12151a; --bg-canvas:#0d1014; --bg-panel:#171b21; --bg-raised:#1e242b; --bg-overlay:#232a32;
+    --line-hair:#262d36; --line-strong:#35404c;
+    --text-hi:#e7ecf3; --text:#c3ccd8; --text-dim:#8b95a3; --text-off:#5c6673;
+    --sel:#6fd3e8; --sel-soft:rgba(111,211,232,.13);
+    --cut:#f5a623; --cut-soft:rgba(245,166,35,.13);
+    --ok:#5ec27f; --warn:#f0b429; --danger:#f2635f;
+    --radius-control:4px; --radius-panel:6px; --radius-overlay:8px; --radius-dialog:10px;
+    --shadow-float:0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42);
+    --font: Inter, "Inter UI", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:#0a0c10; color:var(--text); font:13px/1.4 var(--font); }
+  button,input { font:inherit; color:inherit; background:none; border:none; }
+  button { cursor:pointer; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+  .page { padding:24px; display:flex; flex-direction:column; gap:20px; }
+  .intro { max-width:1440px; margin:0 auto; width:100%; display:flex; justify-content:space-between; gap:24px; align-items:flex-end; flex-wrap:wrap; }
+  .eyebrow { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-off); margin:0 0 6px; }
+  h1 { margin:0; font-size:28px; line-height:1.15; font-weight:600; color:var(--text-hi); }
+  .lede { margin:8px 0 0; max-width:820px; color:var(--text-dim); font-size:14px; line-height:1.5; }
+  .chip-row { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { padding:4px 10px; border-radius:999px; background:var(--bg-raised); border:1px solid var(--line-hair); font-size:11px; color:var(--text-dim); }
+  .chip strong { color:var(--text); font-weight:500; }
+  .chip.sel strong { color:var(--sel); }
+
+  /* Shell */
+  .shell { width:1440px; max-width:100%; height:900px; margin:0 auto; position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line-strong); box-shadow:0 24px 80px rgba(0,0,0,.45); background:var(--bg-canvas); }
+  .canvas-bg { position:absolute; inset:0; background:
+    linear-gradient(90deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
+    linear-gradient(180deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
+    radial-gradient(ellipse 70% 50% at 50% 40%, rgba(111,211,232,.035), transparent 70%), var(--bg-canvas); }
+  .board-svg { position:absolute; left:50%; top:calc(56px + (100% - 56px - 34px) / 2); transform:translate(-50%,-50%); width:560px; height:420px; }
+
+  /* ── Ribbon 01: una sola fila de 56px, grupos rotulados abajo ───────────────── */
+  .ribbon { position:absolute; top:0; left:0; right:0; height:56px; display:flex; align-items:stretch; gap:0; padding:0 12px; background:rgba(23,27,33,.94); backdrop-filter:blur(8px); border-bottom:1px solid var(--line-hair); z-index:30; }
+  .ident { display:flex; align-items:center; gap:8px; padding-right:12px; flex:none; }
+  .mark { width:26px; height:26px; border-radius:7px; display:grid; place-items:center; background:linear-gradient(180deg,#22303b,#18222b); border:1px solid var(--line-strong); color:var(--sel); font:700 12px var(--font); flex:none; }
+  .product { font-size:15px; font-weight:600; color:var(--text-hi); letter-spacing:-.01em; }
+  .doc { display:flex; align-items:center; gap:6px; padding:0 8px; height:26px; border-radius:var(--radius-panel); color:var(--text); font-size:12px; border:1px solid transparent; white-space:nowrap; }
+  .doc:hover { background:var(--bg-raised); border-color:var(--line-hair); }
+  .doc .dotdirty { color:var(--sel); }
+  .doc .muted { color:var(--text-off); }
+
+  .rgroup { display:grid; grid-template-rows:34px 11px; align-content:center; gap:3px; padding:0 10px; border-left:1px solid var(--line-hair); flex:none; }
+  .rgroup:last-of-type { border-right:1px solid var(--line-hair); }
+  .gcap { font-size:9px; letter-spacing:.1em; text-transform:uppercase; color:var(--text-off); font-weight:500; line-height:1; }
+  .cmdrow { display:flex; align-items:center; gap:2px; }
+  .cmd { width:50px; height:34px; display:grid; grid-template-rows:16px 9px; align-content:center; justify-items:center; gap:4px; border-radius:var(--radius-panel); color:var(--text); background:transparent; border:1px solid transparent; }
+  .cmd span { font-size:9px; line-height:1; color:var(--text-dim); white-space:nowrap; }
+  .cmd svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .cmd:hover { background:var(--bg-raised); border-color:var(--line-hair); color:var(--text-hi); }
+  .cmd:hover span { color:var(--text); }
+  .cmd:focus-visible, .doc:focus-visible, .mark:focus-visible, .search:focus-within, .icon-btn:focus-visible, .tab:focus-visible { outline:2px solid var(--sel); outline-offset:-1px; }
+  .cmd[disabled] { color:var(--text-off); cursor:not-allowed; }
+  .cmd[disabled] span { color:var(--text-off); }
+  .cmd[disabled]:hover { background:transparent; border-color:transparent; }
+  .cmd.cut { color:var(--cut); }
+  .cmd.cut span { color:rgba(245,166,35,.78); }
+  .cmd.cut[disabled] { color:rgba(245,166,35,.42); }
+  .cmd.cut[disabled] span { color:rgba(245,166,35,.38); }
+
+  .rspacer { flex:1; }
+  .search { width:280px; height:30px; align-self:center; border-radius:var(--radius-panel); background:rgba(18,21,26,.75); border:1px solid var(--line-strong); display:flex; align-items:center; gap:8px; padding:0 10px; color:var(--text-dim); font-size:12px; flex:none; }
+  .search svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; flex:none; }
+  .search input { flex:1; min-width:0; color:var(--text); font-size:12px; }
+  .search input::placeholder { color:var(--text-off); }
+  .search kbd { font:11px var(--mono); color:var(--text-off); padding:1px 5px; border-radius:3px; background:var(--bg-raised); border:1px solid var(--line-hair); }
+  .rightacts { display:flex; align-items:center; gap:4px; padding-left:10px; align-self:center; flex:none; }
+  .icon-btn { width:30px; height:30px; display:grid; place-items:center; border-radius:var(--radius-panel); color:var(--text-dim); }
+  .icon-btn:hover { background:var(--bg-raised); color:var(--text-hi); }
+  .icon-btn svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+
+  /* Floating cards */
+  .float { position:absolute; background:rgba(23,27,33,.94); backdrop-filter:blur(10px); border:1px solid var(--line-strong); border-radius:var(--radius-overlay); box-shadow:var(--shadow-float); z-index:20; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .float .head { height:38px; padding:0 10px 0 12px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line-hair); background:rgba(30,36,43,.35); flex:none; }
+  .float .head h2 { margin:0; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .float .head .meta { margin-left:auto; font:11px var(--mono); color:var(--text-off); }
+  .float .body { padding:10px; overflow:auto; min-height:0; }
+  .browser { top:72px; left:16px; width:284px; max-height:calc(100% - 122px); }
+  .inspector { top:72px; right:16px; width:324px; max-height:calc(100% - 122px); }
+  .section { margin-bottom:12px; }
+  .section:last-child { margin-bottom:0; }
+  .section h3 { margin:0 0 6px; padding:0 4px; font-size:11px; color:var(--text-off); font-weight:500; text-transform:uppercase; letter-spacing:.04em; display:flex; align-items:center; gap:8px; }
+  .section h3::after { content:""; flex:1; height:1px; background:var(--line-hair); opacity:.9; }
+  .row { width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:5px; text-align:left; font-size:12px; color:var(--text); }
+  .row:hover { background:var(--bg-raised); }
+  .row[aria-current="true"] { background:var(--sel-soft); color:var(--text-hi); box-shadow:inset 0 0 0 1px rgba(111,211,232,.12); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--line-strong); flex:none; }
+  .dot.copper{background:#c47a2c}.dot.drill{background:#7cc7ff}.dot.cut{background:var(--cut)}.dot.ok{background:var(--ok)}
+  .count { margin-left:auto; font:11px var(--mono); color:var(--text-off); white-space:nowrap; }
+  .badge { font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid var(--line-hair); color:var(--text-dim); }
+  .badge.ok { color:var(--ok); border-color:rgba(94,194,127,.25); background:rgba(94,194,127,.08); }
+  .field { display:grid; gap:4px; margin-bottom:10px; }
+  .field label { font-size:11px; color:var(--text-dim); padding:0 1px; }
+  .input { height:30px; padding:0 10px; border-radius:var(--radius-control); background:rgba(18,21,26,.72); border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--text); }
+  .input .u { color:var(--text-off); font:11px var(--mono); }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:6px 12px; font-size:12px; padding:10px 0 0; border-top:1px solid var(--line-hair); margin:2px 0 0; }
+  .kv dt { color:var(--text-dim); } .kv dd { margin:0; font:11px var(--mono); color:var(--text); }
+  .state-card { padding:10px; border-radius:6px; background:rgba(94,194,127,.08); border:1px solid rgba(94,194,127,.22); color:var(--text); font-size:12px; line-height:1.45; }
+  .state-card strong { color:var(--ok); font-weight:500; }
+
+  .hud { position:absolute; right:356px; top:72px; display:flex; gap:8px; z-index:20; }
+  .hud-card { padding:7px 10px; border-radius:6px; background:rgba(23,27,33,.9); border:1px solid var(--line-strong); font-size:11px; color:var(--text-dim); box-shadow:0 4px 16px rgba(0,0,0,.18); }
+  .hud-card b { color:var(--text); font-weight:500; } .hud-card .sel { color:var(--sel); }
+
+  .status { position:absolute; left:0; right:0; bottom:0; height:34px; display:flex; align-items:center; gap:12px; padding:0 14px; background:rgba(23,27,33,.92); backdrop-filter:blur(8px); border-top:1px solid var(--line-hair); font-size:11px; color:var(--text-dim); z-index:30; }
+  .status .mono { font:11px var(--mono); color:var(--text); }
+  .status .ok { color:var(--ok); }
+  .status .spacer { flex:1; }
+  .status .sep { width:1px; height:14px; background:var(--line-hair); }
+
+  /* Notes */
+  .notes { max-width:1440px; margin:0 auto; width:100%; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
+  .note { background:var(--bg-panel); border:1px solid var(--line-strong); border-radius:var(--radius-panel); padding:16px; }
+  .note h2 { margin:0 0 10px; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .note ul { margin:0; padding-left:16px; font-size:12.5px; line-height:1.6; color:var(--text); }
+  .note li { margin-bottom:6px; }
+  .note li:last-child { margin-bottom:0; }
+  .note .tag { font:10px var(--mono); color:var(--text-off); }
+  .note.win { border-color:rgba(94,194,127,.28); }
+  .note.cost { border-color:rgba(240,180,41,.28); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <div>
+      <p class="eyebrow">Camcraft · Top bar → ribbon toolbar · dirección 01</p>
+      <h1>Compact ribbon — una fila de 56 px</h1>
+      <p class="lede">El ribbon absorbe la tool rail flotante que hoy come canvas y se queda en una sola fila: grupos rotulados, comando con icono y label de 9 px. La top bar deja de ser una barra pasiva con buscador al medio y pasa a mostrar los comandos reales del proyecto.</p>
+    </div>
+    <div class="chip-row">
+      <span class="chip"><strong>56 px</strong> de alto</span>
+      <span class="chip">+8 px vs. hoy</span>
+      <span class="chip sel"><strong>−32 px</strong> de overlay recuperados</span>
+      <span class="chip">11 comandos en 5 grupos</span>
+    </div>
+  </div>
+
+  <div class="shell">
+    <div class="canvas-bg" aria-hidden="true"></div>
+
+    <svg class="board-svg" viewBox="0 0 560 420" aria-label="Board outline de controller-board.cmc con trazas y taladros" role="img">
+      <g>
+        <rect x="60" y="40" width="440" height="340" rx="14" fill="rgba(196,122,44,.06)" stroke="#3a4652" stroke-width="1.5"/>
+        <path d="M78 58h404v304H78z" fill="none" stroke="rgba(245,166,35,.55)" stroke-width="1.2" stroke-dasharray="6 4"/>
+        <g stroke="rgba(196,122,44,.55)" stroke-width="1.1" fill="none">
+          <path d="M110 90h120v40h90"/>
+          <path d="M110 130h60v70h150v-30h70"/>
+          <path d="M140 220h80v60h140"/>
+          <path d="M110 320h130v-40h60"/>
+          <path d="M400 100v70h-60v50"/>
+          <path d="M420 330h-90v-60"/>
+        </g>
+        <g fill="rgba(124,199,255,.85)">
+          <circle cx="110" cy="90" r="3"/><circle cx="320" cy="130" r="3"/><circle cx="390" cy="140" r="3"/>
+          <circle cx="220" cy="280" r="3"/><circle cx="360" cy="300" r="3"/><circle cx="340" cy="270" r="3"/>
+        </g>
+        <g stroke="rgba(196,122,44,.8)" stroke-width="1.6" fill="none">
+          <rect x="240" y="180" width="70" height="46" rx="3"/>
+          <rect x="150" y="140" width="40" height="26" rx="2"/>
+        </g>
+        <circle cx="470" cy="70" r="7" fill="none" stroke="#3a4652" stroke-width="1.4"/>
+        <circle cx="470" cy="350" r="7" fill="none" stroke="#3a4652" stroke-width="1.4"/>
+      </g>
+    </svg>
+
+    <!-- ══ RIBBON 01 ══ -->
+    <header class="ribbon" aria-label="Command bar">
+      <div class="ident">
+        <button class="mark" aria-label="Home">C</button>
+        <div class="product">Camcraft</div>
+        <button class="doc" aria-label="Current project">
+          <span>controller-board.cmc</span><span class="dotdirty">•</span><span class="muted">▾</span>
+        </button>
+      </div>
+
+      <div class="rgroup" role="group" aria-label="File">
+        <div class="cmdrow">
+          <button class="cmd" aria-label="New"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 3v10M3 8h10"/></svg><span>New</span></button>
+          <button class="cmd" aria-label="Open"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h2.7l1.4 1.6h4.9A1.5 1.5 0 0 1 14 7.1v4.4A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/></svg><span>Open</span></button>
+          <button class="cmd" aria-label="Save"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 3h7l3 3v7H3z"/><path d="M5.5 3v3.5h5V3M5.5 13v-3.5h5V13"/></svg><span>Save</span></button>
+          <button class="cmd" aria-label="Save as"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 3h6l3 3v3.5"/><path d="M11.6 9.2 8.6 12.2l-.2 1.6 1.6-.2 3-3z"/></svg><span>Save as</span></button>
+        </div>
+        <div class="gcap">File</div>
+      </div>
+
+      <div class="rgroup" role="group" aria-label="Board">
+        <div class="cmdrow">
+          <button class="cmd" aria-label="Import"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 2.5v7M5.2 6.6 8 9.4l2.8-2.8M3 12.5h10"/></svg><span>Import</span></button>
+          <button class="cmd" aria-label="Layers" disabled><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 2.5 14 6 8 9.5 2 6z"/><path d="M2 9.2 8 12.7l6-3.5"/></svg><span>Layers</span><span class="sr-only">— not available yet: the layer tree is not wired.</span></button>
+          <button class="cmd" aria-label="Origin" disabled><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 2.5v11M2.5 8h11"/><circle cx="8" cy="8" r="2.4"/></svg><span>Origin</span><span class="sr-only">— not available yet: the setup origin is not wired.</span></button>
+        </div>
+        <div class="gcap">Board</div>
+      </div>
+
+      <div class="rgroup" role="group" aria-label="Job">
+        <div class="cmdrow">
+          <button class="cmd cut" aria-label="Generate plan" disabled><svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.5 8h9M8.5 4l4 4-4 4"/></svg><span>Plan</span><span class="sr-only">— not available yet: the backend does not expose plan generation.</span></button>
+        </div>
+        <div class="gcap">Job</div>
+      </div>
+
+      <div class="rgroup" role="group" aria-label="View">
+        <div class="cmdrow">
+          <button class="cmd" aria-label="Theme"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="3.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1"/></svg><span>Theme</span></button>
+          <button class="cmd" aria-label="Floating layout"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.2h11"/></svg><span>Layout</span></button>
+        </div>
+        <div class="gcap">View</div>
+      </div>
+
+      <div class="rgroup" role="group" aria-label="Tools">
+        <div class="cmdrow">
+          <button class="cmd" aria-label="Settings"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2 9 4l1.9-.5 1.6 1.6L12 7l1.8 1-1 2-2.1-.2-.9 1.9H8l-.9-1.9-2.1.2-1-2L6 7 4 5.1l1.6-1.6L7.5 4z"/></svg><span>Tools</span></button>
+        </div>
+        <div class="gcap">Tools</div>
+      </div>
+
+      <div class="rspacer"></div>
+
+      <div class="search" role="search" aria-label="Search command">
+        <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg>
+        <input type="search" placeholder="Search command, layer or operation…" aria-label="Search command">
+        <kbd>⌘K</kbd>
+      </div>
+
+      <div class="rightacts">
+        <button class="icon-btn" aria-label="Status"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="5.4"/><path d="M8 5.4v3.2l2 1.4"/></svg></button>
+      </div>
+    </header>
+
+    <aside class="float browser" aria-label="Project browser">
+      <div class="head"><h2>Browser</h2><span class="meta">controller-board.cmc</span></div>
+      <div class="body">
+        <div class="section">
+          <h3>Board</h3>
+          <button class="row" aria-current="true"><span class="dot ok"></span>Outline<span class="count">1</span></button>
+          <button class="row"><span class="dot copper"></span>Top copper<span class="count">128</span></button>
+          <button class="row"><span class="dot copper"></span>Bottom copper<span class="count">94</span></button>
+          <button class="row"><span class="dot drill"></span>Drill<span class="count">61</span></button>
+          <button class="row"><span class="dot cut"></span>Cut outline<span class="count">1</span></button>
+        </div>
+        <div class="section">
+          <h3>Operations</h3>
+          <button class="row"><span class="dot cut"></span>Contour 3.17 mm<span class="count">5</span></button>
+          <button class="row"><span class="dot drill"></span>Drill 0.9 mm<span class="count">61</span></button>
+        </div>
+        <div class="section">
+          <h3>Tools</h3>
+          <button class="row">3.17 mm end mill<span class="badge">flat</span></button>
+          <button class="row">0.90 mm drill<span class="badge">drill</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <aside class="float inspector" aria-label="Inspector">
+      <div class="head"><h2>Inspector</h2><span class="meta">Contour</span></div>
+      <div class="body">
+        <div class="field"><label for="tool">Tool</label><div class="input" id="tool">3.17 mm end mill <span class="u">flat</span></div></div>
+        <div class="field"><label for="stepover">Stepover</label><div class="input" id="stepover">40 <span class="u">%</span></div></div>
+        <div class="field"><label for="stepdown">Stepdown</label><div class="input" id="stepdown">1.20 <span class="u">mm</span></div></div>
+        <div class="field"><label for="feed">Feed</label><div class="input" id="feed">900 <span class="u">mm/min</span></div></div>
+        <div class="field"><label for="plunge">Plunge</label><div class="input" id="plunge">300 <span class="u">mm/min</span></div></div>
+        <dl class="kv"><dt>Length</dt><dd>1 842.6 mm</dd><dt>Passes</dt><dd>4</dd><dt>Est. time</dt><dd>6 m 12 s</dd></dl>
+        <div class="state-card" style="margin-top:12px"><strong>Ready</strong> — 5 operations, 0 errors.</div>
+      </div>
+    </aside>
+
+    <div class="hud" aria-hidden="true">
+      <div class="hud-card"><b>2D Board</b> · Grid <span class="sel">1 mm</span></div>
+      <div class="hud-card">Origin <b>X 0 · Y 0</b></div>
+    </div>
+
+    <footer class="status">
+      <span class="mono">X 42.80 · Y 31.20</span><span class="sep"></span>
+      <span>controller-board.cmc</span><span class="sep"></span>
+      <span>mm</span>
+      <span class="spacer"></span>
+      <span>5 operations</span><span class="sep"></span>
+      <span class="ok">Ready</span>
+    </footer>
+  </div>
+
+  <div class="notes">
+    <section class="note win">
+      <h2>Qué gana</h2>
+      <ul>
+        <li>Una sola fila: <span class="tag">56 px</span> contra los <span class="tag">48 px</span> de hoy, pero desaparece la tool rail flotante que ocupaba canvas en la esquina superior izquierda.</li>
+        <li>Los comandos reales quedan siempre visibles: no hay que pasar el mouse para descubrir Import o Generate plan.</li>
+        <li>El buscador deja de ser el único habitante del centro y pasa a la derecha, donde ya vive la acción de filtrar.</li>
+      </ul>
+    </section>
+    <section class="note cost">
+      <h2>Qué cuesta</h2>
+      <ul>
+        <li>Las labels de <span class="tag">9 px</span> son las más chicas del sistema (<span class="tag">caption</span> es 11). Funcionan a 1440 de ancho, no a 1024: abajo de eso hay que colapsar grupos.</li>
+        <li>Sin pestañas, la jerarquía se apoya solo en los rótulos de grupo. Diez comandos entran; veinte no.</li>
+        <li>La altura deja de ser un literal suelto: hay que promoverla a una sola fuente porque cuatro consumidores compensan el complemento a mano.</li>
+      </ul>
+    </section>
+    <section class="note">
+      <h2>Contenido real vs. deshabilitado</h2>
+      <ul>
+        <li><strong>Reales:</strong> New, Open, Save, Save as, Import, Theme, Layout (pill), Settings, el nombre del proyecto y la marca.</li>
+        <li><strong>Deshabilitados con razón en el DOM</strong> (patrón de <span class="tag">ToolRail.svelte</span>): Layers, Origin, Generate plan. No son placeholders mudos.</li>
+        <li><strong>Buscador:</strong> el artboard dibuja el estado intencionado (placeholder + ⌘K). Hasta que exista un registro de comandos, <span class="tag">CommandSearch</span> se rinde <span class="tag">disabled</span> con la razón “Search not available yet”.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
