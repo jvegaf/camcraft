@@ -2,25 +2,34 @@
 """Shared PNG comparison for the visual-review harnesses.
 
 `scripts/ui-review-sway.sh` (egui scenes) and `scripts/ui-review-svelte.sh` (tauri scenes) compare a
-fresh capture against its `fixtures/ui/` reference, so both need the same tolerance. Keeping one copy
-here is what stops the two gates from drifting apart.
+fresh capture against its `fixtures/ui/` reference, so both need the same comparison, the same
+per-pixel noise floor and the same exit codes. Keeping one copy here is what stops the two gates
+from drifting apart.
 
     ui-diff.py --style sway --name <scene> <reference.png> <actual.png> <diff.png>
     ui-diff.py --style svelte <reference.png> <actual.png> <diff.png>
 
-Tolerance, identical for both harnesses:
+Tolerance — the two styles do not apply the same gate, on purpose:
 
-  * a pixel counts as different when the sum of its R+G+B+A channel deltas exceeds
+  * Shared: a pixel counts as different when the sum of its R+G+B+A channel deltas exceeds
     `UI_REVIEW_PIXEL_THRESHOLD` (default 16). That is a noise floor for anti-aliasing between two
     render paths, not an equality margin; with `UI_REVIEW_PIXEL_THRESHOLD=0` it disappears and a
     match is byte-exact.
-  * the gate passes when at most `MAX_PCT` percent of the pixels are above that floor AND the total
-    channel delta stays under `total_pixels * 4 channels * MAX_CHANNEL_PER_PIXEL`.
+  * `svelte` applies both checks: it passes when at most `MAX_PCT` percent of the pixels are above
+    that floor AND the total channel delta stays under `total_pixels * 4 channels *
+    MAX_CHANNEL_PER_PIXEL`.
+  * `sway` applies only the pixel-count check. When no pixel is above the floor it reports success
+    (and deletes the actual and diff images) without consulting the channel budget. That asymmetry
+    is the egui harness's pre-existing behaviour, carried over unchanged by the extraction: a pair
+    whose every pixel stays under the floor but whose aggregate channel delta exceeds the budget
+    passes the sway gate and fails the svelte one. Equalising the two gates is an owner decision,
+    not a side effect of sharing this file.
 
 Exit codes are the same for both styles: 0 within tolerance, 1 outside it, 2 for a size mismatch.
-The two styles differ only in their output lines (`sway` speaks the `ui-review: <scene>` report and
-drops the actual and diff images on a zero-pixel match; `svelte` prints the bare `ref vs actual`
-pair and always writes the diff image), which is what each harness printed before this file existed.
+The styles differ in their output lines and in the zero-pixel cleanup (`sway` speaks the
+`ui-review: <scene>` report and removes the actual and diff images on a zero-pixel match; `svelte`
+prints the bare `ref vs actual` pair and always writes the diff image), which is what each harness
+printed before this file existed.
 """
 
 import argparse

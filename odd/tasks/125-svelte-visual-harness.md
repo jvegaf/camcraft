@@ -108,3 +108,17 @@ referencia visual, y `just ui-review` sigue siendo un stub. Estado: `open`.
 - **L6 (las referencias se revisaron antes de commitearlas).** Las tres capturas se miraron una por una y
   después se corrieron de nuevo contra sí mismas: **0,000 %** en las dos pantallas de inicio y **0,016 %** en
   el workbench. Recién ahí entraron a `fixtures/ui/`, como dice su `update_policy`.
+- **L7 (dos rondas de revisión nativa, y qué quedó decidido).** El arnés se aprobó dos veces: linaje
+  `review-9f3e0256d38a37d4` (el arnés y las referencias) y `review-5e9de5bcad2b4120` (la extracción del
+  comparador), los dos con ack consumido. La primera ronda encontró cuatro defectos reales —comparación
+  duplicada entera, escena inexistente reportada como «del otro renderer», `$sway_pid` sin guarda en el trap,
+  y el test que permitía que la duplicación volviera— y quedaron cerrados con evidencia de mutación.
+  La segunda encontró tres, también cerrados: el header del comparador afirmaba una tolerancia uniforme que el
+  código no tiene, y el comparador y el diagnóstico de escena desconocida estaban pineados **sólo por grep**,
+  no por comportamiento. Ahora se ejecutan de verdad sobre PNG sintéticos de 2×2 y sobre la rama real de
+  escena desconocida (con stubs de `sway`/`grim`/`cargo`), 69 aserciones.
+  **Lo que queda como decisión del owner y no se tocó:** el estilo `sway` (gate de egui) **no aplica el
+  presupuesto de canal** que sí aplica el estilo `svelte`: un par con todos los píxeles bajo el piso por píxel
+  pero con delta agregado alto pasa en uno y falla en el otro. Es comportamiento preexistente del arnés de
+  egui, fielmente transportado; igualar los gates cambiaría veredictos y no lo hice por mi cuenta. Queda
+  pineado como asimetría conocida, con el header diciéndolo.
