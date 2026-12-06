@@ -526,6 +526,43 @@ expect_equal "a successful --bless leaves no scratch tree beside the baseline" "
 expect_equal "the installed tree keeps the per-bench layout it had" "2" \
   "$(find "$BASELINES" -maxdepth 1 -mindepth 1 -type d | wc -l)"
 
+# Una corrida de Cargo filtrada o interrumpida deja sólo algunos `new/estimates.json`. Copiar ésos y
+# recién fallar en el primero que falta dejaría el baseline parcialmente re-pinneado, así que el
+# prechequeo exige el conjunto completo: con una medición presente y otra ausente no se copia nada.
+# Se usa un fixture propio para no depender del estado que dejaron los casos anteriores.
+echo "== un --bless con mediciones incompletas no toca ningún baseline =="
+PARTIAL_BENCHES="$WORK/bench-partial/src-tauri/crates/cam-ops/benches"
+PARTIAL_BASELINES="$PARTIAL_BENCHES/baselines/criterion"
+PARTIAL_TARGET="$WORK/bench-partial/target/criterion"
+mkdir -p "$PARTIAL_BASELINES/ops_micro/committed" "$PARTIAL_BASELINES/ops_large/committed" \
+  "$PARTIAL_TARGET/ops_micro/new"
+cp "$HARNESS" "$PARTIAL_BENCHES/check_regression.sh"
+printf 'bench_function("ops/micro", micro);\nbench_function("ops/large", large);\n' \
+  >"$PARTIAL_BENCHES/toolpaths.rs"
+printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
+  >"$PARTIAL_BASELINES/ops_micro/committed/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
+  >"$PARTIAL_BASELINES/ops_large/committed/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
+  >"$PARTIAL_TARGET/ops_micro/new/estimates.json"
+
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
+  bash "$PARTIAL_BENCHES/check_regression.sh" --bless \
+  >"$WORK/bless-partial.out" 2>"$WORK/bless-partial.err"
+partial_status=$?
+expect_equal "an incomplete --bless fails with a non-zero exit" "1" "$partial_status"
+expect_contains "the refused --bless names the bench with no fresh measurement" \
+  "$WORK/bless-partial.err" "Missing fresh measurement for 'ops/large'"
+expect_contains "the refused --bless says the committed baseline is unchanged" \
+  "$WORK/bless-partial.err" "Nothing was copied: the committed baseline is unchanged."
+expect_contains "the bench that had a fresh measurement keeps its committed baseline" \
+  "$PARTIAL_BASELINES/ops_micro/committed/estimates.json" "1000.0"
+expect_missing "the refused --bless does not copy the measurement it did find" \
+  "$PARTIAL_BASELINES/ops_micro/committed/estimates.json" "3000.0"
+expect_contains "the bench with no fresh measurement keeps its committed baseline" \
+  "$PARTIAL_BASELINES/ops_large/committed/estimates.json" "2000000.0"
+
 echo "== el job perf corre el gate de la placa en release y falla con la regresión =="
 awk '
   /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ {
