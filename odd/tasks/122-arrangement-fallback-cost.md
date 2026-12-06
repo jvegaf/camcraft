@@ -94,7 +94,6 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   `#[cfg(not(debug_assertions))]` en `cam-import/tests/folder.rs:761`, así que `just check` y el job
   `gate` de CI —que corren `cargo test` en debug— no la ejecutan. El hueco se cubre por dos lados que
   **no se sustituyen**, y conviene decir qué sostiene cada uno y qué no:
-
   - **El conteo, en el perfil por defecto** (`folder.rs:822`,
     `each_copper_layer_applies_exactly_once_and_not_one_per_construct`): **exactamente una** aplicación
     por capa de cobre —`top` y `bottom`, 1 cada una— con sus **35 / 64** contornos, compuestas con
@@ -200,7 +199,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   **2** por unión, para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de
   partida— y el scratch vive en la unión que lo crea (`combine`), lo enhebra a sus consultas y lo suelta con la
   llamada: sin `static`, sin `thread_local` y sin estado que otra unión pueda heredar. Sigue en pie el hallazgo
-  de L19 sobre lo que **no** cubre: se dejó de re-derivar la estructura que *prepara* una consulta, no la
+  de L19 sobre lo que **no** cubre: se dejó de re-derivar la estructura que _prepara_ una consulta, no la
   consulta; las fronteras que visita cada pregunta —donde L12 midió el 83 % de `cut`+`decide`— quedan intactas.
 
 - **S12 (el conteo de árboles se observa partido por la división que los construyó, y el halving se puede reutilizar
@@ -285,30 +284,30 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
 
 ## Tasks
 
-| ID  | Tarea                                                                                                                                                    | Specs  | Ruta   | Commit |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
-| T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente      | S3, S4 | worker | —      |
-| T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso | S2, S5 | worker | —      |
-| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente (medición y techo de la placa cerrados, L38; verificador corrido: **seis de seis PASS**, sin commit propio porque no escribió nada)                                                    | S5, S6 | parent | `960a35f` + `986b2b2` |
-| T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                 | S7     | worker | aeb1591 |
-| T5    | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda | S8       | worker   | `b55e914` (L24) |
-| T6    | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen | S9 | worker | `b55e914` (L24) |
-| T7    | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a | S10 | worker | `b55e914` (L24) |
-| T8    | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: entregado y pineado por **conteo** (**2** buffers por unión para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de partida), sin claim de tiempo, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19, L45) | S11 | worker | `9cb3b02` + `3497cc4` (L46) |
-| T9    | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21) | S12 | worker | `fa1a4d5` (L21) |
-| T10   | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo | S13 | worker | ff846a3 |
-| T11   | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo | S14 | worker | 50909d9 |
-| T12   | Corregir los cuatro `skipped` envejecidos a `refused` con la razón del kernel, y reescribir el área exportada de `kicad-large-pours/silk-top`; el golden dice lo que el medidor imprime (S15) | S15 | worker | b4dc1b4 |
-| T13   | Nombrar el instrumento de cada cifra en la justificación del techo: 74 s es el medidor de paridad y ~66–67 s es `Gerber::image`, sin mezclarlos (S16, R2-001) | S16 | worker | 2576efc |
-| T14   | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada | S15 | — | `c68d515` + `5f4803b` |
-| T15   | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — anclas arregladas en `5f410a9` (L37) | S16 | — | `5f410a9` |
-| T16   | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))` | S17 | worker | `aff399f` |
-| T17   | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore | S17 | worker | `aff399f` |
-| T18   | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150` | S17 | worker | `aff399f` |
-| T19   | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado | S17 | worker | `1800a13` + `3ac4e63` |
-| T20   | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/` | S17 | worker | `3ac4e63` |
-| T21   | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25 | S6 | worker | `7c5f9fb` |
-| T22   | Cerrar el hueco de cobertura del techo de la placa: el conteo de aplicaciones por capa de cobre en el perfil por defecto (el guard que `gate` sí corre) y el techo de reloj en el gate con nombre `scripts/perf-board-compose.sh`, sin aflojar ni re-pinear ninguna aserción | S6 | worker | — |
+| ID  | Tarea                                                                                                                                                                                                                                                                                                                                                                                                                                               | Specs  | Ruta   | Commit                      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ | --------------------------- |
+| T1  | Nombrar el constructo y el par que disparan el fallback en cada artefacto afectado, y atribuir el superlineal de un solo `combine` con su exponente                                                                                                                                                                                                                                                                                                 | S3, S4 | worker | —                           |
+| T2  | Arreglar el fallback para que recuperarse de un rechazo cueste del orden de la unión, o hacer que el rechazo no ocurra; sin reordenar como único recurso                                                                                                                                                                                                                                                                                            | S2, S5 | worker | —                           |
+| T3  | Cierre: medición de los 18, techo de la placa sin re-pinear, ficha e INDEX, verificador independiente (medición y techo de la placa cerrados, L38; verificador corrido: **seis de seis PASS**, sin commit propio porque no escribió nada)                                                                                                                                                                                                           | S5, S6 | parent | `960a35f` + `986b2b2`       |
+| T4  | Arreglar el instrumento: la reproducción documentada mide la capa y el reparto por polaridad es completo, con invariante                                                                                                                                                                                                                                                                                                                            | S7     | worker | aeb1591                     |
+| T5  | Medir, nivel por nivel, los vértices que el árbol lleva y el costo en memoria de reutilizar sus regiones, con la réplica de la región de producción como guarda                                                                                                                                                                                                                                                                                     | S8     | worker | `b55e914` (L24)             |
+| T6  | Reutilizar los nodos ya compuestos del árbol abandonado: cada parte de la recuperación arranca del nivel más profundo que la cubre, con la imagen bit a bit idéntica y sin costo para las capas que componen                                                                                                                                                                                                                                        | S9     | worker | `b55e914` (L24)             |
+| T7  | Pinear la partición del rechazo: el conteo de árboles en los tres casos base y en un rechazo con run completo a ambos lados, y la región recuperada bit a bit por FNV-1a                                                                                                                                                                                                                                                                            | S10    | worker | `b55e914` (L24)             |
+| T8  | Reutilizar el scratch de la clasificación —una marca por índice de operando y por unión— en vez de allocarlo por consulta: entregado y pineado por **conteo** (**2** buffers por unión para un par de 8 segmentos y para uno de 512, contra **128** y **8 192** en el árbol de partida), sin claim de tiempo, porque el reloj no se mueve por encima del ruido de este host y el próximo ataque tiene que ser sobre las consultas mismas (L19, L45) | S11    | worker | `9cb3b02` + `3497cc4` (L46) |
+| T9  | Medir el conteo de árboles partido por la división que los construyó y establecer si la reutilización del halving es precisa al nivel: lo es sólo en runs de longitud potencia de dos, que son los tres sitios baratos; los cinco que cargan el costo no lo son, así que se entrega la observación y el hallazgo, no un ahorro (L21)                                                                                                                | S12    | worker | `fa1a4d5` (L21)             |
+| T10 | Subir el `timeout_seconds` del arnés de paridad a 90 s, re-pinear `kicad-4l-pours/silk-top` como `parsed`, y mostrar que ningún otro artefacto cambió de estado ni de contenido fuera de ese campo                                                                                                                                                                                                                                                  | S13    | worker | ff846a3                     |
+| T11 | Resolver `mask-bottom` con evidencia: re-derivar el sujeto del pin o arreglar la capa, sin borrar ni aflojar la aserción; si es un defecto del arreglo, parar en el diagnóstico con el caso mínimo                                                                                                                                                                                                                                                  | S14    | worker | 50909d9                     |
+| T12 | Corregir los cuatro `skipped` envejecidos a `refused` con la razón del kernel, y reescribir el área exportada de `kicad-large-pours/silk-top`; el golden dice lo que el medidor imprime (S15)                                                                                                                                                                                                                                                       | S15    | worker | b4dc1b4                     |
+| T13 | Nombrar el instrumento de cada cifra en la justificación del techo: 74 s es el medidor de paridad y ~66–67 s es `Gerber::image`, sin mezclarlos (S16, R2-001)                                                                                                                                                                                                                                                                                       | S16    | worker | 2576efc                     |
+| T14 | Cerrar la deuda del arnés que el log ya nombra: un `run.sh` plano arrastra un pin `skipped` del golden sin medirlo (`collect.py:262`, `pinned_skips()` en `:404`) y su advertencia no afecta el exit code, y el contador `(0 compared)` nunca incrementa porque `compare_value()` (`compare.py:58`) no devuelve nada                                                                                                                                | S15    | —      | `c68d515` + `5f4803b`       |
+| T15 | Las tres anclas de línea del `README` de paridad que apuntan al código equivocado: `collect.py:141-151` cae en `artefacts_of` (el timeout está en `:155-160`, con `timeout=TIMEOUT_SECONDS` en `:160`), `:187` es una línea en blanco (`worker_count()` está en `:197`) y `:261` es el comentario de `--measure-skipped` (`ThreadPoolExecutor` está en `:279`) — anclas arregladas en `5f410a9` (L37)                                               | S16    | —      | `5f410a9`                   |
+| T16 | Que `collect.py` mida el reloj de cada artefacto y que el golden gane `timeout_seconds` por entrada, con el encabezado como default; la escritura de `run.sh` deriva `max(30, ceil(medido × 1,5))`                                                                                                                                                                                                                                                  | S17    | worker | `aff399f`                   |
+| T17 | Migrar los seis goldens (`fixtures/corpus/*/parity.json`, 54 entradas) con una corrida `--update` completa, y hacer que `parity.rs` exija el campo por entrada y que `compare.py` lo ignore                                                                                                                                                                                                                                                         | S17    | worker | `aff399f`                   |
+| T18 | Cierre: `scripts/parity/README.md` con el campo nuevo, y corregir las tres afirmaciones viejas que contradicen los goldens — «36 parsed, 11 refused y 7 skipped» (`README.md:190-196`), el «tope de 30 s» del roadmap (`odd/roadmap/index.md:28`) y `odd/roadmap/waves.md:140-150`                                                                                                                                                                  | S17    | worker | `aff399f`                   |
+| T19 | Aplicar el piso contra el encabezado (`max(header_budget, derived_budget)`) al valor que se escribe, pinear esa regla en `scripts/tests/parity-timeouts.sh` con un caso cuyo derivado caiga por debajo del encabezado, re-correr la migración del corpus y verificar que `kicad-4l-pours/silk-bottom` vuelve a `refused` y que `silk-top` conserva su estado                                                                                        | S17    | worker | `1800a13` + `3ac4e63`       |
+| T20 | Pinear S17(d), la única propiedad sin check propio: `compare.py` ignora el presupuesto por entrada y sigue comparando el encabezado exacto, en un check bajo `scripts/tests/`                                                                                                                                                                                                                                                                       | S17    | worker | `3ac4e63`                   |
+| T21 | Re-derivar los baselines de `board_compose_time` (`TOP_COMPOSE_BASELINE` 4,60 / `BOTTOM_COMPOSE_BASELINE` 4,89) desde una medición como la que justificó el re-pin de la placa —hoy `top` 2,27 s / `bottom` 2,37 s contra techos de 5,75 / 6,11 s, 2,5×— manteniendo el factor 1,25                                                                                                                                                                 | S6     | worker | `7c5f9fb`                   |
+| T22 | Cerrar el hueco de cobertura del techo de la placa: el conteo de aplicaciones por capa de cobre en el perfil por defecto (el guard que `gate` sí corre) y el techo de reloj en el gate con nombre `scripts/perf-board-compose.sh`, sin aflojar ni re-pinear ninguna aserción                                                                                                                                                                        | S6     | worker | —                           |
 
 ## Log
 
@@ -518,24 +517,24 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   constructs: batch of 6602 regions in 2.223 s`.
   **La tabla de `kicad-4l-pours/silk-top` entera** (`SIZES=10345`; segundos = merges de ese nivel, `bytes` =
   `puntos*24 + contornos*32` acumulados):
-  | nivel | nodos | puntos | puntos acum. | contornos | s | s acum. | bytes acum. |
-  | --- | --- | --- | --- | --- | --- | --- | --- |
-  | 0 | 40 222 | 487 362 | 487 362 | 41 894 | 0,000 | 0,000 | 13 037 296 |
-  | 1 | 20 108 | 405 557 | 892 919 | 25 493 | 6,789 | 6,789 | 23 586 440 |
-  | 2 | 10 053 | 363 207 | 1 256 126 | 17 138 | 6,627 | 13,416 | 32 851 824 |
-  | 3 | 5 026 | 341 701 | 1 597 827 | 12 896 | 6,560 | 19,976 | 41 465 320 |
-  | 4 | 2 513 | 328 569 | 1 926 396 | 10 788 | 6,562 | 26,539 | 49 696 192 |
-  | 5 | 1 256 | 319 830 | 2 246 226 | 9 861 | 6,722 | 33,260 | 57 687 664 |
-  | 6 | 628 | 312 769 | 2 558 995 | 9 305 | 6,718 | 39,979 | 65 491 880 |
-  | 7 | 233 | 238 110 | 2 797 105 | 6 916 | 5,440 | 45,419 | 71 427 832 |
-  | 8 | 116 | 225 321 | 3 022 426 | 6 624 | 5,198 | 50,617 | 77 047 504 |
-  | 9 | 58 | 224 075 | 3 246 501 | 6 561 | 4,867 | 55,484 | 82 635 256 |
-  | 10 | 28 | 206 363 | 3 452 864 | 6 066 | 4,193 | 59,677 | 87 782 080 |
-  | 11 | 13 | 184 086 | 3 636 950 | 5 479 | 3,521 | 63,198 | 92 375 472 |
-  | 12 | 6 | 156 236 | 3 793 186 | 4 752 | 2,753 | 65,951 | 96 277 200 |
-  | 13 | 3 | 114 533 | 3 907 719 | 3 636 | 2,125 | 68,076 | 99 142 344 |
-  | 14 | 1 | 58 260 | 3 965 979 | 1 831 | 1,113 | 69,190 | 100 599 176 |
-  | **total** | — | — | **3 965 979** | **169 240** | **69,190** | | **100 599 176** |
+  | nivel     | nodos  | puntos  | puntos acum.  | contornos   | s          | s acum. | bytes acum.     |
+  | --------- | ------ | ------- | ------------- | ----------- | ---------- | ------- | --------------- |
+  | 0         | 40 222 | 487 362 | 487 362       | 41 894      | 0,000      | 0,000   | 13 037 296      |
+  | 1         | 20 108 | 405 557 | 892 919       | 25 493      | 6,789      | 6,789   | 23 586 440      |
+  | 2         | 10 053 | 363 207 | 1 256 126     | 17 138      | 6,627      | 13,416  | 32 851 824      |
+  | 3         | 5 026  | 341 701 | 1 597 827     | 12 896      | 6,560      | 19,976  | 41 465 320      |
+  | 4         | 2 513  | 328 569 | 1 926 396     | 10 788      | 6,562      | 26,539  | 49 696 192      |
+  | 5         | 1 256  | 319 830 | 2 246 226     | 9 861       | 6,722      | 33,260  | 57 687 664      |
+  | 6         | 628    | 312 769 | 2 558 995     | 9 305       | 6,718      | 39,979  | 65 491 880      |
+  | 7         | 233    | 238 110 | 2 797 105     | 6 916       | 5,440      | 45,419  | 71 427 832      |
+  | 8         | 116    | 225 321 | 3 022 426     | 6 624       | 5,198      | 50,617  | 77 047 504      |
+  | 9         | 58     | 224 075 | 3 246 501     | 6 561       | 4,867      | 55,484  | 82 635 256      |
+  | 10        | 28     | 206 363 | 3 452 864     | 6 066       | 4,193      | 59,677  | 87 782 080      |
+  | 11        | 13     | 184 086 | 3 636 950     | 5 479       | 3,521      | 63,198  | 92 375 472      |
+  | 12        | 6      | 156 236 | 3 793 186     | 4 752       | 2,753      | 65,951  | 96 277 200      |
+  | 13        | 3      | 114 533 | 3 907 719     | 3 636       | 2,125      | 68,076  | 99 142 344      |
+  | 14        | 1      | 58 260  | 3 965 979     | 1 831       | 1,113      | 69,190  | 100 599 176     |
+  | **total** | —      | —       | **3 965 979** | **169 240** | **69,190** |         | **100 599 176** |
 
   Los segundos varían con la carga del host y los conteos no: tres corridas del mismo comando dieron **69,190 s**,
   **72,802 s** y **160,195 s** de merges con los mismos **3 965 979** puntos y **169 240** contornos (la tercera
@@ -680,7 +679,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   20 consultas de pertenencia por pieza (L12)—, y el experimento la reemplazó por un `BoundaryStamp { marks:
   Vec<u32>, generation: u32 }` creado **una vez por índice de operando** dentro de `combine`, que distingue una
   consulta de la anterior por **generación** en vez de por limpieza (`marks[id] == current` = ya visitada por
-  *esta* consulta; una generación que da la vuelta —u32— limpia el buffer en vez de leer una marca vieja). Sobre un
+  _esta_ consulta; una generación que da la vuelta —u32— limpia el buffer en vez de leer una marca vieja). Sobre un
   par de 512 segmentos el conteo de buffers cayó de **15 872** a **2**. **RED, con el contador de scratch en el
   sitio viejo:** `cargo test -p cam-geom --release --test boolean_properties
   a_combine_allocates_its_scratch_once_per_operand` imprimió «the scratch has to be invariant over the combine's
@@ -898,17 +897,17 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   en `run.len() / 2` (`lib.rs:1233`), aplicando las dos mitades con `halving = true` (`lib.rs:1234-1235`).
   **La enumeración, run por run, con la línea que hace cada caso libre de árbol o no:**
 
-  | `n` rechazado | mitades (`n / 2`, `n - n / 2`) | árboles del halving | qué lo decide |
-  | --- | --- | --- | --- |
-  | 2 | 1 / 1 | **0** | las dos mitades entran por `lib.rs:1200-1201`: dos applies y ningún `union_run` |
-  | 3 | 1 / 2 | **1** | la de 1 no construye árbol; la de 2 entra por `lib.rs:1211` y suma en `lib.rs:1000` |
-  | 4 | 2 / 2 | **2** | las dos ≥ 2: un árbol cada una |
-  | 5 | 2 / 3 | **2** | impar, y las dos ≥ 2 igual |
-  | 6 | 3 / 3 | **2** | las dos ≥ 2 |
-  | 7 | 3 / 4 | **2** | impar, y las dos ≥ 2 igual |
-  | 8 | 4 / 4 | **2** | las dos ≥ 2 |
-  | 9 | 4 / 5 | **2** | impar, y las dos ≥ 2 igual |
-  | 10 | 5 / 5 | **2** | las dos ≥ 2 |
+  | `n` rechazado | mitades (`n / 2`, `n - n / 2`) | árboles del halving | qué lo decide                                                                       |
+  | ------------- | ------------------------------ | ------------------- | ----------------------------------------------------------------------------------- |
+  | 2             | 1 / 1                          | **0**               | las dos mitades entran por `lib.rs:1200-1201`: dos applies y ningún `union_run`     |
+  | 3             | 1 / 2                          | **1**               | la de 1 no construye árbol; la de 2 entra por `lib.rs:1211` y suma en `lib.rs:1000` |
+  | 4             | 2 / 2                          | **2**               | las dos ≥ 2: un árbol cada una                                                      |
+  | 5             | 2 / 3                          | **2**               | impar, y las dos ≥ 2 igual                                                          |
+  | 6             | 3 / 3                          | **2**               | las dos ≥ 2                                                                         |
+  | 7             | 3 / 4                          | **2**               | impar, y las dos ≥ 2 igual                                                          |
+  | 8             | 4 / 4                          | **2**               | las dos ≥ 2                                                                         |
+  | 9             | 4 / 5                          | **2**               | impar, y las dos ≥ 2 igual                                                          |
+  | 10            | 5 / 5                          | **2**               | las dos ≥ 2                                                                         |
 
   La regla que la tabla da, y que cubre todo `n ≥ 2` sin dejar caso a inferir: **0** para un run de 2,
   **1** para un run de 3 y **2** para todo run de **4 o más** —porque `n / 2 ≥ 2` y `n - n / 2 ≥ 2`
@@ -1202,7 +1201,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   primeras** líneas que ve el sink y exige que la brecha supere `BATCH_BEFORE_TREE_FLOOR` = **200 µs**, sobre
   un peldaño de **32 constructos** cuya construcción de árbol deja **10,9 ms** en release y **88 ms** sin
   optimizar, mientras la corrida bufferizada deja **164 ns**. Las **dos** direcciones quedaron demostradas:
-  con el piso en cero el bufferizado **pasa** (eso *es* el hallazgo); con el piso real **paniquea** (`the
+  con el piso en cero el bufferizado **pasa** (eso _es_ el hallazgo); con el piso real **paniquea** (`the
   batch line has to reach the sink before the tree runs… 164ns … against a floor of 200µs`). Verde: **5**
   corridas en release y **3** en debug. **Consecuencia:** el pin ya no es libre de reloj, cuesta **~0,04 s**
   en release y **~0,3 s** sin optimizar en vez de **~0,02 s**.
@@ -1465,7 +1464,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   declaraba «a 2.026 nm sliver against the 2.000 nm edge band; the band at 3 composes it but costs
   `kicad-2l-simple/{top,bottom}`» y **pasaba con la banda vigente en `2.0`**, así que el `#[ignore]` no
   guardaba nada; se levanta y el test entra a la suite. Lo que queda de S2 es el régimen degenerado —cuando
-  *todo* merge rechaza, `union_run` baja a nodos sueltos y vuelve a ser cuadrático—, que ya está fijado por
+  _todo_ merge rechaza, `union_run` baja a nodos sueltos y vuelve a ser cuadrático—, que ya está fijado por
   los tests de conteo de arriba y no es una ruta que la geometría del corpus ejerza.
 
 - **L43 (S6: el hueco de cobertura del techo se cierra, y se mide antes de elegir cómo).** El hueco,
@@ -1583,7 +1582,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   **Límite honesto de la propiedad.** Lo **invariante y ahora reutilizado**: el buffer de marcas de fronteras
   visitadas. Lo que **sigue siendo por consulta**, y debe serlo: el recorrido de las celdas de la grilla, el
   `classify_boundary` de cada candidata, `near_boundary`, el test de winding y el `+1` de generación. Se dejó de
-  re-derivar *la estructura que prepara una consulta*, no *la consulta*: cuántas fronteras visita una pregunta
+  re-derivar _la estructura que prepara una consulta_, no _la consulta_: cuántas fronteras visita una pregunta
   —donde L12 midió el 83 % de `cut`+`decide`— no lo toca esta unidad.
 - **L46 (corrige el registro de L45: el guardián tiene un punto ciego, el contador dice qué cuenta, y la equivalencia queda pineada).**
   **El punto ciego, dicho donde se encuentra.** El contador de L45 —llamado entonces `allocations`— cuenta
@@ -1597,7 +1596,7 @@ medir las 11 capas») porque medirla cuesta 226–925 s por capa (L49). El techo
   stamp, y una ruta de consulta paralela que no reciba el scratch. El campo y el accesor ahora se llaman
   `sizings` / `sizings()`, con el límite escrito junto al contador y junto al test.
   **El mensaje del commit sobrestimó el guardián.** `9cb3b02` dice que «a per-query `vec!` inside `combine`
-  fails it at 128 against 2», y eso es cierto **sólo** cuando ese `vec!` *reemplaza* el dimensionado del stamp;
+  fails it at 128 against 2», y eso es cierto **sólo** cuando ese `vec!` _reemplaza_ el dimensionado del stamp;
   una asignación **al lado** del stamp no se ve. Este entry corrige el registro; el mensaje no se reescribe.
   **La equivalencia, medida por el verificador independiente sobre una copia de este commit.** 1908 consultas
   sobre cuatro variantes de `skip`, un buffer redimensionado y el wrap de `u32`: **cero discrepancias** entre
