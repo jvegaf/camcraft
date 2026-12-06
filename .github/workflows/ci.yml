@@ -137,6 +137,9 @@ jobs:
       - name: Check workflow shape (one trunk, dispatch-only parity/bench, job names, shards)
         run: bash scripts/tests/ci-workflow.sh
 
+      - name: Check bench gate invariants (baselines, scale rule, re-pin recipe)
+        run: bash scripts/tests/bench-gate-invariants.sh
+
       - name: Check GAPS findings keep id, state and citation
         run: bash scripts/check-gaps-states.sh
 
