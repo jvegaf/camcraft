@@ -3,7 +3,8 @@
 `fixtures/ui/` guarda tres referencias canónicas, pero `scripts/ui-review-sway.sh` no levanta la app Svelte:
 corre `CAM_UI_SCENE=<escena> cargo run -p cam-desktop` y espera una ventana `campilot`, que es una ventana
 **eframe/egui** montando `cam_ui::Shell`. El workbench Tauri + Svelte —el que se entrega— no tiene ninguna
-referencia visual, y `just ui-review` sigue siendo un stub. Estado: `open`.
+referencia visual, y `just ui-review` era un stub. Estado: `delivered` — el arnés existe, las tres
+escenas están capturadas de la ventana Tauri real y las referencias se revisaron antes de commitearlas.
 
 - `scripts/ui-review-sway.sh`
 - `justfile`
@@ -122,3 +123,14 @@ referencia visual, y `just ui-review` sigue siendo un stub. Estado: `open`.
   pero con delta agregado alto pasa en uno y falla en el otro. Es comportamiento preexistente del arnés de
   egui, fielmente transportado; igualar los gates cambiaría veredictos y no lo hice por mi cuenta. Queda
   pineado como asimetría conocida, con el header diciéndolo.
+
+- **L8 (cierre).** Mergeado en `f5e1b57` (PR #10). El arnés corre en local con `just ui-review <escena>` y
+  `just ui-review-determinism`; los dos gates comparten `scripts/lib/ui-diff.py`; el manifest distingue
+  `renderer` y cada arnés toma sus escenas. Tres referencias nuevas en `fixtures/ui/`, verificadas contra sí
+  mismas a 0,000 % / 0,000 % / 0,016 % con tolerancia 0,5 %.
+  **Queda abierto, por decisión y no por olvido:** (a) no está cableado a CI — meterlo pide build de Rust en
+  frío más webkit en el runner, y hoy alcanza con correrlo a pedido; (b) no hay escena de ribbon colapsado
+  porque colapsarlo requiere un click y no existe capa de interacción; (c) las fixtures del shell **egui**
+  siguen derivando 45–89 % contra su UI actual, deuda preexistente; (d) el estilo `sway` del comparador no
+  aplica el presupuesto de canal que sí aplica `svelte` — asimetría pineada como conocida; (e) tres copias de
+  PNG sintético en el test llevan su porqué y una no, cosmético.

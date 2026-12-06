@@ -2,7 +2,7 @@
 
 El `gate` de CI tarda ~760 s, de los cuales **696 s son `cargo test --workspace`**; todo lo demás junto suma
 ~75 s. Un PR que solo toca `src/**` —como el #6— o solo markdown —como el #7— paga los mismos 12 minutos de
-suite Rust. Estado: `in_progress`.
+suite Rust. Estado: `delivered`.
 
 - `.github/workflows/ci.yml`
 - `scripts/tests/ci-workflow.sh`
@@ -154,3 +154,20 @@ suite Rust. Estado: `in_progress`.
   dispatch. **No se agrega cron ni `push` a `master` filtrado por paths de corpus**: la red de integridad no
   depende de un recordatorio automático mientras el foco esté en UX, y eso quedó escrito acá para que no se
   descubra por sorpresa el día que un corpus entre roto. Es reversible cuando el foco vuelva al pipeline CAM.
+
+- **L12 (cierre, con los números finales).** Mergeado en `a8ba029` (PR #8) y el arnés visual en `f5e1b57`.
+  Medición sobre runs reales, no proyecciones:
+  |                                                                                                            | antes            | después                                    |
+  | ---------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------ |
+  | `gate` como job                                                                                            | 760 s            | **5–13 s** (paraguas)                      |
+  | run completo del PR                                                                                        | 1 116 s (18m36s) | **390 s** (#8) y **415 s** (#10, con Rust) |
+  | `rust-a`                                                                                                   | 1 106 s          | 345–396 s                                  |
+  | `frontend`                                                                                                 | dentro del gate  | 32–40 s, en paralelo                       |
+  | `policy` (fallo barato)                                                                                    | —                | 5–7 s                                      |
+  | Lo que se entregó: paraguas con nombres intactos y veredicto que distingue salteado-debido de rojo;        |
+  | decisión de qué corre con fail-open de 7 formas; shards con guard de cobertura contra `cargo metadata`;    |
+  | doctests en paso propio; `cache-on-failure`; `lld`; y `parity` fuera del gate de PR por decisión del owner |
+  | (L11), corriendo por dispatch —probado: 820 s y **verde** donde ahora vive—.                               |
+  | **Lo que sigue pendiente y es de otro foco:** `region_offset` (193 s) es el próximo costo real; el `bench` |
+  | despachado falla por la regresión de NCC que el propio workflow documenta; y la latencia de `rust-a` sigue |
+  | dominada por dos binarios de test de `cam-geom`, no por la cantidad de crates.                             |

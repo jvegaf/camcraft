@@ -122,5 +122,5 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 122 | [arrangement-fallback-cost](122-arrangement-fallback-cost.md)                       | accepted (S3's pair table unmeasured)                                         | 2026-11-29 | `6e748ab`     |
 | 123 | [coincident-disc-material-loss](123-coincident-disc-material-loss.md)               | delivered                                                                     | 2026-11-30 | `b8579a6`     |
 | 124 | [ribbon-toolbar](124-ribbon-toolbar.md)                                             | delivered                                                                     | 2026-12-06 | `194f088`     |
-| 125 | [svelte-visual-harness](125-svelte-visual-harness.md)                               | in_progress                                                                   | 2026-12-06 | —             |
-| 126 | [ci-gate-latency](126-ci-gate-latency.md)                                           | in_progress                                                                   | 2026-12-06 | —             |
+| 125 | [svelte-visual-harness](125-svelte-visual-harness.md)                               | delivered                                                                     | 2026-12-06 | `f5e1b57`     |
+| 126 | [ci-gate-latency](126-ci-gate-latency.md)                                           | delivered                                                                     | 2026-12-06 | `a8ba029`     |
