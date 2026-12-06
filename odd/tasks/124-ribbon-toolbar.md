@@ -1,0 +1,120 @@
+# 124 — la top bar pasa a ser un ribbon toolbar con pestañas
+
+Hoy la barra superior es una fila pasiva de 48 px: marca, nombre del proyecto, el buscador de comandos
+al medio y acciones sueltas a la derecha. El pedido del owner es convertirla en un **ribbon toolbar** que
+exponga los comandos reales del workbench agrupados. Dirección elegida en el canvas: **02 · Ribbon con
+pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). Estado: `in_progress`.
+
+- `src/lib/components/atoms/RibbonCommand.svelte`
+- `src/lib/components/atoms/RibbonTab.svelte`
+- `src/lib/components/molecules/RibbonGroup.svelte`
+- `src/lib/components/molecules/RibbonTabs.svelte`
+- `src/lib/components/organisms/RibbonToolbar.svelte`
+- `odd/tasks/124-ribbon-toolbar.md`
+- `odd/tasks/INDEX.md`
+
+## Surfaces
+
+- `src/lib/components/atoms/` — `RibbonCommand.svelte`, `RibbonTab.svelte` (+ tests, `index.ts`, `icons.ts`)
+- `src/lib/components/molecules/` — `RibbonGroup.svelte`, `RibbonTabs.svelte` (+ tests, `index.ts`)
+- `src/lib/components/organisms/` — `RibbonToolbar.svelte` (reemplaza `TopBar.svelte`), remoción de `ToolRail.svelte` (+ tests, `index.ts`)
+- `src/lib/components/molecules/CommandSearch.svelte` (+ test) — si el ribbon necesita otra densidad
+- `src/lib/ds/` — `primitives.ts` (recipes), `catalog.ts`, `inventory.generated.ts`, `inventory.ts`
+- `src/app.css` — custom properties de altura de cromo
+- `src/routes/+page.svelte`, `src/routes/workbench/+page.svelte` (+ tests), `src/lib/components/organisms/ViewportHud.svelte`, `src/lib/ds/templates.ts`
+- `fixtures/ui/manifest.json`, `fixtures/ui/floating-shell.png`
+- `design/system.md`, `design/ribbon-toolbar/*`
+- `odd/tasks/124-ribbon-toolbar.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+- **S1 (el pedido, verbatim).** «Vamos a darle una vueltecita a lo que es la top bar del aplicación.
+  Actualmente tenemos una tor sencilla, ¿vale? Con un buscador en el medio, y tal. Entonces hay que
+  modificarla para que sea una ribon toolbar». Lo que existe hoy es una fila de 48 px con el buscador
+  centrado; lo que se pide es un ribbon con los comandos agrupados.
+- **S2 (la forma elegida, verbatim del canvas).** «02 · Ribbon con pestañas, 96 px colapsable». Dos filas:
+  franja de pestañas de **32 px** y banda de comandos de **64 px**; colapsada, **34 px**. La pestaña activa
+  y el colapso son estado local del organismo (no se persisten en esta ficha: `update_settings` es una
+  superficie aparte que nadie pidió acá).
+- **S3 (descomposición Atomic Design, no un monolito).** Cada pieza se clasifica antes de crearse y vive en
+  el directorio de su capa, con su test, su export en el barrel, su recipe en `src/lib/ds/primitives.ts` y
+  su entrada en `catalog.ts`:
+  - **átomos** `RibbonCommand` (un comando: icono + label + razón visible cuando está deshabilitado, sin
+    estado ni imports de la app) y `RibbonTab` (una pestaña, sin lógica de selección propia);
+  - **moléculas** `RibbonGroup` (compone `RibbonCommand`s + el rótulo del grupo) y `RibbonTabs` (compone
+    `RibbonTab`s, recibe `active` y reporta `onselect`, sin llamadas a Tauri);
+  - **organismo** `RibbonToolbar` (identidad, pestañas, banda, buscador y acciones; es el único que lee
+    `workbenchState`, aplica y guarda el tema y dispara los handlers de la página);
+  - **pages** siguen siendo `src/routes/+page.svelte` y `src/routes/workbench/+page.svelte`, que solo
+    cambian el import y el tag.
+  El átomo `Button`/`IconButton` existente no se duplica: se reusa donde encaje y `RibbonCommand` cubre la
+  densidad del ribbon.
+- **S4 (catálogo e inventario no se editan a mano).** `inventory.generated.ts` solo lo escribe
+  `pnpm ds:inventory`; `catalog.ts` lleva una entrada por componente inventariado y `catalog.test.ts` fija
+  el largo del inventario derivado. **Defecto de línea base descubierto acá:** los cinco componentes
+  `ToolLibrary{Detail,Page,Panel,Preview,Tree}` ya están commiteados y con tests, pero `catalog.ts` e
+  `inventory.generated.ts` no los registran (el inventario commiteado declara 20 componentes sobre 25
+  archivos reales). Se reconcilia en T0, antes de agregar nada.
+- **S5 (la copia exacta que ya existe, sin inventar).** `New`, `Open`, `Save`, `Save as`, `Import`,
+  `Layers`, `Origin`, `Generate plan`, `Theme`, `Settings`, `Home`, `Camcraft`, `Current project`,
+  `Floating layout`, `Search command`, `Search command, layer or operation…`, `Collapse ribbon`,
+  `Expand ribbon`. Razones, verbatim: `— not available yet: the layer tree is not wired.`,
+  `— not available yet: the setup origin is not wired.`,
+  `— not available yet: the backend does not expose plan generation.`, `Search not available yet`.
+- **S6 (una sola fuente para la altura del cromo).** Hoy `TopBar.svelte` fija `h: '48px'` y **cuatro**
+  consumidores compensan el complemento a mano: `src/routes/+page.svelte` `top: '48px'`,
+  `src/lib/components/organisms/ToolRail.svelte` `top: '64px'`, `ViewportHud.svelte` `top: '64px'` y
+  `src/lib/ds/templates.ts` `viewport.top = '52px'`. Después de esta ficha no queda ningún literal de
+  altura de cromo suelto: el ribbon, los floats del browser/inspector, el HUD y el viewport del template
+  leen una sola fuente, y el colapso los mueve a todos juntos.
+- **S7 (lo que no se puede romper).** El tema se aplica **y se guarda** con `saveThemePreference` (con su
+  camino de error `Error: could not save the theme (…)` en el status); `Current project` sigue mostrando el
+  nombre y el `•` cuando el documento está dirty; el ribbon sigue siendo el landmark `header`
+  (`role="banner"`); un comando sin comando detrás se dibuja `disabled` con su razón en el DOM, nunca un
+  click que no hace nada ni un `⌘K` que promete un acelerador inexistente; `:focus-visible` con `sel` y
+  `prefers-reduced-motion` respetado.
+- **S8 (cierre con evidencia, no con afirmaciones).** `pnpm test`, `pnpm check` y `pnpm lint` en verde;
+  `fixtures/ui/floating-shell.png` regenerado con `scripts/ui-review-sway.sh` (o su reemplazo) junto con la
+  descripción de la top bar en `fixtures/ui/manifest.json`; `design/system.md` describe el ribbon en
+  «Componentes»; INDEX actualizado; verificador independiente por **Risk: item 3**.
+
+## Tasks
+
+| ID  | Tarea                                                                                                                                     | Specs       | Ruta   | Commit |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ | ------ |
+| T0  | Desbloqueo: registrar en `catalog.ts` y en el inventario los cinco `ToolLibrary*` ya commiteados y ajustar la aserción de largo          | S4          | worker | —      |
+| T1  | Átomos `RibbonCommand` y `RibbonTab`: recipes, tests, barrels, catálogo                                                                   | S3, S5      | worker | —      |
+| T2  | Moléculas `RibbonGroup` y `RibbonTabs`: recipes, tests, barrels, catálogo                                                                 | S3, S5      | worker | —      |
+| T3  | Organismo `RibbonToolbar` (identidad, pestaña Home, grupos File/Job/Workspace, buscador, tema y settings) reemplazando `TopBar` en las dos rutas, expandido | S1, S2, S3, S5, S6, S7 | worker | —      |
+| T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                        | S2, S6      | worker | —      |
+| T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                        | S3, S5, S7  | worker | —      |
+| T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                            | S8          | parent | —      |
+
+## Log
+
+- **L1 (pedido del owner, verbatim).** «Vamos a darle una vueltecita a lo que es la top bar del aplicación.
+  Actualmente tenemos una tor sencilla, ¿vale? Con un buscador en el medio, y tal. Entonces hay que
+  modificarla para que sea una ribon toolbar».
+- **L2 (alcance acordado antes de diseñar).** Dos decisiones del owner: (a) resincronizar `design/system.md`
+  contra los tokens reales antes de diseñar —hecho en el mismo turno: `camcraft.preset.ts` como autoridad,
+  `primitives.ts`, `templates.ts`, `app.css`, `panda.config.ts` y `tokens.d.ts` como fuentes; (b) explorar
+  **tres** direcciones distintas en el canvas en vez de ir directo a una: `01-compact-row`,
+  `02-tabbed-ribbon`, `03-dense-icon-strip` en `design/ribbon-toolbar/`.
+- **L3 (elección del owner, verbatim).** «02 · Ribbon con pestañas, 96 px colapsable». Se implementa esa.
+  El artboard advierte dos cosas que esta ficha asume: (a) con **8 comandos reales** la banda se ve
+  mayormente vacía —se llena recién cuando existan capas, origen y generación de plan—; (b) las pestañas
+  `Board` y `View` del artboard son **estructura, no contenido**: se implementa la franja con la pestaña
+  `Home` poblada y las demás entran cuando tengan comandos detrás (una pestaña vacía es exactamente la
+  mentira de affordance que S7 prohíbe). La franja queda lista para que agregar una pestaña sea un dato, no
+  una cirugía.
+- **L4 (defecto de línea base, descubierto al preparar el trabajo).** El árbol tenía
+  `src/lib/ds/inventory.generated.ts` modificado y sin commitear: era la regeneración correcta
+  (`pnpm ds:inventory`) que **sí** ve a los cinco `ToolLibrary*` ya commiteados, y por eso `catalog.test.ts`
+  fallaba con `expected 20, received 25`. Con el archivo en HEAD las 5 suites de `src/lib/ds/` pasan
+  (45 tests). Se revirtió ese archivo para dejar la línea base verde y se agrega **T0**: reconciliar
+  catálogo e inventario. No es alcance nuevo del ribbon; es la deuda que el ribbon hubiera arrastrado
+  igual, porque agregar cualquier componente mueve el mismo contador.
+- **L5 (riesgo declarado antes de escribir código).** `Risk: item 3` — la altura del ribbon es geometría de
+  cromo compartida: los floats del browser y el inspector, el HUD del viewport y el `viewport.top` del
+  template consumen el mismo offset que esta ficha cambia, y el pedido nombró solo la barra superior. Por
+  eso T6 incluye verificador independiente además de la revisión nativa.
