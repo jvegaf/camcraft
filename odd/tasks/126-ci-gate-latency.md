@@ -51,6 +51,13 @@ suite Rust. Estado: `in_progress`.
   exclusiones ya decididas: `cam-ui` y `cam-desktop`) y exige **cobertura completa y disjunta**, con su test
   local en `scripts/tests/`. Un doctest roto también tiene que seguir fallando: si el runner de tests no
   corre doctests, hay un paso que los corre.
+- **S8 (decisión del owner sobre `parity`, verbatim).** «Mover `parity` al job dispatch-only». Los cuatro
+  tests de `src-tauri/crates/cam-geom/tests/parity.rs` —integridad del corpus: 6 boards, 8 roles por board,
+  provenance y goldens— medidos en **696 s de los 945 s** de ejecución del shard `rust-a`, dejan de correr en
+  cada push y pasan al job `parity`, que hoy sólo imprime un placeholder de migración y se dispara a mano.
+  El costo es explícito y no se disimula: **un corpus roto ya no se detecta en cada PR**, sólo cuando un
+  humano despacha `parity`. Los comentarios del test y del workflow tienen que decir eso con esas palabras,
+  no dejar la impresión de que nada cambió.
 - **S7 (cierre con evidencia).** `just test-tooling` verde; el `gate` del PR verde; **y una medición real del run del PR**
   (tiempos por job y por binario de test, sacados de la API de Actions) con el resultado en este documento.
   Un cambio de CI no se declara exitoso con verde local. **Corrección: un `pull_request` corre el `ci.yml`
@@ -59,14 +66,15 @@ suite Rust. Estado: `in_progress`.
 
 ## Tasks
 
-| ID  | Tarea                                                                                                    | Specs  | Ruta   | Commit |
-| --- | -------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
-| T1  | Medición legible: partir build y run, y dejar los tiempos por paso en el log                             | S1, S3 | worker | —      |
-| T2  | L2: detectar paths cambiados, fail-open ante la duda, con su test local                                  | S5     | worker | —      |
-| T3  | L3: repartir la suite con guard de cobertura contra `cargo metadata` y paso explícito de doctests        | S6     | worker | —      |
-| T4  | L4: `CACHE_ON_FAILURE`, `shared-key` y linker rápido                                                     | S3     | worker | —      |
-| T5  | Extender `ci-workflow.sh` a los invariantes nuevos y actualizar los comentarios de política del workflow | S4     | worker | —      |
-| T6  | Cierre: `just test-tooling`, gate verde, medición real post-merge, verificador independiente             | S7     | parent | —      |
+| ID  | Tarea                                                                                                           | Specs  | Ruta   | Commit |
+| --- | --------------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
+| T1  | Medición legible: partir build y run, y dejar los tiempos por paso en el log                                    | S1, S3 | worker | —      |
+| T2  | L2: detectar paths cambiados, fail-open ante la duda, con su test local                                         | S5     | worker | —      |
+| T3  | L3: repartir la suite con guard de cobertura contra `cargo metadata` y paso explícito de doctests               | S6     | worker | —      |
+| T4  | L4: `CACHE_ON_FAILURE`, `shared-key` y linker rápido                                                            | S3     | worker | —      |
+| T5  | Extender `ci-workflow.sh` a los invariantes nuevos y actualizar los comentarios de política del workflow        | S4     | worker | —      |
+| T6  | Cierre: `just test-tooling`, gate verde, medición real post-merge, verificador independiente                    | S7     | parent | —      |
+| T7  | Mover `parity` al job dispatch-only: `#[ignore]` en sus 4 tests, job `parity` que los corre, comentarios al día | S8     | worker | —      |
 
 ## Log
 
@@ -141,3 +149,8 @@ suite Rust. Estado: `in_progress`.
   Lo que este cambio **sí** entregó, medido: el paraguas pasó de 760 s a 13 s, el fallo barato vuelve a
   llegar en 7 s, el frontend corre en paralelo, y la decisión de qué corre tiene fail-open con guard de
   cobertura. Lo que **no** entregó es latencia, y la razón está medida.
+- **L11 (decisión del owner: `parity` afuera, foco en UX).** «de momento vamos a dejar parity fuera, porque nos
+  vamos a centrar en UX». Se deja como está: los cuatro tests fuera del gate de PR, corriendo sólo por
+  dispatch. **No se agrega cron ni `push` a `master` filtrado por paths de corpus**: la red de integridad no
+  depende de un recordatorio automático mientras el foco esté en UX, y eso quedó escrito acá para que no se
+  descubra por sorpresa el día que un corpus entre roto. Es reversible cuando el foco vuelva al pipeline CAM.
