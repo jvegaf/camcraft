@@ -5,19 +5,23 @@ import ViewportHud from './ViewportHud.svelte';
 
 // Organism contract (095 T3, S4 + S6 follow-up). Reference:
 // `design/camcraft-workbench-v2/02-floating-studio.html` `.hud` — the viewport label card and the
-// selection card. "2D Board" and " · Grid 1 mm" are chrome strings (verbatim); the selection count
+// selection card. The label card names the view the app actually draws, never the artboard's
+// chrome: there is no 2D mode and no grid control to back a `Grid 1 mm` claim. The selection count
 // is sample data in the artboard, so it is rendered from the real selection. With nothing selected
 // the selection card must still be there and say so (`design/system.md` «Accesibilidad y
 // comportamiento»: estados vacíos explícitos) instead of disappearing.
 describe('ViewportHud', () => {
   beforeEach(() => setSelection(null));
 
-  it('labels the viewport with the artboard 2D Board and grid strings', () => {
+  it('names the 3D viewport it draws and claims no grid unit', () => {
     render(ViewportHud, {});
 
     const hud = screen.getByLabelText('Viewport status');
-    expect(hud.textContent).toContain('2D Board');
-    expect(hud.textContent).toContain(' · Grid 1 mm');
+    expect(hud.textContent).toContain('3D Viewport');
+    // Neither the artboard's 2D mode nor an unbacked grid unit: the scene has no grid control and
+    // its `GridHelper` cells are not millimetres.
+    expect(hud.textContent).not.toContain('2D Board');
+    expect(hud.textContent).not.toMatch(/grid/i);
   });
 
   it('states No selection instead of dropping the selection card', () => {
@@ -36,7 +40,7 @@ describe('ViewportHud', () => {
     render(ViewportHud, {});
 
     const hud = screen.getByLabelText('Viewport status');
-    expect(hud.textContent).toContain('2D Board');
+    expect(hud.textContent).toContain('3D Viewport');
     // Exactly the single-selection wording: no count, no plural.
     expect(screen.getByText('1 triangle selected').textContent).toBe(
       '1 triangle selected'
