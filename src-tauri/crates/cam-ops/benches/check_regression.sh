@@ -15,7 +15,8 @@
 #   check_regression.sh                 run the benches, compare `new` against `committed`, fail on
 #                                       a measured slowdown above the threshold
 #   check_regression.sh --bless         run the benches on the reference host and copy every
-#                                       `new` measurement over `committed`, listing what it updated
+#                                       `new` measurement over `committed` in place, listing what it
+#                                       updated; review with `git diff`, revert with `git checkout`
 #   check_regression.sh --check-host    refuse (non-zero, naming expected/found CPU) unless this is
 #                                       the reference host; run by the CI bench job before comparing
 #   check_regression.sh --help          this text
@@ -62,7 +63,8 @@ Usage: check_regression.sh [--bless | --check-host | --help] [criterion args...]
   (no mode)    run the benches, compare `new` against `committed`, fail on a measured slowdown
                above the threshold; benches under 1 ms are informational and never fail
   --bless      run the benches on the reference host and copy every `new` measurement over
-               `committed`, listing what it updated and on which host
+               `committed` in place, listing what it updated and on which host. Review the
+               result with `git diff`, revert it with `git checkout -- <baselines path>`
   --check-host refuse (non-zero, naming expected/found CPU) unless this is the reference host;
                the CI bench job runs this before comparing
   --help       this text
@@ -178,7 +180,15 @@ mkdir -p "$BASE_DST"
 # `--bless` is the scripted replacement for the manual copy this used to need: run the benches once
 # on the reference host, then copy each `new` measurement over `committed` and say which ones moved.
 # It is deliberately not a way to make a red run green: it re-measures, it does not compare.
+#
+# The copy happens IN PLACE and that is the whole mechanism. Git is the backup: `git diff` reviews
+# what moved and `git checkout -- <baselines path>` puts it back, both already reliable. A staging
+# tree, a rename and a retained copy of the old baseline were a second, weaker implementation of
+# that -- each one brought its own failure mode (a stale backup directory, a cleanup that fails
+# after the baseline is already good, permissions inherited from the scratch directory) without
+# making the re-pin safer than the git command printed below.
 if [ "$MODE" = "bless" ]; then
+  BLESS_RECOVERY="git checkout -- src-tauri/crates/cam-ops/benches/baselines"
   require_reference_host
   echo "Blessing (re-pinning) the committed baseline for cam-ops/$BENCH:"
   echo "  from: $BASE_DST/<bench>/new"
@@ -213,82 +223,33 @@ if [ "$MODE" = "bless" ]; then
     exit 1
   fi
 
-  # The re-pin has to be atomic in practice. Copying bench by bench into the committed tree leaves a
-  # half-updated baseline when one copy fails: some benches then compare against new references and
-  # others against old ones, which is a red -- or a green -- nobody can trust. So the whole new tree
-  # is built in a staging directory BESIDE the committed one (same filesystem, so the swap below is a
-  # rename) and only installed once every copy has succeeded. Application-level atomicity: all the
-  # copying, and the check that no bench is missing, happen before the committed path is touched, so
-  # a failure there leaves it byte-for-byte as it was and says what failed.
-  #
-  # What remains is the swap itself: two renames, and between them the committed path momentarily
-  # does not exist (microseconds -- `mv` cannot replace a non-empty directory in one step). If the
-  # process is killed exactly there, the old tree is intact at "$BASE_SRC.previous.<pid>"; the swap
-  # moves it back on a failed second rename and the message names that path if even that fails.
-  # Scratch is dot-prefixed and lives beside the baseline, so a `--bless` never writes outside
-  # `benches/baselines/` and the EXIT trap removes it on every path out.
-  STAGING=""
-  BACKUP=""
-  bless_scratch_cleanup() {
-    if [ -n "$STAGING" ] && [ -d "$STAGING" ]; then
-      rm -rf -- "$STAGING"
-    fi
-  }
-  trap bless_scratch_cleanup EXIT
-
   bless_fail() { # what
     echo "" >&2
     echo "Bless FAILED: $1" >&2
-    echo "Nothing was swapped: the committed baseline at $BASE_SRC is unchanged." >&2
+    echo "The copy happens in place, so the committed baseline may now be partially updated." >&2
+    echo "Revert it from the repo root with:" >&2
+    echo "  $BLESS_RECOVERY" >&2
     exit 1
   }
-
-  STAGING="$(mktemp -d "$BASE_SRC.incoming.XXXXXX")" ||
-    bless_fail "creating the staging tree beside $BASE_SRC"
-  if [ -d "$BASE_SRC" ]; then
-    cp -a "$BASE_SRC/." "$STAGING/" ||
-      bless_fail "copying the committed baseline into the staging tree"
-  fi
 
   UPDATED=""
   for bench_id in "${BENCHES[@]}"; do
     dir="${bench_id//\//_}"
-    mkdir -p "$STAGING/$dir/committed" ||
-      bless_fail "creating the staging directory for '$bench_id'"
-    cp -a "$BASE_DST/$dir/new/." "$STAGING/$dir/committed/" ||
+    mkdir -p "$BASE_SRC/$dir/committed" ||
+      bless_fail "creating the committed directory for '$bench_id'"
+    cp -a "$BASE_DST/$dir/new/." "$BASE_SRC/$dir/committed/" ||
       bless_fail "copying the fresh measurement for '$bench_id'"
-    UPDATED="${UPDATED}  $bench_id: $(mean_ms "$STAGING/$dir/committed/estimates.json") ms -> $BASE_SRC/$dir/committed"$'\n'
+    UPDATED="${UPDATED}  $bench_id: $(mean_ms "$BASE_DST/$dir/new/estimates.json") ms -> $BASE_SRC/$dir/committed"$'\n'
   done
-
-  # A staging tree that is complete except one bench would otherwise become the committed baseline
-  # with a bench silently dropped, so the whole set is checked before the swap.
-  for bench_id in "${BENCHES[@]}"; do
-    dir="${bench_id//\//_}"
-    [ -f "$STAGING/$dir/committed/estimates.json" ] ||
-      bless_fail "the staging tree has no fresh measurement for '$bench_id'"
-  done
-
-  BACKUP="$BASE_SRC.previous.$$"
-  if [ -d "$BASE_SRC" ]; then
-    mv "$BASE_SRC" "$BACKUP" || bless_fail "moving the old baseline aside"
-  fi
-  if ! mv "$STAGING" "$BASE_SRC"; then
-    if [ -d "$BACKUP" ] && ! mv "$BACKUP" "$BASE_SRC"; then
-      echo "" >&2
-      echo "Bless FAILED: installing the staging tree, and the old baseline could not be moved back." >&2
-      echo "The previous baseline is intact at $BACKUP; move it back to $BASE_SRC by hand." >&2
-      exit 1
-    fi
-    bless_fail "installing the staging tree at $BASE_SRC"
-  fi
-  STAGING=""
-  if [ -d "$BACKUP" ]; then
-    rm -rf -- "$BACKUP"
-  fi
 
   echo ""
   echo "Updated baselines (host: $(host_cpu_model), $(host_cpu_count) CPUs):"
   printf '%s' "$UPDATED"
+  echo ""
+  echo "The new baseline is copied in place and is NOT committed yet. Review it with:"
+  echo "  git diff"
+  echo "Revert it (back to the committed baseline) with:"
+  echo "  $BLESS_RECOVERY"
   echo ""
   echo "OK: ${#BENCHES[@]} baselines re-pinned on $(host_cpu_model), $(host_cpu_count) CPUs."
   exit 0

@@ -430,11 +430,33 @@ expect_contains "an empty probe output still prints the documented refusal" \
   "$WORK/host-empty.err" "REFUSING TO COMPARE ON THIS HOST"
 expect_contains "the refusal reports the count it did read" "$WORK/host-empty.err" "with 8 CPUs"
 
-# El re-pin tiene que ser atómico en la práctica: si una copia falla a mitad de camino, el baseline
-# commiteado queda entero como estaba y el mensaje dice qué falló. Se fuerza el fallo con un `cp` shim
-# que rechaza sólo la copia de `ops_large`, que es la segunda del bucle: sin staging, `ops_micro` ya
-# estaría pisado cuando el script corta.
-echo "== un --bless que falla a mitad deja el baseline entero como estaba =="
+# El diseño es «copiar en su lugar y dejar que git sea el backup»: sin backup, sin rename y sin
+# staging, porque las tres rondas de hallazgos anteriores fueron justamente los modos de falla de esa
+# maquinaria (un backup viejo que anidaba el baseline vivo, un `rm -rf` que salía en rojo después de
+# instalar bien, permisos 0700 heredados del staging). Se extrae la rama `--bless` del propio arnés y
+# se pinea la ausencia de cada pieza, para que no vuelva por la puerta de atrás.
+echo "== el --bless no tiene backup, rename ni staging: git es el backup =="
+BLESS_BRANCH="$WORK/bless-branch.sh"
+awk '/^if \[ "\$MODE" = "bless" \]; then$/ { inside = 1 } inside { print } inside && /^fi$/ { exit }' \
+  "$HARNESS" >"$BLESS_BRANCH"
+if [ -s "$BLESS_BRANCH" ] && grep -Fq 'cargo bench' "$BLESS_BRANCH"; then
+  pass "the --bless branch was found in the harness"
+else
+  fail "the --bless branch was not found in the harness"
+fi
+expect_missing "a --bless does not create a staging tree" "$BLESS_BRANCH" "mktemp"
+expect_missing "a --bless does not keep a backup copy of the baseline" "$BLESS_BRANCH" "previous"
+expect_missing "a --bless does not build an incoming tree" "$BLESS_BRANCH" "incoming"
+expect_missing "a --bless does not rename the committed tree away" "$BLESS_BRANCH" 'mv "$BASE_SRC"'
+expect_missing "the --bless branch installs no cleanup trap" "$BLESS_BRANCH" "trap "
+expect_contains "the --bless branch copies in place, into the committed tree" "$BLESS_BRANCH" \
+  'cp -a "$BASE_DST/$dir/new/." "$BASE_SRC/$dir/committed/"'
+
+# Un `--bless` que falla a mitad sigue saliendo en rojo y dice qué falló, pero ya no hay rollback
+# propio: como la copia es en su lugar, el mensaje tiene que imprimir la recuperación exacta, que es
+# el comando de git. Se fuerza el fallo con un `cp` shim que rechaza sólo la copia de `ops_large`, la
+# segunda del bucle, así que `ops_micro` ya está copiado cuando el script corta.
+echo "== un --bless que falla a mitad dice cómo revertirlo con git =="
 BASELINES="$BENCHES_DIR/baselines/criterion"
 BENCH_TARGET="$BENCH_FIXTURE/target/criterion"
 mkdir -p "$BASELINES/ops_micro/committed" "$BASELINES/ops_large/committed" \
@@ -469,20 +491,18 @@ bless_fail_status=$?
 expect_equal "a half-way --bless fails with a non-zero exit" "1" "$bless_fail_status"
 expect_contains "the failed --bless names the bench whose copy failed" "$WORK/bless-fail.err" \
   "for 'ops/large'"
-expect_contains "the failed --bless says the committed baseline is unchanged" \
-  "$WORK/bless-fail.err" "the committed baseline at $BASELINES is unchanged"
-expect_contains "the bench copied before the failure is still the old baseline" \
-  "$BASELINES/ops_micro/committed/estimates.json" "1000.0"
-expect_missing "the bench copied before the failure was not half-updated" \
+expect_contains "the failed --bless prints the exact git recovery command" \
+  "$WORK/bless-fail.err" "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
+expect_missing "the failed --bless claims nothing was touched" "$WORK/bless-fail.err" \
+  "Nothing was swapped"
+expect_contains "the bench copied before the failure already holds the new measurement" \
   "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
 expect_contains "the bench that failed to copy is still the old baseline" \
   "$BASELINES/ops_large/committed/estimates.json" "2000000.0"
-leftover_bless=$(find "$BENCHES_DIR/baselines" -maxdepth 1 \
-  \( -name 'criterion.incoming.*' -o -name 'criterion.previous.*' \) | wc -l)
-expect_equal "a failed --bless leaves no staging or backup tree behind" "0" "$leftover_bless"
 
-# La otra mitad: cuando todas las copias salen bien, el árbol nuevo se instala entero y no queda
-# scratch. Sin esto, el staging podría estar bien construido y nunca llegar a su lugar.
+# El camino exitoso: copia en su lugar, sale 0, reporta qué bench movió con su número, dice que el
+# cambio está sin commitear e imprime los dos comandos que reemplazan al rollback propio:
+# `git diff` para revisarlo y `git checkout -- <baselines>` para revertirlo.
 env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
   CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed.txt" \
   bash "$BENCHES_DIR/check_regression.sh" --bless \
@@ -493,9 +513,16 @@ expect_contains "the successful --bless installs the fresh measurement" \
   "$BASELINES/ops_micro/committed/estimates.json" "3000.0"
 expect_contains "the successful --bless installs every fresh measurement" \
   "$BASELINES/ops_large/committed/estimates.json" "4000000.0"
-leftover_ok=$(find "$BENCHES_DIR/baselines" -maxdepth 1 \
-  \( -name 'criterion.incoming.*' -o -name 'criterion.previous.*' \) | wc -l)
-expect_equal "a successful --bless leaves no staging or backup tree behind" "0" "$leftover_ok"
+expect_contains "the successful --bless reports each bench it updated with its number" \
+  "$WORK/bless-ok.out" "ops/micro: 0.003 ms"
+expect_contains "the successful --bless says the change is not committed" "$WORK/bless-ok.out" \
+  "NOT committed"
+expect_contains "the successful --bless prints the review command" "$WORK/bless-ok.out" \
+  "git diff"
+expect_contains "the successful --bless prints the revert command" "$WORK/bless-ok.out" \
+  "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
+expect_equal "a successful --bless leaves no scratch tree beside the baseline" "1" \
+  "$(find "$BENCHES_DIR/baselines" -maxdepth 1 -mindepth 1 -name 'criterion*' | wc -l)"
 expect_equal "the installed tree keeps the per-bench layout it had" "2" \
   "$(find "$BASELINES" -maxdepth 1 -mindepth 1 -type d | wc -l)"
 
