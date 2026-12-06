@@ -128,3 +128,24 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   `RibbonCommand`/`RibbonTab` y sus moléculas `RibbonGroup`/`RibbonTabs` se entregan juntos: al cerrar la
   unidad los dos átomos ya tienen consumidor real y la lista de ceros sólo nombra a las dos moléculas,
   con el comentario diciendo quién las consume en T3.
+- **L8 (cierre: qué se entregó, qué encontró el verificador y qué contesta la revisión).** Commits del
+  feature: `f885b63` (átomos + moléculas, T1+T2), `9a07f63` (organismo `RibbonToolbar` + una sola fuente de
+  altura + colapso, T3+T4), `b38e911` (absorción de la tool rail, T5), `07ac39d` (slot muerto del template),
+  `42700e1` (remediación del verificador), `11c577c` (`design/system.md`).
+  **El verificador independiente (Risk: item 3) encontró cuatro defectos reales** que la suite propia no
+  veía: los paneles reservaban `maxH: calc(100% - 114px)` con la geometría vieja (a 96 px se comían el status
+  bar y no seguían el colapso); el ribbon colapsado perdía `Theme` y `Settings`, dejando sin salida el handler
+  del tema; `Generate plan` había perdido el acento `cut` y con él la aserción de acción primaria; y la
+  pestaña `Home` era un botón sin efecto. Los cuatro se arreglaron en `42700e1` y quedaron pineados en
+  `RibbonToolbar.parity.test.ts` (paridad de comandos entre estados, acciones alcanzables colapsado, una sola
+  acción primaria, y cada consumidor leyendo `--ribbon-h`).
+  **Revisión nativa:** linaje `review-999113db4f1a1426`, tier `high` por escalación de item 3, lentes
+  `review-risk`, `review-readability`, `review-reliability` — `approved` y ack consumido. Dos hallazgos
+  **no bloqueantes**: `R2-001` (las dos ramas del ribbon duplican el set de comandos y pueden derivar; la
+  paridad pinneada no cubre handler y razón de cada comando) y `R2-002` (la start screen declara `collapsed`
+  y `data-ribbon` sin pasar nunca `ontogglecollapse`, así que parece cableado y no lo está).
+  **Pendiente declarado:** `fixtures/ui/floating-shell.png` y su `manifest.json` siguen describiendo la top bar
+  de 48 px — la regeneración necesita `sway` + `grim` (`scripts/ui-review-sway.sh floating-shell`), que no
+  están instalados en este entorno. `pnpm lint` queda con los 6 errores de formato preexistentes, ninguno de
+  esta ficha (el commit `dcdc79a` incluso arregló el que tenía `INDEX.md`).
+  La pestaña `Home` es la única poblada: `Board` y `View` entran, como datos, cuando tengan comandos.
