@@ -126,6 +126,64 @@ EOF
   exit 1
 }
 
+# The committed baseline is an absolute time, so comparing on a loaded host measures the host, not the
+# code. This is read-only: it reads the 1-minute load average and the CPU count and refuses when the
+# load per CPU exceeds the limit. `--bless` uses the same guard, because blessing on a busy host bakes
+# a bad number into the baseline.
+require_quiet_host() {
+  local loadavg_file limit load1 cpus load_per_cpu
+  loadavg_file="${LOADAVG_FILE:-/proc/loadavg}"
+  limit="${LOAD_PER_CPU_MAX:-0.5}"
+  load1=""
+  if [ -r "$loadavg_file" ]; then
+    load1="$(awk 'NR==1 { print $1; exit }' "$loadavg_file" 2>/dev/null || true)"
+  fi
+  cpus="$(host_cpu_count)"
+
+  # Compute load per CPU with awk (the only arithmetic dependency this script uses). An empty or
+  # non-numeric input yields no result, which the check below treats as a refusal.
+  load_per_cpu=""
+  if [ -n "$load1" ] && [ -n "$cpus" ]; then
+    load_per_cpu="$(awk -v lavg="$load1" -v cpus="$cpus" 'BEGIN {
+      if (lavg ~ /^-?[0-9]+([.][0-9]+)?$/ && cpus ~ /^[0-9]+$/ && cpus + 0 > 0)
+        printf "%.4f", lavg / cpus
+    }' 2>/dev/null || true)"
+  fi
+
+  if [ -z "$load_per_cpu" ]; then
+    cat >&2 <<EOF
+REFUSING TO COMPARE ON THIS HOST.
+
+  1-minute load: ${load1:-unknown} (${loadavg_file})
+  CPUs:          ${cpus:-unknown}
+  load per CPU:  unknown
+  limit:         ${limit} load per CPU
+
+The committed baseline is an absolute time measured on a quiet reference host, so the comparison is
+not meaningful right now: the host load could not be read. Quiet the machine, or raise
+LOAD_PER_CPU_MAX deliberately for this run.
+EOF
+    exit 1
+  fi
+
+  if awk -v v="$load_per_cpu" -v limit="$limit" 'BEGIN { exit (v + 0 > limit + 0) ? 0 : 1 }'; then
+    cat >&2 <<EOF
+REFUSING TO COMPARE ON THIS HOST.
+
+  1-minute load: ${load1} (${loadavg_file})
+  CPUs:          ${cpus}
+  load per CPU:  ${load_per_cpu} (limit ${limit})
+
+The committed baseline is an absolute time measured on a quiet reference host, so the comparison is
+not meaningful right now: the number would reflect the current host load, not the code. Quiet the
+machine, or raise LOAD_PER_CPU_MAX deliberately for this run.
+EOF
+    exit 1
+  fi
+
+  echo "Host load: ${load1} (1-minute), ${cpus} CPUs, ${load_per_cpu} per CPU (limit ${limit})."
+}
+
 MODE=compare
 CRITERION_ARGS=()
 while [ "$#" -gt 0 ]; do
@@ -191,6 +249,7 @@ mkdir -p "$BASE_DST"
 if [ "$MODE" = "bless" ]; then
   BLESS_RECOVERY="git checkout -- src-tauri/crates/cam-geom/benches/baselines"
   require_reference_host
+  require_quiet_host
   echo "Blessing (re-pinning) the committed baseline for cam-geom/$BENCH:"
   echo "  from: $BASE_DST/<bench>/new"
   echo "  to:   $BASE_SRC/<bench>/committed"
@@ -264,6 +323,7 @@ if [ "$MODE" = "bless" ]; then
 fi
 
 require_reference_host
+require_quiet_host
 
 # Restore committed criterion baseline data so --baseline committed can compare against it.
 cp -a "$BASE_SRC"/. "$BASE_DST"/
