@@ -53,16 +53,18 @@ else
 fi
 
 # S3: the scale rule stays measured-not-named in check_regression.sh.
-if grep -Fq 'INFORMATIVE_MAX_MS=1' "$CHECK"; then
-  pass "S3: check_regression.sh still contains INFORMATIVE_MAX_MS=1"
+if s3_all=$(grep -E '^[[:space:]]*(export[[:space:]]+|readonly[[:space:]]+)?INFORMATIVE_MAX_MS=' "$CHECK") \
+  && [ -z "$(printf '%s\n' "$s3_all" | grep -Ev '^[[:space:]]*(export[[:space:]]+|readonly[[:space:]]+)?INFORMATIVE_MAX_MS=1([[:space:]]+(#.*)?|[[:space:]]*)$' || true)" ]; then
+  pass "S3: check_regression.sh has active INFORMATIVE_MAX_MS=1 (exact; no contradicting assignment)"
 else
-  fail "S3: check_regression.sh lost INFORMATIVE_MAX_MS=1"
+  fail "S3: check_regression.sh must have INFORMATIVE_MAX_MS=1 as every active assignment (no comment, no other value)"
 fi
 
-if grep -Fq 'THRESHOLD_PCT=10' "$CHECK"; then
-  pass "S3: check_regression.sh still contains THRESHOLD_PCT=10"
+if s3_all=$(grep -E '^[[:space:]]*(export[[:space:]]+|readonly[[:space:]]+)?THRESHOLD_PCT=' "$CHECK") \
+  && [ -z "$(printf '%s\n' "$s3_all" | grep -Ev '^[[:space:]]*(export[[:space:]]+|readonly[[:space:]]+)?THRESHOLD_PCT=10([[:space:]]+(#.*)?|[[:space:]]*)$' || true)" ]; then
+  pass "S3: check_regression.sh has active THRESHOLD_PCT=10 (exact; no contradicting assignment)"
 else
-  fail "S3: check_regression.sh lost THRESHOLD_PCT=10"
+  fail "S3: check_regression.sh must have THRESHOLD_PCT=10 as every active assignment (no comment, no other value)"
 fi
 
 # S3: no bench-id special case (no kernel.rs bench id in non-comment lines).
