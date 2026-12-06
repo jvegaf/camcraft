@@ -392,7 +392,10 @@ jobs:
   #     `change:`, para que un humano que despacha `bench` vea el número;
   #   - un desplazamiento uniforme de TODOS los benches es un rojo honesto de «baseline no comparable
   #     acá»: se resuelve despachando en el host de referencia o re-pinneando ahí con
-  #     `check_regression.sh --bless`, nunca ensanchando el umbral. Un rojo concentrado en un bench de
+  #     `check_regression.sh --bless`, nunca ensanchando el umbral. `--bless` copia cada medición nueva
+  #     sobre `committed` en su lugar y termina: no guarda copia propia del baseline, así que la
+  #     revisión es `git diff` y el rollback es
+  #     `git checkout -- src-tauri/crates/cam-ops/benches/baselines`. Un rojo concentrado en un bench de
   #     1 ms o más es real en cualquier host y bloquea; uno concentrado en un bench de microsegundos
   #     ya no bloquea, porque es exactamente el ruido que la regla de escala saca del gate.
   #
