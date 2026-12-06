@@ -6,10 +6,12 @@ import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import { setStatus, workbenchState } from '../workbench/workbench.svelte';
 
-// Organism (124 T3 + T4, S1 + S2 + S3 + S5 + S6 + S7): the ribbon toolbar of
+// Organism (124 T3 + T4 + T5, S1 + S2 + S3 + S5 + S6 + S7): the ribbon toolbar of
 // `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band,
 // collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
-// change the import and the tag.
+// change the import and the tag. 124 T5 folds the old viewport `ToolRail` into the `Board` group:
+// `Import` carries the page's file-dialog handler, and `Layers` / `Origin` are the rail's disabled
+// commands with their exact reasons. `Generate plan` already lives in `Job`.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
 // state and `collapsed` is a prop because the page root carries the geometry attribute. The theme
@@ -25,6 +27,7 @@ interface Props {
   onOpen?: () => void;
   onSave?: () => void;
   onSaveAs?: () => void;
+  onImport?: () => void;
   onSettings?: () => void;
   onBack?: () => void;
   collapsed?: boolean;
@@ -37,6 +40,7 @@ let {
   onOpen,
   onSave,
   onSaveAs,
+  onImport,
   onSettings,
   onBack,
   collapsed = false,
@@ -203,6 +207,29 @@ async function handleTheme() {
           />
         {/if}
         <div class={miniSep} aria-hidden="true"></div>
+        {#if onImport}
+          <RibbonCommand
+            icon="import"
+            label="Import"
+            size="mini"
+            onclick={onImport}
+          />
+        {/if}
+        <RibbonCommand
+          icon="layers"
+          label="Layers"
+          size="mini"
+          disabled
+          reason="— not available yet: the layer tree is not wired."
+        />
+        <RibbonCommand
+          icon="origin"
+          label="Origin"
+          size="mini"
+          disabled
+          reason="— not available yet: the setup origin is not wired."
+        />
+        <div class={miniSep} aria-hidden="true"></div>
         <RibbonCommand
           icon="arrow-right"
           label="Generate plan"
@@ -248,6 +275,23 @@ async function handleTheme() {
         {#if onSaveAs}
           <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
         {/if}
+      </RibbonGroup>
+      <RibbonGroup label="Board">
+        {#if onImport}
+          <RibbonCommand icon="import" label="Import" onclick={onImport} />
+        {/if}
+        <RibbonCommand
+          icon="layers"
+          label="Layers"
+          disabled
+          reason="— not available yet: the layer tree is not wired."
+        />
+        <RibbonCommand
+          icon="origin"
+          label="Origin"
+          disabled
+          reason="— not available yet: the setup origin is not wired."
+        />
       </RibbonGroup>
       <RibbonGroup label="Job">
         <RibbonCommand

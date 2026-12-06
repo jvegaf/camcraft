@@ -90,12 +90,63 @@ describe('RibbonToolbar', () => {
   it('renders the band groups by their accessible labels', () => {
     render(RibbonToolbar, {});
 
+    const band = screen.getByRole('tabpanel', { name: 'Home commands' });
+    expect(
+      within(band)
+        .getAllByRole('group')
+        .map(group => group.getAttribute('aria-label'))
+    ).toEqual(['File', 'Board', 'Job']);
     const file = screen.getByRole('group', { name: 'File' });
     const job = screen.getByRole('group', { name: 'Job' });
     expect(within(file).getByRole('button', { name: 'New' })).toBeTruthy();
     expect(
       within(job).getByRole('button', { name: 'Generate plan' })
     ).toBeTruthy();
+  });
+
+  // 124 T5: the viewport tool rail is folded into the ribbon. Import, Layers and Origin land in a
+  // Board group between File and Job; only Import has a command behind it, and it is the handler the
+  // page used to hand the rail.
+  it('folds the rail into the Board group between File and Job', async () => {
+    const user = userEvent.setup();
+    const onImport = vi.fn();
+    render(RibbonToolbar, { onImport });
+
+    const board = screen.getByRole('group', { name: 'Board' });
+    const buttons = within(board).getAllByRole('button');
+    expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
+      'Import',
+      'Layers',
+      'Origin'
+    ]);
+
+    await user.click(within(board).getByRole('button', { name: 'Import' }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Import on a page that has no such handler', () => {
+    render(RibbonToolbar, {});
+
+    expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+    // The commands the Board group always shows keep rendering.
+    expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Origin' })).toBeTruthy();
+  });
+
+  it('renders Layers and Origin disabled with their reasons in the DOM', () => {
+    render(RibbonToolbar, {});
+
+    const layers = screen.getByRole('button', { name: 'Layers' });
+    expect((layers as HTMLButtonElement).disabled).toBe(true);
+    expect(layers.textContent).toContain(
+      '— not available yet: the layer tree is not wired.'
+    );
+
+    const origin = screen.getByRole('button', { name: 'Origin' });
+    expect((origin as HTMLButtonElement).disabled).toBe(true);
+    expect(origin.textContent).toContain(
+      '— not available yet: the setup origin is not wired.'
+    );
   });
 
   it('renders Generate plan disabled with its reason in the DOM', () => {
@@ -275,5 +326,39 @@ describe('RibbonToolbar', () => {
       '— not available yet: the backend does not expose plan generation.'
     );
     expect(screen.queryByRole('group', { name: 'File' })).toBeNull();
+  });
+
+  // 124 T5: the mini row keeps the same commands in the same group order as the band.
+  it('keeps the Board commands in the collapsed mini row', async () => {
+    const user = userEvent.setup();
+    const onImport = vi.fn();
+    render(RibbonToolbar, { collapsed: true, onImport });
+
+    const row = screen.getByRole('group', {
+      name: 'Home commands, collapsed'
+    });
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual([
+      'New',
+      'Open',
+      'Save',
+      'Import',
+      'Layers',
+      'Origin',
+      'Generate plan'
+    ]);
+
+    await user.click(within(row).getByRole('button', { name: 'Import' }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(
+      (within(row).getByRole('button', { name: 'Layers' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(
+      within(row).getByRole('button', { name: 'Origin' }).textContent
+    ).toContain('— not available yet: the setup origin is not wired.');
   });
 });

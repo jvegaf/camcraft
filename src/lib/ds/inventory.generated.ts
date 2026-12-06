@@ -12,8 +12,7 @@ export const inventory: ComponentEntry[] = [
     test: 'src/lib/components/atoms/Button.test.ts',
     consumers: [
       'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/ToolLibraryPage.svelte',
-      'src/lib/components/organisms/ToolRail.svelte'
+      'src/lib/components/organisms/ToolLibraryPage.svelte'
     ]
   },
   {
@@ -34,8 +33,7 @@ export const inventory: ComponentEntry[] = [
       'src/lib/components/molecules/CommandSearch.svelte',
       'src/lib/components/molecules/PanelRow.svelte',
       'src/lib/components/organisms/RibbonToolbar.svelte',
-      'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/ToolRail.svelte'
+      'src/lib/components/organisms/SettingsDialog.svelte'
     ]
   },
   {
@@ -207,13 +205,6 @@ export const inventory: ComponentEntry[] = [
     layer: 'organism',
     test: 'src/lib/components/organisms/ToolLibraryTree.test.ts',
     consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
-  },
-  {
-    path: 'src/lib/components/organisms/ToolRail.svelte',
-    name: 'ToolRail',
-    layer: 'organism',
-    test: 'src/lib/components/organisms/ToolRail.test.ts',
-    consumers: ['src/routes/workbench/+page.svelte']
   },
   {
     path: 'src/lib/components/organisms/ViewportHud.svelte',

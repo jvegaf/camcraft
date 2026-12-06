@@ -32,7 +32,6 @@ import ToolLibraryPage from '$lib/components/organisms/ToolLibraryPage.svelte';
 import ToolLibraryPanel from '$lib/components/organisms/ToolLibraryPanel.svelte';
 import ToolLibraryPreview from '$lib/components/organisms/ToolLibraryPreview.svelte';
 import ToolLibraryTree from '$lib/components/organisms/ToolLibraryTree.svelte';
-import ToolRail from '$lib/components/organisms/ToolRail.svelte';
 import ViewportHud from '$lib/components/organisms/ViewportHud.svelte';
 import WorkbenchTemplate from '$lib/components/templates/WorkbenchTemplate.svelte';
 import { type ComponentEntry, LAYERS, type Layer } from './inventory';
@@ -619,24 +618,11 @@ export const CATALOG: readonly CatalogEntry[] = [
     ]
   },
   {
-    slug: 'tool-rail',
-    name: 'ToolRail',
-    layer: 'organism',
-    purpose: 'Viewport quick-action rail.',
-    path: 'src/lib/components/organisms/ToolRail.svelte',
-    component: asCatalogComponent(ToolRail),
-    renderable: true,
-    states: [
-      { label: 'without handler', props: {} },
-      { label: 'with onOpen', props: { onOpen: noop } }
-    ]
-  },
-  {
     slug: 'ribbon-toolbar',
     name: 'RibbonToolbar',
     layer: 'organism',
     purpose:
-      'Ribbon toolbar with the Home tab, grouped file/job commands, command search and theme/settings actions.',
+      'Ribbon toolbar with the Home tab, grouped file/board/job commands, command search and theme/settings actions.',
     path: 'src/lib/components/organisms/RibbonToolbar.svelte',
     component: asCatalogComponent(RibbonToolbar),
     renderable: false,

@@ -65,9 +65,10 @@ describe('catalog manifest', () => {
 
   it('credits an atom only to the file that names it, not to its barrel siblings', () => {
     // Before 102 every importer of `atoms/index.ts` counted as a consumer of all six atoms: three
-    // files x six atoms. With the named binding, `ToolRail` (Button, Icon) no longer credits
-    // `Glyph`, `KeyHint` or `StatusDot`, and each atom keeps only its real importers. The tool
-    // library page names `Button` alone through the barrel, so it credits no other atom.
+    // files x six atoms. With the named binding, a component no longer credits `Glyph`, `KeyHint`
+    // or `StatusDot` through the barrel, and each atom keeps only its real importers. The tool
+    // library page names `Button` alone through the barrel, so it credits no other atom. 124 T5
+    // removes `ToolRail`, so its `Button` and `Icon` credits go with it.
     const atoms = Object.fromEntries(
       inventory
         .filter(component => component.layer === 'atom')
@@ -78,11 +79,7 @@ describe('catalog manifest', () => {
     );
 
     expect(atoms).toEqual({
-      Button: [
-        'SettingsDialog.svelte',
-        'ToolLibraryPage.svelte',
-        'ToolRail.svelte'
-      ],
+      Button: ['SettingsDialog.svelte', 'ToolLibraryPage.svelte'],
       Glyph: ['SettingsDialog.svelte'],
       Icon: [
         'IconButton.svelte',
@@ -90,8 +87,7 @@ describe('catalog manifest', () => {
         'CommandSearch.svelte',
         'PanelRow.svelte',
         'RibbonToolbar.svelte',
-        'SettingsDialog.svelte',
-        'ToolRail.svelte'
+        'SettingsDialog.svelte'
       ],
       IconButton: ['RibbonToolbar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
@@ -174,8 +170,9 @@ describe('catalog manifest', () => {
     // the five `ToolLibrary*` organisms that were committed without a catalog entry, so the same
     // derived inventory counted 25. 124 T1 + T2 add the two ribbon atoms and the two ribbon
     // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
-    // `RibbonToolbar`, so the count stays 29: one organism out, one in.
-    expect(inventory).toHaveLength(29);
+    // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
+    // into the ribbon and deletes it, so the derived count drops to 28.
+    expect(inventory).toHaveLength(28);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

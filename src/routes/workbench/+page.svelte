@@ -9,7 +9,6 @@ import {
   OperationInspector,
   RibbonToolbar,
   StatusBar,
-  ToolRail,
   ViewportHud
 } from '$lib/components/organisms';
 import { WorkbenchTemplate } from '$lib/components/templates';
@@ -154,12 +153,10 @@ async function handleBack() {
         onOpen={handleOpen}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
+        onImport={handleOpen}
         onSettings={handleSettings}
         onBack={handleBack}
       />
-    {/snippet}
-    {#snippet toolRail()}
-      <ToolRail onOpen={handleOpen} />
     {/snippet}
     {#snippet viewportHud()}
       <ViewportHud />

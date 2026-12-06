@@ -12,5 +12,4 @@ export { default as RibbonToolbar } from './RibbonToolbar.svelte';
 export { default as SettingsDialog } from './SettingsDialog.svelte';
 export { default as StartScreen } from './StartScreen.svelte';
 export { default as StatusBar } from './StatusBar.svelte';
-export { default as ToolRail } from './ToolRail.svelte';
 export { default as ViewportHud } from './ViewportHud.svelte';
