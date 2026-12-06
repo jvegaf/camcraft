@@ -201,6 +201,70 @@ mkdir -p "$WORK/not-a-repo"
 decide "$WORK/not-a-repo" --base "$BASE" --head "$HEAD"
 expect_fail_open "a directory that is not a git repository" not-a-git-repo
 
+# --- el diff se lee una sola vez --------------------------------------------
+#
+# El defecto que esto fija: la decisión sondeaba el diff una vez para saber si era legible y lo
+# volvía a leer para juntar los paths, sin mirar el estado de esa segunda lectura. Un `git diff` que
+# falla en la segunda invocación deja la lista vacía y la respuesta cae en `no-changes`: `rust=false`,
+# los dos shards se saltean y el paraguas acepta el salteo — un verde silencioso sobre un cambio que
+# sí tocaba Rust, exactamente lo que S5 prohíbe. Un stub que cuenta las invocaciones de `diff` fija
+# la propiedad que hace imposible esa clase de bug: una sola lectura no puede contradecirse.
+REAL_GIT=$(command -v git)
+STUB="$WORK/stub"
+mkdir -p "$STUB"
+cat >"$STUB/git" <<'SH'
+#!/usr/bin/env bash
+# Pasa todo al git real, pero cuenta las invocaciones de `diff` y falla la que diga STUB_FAIL_ON.
+# Los demás subcomandos (`rev-parse`, ...) son el git real: sólo se simula la lectura del diff.
+if [ "${1:-}" = diff ]; then
+  count=$(cat "$STUB_COUNT" 2>/dev/null || echo 0)
+  count=$((count + 1))
+  echo "$count" >"$STUB_COUNT"
+  if [ "$count" = "$STUB_FAIL_ON" ]; then
+    echo "stub git: simulated failure of diff invocation $count" >&2
+    exit 128
+  fi
+fi
+exec "$REAL_GIT" "$@"
+SH
+chmod +x "$STUB/git"
+STUB_COUNT="$WORK/stub-diff-count"
+
+stub_decide() { # dir fail_on args...
+  local dir=$1 fail_on=$2
+  shift 2
+  : >"$STUB_COUNT"
+  ( cd "$dir" && env -u BASE_SHA -u HEAD_SHA -u GITHUB_OUTPUT \
+      PATH="$STUB:$PATH" STUB_COUNT="$STUB_COUNT" STUB_FAIL_ON="$fail_on" REAL_GIT="$REAL_GIT" \
+      bash "$SCRIPT" "$@" ) >"$WORK/out" 2>"$WORK/err"
+  echo $? >"$WORK/status"
+}
+
+STUB_REPO="$WORK/stub-repo"
+mkdir -p "$STUB_REPO"
+git_fixture "$STUB_REPO"
+STUB_BASE=$(git -C "$STUB_REPO" rev-parse HEAD)
+STUB_HEAD=$(commit_files "$STUB_REPO" src-tauri/src/lib.rs)
+
+echo "== el diff se lee una sola vez: una lectura que falla no es una lectura vacía =="
+stub_decide "$STUB_REPO" 0 --base "$STUB_BASE" --head "$STUB_HEAD"
+expect_verdict "the single read still names the Rust input" true rust-input-changed
+if [ "$(cat "$STUB_COUNT")" = "1" ]; then
+  pass "the decision reads the diff exactly once"
+else
+  fail "the decision reads the diff more than once ($(cat "$STUB_COUNT") invocations)"
+fi
+
+# La única lectura falla: no hay lista vacía que interpretar. Es el mismo `diff-failed` de antes, y
+# la respuesta es correr todo, nunca `rust=false`.
+stub_decide "$STUB_REPO" 1 --base "$STUB_BASE" --head "$STUB_HEAD"
+expect_fail_open "the single diff read failing" diff-failed
+if grep -Fxq "rust=false" "$WORK/out"; then
+  fail "a failed diff read must never answer rust=false"
+else
+  pass "a failed diff read never answers rust=false"
+fi
+
 echo "== la decisión llega al job por GITHUB_OUTPUT =="
 OUT="$WORK/github-output"
 : >"$OUT"

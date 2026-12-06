@@ -107,3 +107,19 @@ suite Rust. Estado: `in_progress`.
 - **L5 (riesgo declarado).** `Risk: item 5` — es entrega/entorno: se cambia cómo se decide qué corre en CI, y
   un path list corto o un shard incompleto produce verdes que no verifican nada. Por eso S5 (fail-open),
   S6 (guard de cobertura) y T6 (verificador independiente + medición post-merge).
+- **L9 (revisión nativa: `approved`, y un hallazgo real que el refuter acertó en descartar).** Linaje
+  `review-caedc730d744e057`, lentes `risk`/`resilience`/`reliability` + refuter: `approved` y ack consumido.
+  Hallazgo `CRITICAL` de reliability: el guard de cobertura corre `cargo metadata` en `policy` y `gate`, que
+  no instalan toolchain, así que «en un runner sin Cargo el gate rompe todo». **Refutado con razón**, y lo
+  verifiqué contra la fuente: los runner images de GitHub traen Rust y Cargo preinstalados (las notas de
+  image listan `Rust Tools / Cargo`), y si alguna vez dejaran de traerlos el guard falla **en voz alta**
+  (`fail "cargo is not available: …"`, exit distinto de cero), nunca aceptando una lista de shards vacía.
+  Queda como dependencia documentada del runner, no como riesgo abierto.
+  Los otros dos —`R3-002` y `R4-001`, los dos lentes coincidiendo— eran **reales y del mismo defecto**: el
+  script probaba el diff una vez y lo **volvía a leer** sin mirar el estado de esa segunda lectura, así que
+  un fallo transitorio dejaba la lista de paths vacía y contestaba `rust=false no-changes`: verde silencioso
+  sobre un cambio que tocaba Rust, justo lo que S5 prohíbe. Se arregló leyendo el diff **una sola vez** a un
+  archivo temporal con su estado chequeado; el fail-open existente se mantiene igual.
+  Se pineó con un stub de `git` que cuenta invocaciones: un solo `diff`, y si esa única lectura falla, la
+  respuesta es `rust=true diff-failed`. Dato que salió de acá: el caso `diff-failed` existía en el script
+  pero **ningún test lo cubría**.

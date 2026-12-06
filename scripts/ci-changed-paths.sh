@@ -105,14 +105,22 @@ if ! git rev-parse --verify --quiet "$head_ref^{commit}" >/dev/null 2>&1; then
   run_everything unreachable-head "the head $head_ref is not a commit in this clone"
 fi
 
-if ! git diff --name-only -z "$base" "$head_ref" >/dev/null 2>&1; then
+# El diff se lee UNA sola vez y se decide de esa única lectura. Sondear y después volver a leer deja
+# dos oportunidades de desacordarse, y la segunda lectura —en una sustitución de proceso, sin mirar
+# su estado— convertía un `git diff` roto en una lista vacía: `no-changes`, `rust=false`, los dos
+# shards salteados y un verde sobre un cambio que sí tocaba Rust. Una sola lectura no puede
+# contradecirse, y si falla conserva la respuesta fail-open de siempre.
+diff_file=$(mktemp "${TMPDIR:-/tmp}/ci-changed-paths.XXXXXX")
+trap 'rm -f "$diff_file"' EXIT
+
+if ! git diff --name-only -z "$base" "$head_ref" >"$diff_file"; then
   run_everything diff-failed "git diff $base $head_ref failed, so the changed set is unknown"
 fi
 
 paths=()
 while IFS= read -r -d '' path; do
   paths+=("$path")
-done < <(git diff --name-only -z "$base" "$head_ref")
+done <"$diff_file"
 
 echo "ci-changed-paths: $base..$head_ref: ${#paths[@]} changed path(s)"
 
