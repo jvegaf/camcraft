@@ -22,8 +22,7 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
 - `src/lib/ds/` — `primitives.ts` (recipes), `catalog.ts`, `inventory.generated.ts`, `inventory.ts`
 - `src/app.css` — custom properties de altura de cromo
 - `src/routes/+page.svelte`, `src/routes/workbench/+page.svelte` (+ tests), `src/lib/components/organisms/ViewportHud.svelte`, `src/lib/ds/templates.ts`
-- `fixtures/ui/manifest.json`, `fixtures/ui/floating-shell.png`
-- `design/system.md`, `design/ribbon-toolbar/*`
+- `fixtures/ui/manifest.json`, `fixtures/ui/floating-shell.png` — **no se tocan**: cubren el shell egui, no el Svelte (ver L9).- `design/system.md`, `design/ribbon-toolbar/*`
 - `odd/tasks/124-ribbon-toolbar.md`, `odd/tasks/INDEX.md`
 
 ## Specs
@@ -144,8 +143,27 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   **no bloqueantes**: `R2-001` (las dos ramas del ribbon duplican el set de comandos y pueden derivar; la
   paridad pinneada no cubre handler y razón de cada comando) y `R2-002` (la start screen declara `collapsed`
   y `data-ribbon` sin pasar nunca `ontogglecollapse`, así que parece cableado y no lo está).
-  **Pendiente declarado:** `fixtures/ui/floating-shell.png` y su `manifest.json` siguen describiendo la top bar
-  de 48 px — la regeneración necesita `sway` + `grim` (`scripts/ui-review-sway.sh floating-shell`), que no
-  están instalados en este entorno. `pnpm lint` queda con los 6 errores de formato preexistentes, ninguno de
-  esta ficha (el commit `dcdc79a` incluso arregló el que tenía `INDEX.md`).
+  **Pendiente declarado:** ninguno sobre las referencias visuales — ver L9. `pnpm lint` queda con los 6 errores
+  de formato preexistentes, ninguno de esta ficha (el commit `dcdc79a` incluso arregló el que tenía
+  `INDEX.md`).
   La pestaña `Home` es la única poblada: `Board` y `View` entran, como datos, cuando tengan comandos.
+- **L9 (corrección: las fixtures visuales no son de esta UI).** La L8 nació afirmando que
+  `fixtures/ui/floating-shell.png` y su `manifest.json` «siguen describiendo la top bar de 48 px» y que la
+  regeneración quedaba pendiente por falta de `sway`/`grim`. **Era falso**, y el error fue leer el texto
+  `covers` del manifest sin mirar un solo pixel. Con `sway` y `grim` ya disponibles se pudo mirar el arnés:
+  `scripts/ui-review-sway.sh:109` no levanta la app Svelte — corre `CAM_UI_SCENE=<escena> cargo run -p
+  cam-desktop` y espera una ventana titulada `campilot` (`:117`). `cam-desktop/src/main.rs:34` es una
+  ventana **eframe/egui** que monta `cam_ui::Shell`, con los tamaños de escena fijados en el binario
+  (`FloatingShell => [1920, 1200]`, `:48-56`). Cero referencias a `svelte`, `vite`, `tauri dev` o `5173` en
+  el script.
+  **Prueba de que no colisionan con esta ficha:** `git diff --name-only cb05583..HEAD -- src-tauri/
+  Cargo.toml Cargo.lock` devuelve **0 archivos**. Ningún crate Rust cambió, así que la captura del shell
+  egui no puede haberse movido por este trabajo.
+  **El hueco real, que sí queda anotado:** el shell **Svelte** —el que tiene el ribbon— nunca tuvo
+  referencia visual. `just ui-review` es un stub («TODO: wire webview/Tauri visual review harness») y las
+  tres escenas del manifest capturan el egui. Eso es deuda preexistente, no de esta ficha, y es el
+  follow-up correcto si se quiere protección visual del workbench.
+  **Estado del arnés en este entorno:** `sway` 1.12 y `grim` están instalados y el compositor headless
+  arranca a la primera; la primera corrida falló por una razón distinta — `cargo run` seguía compilando
+  cuando venció la espera de 30 s de la ventana (`floating-shell.app.log` termina en medio del build, en
+  `Compiling cam-cli`). Un prebuild (`cargo build -p cam-desktop`) antes de correr el script resuelve eso.
