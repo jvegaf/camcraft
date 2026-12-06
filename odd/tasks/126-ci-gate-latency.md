@@ -1,0 +1,87 @@
+# 126 — el `gate` tarda 17 minutos y 696 s son un solo paso
+
+El `gate` de CI tarda ~760 s, de los cuales **696 s son `cargo test --workspace`**; todo lo demás junto suma
+~75 s. Un PR que solo toca `src/**` —como el #6— o solo markdown —como el #7— paga los mismos 12 minutos de
+suite Rust. Estado: `in_progress`.
+
+- `.github/workflows/ci.yml`
+- `scripts/tests/ci-workflow.sh`
+- `scripts/ci-changed-paths.sh`
+- `scripts/tests/ci-changed-paths.sh`
+- `scripts/test-worktree-tooling.sh`
+- `odd/tasks/126-ci-gate-latency.md`
+- `odd/tasks/INDEX.md`
+
+## Surfaces
+
+- `.github/workflows/ci.yml` — la forma del `gate`
+- `scripts/tests/ci-workflow.sh` — el contrato del workflow, que hoy es un test
+- `scripts/ci-changed-paths.sh` y su test — detección de cambios para L2
+- `scripts/test-worktree-tooling.sh` — solo si hay que registrar el test nuevo
+- `odd/tasks/126-ci-gate-latency.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+- **S1 (la medición).** Run `47594341770`, job `gate`, 760 s totales: **`Run Rust tests` 696 s**,
+  `Install Linux dependencies` 21 s, `Cache Cargo` 15 s, `Run frontend tests` 12 s, el resto ~16 s. Dentro
+  del paso: **122 binarios de test** y 130 líneas `test result`. El cache de Cargo **acierta**
+  (`Cache hit for: v0-rust-gate-Linux-x64-…`, restaurado en 13 s) y el paso igual tarda 12 minutos.
+  **Lo que no está medido: cuánto es compilar y cuánto es correr.** Esa es la primera cosa que hay que poder
+  leer.
+- **S2 (la premisa, corregida).** El repo es **público**: los minutos de Actions en runners estándar son
+  gratis e ilimitados, así que no hay cuota mensual que gastar mientras siga así. Si pasara a privado, la
+  cuenta es 2 000 min/mes ÷ ~12,6 min por corrida ≈ **158 corridas por mes**. El objetivo de esta ficha es
+  **latencia y concurrencia**, no plata: 17 minutos de feedback cuestan más que los minutos.
+- **S3 (lo elegido por el owner, verbatim).** «Todo · L1+L2+L3+L4» — las cuatro palancas juntas:
+  **L1** partir el paso en build y run para medir; **L2** no correr Rust cuando no cambió Rust;
+  **L3** repartir la suite en jobs paralelos; **L4** cache y linker baratos.
+- **S4 (los invariantes del workflow no se rompen).** `scripts/tests/ci-workflow.sh` es el contrato y sigue
+  verde: un solo tronco (`push` y `pull_request` sobre `master`), `parity`/`bench`/`perf` sólo por
+  `workflow_dispatch`, los nombres `gate`, `parity`, `bench`, `perf` intactos porque **un job es un status
+  context**, el `gate` corre el gate de estados de GAPS sin silenciarlo, y nada se traga un fallo con
+  `continue-on-error` ni `|| true`. Los comentarios del workflow son la evidencia escrita de esas reglas: se
+  actualizan, no se borran.
+- **S5 (L2 falla abierto: ante la duda, corre).** El salteo de Rust se decide por los paths cambiados. Si el
+  diff no se puede determinar —push forzado, rama nueva, base ausente, `before` no alcanzable— **se corre
+  Rust igual**. Nunca se saltea por no saber. La lista de paths que dispara Rust es generosa y explícita
+  (`Cargo.toml`, `Cargo.lock`, `src-tauri/**`, `fixtures/**`, `scripts/**`, `.github/**`, `justfile`), y un
+  assert en `ci-workflow.sh` fija que exista, en vez de quedar como convención oral.
+- **S6 (L3 no deja huecos).** Si la suite se reparte por crate, **un crate nuevo sin shard falla el gate**, no
+  duerme para siempre: un guard compara los crates de los shards contra `cargo metadata` (members menos las
+  exclusiones ya decididas: `cam-ui` y `cam-desktop`) y exige **cobertura completa y disjunta**, con su test
+  local en `scripts/tests/`. Un doctest roto también tiene que seguir fallando: si el runner de tests no
+  corre doctests, hay un paso que los corre.
+- **S7 (cierre con evidencia).** `just test-tooling` verde; el `gate` del PR verde; **y después del merge**,
+  una medición real antes/después de los runs de `master` (tiempos por paso, sacados de la API de Actions) y
+  el resultado en este documento. Un cambio de CI no se declara exitoso con verde local: recién se sabe
+  cuando corre.
+
+## Tasks
+
+| ID  | Tarea                                                                                                    | Specs   | Ruta   | Commit |
+| --- | -------------------------------------------------------------------------------------------------------- | ------- | ------ | ------ |
+| T1  | Medición legible: partir build y run, y dejar los tiempos por paso en el log                               | S1, S3  | worker | —      |
+| T2  | L2: detectar paths cambiados, fail-open ante la duda, con su test local                                    | S5      | worker | —      |
+| T3  | L3: repartir la suite con guard de cobertura contra `cargo metadata` y paso explícito de doctests          | S6      | worker | —      |
+| T4  | L4: `CACHE_ON_FAILURE`, `shared-key` y linker rápido                                                      | S3      | worker | —      |
+| T5  | Extender `ci-workflow.sh` a los invariantes nuevos y actualizar los comentarios de política del workflow    | S4      | worker | —      |
+| T6  | Cierre: `just test-tooling`, gate verde, medición real post-merge, verificador independiente               | S7      | parent | —      |
+
+## Log
+
+- **L1 (pedido del owner, verbatim).** «nene los CI llevan 17 min,si no los optimizamos vamos a gastar la
+  cuota gratuita mensual». Y ante el menú de alcance, eligió **«Todo · L1+L2+L3+L4»**.
+- **L2 (la medición que abrió la ficha).** `gh api .../jobs` sobre el run del `gate`: 760 s, y `Run Rust
+  tests` = 696 s. `gh run view --log --job`: 122 binarios de test, cache de Cargo **restaurado con éxito**
+  (`Cache hit for: v0-rust-gate-Linux-x64-…`) y el paso igual en 12 minutos. La conclusión que falta —
+  compilar vs correr— es justamente lo que L1 tiene que volver medible.
+- **L3 (la corrección de la premisa).** El repo es público (`gh repo view` → `visibility=PUBLIC`), así que los
+  minutos son gratis e ilimitados en runners estándar; la cuota de 2 000 min/mes aplica si pasa a privado
+  (≈158 corridas). Se dejó escrito porque cambia el criterio: acá se optimiza latencia, no gasto.
+- **L4 (por qué no se toca `gate`'s name).** `ci-workflow.sh` y los comentarios del workflow coinciden: el
+  nombre de un job **es** su status context, y renombrarlo borra en silencio cualquier requisito futuro
+  construido sobre él. `gate` sobrevive como paraguas; los jobs nuevos (frontend, shards de Rust, changes)
+  cuelgan de él vía `needs`.
+- **L5 (riesgo declarado).** `Risk: item 5` — es entrega/entorno: se cambia cómo se decide qué corre en CI, y
+  un path list corto o un shard incompleto produce verdes que no verifican nada. Por eso S5 (fail-open),
+  S6 (guard de cobertura) y T6 (verificador independiente + medición post-merge).
