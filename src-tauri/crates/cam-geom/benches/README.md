@@ -50,7 +50,7 @@ dispersión medida entre corridas del mismo binario contra los mismos baselines 
 
 | bench                                        | tiempo medido (baseline commiteado) | dispersión entre corridas                                                                     |
 | -------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| `geom/combine_union_rect_overlap`            | ~0,075 ms (0,074973 ms)             | 3,6 % mín→máx (3 corridas de re-pin en host quieto: 0,077684 / 0,074973 / 0,076123 ms)        |
+| `geom/combine_union_rect_overlap`            | ~0,076 ms (0,076123 ms)             | 3,6 % mín→máx (3 corridas de re-pin en host quieto: 0,077684 / 0,074973 / 0,076123 ms)        |
 | `geom/offset_circle`                         | ~0,033 ms (0,033292 ms)             | 2,5 % mín→máx (3 corridas de re-pin en host quieto: 0,033546 / 0,032713 / 0,033292 ms)        |
 | `geom/offset_contours_kicad_large_pours_top` | ~8,057 ms (8,056736 ms)             | 5,1 % mín→máx (3 corridas de re-pin en host quieto: 7,934991 / 8,336614 / 8,056736 ms); 2,44 % en las 3 corridas del mismo binario que midió T3 |
 
