@@ -64,3 +64,9 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# Los tests de geometría en debug cuestan 5× más que optimizados: este perfil compila
+# todos los tests del workspace con opt-level = 2 y no pierde una sola aserción.
+# Cuesta una recompilación del grafo la primera vez; después queda en el cache.
+[profile.test]
+opt-level = 2
