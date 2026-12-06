@@ -365,19 +365,47 @@ jobs:
   # Corre de verdad los dos arneses de regresión de `src-tauri/crates/*/benches/check_regression.sh`
   # (S4/T2) más la medición reproducible de la placa grande de NCC (S2/T1).
   #
-  # Política de hardware: los baselines commiteados son tiempos ABSOLUTOS medidos en un i7-10875H de
-  # 16 CPUs (`odd/reports/ncc-regression.md`). Criterion compara absolutos, así que un runner de otra
-  # clase puede desplazarlos en bloque y producir rojos que no son regresiones de código. No hay
-  # evidencia de que `ubuntu-latest` sea ese host, así que este job no afirma equivalencia:
-  #   - sigue siendo dispatch-only: un humano decide cuándo pagar los minutos y desde qué host;
+  # Política de hardware: los baselines commiteados de cam-ops son tiempos ABSOLUTOS medidos en un
+  # i7-10875H de 16 CPUs (`odd/reports/ncc-regression.md` nombra ese host). Criterion compara
+  # absolutos, así que en un runner de otra clase los mismos benches se desplazan en bloque y el rojo
+  # no sería una regresión de código. Por eso el paso «Refuse to compare…» corre
+  # `check_regression.sh --check-host` antes de medir: se niega a comparar cuando el host no es el de
+  # referencia, diciendo el modelo de CPU esperado y el encontrado, y así el rojo es explícito en vez
+  # de un número que parece una regresión de código. La política que sigue valiendo:
+  #   - sigue siendo dispatch-only: un humano decide cuándo pagar los minutos y desde qué host. No hay
+  #     runners self-hosted en este repo (`gh api .../actions/runners` no devuelve ninguno), así que
+  #     un `runs-on` con label propio no es una opción: en `ubuntu-latest` el guard falla y dice por
+  #     qué, que es la verdad —el baseline no es comparable ahí—, no un verde ni un falso rojo;
   #   - imprime `nproc`/CPU/`rustc` antes de medir, para que el log haga auditable la comparación;
   #   - corre los arneses con su umbral del 10 % y falla con la regresión: sin `continue-on-error`,
   #     sin filtrar benches y sin `|| true`;
-  #   - un desplazamiento uniforme de TODOS los benches contra un host de otra clase es un rojo
-  #     honesto de «baseline no comparable acá»: se resuelve despachando en el host de referencia o
-  #     re-baselinando en ese runner, nunca ensanchando el umbral. Un rojo concentrado en un bench
-  #     —hoy `ops/ncc_unite_corpus_large_plate`, +422 %…+457 % por la regresión de T1— es real en
-  #     cualquier host y bloquea. T4 lo arregla; este job no lo esconde.
+  #   - el umbral es por escala, derivado de la medición: un bench cuyo tiempo medido —el `mid` de la
+  #     línea `time: [low mid high]` que el arnés parsea— es menor a 1 ms se imprime como informativo
+  #     y NO decide el rojo; los de 1 ms o más siguen con el 10 % y bloquean. La evidencia son tres
+  #     corridas del mismo binario contra los mismos baselines: `ops/drill_6_holes` (0,7 µs) midió
+  #     +10,2 %, −4,1 % y +16,3 %; `ops/ncc_index_naive_aabb` (104 µs) −17,4 % y +18,0 %; el de 509 ms
+  #     (`ops/ncc_unite_corpus_large_plate`) tiene ±1 % de dispersión y es estable, así que sigue
+  #     bloqueando. Los benches de microsegundos se mueven ±18 % entre corridas del mismo binario: con
+  #     cualquier baseline, un umbral del 10 % los hace flapear y el rojo no informa una regresión de
+  #     código, informa el ruido del host. La regla se deriva del tiempo medido, no de una lista de
+  #     nombres, que envejecería en el primer bench nuevo. Un bench informativo igual imprime su
+  #     `change:`, para que un humano que despacha `bench` vea el número;
+  #   - un desplazamiento uniforme de TODOS los benches es un rojo honesto de «baseline no comparable
+  #     acá»: se resuelve despachando en el host de referencia o re-pinneando ahí con
+  #     `check_regression.sh --bless`, nunca ensanchando el umbral. Un rojo concentrado en un bench de
+  #     1 ms o más es real en cualquier host y bloquea; uno concentrado en un bench de microsegundos
+  #     ya no bloquea, porque es exactamente el ruido que la regla de escala saca del gate.
+  #
+  # Estado medido en el host de referencia, contra los baselines viejos (los del colchón): la regresión
+  # de NCC ya no existe —`ops/ncc_unite_corpus_large_plate` midió −55,0 %— y con ella se fueron
+  # `ops/ncc_fill_rings` (−25,6 %), `ops/pocket_offset_rectangle` (−21,4 %),
+  # `ops/ncc_index_naive_aabb` (−17,4 %), `ops/ncc_index_grid_aabb` (−13,5 %) y `ops/drill_6_holes`
+  # (−4,1 %). Esos baselines estaban pinneados en la era de la regresión, así que el gate no veía una
+  # regresión real hasta superar un colchón de 4–55 %: se re-pinnearon con `--bless` en este mismo host,
+  # y ahora una mejora se lee como mejora y una regresión no se esconde detrás del colchón. El +10,2 %
+  # de `ops/drill_6_holes` que apareció en una corrida no era una regresión: el mismo binario midió
+  # después +16,3 % y −4,1 % en corridas consecutivas, y por eso los benches bajo 1 ms dejaron de
+  # bloquear y pasaron a informativos.
   bench:
     name: bench
     if: github.event_name == 'workflow_dispatch'
@@ -403,6 +431,12 @@ jobs:
           lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Core|Socket' || true
           rustc --version
           cargo --version
+
+      # Se niega a comparar antes de gastar los minutos del bench: el baseline es un tiempo absoluto
+      # del i7-10875H de 16 CPUs, y el mensaje de fallo nombra el host esperado y el encontrado,
+      # además de explicar que un desplazamiento uniforme no es una regresión de código.
+      - name: Refuse to compare on a host that is not the reference i7-10875H
+        run: bash src-tauri/crates/cam-ops/benches/check_regression.sh --check-host
 
       # Medición reproducible de S2/T1 publicada antes de los gates: si un gate falla, el log ya
       # tiene el split unite/fill/clip de la placa grande. No es el gate; el gate es Criterion.
