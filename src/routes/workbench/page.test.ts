@@ -129,10 +129,10 @@ describe('workbench page', () => {
     }
 
     await user.click(screen.getByRole('button', { name: 'New' }));
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('new_document', {
-        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
-      })
+    // A new document declares no stock: the backend owns the board default.
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('new_document'));
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'new_document')).toEqual(
+      [['new_document']]
     );
 
     await user.click(screen.getByRole('button', { name: 'Save' }));

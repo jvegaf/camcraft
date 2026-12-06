@@ -43,9 +43,9 @@ async function refreshRecents() {
 async function createDocument() {
   error = '';
   try {
-    await invoke('new_document', {
-      request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
-    });
+    // A new document declares no stock: the backend creates it from the domain's default board, and
+    // the stock a real job uses arrives with the document that is imported or opened.
+    await invoke('new_document');
     await goto('/workspace');
   } catch (e) {
     error = formatError(e);
