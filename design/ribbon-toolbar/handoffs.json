@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "chosen": "02-tabbed-ribbon.html",
+  "handoffs": {
+    "02-tabbed-ribbon.html": {
+      "status": "sent",
+      "queued": true,
+      "sentAt": "2026-12-06T00:11:41.654Z",
+      "startedAt": null,
+      "implementedAt": null
+    }
+  }
+}

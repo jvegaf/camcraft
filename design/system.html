@@ -48,6 +48,21 @@
   .float-card { width:280px; background:rgba(35,42,50,.96); border:1px solid var(--line-strong); border-radius:var(--r-overlay); box-shadow:0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42); overflow:hidden; }
   .float-card .h { height:38px; padding:0 12px; display:flex; align-items:center; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); border-bottom:1px solid var(--line-hair); }
   .float-card .bb { padding:12px; font-size:12px; color:var(--text-dim); }
+  .ts { display:grid; grid-template-columns:1fr auto; gap:6px 12px; align-items:baseline; }
+  .ts .sample { color:var(--text-hi); }
+  .ts .k { font:10px var(--mono); color:var(--text-off); white-space:nowrap; }
+  .geo { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:10px; }
+  .geo .cell { border:1px solid var(--line-hair); border-radius:6px; padding:10px; background:var(--bg-raised); }
+  .geo .cell .k { font:10px var(--mono); color:var(--text-off); }
+  .geo .cell .v { color:var(--text-hi); font-size:12px; }
+  .geo .radii { height:28px; background:var(--bg-overlay); border:1px solid var(--line-strong); margin-bottom:6px; }
+  .shadow-demo { height:44px; border-radius:8px; background:var(--bg-overlay); border:1px solid var(--line-strong); box-shadow:0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42); }
+  .motion-track { height:6px; border-radius:999px; background:var(--bg-raised); position:relative; overflow:hidden; }
+  .motion-track::after { content:""; position:absolute; top:0; left:0; height:100%; width:38%; background:var(--sel); border-radius:999px; animation:sweep 1200ms ease-in-out infinite alternate; }
+  @keyframes sweep { from { transform:translateX(0); } to { transform:translateX(162%); } }
+  .swatches.light .sw { background:#fff; }
+  .swatches.light .sw .n { color:#12181f; }
+  .swatches.light .sw .v { color:#5f6b7a; }
 </style>
 </head>
 <body>
@@ -55,6 +70,7 @@
   <p class="eyebrow">Camcraft · Workbench v2</p>
   <h1>Design System — Familia SolidCraft</h1>
   <p class="lede">Tokens y patrones para el rediseño de Camcraft: jerarquía de bordes, superficies flotantes/compactas, dos señales (Sel/Cut), command search y densidad sobria. Dominio CAM de PCB, no CAD paramétrico.</p>
+  <p class="lede" style="font-size:12px;color:var(--text-off)">Sincronizado contra <span style="font-family:var(--mono)">src/lib/ds/camcraft.preset.ts</span> (autoridad), <span style="font-family:var(--mono)">src/lib/ds/primitives.ts</span>, <span style="font-family:var(--mono)">src/app.css</span> y <span style="font-family:var(--mono)">panda.config.ts</span>. Ningún valor de este tablero es inventado.</p>
 
   <div class="grid">
     <section class="card"><h2>Roles de color (dark)</h2><div class="body"><div class="swatches">
@@ -66,6 +82,17 @@
       <div class="sw"><div class="c" style="background:#262d36"></div><div class="m"><div class="n">Hairline</div><div class="v">#262d36</div></div></div>
       <div class="sw"><div class="c" style="background:#6fd3e8"></div><div class="m"><div class="n">Sel</div><div class="v">#6fd3e8</div></div></div>
       <div class="sw"><div class="c" style="background:#f5a623"></div><div class="m"><div class="n">Cut</div><div class="v">#f5a623</div></div></div>
+    </div></div></section>
+
+    <section class="card"><h2>Roles de color (light · <span style="text-transform:none;letter-spacing:0">_light</span>)</h2><div class="body"><div class="swatches light">
+      <div class="sw"><div class="c" style="background:#eef1f5"></div><div class="m"><div class="n">App</div><div class="v">#eef1f5</div></div></div>
+      <div class="sw"><div class="c" style="background:#f7f9fb"></div><div class="m"><div class="n">Canvas</div><div class="v">#f7f9fb</div></div></div>
+      <div class="sw"><div class="c" style="background:#ffffff"></div><div class="m"><div class="n">Panel</div><div class="v">#ffffff</div></div></div>
+      <div class="sw"><div class="c" style="background:#f2f5f8"></div><div class="m"><div class="n">Raised</div><div class="v">#f2f5f8</div></div></div>
+      <div class="sw"><div class="c" style="background:#c3ccd6"></div><div class="m"><div class="n">Border</div><div class="v">#c3ccd6</div></div></div>
+      <div class="sw"><div class="c" style="background:#dde3ea"></div><div class="m"><div class="n">Hairline</div><div class="v">#dde3ea</div></div></div>
+      <div class="sw"><div class="c" style="background:#0d7c92"></div><div class="m"><div class="n">Sel</div><div class="v">#0d7c92</div></div></div>
+      <div class="sw"><div class="c" style="background:#8b5100"></div><div class="m"><div class="n">Cut</div><div class="v">#8b5100</div></div></div>
     </div></div></section>
 
     <section class="card"><h2>Jerarquía de bordes</h2><div class="body"><div class="hier">
@@ -87,6 +114,39 @@
       <div class="t" style="font-size:13px;color:var(--text)">Body / 13 · 400 <span class="k">texto base</span></div>
       <div class="t" style="font-size:12px;color:var(--text-dim)">Small / 12 · 400 <span class="k">metadata</span></div>
       <div class="t" style="font:12px var(--mono);color:var(--text)">Mono / 12 · 400 <span class="k">X 42.80 Y 31.20</span></div>
+    </div></section>
+
+    <section class="card"><h2>Text styles (<span style="text-transform:none;letter-spacing:0">textStyles.*</span>)</h2><div class="body"><div class="ts">
+      <div class="sample" style="font-size:28px;font-weight:600;line-height:1.15">Hero</div><div class="k">hero · 28/600 · lh 1.15</div>
+      <div class="sample" style="font-size:20px;font-weight:600;line-height:1.3">Dialog</div><div class="k">dialog · 20/600 · lh 1.3</div>
+      <div class="sample" style="font-size:15px;font-weight:600;line-height:1.4">Title / documento</div><div class="k">title · 15/600 · lh 1.4</div>
+      <div class="sample" style="font-size:13px;line-height:1.4">Body · texto base de la interfaz</div><div class="k">body · 13/400 · lh 1.4</div>
+      <div class="sample" style="font-size:12px;font-weight:500;line-height:1.4">Label / botón, tab, control</div><div class="k">label · 12/500 · lh 1.4</div>
+      <div class="sample" style="font-size:12px;color:var(--text-dim);line-height:1.4">Small · metadata de fila</div><div class="k">small · 12/400 · lh 1.4</div>
+      <div class="sample" style="font-size:11px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim)">Caption · grupo</div><div class="k">caption · 11/500 · .06em</div>
+      <div class="sample" style="font:12px var(--mono)">X 42.80 · Y 31.20</div><div class="k">mono · 12/400</div>
+    </div></div></section>
+
+    <section class="card"><h2>Geometría y sombras</h2><div class="body"><div class="geo">
+      <div class="cell"><div class="radii" style="border-radius:4px"></div><div class="v">control</div><div class="k">4px</div></div>
+      <div class="cell"><div class="radii" style="border-radius:6px"></div><div class="v">panel</div><div class="k">6px</div></div>
+      <div class="cell"><div class="radii" style="border-radius:8px"></div><div class="v">overlay</div><div class="k">8px</div></div>
+      <div class="cell"><div class="radii" style="border-radius:10px"></div><div class="v">dialog</div><div class="k">10px</div></div>
+    </div>
+    <div class="row" style="margin:14px 0 6px;font-size:11px;color:var(--text-off);text-transform:uppercase;letter-spacing:.06em">shadows.float — única sombra</div>
+    <div class="shadow-demo"></div></div></section>
+
+    <section class="card"><h2>Motion</h2><div class="body">
+      <div class="row" style="justify-content:space-between"><span style="font-size:12px;color:var(--text)">Hover, color y borde</span><span class="pill" style="font-family:var(--mono)">120ms ease</span></div>
+      <div class="motion-track" aria-hidden="true"></div>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:12px">Una sola duración y curva: <span style="font-family:var(--mono);color:var(--text)">120ms ease</span> (recipes <span style="font-family:var(--mono)">button</span>, <span style="font-family:var(--mono)">iconButton</span>, <span style="font-family:var(--mono)">atomButton</span>). No hay tokens propios de duración/easing: los de <span style="font-family:var(--mono)">tokens.d.ts</span> son de <span style="font-family:var(--mono)">preset-panda</span>. Con <span style="font-family:var(--mono)">prefers-reduced-motion</span> todo se detiene: la animación de arriba no informa nada.</div>
+    </div></section>
+
+    <section class="card"><h2>Primitivos y tamaños</h2><div class="body">
+      <div class="row"><button class="btn" aria-label="Ejemplo iconButton sm" style="width:24px;height:24px;padding:0">·</button><span class="pill">iconButton sm · 24×24</span><button class="btn" aria-label="Ejemplo iconButton md" style="width:30px;height:30px;padding:0">·</button><span class="pill">iconButton md · 30×30</span></div>
+      <div class="row"><button class="btn" style="height:28px;font-size:12px">atomButton sm</button><span class="pill">h28 · px10 · 12px</span><button class="btn" style="height:30px">atomButton md</button><span class="pill">h30 · px12 · 13px</span></div>
+      <div class="row"><span class="pill">icon sm 14</span><span class="pill">md 16</span><span class="pill">lg 20</span><span class="pill">stroke 1.6</span><span class="pill">statusDot 8</span></div>
+      <div style="font-size:12px;color:var(--text-dim)">Alturas de barra (<span style="font-family:var(--mono)">appbar-h 48</span>, <span style="font-family:var(--mono)">status-h 30–34</span>) son intención, no tokens: hoy son literales en <span style="font-family:var(--mono)">TopBar.svelte</span> y sus consumidores compensan el complemento a mano.</div>
     </div></section>
 
     <section class="card" style="grid-column:1/-1"><h2>Floating card (familia SolidCraft)</h2><div class="body"><div class="float-demo">
