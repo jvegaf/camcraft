@@ -12,7 +12,6 @@ README="$REPO_ROOT/src-tauri/crates/cam-geom/benches/README.md"
 CI="$REPO_ROOT/.github/workflows/ci.yml"
 BASELINES="$REPO_ROOT/src-tauri/crates/cam-geom/benches/baselines/criterion"
 CORPUS_ID="geom/offset_contours_kicad_large_pours_top"
-CORPUS_MAPPED="geom_offset_contours_kicad_large_pours_top"
 
 # S1: every bench_function id declared in kernel.rs has a committed estimates.json.
 ids=()
@@ -35,9 +34,18 @@ else
   done
 fi
 
-# S2: the corpus bench's committed mean is >= 1.0 ms (keeps the scale gate able to block).
+# S2: the corpus bench the gate depends on must still be declared — `ids` is the list S1 derived from
+# kernel.rs — and its committed mean must be >= 1.0 ms. The baseline path comes from the derived id, so
+# after a rename a stale committed directory can no longer satisfy this check on its own.
+corpus_declared=0
+for id in "${ids[@]}"; do
+  [ "$id" = "$CORPUS_ID" ] && corpus_declared=1
+done
+CORPUS_MAPPED="${CORPUS_ID//\//_}"
 CORPUS_ESTIMATES="$BASELINES/$CORPUS_MAPPED/committed/estimates.json"
-if [ -f "$CORPUS_ESTIMATES" ]; then
+if [ "$corpus_declared" -ne 1 ]; then
+  fail "S2: $CORPUS_ID is not declared in kernel.rs any more, so no live bench is covered by the scale check"
+elif [ -f "$CORPUS_ESTIMATES" ]; then
   if mean_ns=$(python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d['mean']['point_estimate'])" "$CORPUS_ESTIMATES" 2>"$WORK/s2err"); then
     if python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) >= 1_000_000.0 else 1)" "$mean_ns" 2>>"$WORK/s2err"; then
       pass "S2: corpus bench ($CORPUS_ID) committed mean is >= 1.0 ms (${mean_ns} ns)"
