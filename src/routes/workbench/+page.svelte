@@ -35,6 +35,20 @@ interface Props {
 
 let { projectName = 'document.cam' }: Props = $props();
 
+// `open_board_sources` replaces the document and reports the folder import's own counts, so the
+// status bar can say how many layers entered and what was left out.
+type BoardSourcesResult = {
+  schema: string;
+  document: NonNullable<typeof workbenchState.document>;
+  importedCount: number;
+  unrecognizedCount: number;
+  warningCount: number;
+};
+
+function boardSourcesSummary(result: BoardSourcesResult): string {
+  return `Board sources opened: ${result.document.layerCount} layers from ${result.importedCount} files · ${result.unrecognizedCount} unrecognized · ${result.warningCount} warnings`;
+}
+
 // 124 T4 (S6): the page root carries the geometry attribute and the page owns the collapsed state.
 let collapsed = $state(false);
 
@@ -56,6 +70,21 @@ async function handleOpen() {
     );
     setDocument(status);
     setStatus('Document opened', 'ok');
+    void refreshRecents();
+  } catch (e) {
+    setStatus(`Error: ${String(e)}`, 'error');
+  }
+}
+
+async function handleOpenBoardSources() {
+  try {
+    const selected = await open({ directory: true, multiple: false });
+    if (typeof selected !== 'string') return;
+    const result = await invoke<BoardSourcesResult>('open_board_sources', {
+      path: selected
+    });
+    setDocument(result.document);
+    setStatus(boardSourcesSummary(result), 'ok');
     void refreshRecents();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -150,7 +179,7 @@ async function handleBack() {
         onOpen={handleOpen}
         onSave={handleSave}
         onSaveAs={handleSaveAs}
-        onImport={handleOpen}
+        onImport={handleOpenBoardSources}
         onSettings={handleSettings}
         onBack={handleBack}
       />

@@ -104,9 +104,9 @@ describe('RibbonToolbar', () => {
     ).toBeTruthy();
   });
 
-  // 124 T5: the viewport tool rail is folded into the ribbon. Import, Layers and Origin land in a
-  // Board group between File and Job; only Import has a command behind it, and it is the handler the
-  // page used to hand the rail.
+  // 124 T5: the viewport tool rail is folded into the ribbon. `Open board sources`, Layers and
+  // Origin land in a Board group between File and Job; only the folder action has a command behind
+  // it, and it is the handler the page used to hand the rail.
   it('folds the rail into the Board group between File and Job', async () => {
     const user = userEvent.setup();
     const onImport = vi.fn();
@@ -115,19 +115,23 @@ describe('RibbonToolbar', () => {
     const board = screen.getByRole('group', { name: 'Board' });
     const buttons = within(board).getAllByRole('button');
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
-      'Import',
+      'Open board sources',
       'Layers',
       'Origin'
     ]);
 
-    await user.click(within(board).getByRole('button', { name: 'Import' }));
+    await user.click(
+      within(board).getByRole('button', { name: 'Open board sources' })
+    );
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 
-  it('omits Import on a page that has no such handler', () => {
+  it('omits Open board sources on a page that has no such handler', () => {
     render(RibbonToolbar, {});
 
-    expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Open board sources' })
+    ).toBeNull();
     // The commands the Board group always shows keep rendering.
     expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Origin' })).toBeTruthy();
@@ -345,13 +349,15 @@ describe('RibbonToolbar', () => {
       'New',
       'Open',
       'Save',
-      'Import',
+      'Open board sources',
       'Layers',
       'Origin',
       'Generate plan'
     ]);
 
-    await user.click(within(row).getByRole('button', { name: 'Import' }));
+    await user.click(
+      within(row).getByRole('button', { name: 'Open board sources' })
+    );
     expect(onImport).toHaveBeenCalledTimes(1);
     expect(
       (within(row).getByRole('button', { name: 'Layers' }) as HTMLButtonElement)

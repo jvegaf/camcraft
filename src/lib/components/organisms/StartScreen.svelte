@@ -13,6 +13,7 @@ interface Props {
   error?: string;
   onCreate?: () => void;
   onOpen?: () => void;
+  onOpenBoardSources?: () => void;
   onOpenRecent?: (path: string) => void;
   onSettings?: () => void;
 }
@@ -22,6 +23,7 @@ let {
   error = '',
   onCreate,
   onOpen,
+  onOpenBoardSources,
   onOpenRecent,
   onSettings
 }: Props = $props();
@@ -222,14 +224,22 @@ const settingsBtn = css({
         <span class={`${actionIcon} ${actionIconPrimary}`}>
           <svg class={icon} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         </span>
-        <div><strong class={actionTitle}>New PCB project</strong><span class={actionDesc}>Start empty, then import the board</span></div>
+        <div><strong class={actionTitle}>New PCB project</strong><span class={actionDesc}>Start empty, then open the board sources</span></div>
       </button>
       <button class={action} type="button" onclick={onOpen}>
         <span class={actionIcon}>
           <svg class={icon} viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
         </span>
-        <div><strong class={actionTitle}>Open project</strong><span class={actionDesc}>.cam or board sources</span></div>
+        <div><strong class={actionTitle}>Open project</strong><span class={actionDesc}>Camcraft project (.cmc)</span></div>
       </button>
+      {#if onOpenBoardSources}
+        <button class={action} type="button" onclick={onOpenBoardSources}>
+          <span class={actionIcon}>
+            <svg class={icon} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v9m0 0 3.5-3.5M12 13 8.5 9.5"/><path d="M5 16v3h14v-3"/></svg>
+          </span>
+          <div><strong class={actionTitle}>Open board sources</strong><span class={actionDesc}>Gerber and Excellon files in a folder</span></div>
+        </button>
+      {/if}
       {#if error}
         <p class={errorText}>{error}</p>
       {/if}

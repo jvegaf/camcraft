@@ -158,6 +158,21 @@ pub struct DocumentStatusDto {
   pub board_thickness_mm: f64,
 }
 
+/// What opening a fabrication folder produced, and what the operator has to be told about it.
+///
+/// A folder import is not silent: the files it could not recognize and the warnings it raised are
+/// counted here, so the page can say how many artefacts entered and how many were left out. The
+/// document state travels with them because the import replaces the open document.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardSourcesDto {
+  pub schema: String,
+  pub document: DocumentStatusDto,
+  pub imported_count: usize,
+  pub unrecognized_count: usize,
+  pub warning_count: usize,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamContextDto {
@@ -420,6 +435,38 @@ fn open_document_impl(
   Ok(snapshot(&state))
 }
 
+/// Import a folder of fabrication files (Gerber and Excellon) as the open board.
+///
+/// `cam_import::import_folder` is the only public entry that composes a board from a folder, so this
+/// command is a thin adapter around it: parse before taking the lock, then replace the document
+/// undoably, exactly as the import path (`AppState::replace_document_undoable`) is meant to. A board
+/// that came from a folder has no `.cmc` path, so the document path is cleared rather than left
+/// pointing at whatever was open before.
+fn open_board_sources_impl(
+  runtime: &AppRuntime,
+  path: String,
+) -> Result<BoardSourcesDto, CommandErrorDto> {
+  let folder = PathBuf::from(&path);
+  let import = cam_import::import_folder(&folder, &cam_import::ImportOptions::default())
+    .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
+  let imported_count = import.imported.len();
+  let unrecognized_count = import.unrecognized.len();
+  let warning_count = import.warnings.len();
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  state.app.replace_document_undoable(import.document);
+  state.path = None;
+  Ok(BoardSourcesDto {
+    schema: "cam-board-sources@1".into(),
+    document: snapshot(&state),
+    imported_count,
+    unrecognized_count,
+    warning_count,
+  })
+}
+
 fn record_recent(state: &mut RuntimeState, path: &Path) {
   push_recent(&mut state.recents, path);
   if let Some(dir) = state.data_dir.clone() {
@@ -497,6 +544,14 @@ fn open_document(
   path: String,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
   open_document_impl(&runtime, path)
+}
+
+#[tauri::command]
+fn open_board_sources(
+  runtime: State<'_, AppRuntime>,
+  path: String,
+) -> Result<BoardSourcesDto, CommandErrorDto> {
+  open_board_sources_impl(&runtime, path)
 }
 
 #[tauri::command]
@@ -1241,6 +1296,7 @@ pub fn run() {
       document_status,
       new_document,
       open_document,
+      open_board_sources,
       save_document,
       list_recents,
       get_settings,
@@ -1673,6 +1729,72 @@ mod tests {
     let rt = runtime();
     let err = save_document_impl(&rt, None).expect_err("missing path");
     assert_eq!(err.code, "document_path_missing");
+  }
+
+  #[test]
+  fn open_board_sources_imports_the_smallest_corpus_board_and_clears_the_path() {
+    // `kicad-2l-simple` is the smallest board in `fixtures/corpus` (456 KB), so it is the one this
+    // debug build can import without turning a functional test into a benchmark.
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      dir.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      dir.display()
+    );
+
+    let rt = runtime();
+    {
+      // The document was opened from a `.cmc` before the import, so the cleared path is a change
+      // and not the initial `None` state.
+      let mut state = rt.0.lock().expect("lock");
+      state.path = Some(PathBuf::from("/tmp/previous.cmc"));
+    }
+
+    let started = std::time::Instant::now();
+    let dto = open_board_sources_impl(&rt, dir.to_string_lossy().into_owned())
+      .expect("import board sources");
+    eprintln!(
+      "kicad-2l-simple imported through open_board_sources in {:.2} s (debug)",
+      started.elapsed().as_secs_f64()
+    );
+
+    assert_eq!(dto.schema, "cam-board-sources@1");
+    // The folder carries eight fabrication artefacts plus two metadata JSON files, and every file is
+    // accounted for: nothing is dropped silently.
+    assert_eq!(dto.imported_count, 8);
+    assert_eq!(dto.unrecognized_count, 2);
+    assert_eq!(dto.warning_count, 0);
+    assert_eq!(dto.document.layer_count, 8);
+    assert!(dto.document.board_width_mm > 0.0);
+    assert!(dto.document.board_height_mm > 0.0);
+    // The board came from a folder, not a `.cmc`, so it has no document path and is undoably dirty.
+    assert_eq!(dto.document.path, None);
+    assert!(dto.document.dirty);
+
+    let state = rt.0.lock().expect("lock");
+    let layers: Vec<(cam_model::LayerRole, cam_model::Side)> = state
+      .app
+      .document()
+      .layers
+      .iter()
+      .map(|layer| (layer.role, layer.side))
+      .collect();
+    for (role, side) in [
+      (cam_model::LayerRole::CopperTop, cam_model::Side::Top),
+      (cam_model::LayerRole::CopperBottom, cam_model::Side::Bottom),
+      (cam_model::LayerRole::Mask, cam_model::Side::Top),
+      (cam_model::LayerRole::Mask, cam_model::Side::Bottom),
+      (cam_model::LayerRole::Silk, cam_model::Side::Top),
+      (cam_model::LayerRole::Silk, cam_model::Side::Bottom),
+      (cam_model::LayerRole::Outline, cam_model::Side::Both),
+      (cam_model::LayerRole::Drill, cam_model::Side::Both),
+    ] {
+      assert!(
+        layers.contains(&(role, side)),
+        "{role:?}/{side:?} is part of the imported board: {layers:?}"
+      );
+    }
   }
 
   #[test]
