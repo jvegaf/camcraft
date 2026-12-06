@@ -267,7 +267,111 @@ else
     "deshabilitados durante"
   expect_missing "bench does not run the GAPS states gate" "$WORK/bench-job.txt" \
     "check-gaps-states.sh"
+  # El baseline es un tiempo absoluto de un i7-10875H de 16 CPUs: el job tiene que negarse a comparar
+  # en otro host, no imprimir un número que parezca una regresión de código. El guard vive en el
+  # arnés (`--check-host`), así que un host distinto falla con el modelo esperado y el encontrado.
+  expect_contains "bench refuses to compare on a host that is not the reference" \
+    "$WORK/bench-job.txt" "check_regression.sh --check-host"
+  expect_no_swallow_on "the host guard line does not swallow its failure" "$WORK/bench-job.txt" \
+    "check_regression.sh --check-host"
 fi
+
+# La verdad medida reemplaza el anuncio viejo: los baselines estaban pinneados en la era de la
+# regresión de NCC y esa regresión ya no existe. Un comentario que siga anunciando +422 % manda a
+# buscar un problema que no está.
+echo "== el workflow ya no anuncia la regresión de NCC que no existe =="
+expect_missing "the workflow no longer announces the T1 NCC regression" "$CI" "+422 %"
+expect_contains "the workflow names the measured NCC change" "$CI" "−55,0 %"
+expect_contains "the workflow documents the re-pin mode of the harness" "$CI" "--bless"
+
+# La decisión que hoy toma el gate es por escala, y está pinneada: un bench de microsegundos se mide,
+# se imprime y no decide el rojo; uno de 1 ms o más sigue con el 10 % y bloquea. Los números de la
+# evidencia (tres corridas del mismo binario) y la corrección del comentario viejo —que un rojo
+# concentrado en un bench bloquea «en cualquier host»— también se fijan acá, porque es justo la frase
+# que la medición desmintió para los de microsegundos.
+echo "== el gate de rendimiento decide por escala, no por una lista de benches =="
+HARNESS="$REPO_ROOT/src-tauri/crates/cam-ops/benches/check_regression.sh"
+expect_contains "the harness declares the 1 ms scale boundary" "$HARNESS" "INFORMATIVE_MAX_MS=1"
+expect_contains "the harness reads the measured time from Criterion's interval" "$HARNESS" \
+  "time: [low mid high]"
+expect_contains "an informational bench still prints its change line" "$HARNESS" \
+  "[informational]"
+expect_contains "the workflow documents the 1 ms scale boundary" "$CI" "es menor a 1 ms"
+expect_contains "the workflow cites the microsecond variance as evidence" "$CI" "+16,3 %"
+expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
+expect_missing "the workflow no longer claims any single-bench red blocks on any host" "$CI" \
+  "es real en cualquier host y bloquea."
+
+# El comportamiento se prueba, no se lee del comentario: se corre el arnés real contra un fixture de
+# Criterion que no necesita cargo, red ni display. El fixture reproduce la forma de la salida
+# (`bench_function` en la fuente, un `time:` con su `change:` por bench) y stubea `cargo` para que
+# imprima lo que Criterion imprimiría. El host se stubbea al de referencia para que el guard no tape
+# la rama que se quiere medir; el directorio de trabajo es el `mktemp -d` del test, nunca el repo.
+echo "== el arnés no falla por un bench de microsegundos ni deja pasar uno de 509 ms =="
+BENCH_FIXTURE="$WORK/bench-fixture"
+BENCHES_DIR="$BENCH_FIXTURE/src-tauri/crates/cam-ops/benches"
+mkdir -p "$BENCHES_DIR/baselines/criterion/ops_micro/committed" \
+  "$BENCHES_DIR/baselines/criterion/ops_large/committed" \
+  "$BENCH_FIXTURE/bin" "$WORK/bench-tmp"
+cp "$HARNESS" "$BENCHES_DIR/check_regression.sh"
+printf 'bench_function("ops/micro", micro);\nbench_function("ops/large", large);\n' \
+  >"$BENCHES_DIR/toolpaths.rs"
+: >"$BENCHES_DIR/baselines/criterion/ops_micro/committed/estimates.json"
+: >"$BENCHES_DIR/baselines/criterion/ops_large/committed/estimates.json"
+
+cat >"$BENCH_FIXTURE/bin/cargo" <<'STUB'
+#!/usr/bin/env bash
+cat "$CRITERION_FIXTURE_OUTPUT"
+STUB
+cat >"$BENCH_FIXTURE/bin/lscpu" <<'STUB'
+#!/usr/bin/env bash
+echo "Model name:          Intel(R) Core(TM) i7-10875H CPU @ 2.30GHz"
+STUB
+cat >"$BENCH_FIXTURE/bin/nproc" <<'STUB'
+#!/usr/bin/env bash
+echo 16
+STUB
+chmod +x "$BENCH_FIXTURE"/bin/*
+
+run_bench_fixture() { # criterion-output out-file err-file
+  env PATH="$BENCH_FIXTURE/bin:$PATH" CRITERION_FIXTURE_OUTPUT="$1" TMPDIR="$WORK/bench-tmp" \
+    bash "$BENCHES_DIR/check_regression.sh" >"$2" 2>"$3"
+}
+
+cat >"$WORK/criterion-micro-regressed.txt" <<'OUT'
+ops/micro                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
+                         change: [+16.3000% +16.3000% +16.3000%] (p = 0.00 < 0.05)
+                         Performance has regressed.
+ops/large                time:   [509.100 ms 509.400 ms 509.700 ms]
+                         change: [-55.0000% -55.0000% -55.0000%] (p = 0.00 < 0.05)
+                         Performance has improved.
+OUT
+run_bench_fixture "$WORK/criterion-micro-regressed.txt" "$WORK/bench-micro.out" \
+  "$WORK/bench-micro.err"
+micro_status=$?
+expect_equal "a sub-millisecond bench above the threshold does not fail the gate" "0" \
+  "$micro_status"
+expect_contains "the sub-millisecond bench still prints its change line" "$WORK/bench-micro.out" \
+  "[informational] ops/micro"
+expect_contains "the sub-millisecond bench keeps the measured change visible" \
+  "$WORK/bench-micro.out" "+16.3000%"
+
+cat >"$WORK/criterion-large-regressed.txt" <<'OUT'
+ops/micro                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
+                         change: [-4.1000% -4.1000% -4.1000%] (p = 0.00 < 0.05)
+                         Performance has improved.
+ops/large                time:   [509.100 ms 509.400 ms 509.700 ms]
+                         change: [+18.0000% +18.0000% +18.0000%] (p = 0.00 < 0.05)
+                         Performance has regressed.
+OUT
+run_bench_fixture "$WORK/criterion-large-regressed.txt" "$WORK/bench-large.out" \
+  "$WORK/bench-large.err"
+large_status=$?
+expect_equal "a bench at 509 ms above the threshold still blocks" "1" "$large_status"
+expect_contains "the blocking bench is reported as blocking" "$WORK/bench-large.err" \
+  "[blocking] ops/large"
+expect_missing "the sub-millisecond bench is never reported as blocking" \
+  "$WORK/bench-large.err" "[blocking] ops/micro"
 
 echo "== el job perf corre el gate de la placa en release y falla con la regresión =="
 awk '
