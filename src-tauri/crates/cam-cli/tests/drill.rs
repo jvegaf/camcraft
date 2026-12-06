@@ -96,7 +96,12 @@ fn drill_refuses_a_non_finite_parameter_before_it_reaches_the_program() {
     let arguments = non_finite_arguments(&drill, &post, &out, flag, value);
     let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let output = run(&borrowed);
-    assert_eq!(output.status.code(), Some(2), "{flag} {value}: {}", stderr(&output));
+    assert_eq!(
+      output.status.code(),
+      Some(2),
+      "{flag} {value}: {}",
+      stderr(&output)
+    );
     assert!(
       stdout(&output).is_empty(),
       "{flag} {value}: {}",

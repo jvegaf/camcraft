@@ -400,11 +400,7 @@ mod tests {
     let mut sign = 0.0f32;
     let n = points.len();
     for i in 0..n {
-      let turn = cross(
-        points[i],
-        points[(i + 1) % n],
-        points[(i + 2) % n],
-      );
+      let turn = cross(points[i], points[(i + 1) % n], points[(i + 2) % n]);
       if turn.abs() <= 1.0e-6 {
         continue;
       }

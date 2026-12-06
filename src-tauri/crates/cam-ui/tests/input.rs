@@ -934,10 +934,9 @@ fn ctrl_shift_s_asks_for_a_new_path_and_never_overwrites_the_open_file() {
   let path = scratch.path().join("part.cmc");
   cam_store::document::save_document(&path, &document()).expect("the document is written");
   let mut harness = Harness::new();
-  harness.shell.apply_action(
-    &mut harness.app,
-    &UiAction::OpenFile { path: path.clone() },
-  );
+  harness
+    .shell
+    .apply_action(&mut harness.app, &UiAction::OpenFile { path: path.clone() });
   harness.frame(Vec::new());
   let before = std::fs::read(&path).expect("the file reads");
 
@@ -973,10 +972,9 @@ fn ctrl_s_still_writes_the_file_the_window_holds() {
   let path = scratch.path().join("part.cmc");
   cam_store::document::save_document(&path, &document()).expect("the document is written");
   let mut harness = Harness::new();
-  harness.shell.apply_action(
-    &mut harness.app,
-    &UiAction::OpenFile { path: path.clone() },
-  );
+  harness
+    .shell
+    .apply_action(&mut harness.app, &UiAction::OpenFile { path: path.clone() });
   handle_action(
     &mut harness.app,
     &cam_ui::UiAction::AddRectangle {

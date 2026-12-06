@@ -340,8 +340,6 @@ fn snap_relevant_to_odd_degree(
   odd_points: &[Point2],
   tolerance: crate::TolerancePolicy,
 ) -> bool {
-
-
   let (endpoint, projection) = snap;
   odd_points.iter().any(|point| {
     endpoint.is_near(*point, tolerance)
@@ -418,13 +416,7 @@ fn normalize_with(
   let owners = vec![true; survivors.len()];
   let mut flattened = false;
   let valid_snaps = filter_valid_snaps(&survivors, &near_miss_snaps);
-  let boundaries = assemble(
-    &survivors,
-    &owners,
-    tolerance,
-    &mut flattened,
-    &valid_snaps,
-  )?;
+  let boundaries = assemble(&survivors, &owners, tolerance, &mut flattened, &valid_snaps)?;
   Ok(Normalized {
     region: Region { boundaries },
     flattened,
@@ -1120,7 +1112,8 @@ impl SnapGroups {
       node
     }
     for &(from, to) in snaps {
-      let (Some(&a), Some(&b)) = (node_of.get(&point_key(from)), node_of.get(&point_key(to))) else {
+      let (Some(&a), Some(&b)) = (node_of.get(&point_key(from)), node_of.get(&point_key(to)))
+      else {
         // A side that is not a surviving endpoint cannot be an intermediate step: the original walk
         // prunes it, and only an exact target would be accepted, which is the query itself.
         continue;
@@ -1184,8 +1177,8 @@ fn assemble(
     .iter()
     .flat_map(|piece| [piece.start_point(), piece.end_point()])
     .collect();
-  let mut snap_groups = (!near_miss_snaps.is_empty())
-    .then(|| SnapGroups::build(near_miss_snaps, &allowed));
+  let mut snap_groups =
+    (!near_miss_snaps.is_empty()).then(|| SnapGroups::build(near_miss_snaps, &allowed));
   let mut vertices: Vec<Vertex> = Vec::new();
   let mut vertex_grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
   // Two piece ends are the same junction when the arrangement's computational resolution cannot tell
@@ -1362,12 +1355,17 @@ fn vertex_index(
       }
     }
   }
-  let component = snap_groups.as_ref().and_then(|groups| groups.component(point));
+  let component = snap_groups
+    .as_ref()
+    .and_then(|groups| groups.component(point));
   // The linear scan returned the first vertex that was near or identified, which is the smallest of
   // these two indices. The component's first vertex is exactly the first identified one in vertex
   // order, and the grid gives the first spatially near one.
-  let identified = component
-    .and_then(|root| snap_groups.as_ref().and_then(|groups| groups.first_vertex(root)));
+  let identified = component.and_then(|root| {
+    snap_groups
+      .as_ref()
+      .and_then(|groups| groups.first_vertex(root))
+  });
   if let Some(index) = match (near, identified) {
     (Some(a), Some(b)) => Some(a.min(b)),
     (Some(a), None) => Some(a),
@@ -1480,7 +1478,10 @@ fn identifying_path(
         let mut path = Vec::new();
         let mut cur = b;
         while cur != a {
-          let pos = seen.iter().position(|p| *p == cur).expect("a reached point is in `seen`");
+          let pos = seen
+            .iter()
+            .position(|p| *p == cur)
+            .expect("a reached point is in `seen`");
           let (p, snap_idx) = parent[pos].expect("a reached point has a parent");
           path.push(snap_idx);
           cur = p;
@@ -2139,16 +2140,19 @@ impl RegionIndex {
     // keeps one per operand instead — see [`BoundaryStamp`].
     let mut stamp = BoundaryStamp::new();
     self
-      .for_candidate_boundaries(&mut stamp, point, tolerance.epsilon, |index, boundary| {
-        match self.classify_boundary(index, boundary, point, tolerance.epsilon) {
+      .for_candidate_boundaries(
+        &mut stamp,
+        point,
+        tolerance.epsilon,
+        |index, boundary| match self.classify_boundary(index, boundary, point, tolerance.epsilon) {
           Membership::OnBoundary => Err(()),
           Membership::Inside => {
             enclosed += 1;
             Ok(())
           }
           Membership::Outside => Ok(()),
-        }
-      })
+        },
+      )
       .is_ok()
       && enclosed % 2 == 1
   }
@@ -2804,7 +2808,10 @@ fn combine_with_indexed(
       //   row B15 of task 121, and it closes with a measurement of every pair the repair actually
       //   closes under the two windows, which task 121 T4 owes. Until then this comment describes what
       //   runs and does not claim the window is four micrometres when it is ten.
-      let join_limit = tolerance.epsilon.max(numerical_band(tolerance) * JOIN_LIMIT) + 1e-12;
+      let join_limit = tolerance
+        .epsilon
+        .max(numerical_band(tolerance) * JOIN_LIMIT)
+        + 1e-12;
       let mut changed = false;
       for (i, &p1) in d1_points.iter().enumerate() {
         let mut best_j = None;
@@ -2953,13 +2960,7 @@ fn combine_with_indexed(
 
   let mut flattened = false;
   let valid_snaps = filter_valid_snaps(&segments, &near_miss_snaps);
-  let boundaries = match assemble(
-    &segments,
-    &owners,
-    tolerance,
-    &mut flattened,
-    &valid_snaps,
-  ) {
+  let boundaries = match assemble(&segments, &owners, tolerance, &mut flattened, &valid_snaps) {
     Ok(b) => b,
     Err(e) => {
       if std::env::var_os("CAMCRAFT_TRACE_FAIL").is_some() {
@@ -4370,7 +4371,10 @@ mod arrangement_index_tests {
       let point = Point2::new(-11.0 + next() * 22.0, -11.0 + next() * 22.0);
       // A point on the boundary has no side to count from; the production path answers those with the
       // original angle sum, so they are not part of this equivalence.
-      if segments.iter().any(|segment| segment.distance_to_point(point) <= 1.0e-9) {
+      if segments
+        .iter()
+        .any(|segment| segment.distance_to_point(point) <= 1.0e-9)
+      {
         continue;
       }
       assert_eq!(
@@ -4415,7 +4419,10 @@ mod vertex_census_tests {
 
   impl Rolls {
     fn next(&mut self) -> f64 {
-      self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+      self.0 = self
+        .0
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1);
       (self.0 >> 11) as f64 / (1_u64 << 53) as f64
     }
   }
@@ -4676,10 +4683,13 @@ mod query_scratch_tests {
     stamp.marks.fill(stale);
 
     let after_resize = stamp.begin_query(9);
-    assert_eq!(stamp.marks.len(), 9, "the resize did not follow the new boundary count");
     assert_eq!(
-      stamp.sizings,
-      2,
+      stamp.marks.len(),
+      9,
+      "the resize did not follow the new boundary count"
+    );
+    assert_eq!(
+      stamp.sizings, 2,
       "a buffer that grows once per new boundary count is sized twice over two counts, and it was \
        sized {} times",
       stamp.sizings
@@ -4707,8 +4717,7 @@ mod query_scratch_tests {
       stamp.marks
     );
     assert_eq!(
-      stamp.sizings,
-      2,
+      stamp.sizings, 2,
       "a wrap is not a resize and must not re-size the buffer"
     );
   }
@@ -4723,8 +4732,16 @@ mod query_scratch_tests {
       .expect("the first union of two offset grids composes");
     let (_, second) = combine_measured(&a, &b, BooleanOp::Union, tolerance)
       .expect("the second union of two offset grids composes");
-    assert_eq!(first.sizings(), 2, "the first union did not size one buffer per operand index");
-    assert_eq!(second.sizings(), 2, "the second union did not size one buffer per operand index");
+    assert_eq!(
+      first.sizings(),
+      2,
+      "the first union did not size one buffer per operand index"
+    );
+    assert_eq!(
+      second.sizings(),
+      2,
+      "the second union did not size one buffer per operand index"
+    );
     assert!(
       first.a.marks.as_ptr() != second.a.marks.as_ptr()
         && first.b.marks.as_ptr() != second.b.marks.as_ptr(),
@@ -4753,12 +4770,14 @@ mod query_scratch_tests {
       stamp.begin_query(128);
     }
     assert_eq!(
-      stamp.sizings,
-      1,
+      stamp.sizings, 1,
       "the boundary count never changed, so the mark buffer must be sized once and not per query; \
        it was sized {} times",
       stamp.sizings
     );
-    assert_eq!(stamp.queries, 10_001, "the loop has to have asked the query it claims to measure");
+    assert_eq!(
+      stamp.queries, 10_001,
+      "the loop has to have asked the query it claims to measure"
+    );
   }
 }

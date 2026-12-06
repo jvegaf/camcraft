@@ -62,13 +62,23 @@ fn accumulated() -> Region {
   };
   let segments = [
     Segment::Arc(
-      Arc::new(Point2::new(102.06, -55.82), 0.05, std::f64::consts::PI, std::f64::consts::PI)
-        .expect("a corner"),
+      Arc::new(
+        Point2::new(102.06, -55.82),
+        0.05,
+        std::f64::consts::PI,
+        std::f64::consts::PI,
+      )
+      .expect("a corner"),
     ),
     Segment::Line(cam_geom::LineSeg::new(right, low)),
     Segment::Arc(
-      Arc::new(Point2::new(104.06, -52.82), 1.95, -std::f64::consts::PI, -std::f64::consts::FRAC_PI_2)
-        .expect("an outer arc"),
+      Arc::new(
+        Point2::new(104.06, -52.82),
+        1.95,
+        -std::f64::consts::PI,
+        -std::f64::consts::FRAC_PI_2,
+      )
+      .expect("an outer arc"),
     ),
     Segment::Line(cam_geom::LineSeg::new(apex, SHARED)),
     cap(-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2),
@@ -78,8 +88,13 @@ fn accumulated() -> Region {
       top,
     )),
     Segment::Arc(
-      Arc::new(Point2::new(104.06, -52.82), 2.05, std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2)
-        .expect("an inner arc"),
+      Arc::new(
+        Point2::new(104.06, -52.82),
+        2.05,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::FRAC_PI_2,
+      )
+      .expect("an inner arc"),
     ),
     Segment::Line(cam_geom::LineSeg::new(left, bottom)),
   ];

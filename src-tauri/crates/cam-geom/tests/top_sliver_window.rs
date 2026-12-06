@@ -64,9 +64,9 @@
 use std::path::Path;
 use std::time::Instant;
 
-use cam_gerber::Command;
 use cam_geom::region::Region;
 use cam_geom::TolerancePolicy;
+use cam_gerber::Command;
 
 /// The point every construct of the window has an endpoint within, in millimetres.
 ///
@@ -74,7 +74,8 @@ use cam_geom::TolerancePolicy;
 const SLIVER_AT: (f64, f64) = (145.909547, -99.585735);
 
 /// The one-nanometre stroke itself: `Move` to the point above, then a `Line` a nanometre away.
-const SLIVER_STROKE: ((f64, f64), (f64, f64)) = ((145.909547, -99.585735), (145.909547, -99.585736));
+const SLIVER_STROKE: ((f64, f64), (f64, f64)) =
+  ((145.909547, -99.585735), (145.909547, -99.585736));
 
 /// How far from [`SLIVER_AT`] a stroke's endpoints may lie and still be part of the window, in
 /// millimetres.
@@ -117,10 +118,12 @@ fn window(gerber: &cam_gerber::Gerber, near: f64) -> Vec<Command> {
           end += 1;
         }
         let draws = end > index + 1;
-        let touched = gerber.commands[index..end].iter().any(|command| match command {
-          Command::Move { to } | Command::Line { to } => to.distance_to(target) < near,
-          _ => false,
-        });
+        let touched = gerber.commands[index..end]
+          .iter()
+          .any(|command| match command {
+            Command::Move { to } | Command::Line { to } => to.distance_to(target) < near,
+            _ => false,
+          });
         if draws && touched {
           kept.extend_from_slice(&gerber.commands[index..end]);
         }
@@ -138,8 +141,8 @@ fn window(gerber: &cam_gerber::Gerber, near: f64) -> Vec<Command> {
 
 /// The window without the one-nanometre stroke: the same commands, minus its `Move`/`Line` pair.
 fn window_without_the_sliver(window: &[Command]) -> Vec<Command> {
-  let start = cam_geom::Point2::new(SLIVER_STROKE.0.0, SLIVER_STROKE.0.1);
-  let end = cam_geom::Point2::new(SLIVER_STROKE.1.0, SLIVER_STROKE.1.1);
+  let start = cam_geom::Point2::new(SLIVER_STROKE.0 .0, SLIVER_STROKE.0 .1);
+  let end = cam_geom::Point2::new(SLIVER_STROKE.1 .0, SLIVER_STROKE.1 .1);
   let mut without: Vec<Command> = Vec::with_capacity(window.len());
   let mut index = 0;
   while index < window.len() {
@@ -184,9 +187,14 @@ fn the_window_is_the_layer_and_carries_the_sliver_once() {
   // and it cannot contain the same stroke twice. 208 aperture selections and three strokes.
   let gerber = layer();
   let kept = window(&gerber, NEAR);
-  assert_eq!(kept.len(), 214, "208 selections and 3 strokes of 2 commands");
   assert_eq!(
-    kept.iter()
+    kept.len(),
+    214,
+    "208 selections and 3 strokes of 2 commands"
+  );
+  assert_eq!(
+    kept
+      .iter()
       .filter(|command| matches!(command, Command::SelectAperture(_)))
       .count(),
     208,
@@ -201,7 +209,7 @@ fn the_window_is_the_layer_and_carries_the_sliver_once() {
     "three strokes end within 10 µm of the sliver: the two tracks that meet there and the 1 nm stroke"
   );
   // The one-nanometre stroke is one of them, and it is the last thing the window draws.
-  let last = cam_geom::Point2::new(SLIVER_STROKE.1.0, SLIVER_STROKE.1.1);
+  let last = cam_geom::Point2::new(SLIVER_STROKE.1 .0, SLIVER_STROKE.1 .1);
   assert!(
     matches!(kept.last(), Some(Command::Line { to }) if *to == last),
     "the window ends on the one-nanometre stroke's end point"
@@ -225,7 +233,11 @@ fn the_sliver_stroke_composes_at_the_shipped_policy() {
   });
   let elapsed = started.elapsed();
 
-  assert_eq!(region.boundaries.len(), 1, "the window's material is one image");
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "the window's material is one image"
+  );
   assert_eq!(skipped, 0, "nothing in the window is skipped");
   assert!(
     elapsed.as_secs_f64() < 5.0,

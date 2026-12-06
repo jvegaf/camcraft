@@ -1827,11 +1827,7 @@ fn entity_slot(app: &AppState, id: &str) -> (Point2, Point2, Length) {
 /// The footprint of a drill or a slot entity: its centre or its path, widened by half its finished
 /// size. The commands align by this footprint, so the test reads it from the same numbers.
 fn drill_slot_bounds(app: &AppState, id: &str) -> cam_geom::Bounds {
-  let kind = &app
-    .document()
-    .entity(id)
-    .expect("the entity exists")
-    .kind;
+  let kind = &app.document().entity(id).expect("the entity exists").kind;
   let mut bounds = cam_geom::Bounds::empty();
   let (points, half): (Vec<Point2>, f64) = match kind {
     EntityKind::Drill { center, diameter } => (vec![*center], diameter.mm() / 2.0),
@@ -1901,11 +1897,23 @@ fn every_transform_moves_a_drill_and_a_slot_by_their_own_numbers() {
     Point2::new(-17.0, 15.0),
     "a quarter-turned drill centre",
   );
-  assert_eq!(diameter, Length::from_mm(0.8), "a rotation keeps a drill's size");
+  assert_eq!(
+    diameter,
+    Length::from_mm(0.8),
+    "a rotation keeps a drill's size"
+  );
   let (start, end, width) = entity_slot(&app, "S1");
-  assert_point(start, Point2::new(-37.0, 35.0), "a quarter-turned slot start");
+  assert_point(
+    start,
+    Point2::new(-37.0, 35.0),
+    "a quarter-turned slot start",
+  );
   assert_point(end, Point2::new(-37.0, 55.0), "a quarter-turned slot end");
-  assert_eq!(width, Length::from_mm(1.2), "a rotation keeps a slot's width");
+  assert_eq!(
+    width,
+    Length::from_mm(1.2),
+    "a rotation keeps a slot's width"
+  );
 
   app
     .execute(Command::TransformEntities {
@@ -1944,7 +1952,11 @@ fn every_transform_moves_a_drill_and_a_slot_by_their_own_numbers() {
     "a uniformly scaled drill scales its diameter, got {diameter:?}"
   );
   let (start, end, width) = entity_slot(&app, "S1");
-  assert_point(start, Point2::new(74.0, 70.0), "a uniformly scaled slot start");
+  assert_point(
+    start,
+    Point2::new(74.0, 70.0),
+    "a uniformly scaled slot start",
+  );
   assert_point(end, Point2::new(74.0, 110.0), "a uniformly scaled slot end");
   assert!(
     (width.mm() - 2.4).abs() < 1.0e-9,
@@ -2017,23 +2029,15 @@ fn an_array_copy_replicates_a_drill_and_a_slot_on_their_own_layer() {
     "eight copies and the two sources"
   );
 
-  for (index, (x, y)) in [
-    (0.0, 0.0),
-    (100.0, 0.0),
-    (0.0, 200.0),
-    (100.0, 200.0),
-  ]
-  .into_iter()
-  .enumerate()
+  for (index, (x, y)) in [(0.0, 0.0), (100.0, 0.0), (0.0, 200.0), (100.0, 200.0)]
+    .into_iter()
+    .enumerate()
   {
     let drill_copy = format!("E{}", index * 2 + 1);
     let slot_copy = format!("E{}", index * 2 + 2);
     assert_eq!(
       entity_drill(&app, &drill_copy),
-      (
-        Point2::new(10.0 + x, 20.0 + y),
-        Length::from_mm(0.8)
-      ),
+      (Point2::new(10.0 + x, 20.0 + y), Length::from_mm(0.8)),
       "copy {drill_copy} is the drill translated by ({x}, {y})"
     );
     assert_eq!(

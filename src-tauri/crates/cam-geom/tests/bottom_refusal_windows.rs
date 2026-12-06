@@ -195,7 +195,11 @@ fn the_disc_pair_without_the_second_disc_composes_at_the_floor() {
   let (region, skipped) = compose(&window, floor()).expect("three strokes compose at the floor");
   let elapsed = started.elapsed();
 
-  assert_eq!(region.boundaries.len(), 3, "three strokes, three boundaries");
+  assert_eq!(
+    region.boundaries.len(),
+    3,
+    "three strokes, three boundaries"
+  );
   assert_eq!(skipped, 0, "nothing in the window is skipped");
   assert!(
     elapsed.as_secs_f64() < 5.0,
@@ -241,9 +245,8 @@ fn the_disc_pair_composes_at_the_floor() {
   let window = window(&gerber, &BOTTOM_DISC_PAIR);
 
   let started = Instant::now();
-  let (region, skipped) = compose(&window, floor()).unwrap_or_else(|refusal| {
-    panic!("the floor must compose two copies of one disc: {refusal}")
-  });
+  let (region, skipped) = compose(&window, floor())
+    .unwrap_or_else(|refusal| panic!("the floor must compose two copies of one disc: {refusal}"));
   let elapsed = started.elapsed();
 
   assert_eq!(
@@ -280,7 +283,11 @@ fn the_two_overlapping_quads_compose() {
       panic!("the arrangement must compose two copies of one quad: {refusal}")
     });
     let elapsed = started.elapsed();
-    assert_eq!(region.boundaries.len(), 1, "two copies of one quad are one boundary");
+    assert_eq!(
+      region.boundaries.len(),
+      1,
+      "two copies of one quad are one boundary"
+    );
     assert_eq!(skipped, 0, "nothing in the window is skipped");
     assert!(
       elapsed.as_secs_f64() < 5.0,
@@ -344,8 +351,8 @@ const HEALTHY_LAYERS: [(&str, usize, usize, f64); 4] = [
 #[test]
 fn the_four_healthy_layers_answer_the_same_at_both_tolerances() {
   for (layer, boundaries, skipped_constructs, pinned_area) in HEALTHY_LAYERS {
-    let gerber =
-      cam_gerber::parse(&corpus(&format!("kicad-2l-simple/{layer}.gbr"))).expect("the layer parses");
+    let gerber = cam_gerber::parse(&corpus(&format!("kicad-2l-simple/{layer}.gbr")))
+      .expect("the layer parses");
     let mut answered = Vec::new();
     for tolerance in [fine(), floor()] {
       let started = Instant::now();

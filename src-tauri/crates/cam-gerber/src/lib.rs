@@ -244,7 +244,9 @@ impl Gerber {
   ///
   /// Same as [`Gerber::image_reporting`].
   pub fn image_folding(&self, tolerance: TolerancePolicy) -> Result<(Region, usize), GerberError> {
-    self.compose(tolerance).map(|(region, _, folded, _, _)| (region, folded))
+    self
+      .compose(tolerance)
+      .map(|(region, _, folded, _, _)| (region, folded))
   }
 
   /// Evaluate the image, and report how many times material was applied to it.
@@ -539,7 +541,16 @@ impl Gerber {
                 aperture: code,
               },
             )?;
-            match stroke_of(from, to, aperture, code, &self.macros, tolerance, index, &mut folds) {
+            match stroke_of(
+              from,
+              to,
+              aperture,
+              code,
+              &self.macros,
+              tolerance,
+              index,
+              &mut folds,
+            ) {
               Ok(stroke) => {
                 if polarity == Polarity::Dark {
                   pending_dark.push((index, stroke));
@@ -753,7 +764,13 @@ impl Gerber {
                     what: format!("command {index}: a flash of template {template}"),
                   });
                 };
-                let local = macro_region(definition, &aperture.parameters, tolerance, index, &mut folds)?;
+                let local = macro_region(
+                  definition,
+                  &aperture.parameters,
+                  tolerance,
+                  index,
+                  &mut folds,
+                )?;
                 let mut boundaries = Vec::with_capacity(local.boundaries.len());
                 for boundary in &local.boundaries {
                   boundaries.push(
@@ -992,7 +1009,8 @@ struct Refusal<'a> {
 /// all this carries — the reason is already in the message of every refusal the pass returns (task 122
 /// S3).
 #[derive(Clone, Copy)]
-struct RefusedMerge {  /// The command index the first operand's run starts at.
+struct RefusedMerge {
+  /// The command index the first operand's run starts at.
   first: usize,
   /// The command index the second operand's run starts at.
   second: usize,
@@ -1056,8 +1074,14 @@ fn union_all<'a>(
     while let Some((position, a)) = it.next() {
       match it.next() {
         Some((_, b)) => {
-          let merged =
-            combine_into(&a.region, &b.region, BooleanOp::Union, tolerance, a.index, folds);
+          let merged = combine_into(
+            &a.region,
+            &b.region,
+            BooleanOp::Union,
+            tolerance,
+            a.index,
+            folds,
+          );
           match merged {
             Ok(region) => next.push(Node {
               index: a.index,
@@ -1191,8 +1215,7 @@ fn union_run<'a>(
 ) {
   // What is left to divide, each part already continued from the deepest level that covers it, and
   // the pair whose refusal created it when it is a part of one.
-  let mut pending: Vec<(Level<'a>, Option<RefusedMerge>)> =
-    vec![(Level::from_batch(batch), None)];
+  let mut pending: Vec<(Level<'a>, Option<RefusedMerge>)> = vec![(Level::from_batch(batch), None)];
   while let Some((level, refused)) = pending.pop() {
     if level.nodes.is_empty() {
       continue;
@@ -1276,8 +1299,16 @@ fn apply_run(
     return Ok(image);
   }
   if let [(index, region)] = batch {
-    return apply_to_image(&image, region, Polarity::Dark, tolerance, *index, folds, applies)
-      .map_err(|error| name_refused_merge(error, refused));
+    return apply_to_image(
+      &image,
+      region,
+      Polarity::Dark,
+      tolerance,
+      *index,
+      folds,
+      applies,
+    )
+    .map_err(|error| name_refused_merge(error, refused));
   }
   let mut operands: Vec<Operand<'_>> = Vec::new();
   // Which side of the count this call's trees belong to: the batch the pass was handed, or a half an

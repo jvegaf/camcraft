@@ -29,7 +29,8 @@ fn the_shipped_tolerances_are_the_floor() {
   );
   assert_eq!(DEFAULT_CHORD, FLOOR_MM, "the chord tolerance is the floor");
   assert_eq!(
-    cam_geom::DEFAULT_TOLERANCE, FLOOR_MM,
+    cam_geom::DEFAULT_TOLERANCE,
+    FLOOR_MM,
     "the chaining default is the same floor under its own name"
   );
   assert_eq!(

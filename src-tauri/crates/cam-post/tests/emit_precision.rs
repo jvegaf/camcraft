@@ -159,11 +159,7 @@ fn four_decimal_x_and_two_decimal_y_each_ask_their_own_precision() {
   );
   assert_eq!(
     motion_lines(&text),
-    vec![
-      "G0X10.0000Y0.00Z5.000",
-      "G1Z-1.000F30.0",
-      "G1Y0.01F100.0",
-    ]
+    vec!["G0X10.0000Y0.00Z5.000", "G1Z-1.000F30.0", "G1Y0.01F100.0",]
   );
 }
 
@@ -186,11 +182,7 @@ fn two_decimal_x_and_four_decimal_y_keep_the_same_rule() {
   );
   assert_eq!(
     motion_lines(&text),
-    vec![
-      "G0X10.00Y0.0000Z5.000",
-      "G1Z-1.000F30.0",
-      "G1X10.01F100.0",
-    ]
+    vec!["G0X10.00Y0.0000Z5.000", "G1Z-1.000F30.0", "G1X10.01F100.0",]
   );
 }
 

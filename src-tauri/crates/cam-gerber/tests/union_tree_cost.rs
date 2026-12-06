@@ -226,7 +226,10 @@ fn measure_the_union_tree_by_truncation() {
     let text = corpus(&format!("{layer}.gbr"));
     let gerber = cam_gerber::parse(&text).expect("the layer parses");
     let total = count_constructs(&gerber);
-    println!("{layer}: {total} constructs, {} commands", gerber.commands.len());
+    println!(
+      "{layer}: {total} constructs, {} commands",
+      gerber.commands.len()
+    );
     for constructs in sizes() {
       if constructs > total {
         println!("{constructs} constructs: skipped, the layer has {total}");
@@ -319,8 +322,10 @@ fn measure_the_batch_structure() {
 /// clear regions and one clear flash, so only the pour is a dark batch and everything else is clear.
 #[test]
 fn clear_regions_and_flashes_are_not_dark_batch_material() {
-  let gerber = cam_gerber::parse(include_str!("../../../../fixtures/gerber/pour-with-clears.gbr"))
-    .expect("the polarity fixture parses");
+  let gerber = cam_gerber::parse(include_str!(
+    "../../../../fixtures/gerber/pour-with-clears.gbr"
+  ))
+  .expect("the polarity fixture parses");
   let (mut batches, clears) = construct_structure(&gerber);
   batches.sort_unstable();
   assert_eq!(count_constructs(&gerber), 4);
@@ -474,9 +479,9 @@ fn construct_region(
   }
   commands.extend_from_slice(construct);
   window.commands = commands;
-  let (region, skipped) = window
-    .image_reporting(tolerance)
-    .unwrap_or_else(|error| panic!("one construct of the layer is a valid file on its own: {error}"));
+  let (region, skipped) = window.image_reporting(tolerance).unwrap_or_else(|error| {
+    panic!("one construct of the layer is a valid file on its own: {error}")
+  });
   if skipped.is_empty() {
     Some(region)
   } else {
@@ -493,7 +498,11 @@ fn construct_region(
 /// region, and one `G36`..`G37` region however many edges it is drawn with. `constructs` truncates the
 /// batch to the first that many constructs of the layer, so a rung is the layer's own material in the
 /// layer's own order.
-fn batch_of(gerber: &Gerber, constructs: usize, tolerance: TolerancePolicy) -> Vec<(usize, Region)> {
+fn batch_of(
+  gerber: &Gerber,
+  constructs: usize,
+  tolerance: TolerancePolicy,
+) -> Vec<(usize, Region)> {
   let mut window = gerber.clone();
   let mut batch = Vec::new();
   let (mut current, mut aperture) = (None, None);
@@ -522,7 +531,9 @@ fn batch_of(gerber: &Gerber, constructs: usize, tolerance: TolerancePolicy) -> V
         }
         for command in span {
           match command {
-            Command::Move { to } | Command::Line { to } | Command::Arc { to, .. } => current = Some(*to),
+            Command::Move { to } | Command::Line { to } | Command::Arc { to, .. } => {
+              current = Some(*to)
+            }
             _ => {}
           }
         }
@@ -1075,13 +1086,9 @@ fn measure_the_union_tree_by_level() {
         continue;
       }
       println!("{layer}: rung of {constructs} constructs");
-      let rung = measure_levels(
-        &gerber,
-        constructs,
-        tolerance,
-        reuse,
-        &mut |line: &str| println!("{line}"),
-      );
+      let rung = measure_levels(&gerber, constructs, tolerance, reuse, &mut |line: &str| {
+        println!("{line}")
+      });
       if let Some(Composed {
         polygons,
         points,
@@ -1147,7 +1154,12 @@ fn the_level_instrument_prints_the_refusal_instead_of_panicking() {
     .lines
     .iter()
     .find(|line| line.contains("refused:"))
-    .unwrap_or_else(|| panic!("the rung composed nothing and printed no refusal: {:?}", rung.lines));
+    .unwrap_or_else(|| {
+      panic!(
+        "the rung composed nothing and printed no refusal: {:?}",
+        rung.lines
+      )
+    });
   assert!(
     refusal.starts_with("4096 constructs: refused: command 32670: "),
     "the refusal has to name the rung and the construct the replica refuses at (task 122 S8): {refusal}"

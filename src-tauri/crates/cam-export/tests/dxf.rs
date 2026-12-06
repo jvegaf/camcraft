@@ -492,7 +492,11 @@ fn a_slot_with_no_length_goes_out_as_a_circle_at_its_midpoint() {
   assert_eq!(circles.len(), 1);
   assert_eq!(value(&circles[0], 10), "60");
   assert_eq!(value(&circles[0], 20), "40");
-  assert_eq!(value(&circles[0], 40), "0.5", "the width is the circle's diameter");
+  assert_eq!(
+    value(&circles[0], 40),
+    "0.5",
+    "the width is the circle's diameter"
+  );
 }
 
 #[test]
@@ -515,7 +519,11 @@ fn a_drill_and_a_slot_on_one_layer_keep_the_entity_order() {
   );
   let circles = records(&pairs, "CIRCLE");
   assert_eq!(values(&circles[1], 10), vec!["70"]);
-  assert_eq!(values(&circles[1], 40), vec!["1"], "the second drill's radius");
+  assert_eq!(
+    values(&circles[1], 40),
+    vec!["1"],
+    "the second drill's radius"
+  );
 }
 
 // ---------------------------------------------------------------------------------------------

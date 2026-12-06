@@ -1186,7 +1186,7 @@ fn a_rotated_macro_primitive_is_refused_naming_the_angle() {
     0,
     &mut 0,
   )
-    .expect_err("a rotated primitive is not applied");
+  .expect_err("a rotated primitive is not applied");
   let text = format!("{error}");
   assert!(
     text.contains("45") && text.contains("rotated"),
@@ -1206,7 +1206,7 @@ fn a_macro_primitive_this_reader_does_not_build_is_refused_by_number() {
     0,
     &mut 0,
   )
-    .expect_err("primitive 5 is not built");
+  .expect_err("primitive 5 is not built");
   let text = format!("{error}");
   assert!(
     text.contains("primitive 5"),
@@ -2097,7 +2097,10 @@ fn a_dark_sliver_region_composes_into_the_edge_it_sits_on() {
     .map(|boundary| boundary.signed_area())
     .sum::<f64>()
     .abs();
-  assert_eq!(area, 100.0, "the image is the square's area exactly: {area}");
+  assert_eq!(
+    area, 100.0,
+    "the image is the square's area exactly: {area}"
+  );
 
   // Two vertices survive on the top edge that the square alone does not have, at the two points
   // where the sliver's 1 nm sides met it: `(5.000003,10)` and `(5,10)`. They are **collinear** with
@@ -2120,9 +2123,7 @@ fn a_dark_sliver_region_composes_into_the_edge_it_sits_on() {
     .iter()
     .copied()
     .filter(|point| {
-      point.y == 10.0
-        && *point != Point2::new(0.0, 10.0)
-        && *point != Point2::new(10.0, 10.0)
+      point.y == 10.0 && *point != Point2::new(0.0, 10.0) && *point != Point2::new(10.0, 10.0)
     })
     .collect();
   assert_eq!(

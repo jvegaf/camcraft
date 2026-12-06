@@ -1403,10 +1403,8 @@ fn check_entity_kinds(document: &Document) -> Result<(), ModelError> {
         }
         EntityKind::Slot { start, end, width } => {
           let width = width.mm();
-          let finite = start.x.is_finite()
-            && start.y.is_finite()
-            && end.x.is_finite()
-            && end.y.is_finite();
+          let finite =
+            start.x.is_finite() && start.y.is_finite() && end.x.is_finite() && end.y.is_finite();
           if !finite || width <= 0.0 || !width.is_finite() {
             return Err(ModelError::SlotNotUsable {
               entity: entity.id.clone(),

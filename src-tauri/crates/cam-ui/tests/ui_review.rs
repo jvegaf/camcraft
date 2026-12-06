@@ -249,7 +249,10 @@ fn compare(name: &str, actual: &image::RgbaImage) {
     // Clean stale diffs for this scene so the output dir reflects current state.
     let _ = std::fs::remove_file(&diff_path);
     let _ = std::fs::remove_file(&actual_path);
-    println!("ui-review: {name}  OK  (match exacto contra {})", reference_path.display());
+    println!(
+      "ui-review: {name}  OK  (match exacto contra {})",
+      reference_path.display()
+    );
     return;
   }
 

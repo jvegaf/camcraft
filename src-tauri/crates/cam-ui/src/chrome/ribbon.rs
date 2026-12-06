@@ -431,7 +431,6 @@ impl Shell {
 
     ui.add_space(6.0);
   }
-
 }
 
 /// The word every tool display name in this build is rendered with, where the tool's type would go.
@@ -554,4 +553,3 @@ fn glyph_button(
 
   response.on_hover_text(tooltip)
 }
-
