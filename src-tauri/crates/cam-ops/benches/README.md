@@ -45,17 +45,28 @@ Hay que guardar los JSON de cada corrida aparte porque Criterion rota `new/`: la
 ```bash
 cargo bench -p cam-ops --bench toolpaths --no-run   # compilar antes, para que las 3 corridas midan
 scratch="$(mktemp -d)"
-for run in 1 2 3; do
-  TMPDIR=/var/tmp cargo bench -p cam-ops --bench toolpaths -- --noplot
-  for bench in target/criterion/ops_*; do
-    name="$(basename "$bench")"
-    mkdir -p "$scratch/run$run/$name"
-    cp "$bench"/new/{estimates,sample,tukey}.json "$scratch/run$run/$name/"
+# Todo el re-pin va en un subshell con `set -e`: si una corrida falla no se fotografía nada y el
+# `exit 1` corta acá, sin llegar al paso que escribe `committed/`.
+(
+  set -euo pipefail
+  for run in 1 2 3; do
+    if ! TMPDIR=/var/tmp cargo bench -p cam-ops --bench toolpaths -- --noplot; then
+      echo "corrida $run FALLÓ: no se fotografió nada de esta corrida y el re-pin se aborta." >&2
+      echo "  target/criterion/<bench>/new/ no se regeneró, así que lo que hay ahí es la corrida anterior" >&2
+      echo "  disfrazada de esta (la $((run - 1)) del re-pin, o la última previa si run = 1)." >&2
+      echo "  Repetí desde la corrida $run: las fotos ya tomadas en $scratch son mediciones" >&2
+      echo "  independientes y no hay que repetirlas. committed/ no se tocó." >&2
+      exit 1
+    fi
+    for bench in target/criterion/ops_*; do
+      name="$(basename "$bench")"
+      mkdir -p "$scratch/run$run/$name"
+      cp "$bench"/new/{estimates,sample,tukey}.json "$scratch/run$run/$name/"
+    done
   done
-done
-# Por bench: media (ms) de cada corrida, la corrida mediana se copia EN EL LUGAR a committed/.
-# Git sigue siendo el rollback: `git diff` revisa, `git checkout -- <baselines>` revierte.
-python3 - "$scratch" <<'PY'
+  # Por bench: media (ms) de cada corrida, la corrida mediana se copia EN EL LUGAR a committed/.
+  # Git sigue siendo el rollback: `git diff` revisa, `git checkout -- <baselines>` revierte.
+  python3 - "$scratch" <<'PY'
 import json, shutil, statistics, sys
 from pathlib import Path
 
@@ -74,7 +85,12 @@ for bench in sorted(p.name for p in (scratch / "run1").iterdir()):
         shutil.copyfile(scratch / f"run{chosen}" / bench / f"{name}.json", committed / bench / "committed" / f"{name}.json")
     print(f"{bench}: {[round(m, 6) for m in means]} ms -> corrida {chosen}")
 PY
+)
 ```
+
+La guarda es el **exit code de la corrida**, no un `target/criterion` limpio antes de cada una: un directorio limpio sólo convierte el archivo viejo en archivo ausente, y la receta fallaría tarde y con un mensaje que no nombra la corrida que falló. El código de salida sí distingue «no corrió» de «corrió y murió a la mitad» — y en el segundo caso Criterion ya dejó `new/` frescos para los benches que alcanzó a medir y viejos para el resto, así que fotografiar el directorio mezcla dos corridas en una foto.
+
+Una corrida que falla no regenera `new/`, así que la foto no sería de esta corrida sino de la anterior: una mediana sobre corridas que no son independientes no reduce ruido, y el baseline quedaría tan a merced de una corrida como con un `--bless` de una sola.
 
 Después verificá con **dos** corridas seguidas de `check_regression.sh` (ver «Regresión»): los bloqueantes tienen que quedar dentro del ±10 % en las dos. Si uno no queda, el re-pin fue prematuro: decilo, no lo tapes.
 
