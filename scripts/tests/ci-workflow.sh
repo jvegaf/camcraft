@@ -298,6 +298,23 @@ expect_contains "an informational bench still prints its change line" "$HARNESS"
   "[informational]"
 expect_contains "the workflow documents the 1 ms scale boundary" "$CI" "es menor a 1 ms"
 expect_contains "the workflow cites the microsecond variance as evidence" "$CI" "+16,3 %"
+
+# La receta de re-pin del crate también está pinneada: el procedimiento manual viejo
+# (`--save-baseline committed` más un bucle de copia, una sola corrida) es justo el que horneó el
+# ruido de una corrida en el baseline e hizo flapear el gate al revés. Lo que se usa hoy es `--bless`
+# —copia en el lugar, con git como rollback— y, para un re-pin serio, la mediana de N=3 corridas en
+# el host de referencia. El README no puede volver a documentar el procedimiento que falló.
+echo "== el README de los benches documenta la receta de re-pin que se usa =="
+BENCH_README="$REPO_ROOT/src-tauri/crates/cam-ops/benches/README.md"
+expect_missing "the bench README drops the removed single-run save-baseline procedure" \
+  "$BENCH_README" "--save-baseline committed"
+expect_contains "the bench README documents --bless as the in-place write" "$BENCH_README" \
+  "check_regression.sh --bless"
+expect_contains "the bench README names git as the rollback" "$BENCH_README" \
+  "git checkout -- src-tauri/crates/cam-ops/benches/baselines"
+expect_contains "the bench README requires the median of N=3 runs for a serious re-pin" \
+  "$BENCH_README" "mediana de N=3 corridas"
+expect_contains "the bench README cites the measured microsecond dispersion" "$BENCH_README" "±18 %"
 expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
 expect_missing "the workflow no longer claims any single-bench red blocks on any host" "$CI" \
   "es real en cualquier host y bloquea."
