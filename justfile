@@ -133,10 +133,15 @@ hooks-off:
 test-tooling:
   ./scripts/test-worktree-tooling.sh
 
-# Visual review (webview/Tauri; adaptar harness)
-ui-review:
-  @echo "TODO: wire webview/Tauri visual review harness"
-  @echo "See .agents/skills/ui-visual-review/SKILL.md and fixtures/ui/manifest.json"
+# Visual review del workbench Svelte en la ventana Tauri real (sway headless + grim).
+# Sin argumentos lista las escenas `renderer: "tauri"`; con una escena captura a target/ui-review-diffs/.
+ui-review scene="":
+  scripts/ui-review-svelte.sh {{scene}}
 
+# Determinismo de una escena Svelte: dos capturas frías y el delta entre ellas.
+ui-review-determinism scene="":
+  scripts/ui-review-svelte.sh determinism {{scene}}
+
+# Visual review del shell egui legado (solo escenas `renderer: "egui"`).
 ui-review-sway *scenes:
   scripts/ui-review-sway.sh {{scenes}}

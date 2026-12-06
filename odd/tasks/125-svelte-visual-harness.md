@@ -79,3 +79,46 @@ referencia visual, y `just ui-review` sigue siendo un stub. Estado: `open`.
   ya dejó atrás: `cam-ui` son 6 784 líneas de shell egui y el workbench se entrega en Svelte. S5 lo deja
   fuera de alcance a propósito, para que esta ficha no mantenga vivo un gate que no protege lo que el usuario
   ve.
+- **L4 (la prueba que habilitó todo, y los hallazgos que cambian el cómo).** Con `sway` 1.12, `grim`,
+  `webkit2gtk-4.1` 2.54.4 y `tauri-cli` 2.12.6 disponibles, la pregunta era si WebKitGTK renderiza bajo
+  `WLR_RENDERER=pixman`. **Sí, pero no con las variables que uno pondría por instinto**: con
+  `WEBKIT_DISABLE_COMPOSITING_MODE=1` y/o `LIBGL_ALWAYS_SOFTWARE=1` la superficie **alterna entre un
+  rectángulo de 2 colores y la UI real cada 1–2 s**, y 4 de 5 capturas con sleep fijo cayeron en gris. Sin
+  ellas, el primer paint real llega en ~1,2 s y se queda. De ahí la regla del arnés: **la espera se detecta
+  por contenido** (`identify -format %k` > 100 colores), nunca por sleep, porque una ventana puede existir 6 s
+  y ser un gris de 2 colores.
+  **Determinismo, medido**: dos arranques en frío del mismo estado difieren **0,007–0,016 %** de los píxeles
+  (89–208 de 1 296 000) contra una tolerancia de **0,5 %**, y la única región que varía es el **HUD de FPS**
+  (`FPS avg/min/1% low`). O sea que no hace falta congelar nada para poder medir, y así quedó escrito en el
+  script en vez de quedar como folclore.
+  **Estado determinista sin tocar `src/`:** la ruta se fija con un overlay de `TAURI_CONFIG`
+  (`build.devUrl: null` + `url: "/workbench"`), y los recientes **no dependen de `$HOME` sino de
+  `XDG_DATA_HOME`** (`app.path().app_data_dir()` + `"camcraft"`, `src-tauri/src/lib.rs:1236`): con un
+  `XDG_DATA_HOME` fresco la lista es la declarada, y sembrar
+  `…/me.jvegaf.camcraft/camcraft/recents.json` da una lista fija. Probado byte a byte: `$HOME` no influye.
+  **Trampa de loop:** sway hereda `$SWAYSOCK`, así que la segunda captura del mismo shell moría al bindear el
+  socket; el arnés desincroniza `SWAYSOCK` y `WAYLAND_DISPLAY` en cada lanzamiento.
+  **Costo:** build del frontend 4 s + build del binario Tauri 3 s con `target/` caliente + 3,3 s por captura
+  en frío. Lo caro en CI sería el build de Rust en frío (minutos) y las dependencias webkit.
+- **L5 (lo que quedó declarado afuera, a propósito).** Tres escenas y no cuatro: **no hay escena de ribbon
+  colapsado** porque colapsarlo requiere un click y no hay capa de interacción todavía; una escena que muestra
+  algo distinto de su nombre es peor que una escena que no existe. Y **no se cablea a CI**: el arnés es local
+  (`just ui-review`, `just ui-review-determinism`) porque meterlo en el runner implica build de Rust en frío
+  más webkit, y esa decisión no la tomé por mi cuenta.
+- **L6 (las referencias se revisaron antes de commitearlas).** Las tres capturas se miraron una por una y
+  después se corrieron de nuevo contra sí mismas: **0,000 %** en las dos pantallas de inicio y **0,016 %** en
+  el workbench. Recién ahí entraron a `fixtures/ui/`, como dice su `update_policy`.
+- **L7 (dos rondas de revisión nativa, y qué quedó decidido).** El arnés se aprobó dos veces: linaje
+  `review-9f3e0256d38a37d4` (el arnés y las referencias) y `review-5e9de5bcad2b4120` (la extracción del
+  comparador), los dos con ack consumido. La primera ronda encontró cuatro defectos reales —comparación
+  duplicada entera, escena inexistente reportada como «del otro renderer», `$sway_pid` sin guarda en el trap,
+  y el test que permitía que la duplicación volviera— y quedaron cerrados con evidencia de mutación.
+  La segunda encontró tres, también cerrados: el header del comparador afirmaba una tolerancia uniforme que el
+  código no tiene, y el comparador y el diagnóstico de escena desconocida estaban pineados **sólo por grep**,
+  no por comportamiento. Ahora se ejecutan de verdad sobre PNG sintéticos de 2×2 y sobre la rama real de
+  escena desconocida (con stubs de `sway`/`grim`/`cargo`), 69 aserciones.
+  **Lo que queda como decisión del owner y no se tocó:** el estilo `sway` (gate de egui) **no aplica el
+  presupuesto de canal** que sí aplica el estilo `svelte`: un par con todos los píxeles bajo el piso por píxel
+  pero con delta agregado alto pasa en uno y falla en el otro. Es comportamiento preexistente del arnés de
+  egui, fielmente transportado; igualar los gates cambiaría veredictos y no lo hice por mi cuenta. Queda
+  pineado como asimetría conocida, con el header diciéndolo.
