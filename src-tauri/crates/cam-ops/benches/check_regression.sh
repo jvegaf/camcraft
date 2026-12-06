@@ -71,16 +71,31 @@ Any other argument is passed through to Criterion (for example `--noplot`).
 EOF
 }
 
+# The probe must never be able to take the script down before `require_reference_host` has printed its
+# refusal: a guard that dies of a shell error instead of saying "expected X / found Y" is not a guard,
+# and `--check-host`, `compare` and `--bless` all depend on that message. So every external command
+# here carries its own `|| true`, and the fallback is applied to an EMPTY result as well, not only to a
+# non-zero exit: the worst case is "could not read the model", then the refusal naming it as unknown.
 host_cpu_model() {
+  local model=""
   if command -v lscpu >/dev/null 2>&1; then
-    lscpu | sed -n 's/^Model name:[[:space:]]*//p' | head -1
-  elif [ -r /proc/cpuinfo ]; then
-    sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1
+    # `|| true` covers both a non-zero `lscpu` and the SIGPIPE `head` gives it (pipefail would
+    # otherwise abort here before /proc/cpuinfo is ever tried).
+    model="$(lscpu 2>/dev/null | sed -n 's/^Model name:[[:space:]]*//p' | head -1 || true)"
   fi
+  if [ -z "$model" ] && [ -r /proc/cpuinfo ]; then
+    model="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -1 || true)"
+  fi
+  printf '%s\n' "$model"
 }
 
 host_cpu_count() {
-  nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null
+  local cpus=""
+  cpus="$(nproc 2>/dev/null || true)"
+  if [ -z "$cpus" ]; then
+    cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
+  fi
+  printf '%s\n' "$cpus"
 }
 
 # One implementation, three entry points: `compare` and `bless` both call it, and `--check-host`
@@ -175,7 +190,7 @@ if [ "$MODE" = "bless" ]; then
   cargo bench -p "$CRATE" --bench "$BENCH" -- --noplot "${CRITERION_ARGS[@]}"
 
   mean_ms() { # estimates.json -> mean point estimate in ms, "?" if unreadable
-    tr ',' '\n' <"$1" | awk '
+    tr ',' '\n' <"$1" 2>/dev/null | awk '
       /"mean":/ { in_mean = 1 }
       in_mean && /"point_estimate"/ {
         s = $0; sub(/.*"point_estimate"[[:space:]]*:[[:space:]]*/, "", s); sub(/[^0-9.eE+-].*/, "", s)
@@ -198,14 +213,82 @@ if [ "$MODE" = "bless" ]; then
     exit 1
   fi
 
-  echo ""
-  echo "Updated baselines (host: $(host_cpu_model), $(host_cpu_count) CPUs):"
+  # The re-pin has to be atomic in practice. Copying bench by bench into the committed tree leaves a
+  # half-updated baseline when one copy fails: some benches then compare against new references and
+  # others against old ones, which is a red -- or a green -- nobody can trust. So the whole new tree
+  # is built in a staging directory BESIDE the committed one (same filesystem, so the swap below is a
+  # rename) and only installed once every copy has succeeded. Application-level atomicity: all the
+  # copying, and the check that no bench is missing, happen before the committed path is touched, so
+  # a failure there leaves it byte-for-byte as it was and says what failed.
+  #
+  # What remains is the swap itself: two renames, and between them the committed path momentarily
+  # does not exist (microseconds -- `mv` cannot replace a non-empty directory in one step). If the
+  # process is killed exactly there, the old tree is intact at "$BASE_SRC.previous.<pid>"; the swap
+  # moves it back on a failed second rename and the message names that path if even that fails.
+  # Scratch is dot-prefixed and lives beside the baseline, so a `--bless` never writes outside
+  # `benches/baselines/` and the EXIT trap removes it on every path out.
+  STAGING=""
+  BACKUP=""
+  bless_scratch_cleanup() {
+    if [ -n "$STAGING" ] && [ -d "$STAGING" ]; then
+      rm -rf -- "$STAGING"
+    fi
+  }
+  trap bless_scratch_cleanup EXIT
+
+  bless_fail() { # what
+    echo "" >&2
+    echo "Bless FAILED: $1" >&2
+    echo "Nothing was swapped: the committed baseline at $BASE_SRC is unchanged." >&2
+    exit 1
+  }
+
+  STAGING="$(mktemp -d "$BASE_SRC.incoming.XXXXXX")" ||
+    bless_fail "creating the staging tree beside $BASE_SRC"
+  if [ -d "$BASE_SRC" ]; then
+    cp -a "$BASE_SRC/." "$STAGING/" ||
+      bless_fail "copying the committed baseline into the staging tree"
+  fi
+
+  UPDATED=""
   for bench_id in "${BENCHES[@]}"; do
     dir="${bench_id//\//_}"
-    mkdir -p "$BASE_SRC/$dir/committed"
-    cp -a "$BASE_DST/$dir/new/." "$BASE_SRC/$dir/committed/"
-    echo "  $bench_id: $(mean_ms "$BASE_SRC/$dir/committed/estimates.json") ms -> $BASE_SRC/$dir/committed"
+    mkdir -p "$STAGING/$dir/committed" ||
+      bless_fail "creating the staging directory for '$bench_id'"
+    cp -a "$BASE_DST/$dir/new/." "$STAGING/$dir/committed/" ||
+      bless_fail "copying the fresh measurement for '$bench_id'"
+    UPDATED="${UPDATED}  $bench_id: $(mean_ms "$STAGING/$dir/committed/estimates.json") ms -> $BASE_SRC/$dir/committed"$'\n'
   done
+
+  # A staging tree that is complete except one bench would otherwise become the committed baseline
+  # with a bench silently dropped, so the whole set is checked before the swap.
+  for bench_id in "${BENCHES[@]}"; do
+    dir="${bench_id//\//_}"
+    [ -f "$STAGING/$dir/committed/estimates.json" ] ||
+      bless_fail "the staging tree has no fresh measurement for '$bench_id'"
+  done
+
+  BACKUP="$BASE_SRC.previous.$$"
+  if [ -d "$BASE_SRC" ]; then
+    mv "$BASE_SRC" "$BACKUP" || bless_fail "moving the old baseline aside"
+  fi
+  if ! mv "$STAGING" "$BASE_SRC"; then
+    if [ -d "$BACKUP" ] && ! mv "$BACKUP" "$BASE_SRC"; then
+      echo "" >&2
+      echo "Bless FAILED: installing the staging tree, and the old baseline could not be moved back." >&2
+      echo "The previous baseline is intact at $BACKUP; move it back to $BASE_SRC by hand." >&2
+      exit 1
+    fi
+    bless_fail "installing the staging tree at $BASE_SRC"
+  fi
+  STAGING=""
+  if [ -d "$BACKUP" ]; then
+    rm -rf -- "$BACKUP"
+  fi
+
+  echo ""
+  echo "Updated baselines (host: $(host_cpu_model), $(host_cpu_count) CPUs):"
+  printf '%s' "$UPDATED"
   echo ""
   echo "OK: ${#BENCHES[@]} baselines re-pinned on $(host_cpu_model), $(host_cpu_count) CPUs."
   exit 0
