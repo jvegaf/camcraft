@@ -161,7 +161,7 @@ export const inventory: ComponentEntry[] = [
     path: 'src/lib/components/organisms/StartScreen.svelte',
     name: 'StartScreen',
     layer: 'organism',
-    test: null,
+    test: 'src/lib/components/organisms/StartScreen.test.ts',
     consumers: ['src/routes/+page.svelte']
   },
   {
