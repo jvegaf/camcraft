@@ -20,7 +20,6 @@ const snippet = (text: string) =>
 
 const regions = {
   topBar: 'top bar region',
-  toolRail: 'tool rail region',
   viewport: 'viewport region',
   viewportHud: 'hud region',
   browser: 'browser region',
@@ -67,7 +66,6 @@ describe('WorkbenchTemplate', () => {
   it('renders the content of every named region slot', () => {
     const { container } = render(WorkbenchTemplate, {
       topBar: snippet(regions.topBar),
-      toolRail: snippet(regions.toolRail),
       browser: snippet(regions.browser),
       inspector: snippet(regions.inspector),
       viewport: snippet(regions.viewport),
@@ -82,10 +80,13 @@ describe('WorkbenchTemplate', () => {
     }
   });
 
+  // 124 T5 (S3 + S7): the old viewport `ToolRail` was folded into the ribbon's `Board` group and
+  // deleted, so the frame must not promise a region nothing fills any more.
   it('keeps the frame when a region has no content', () => {
     const { container } = render(WorkbenchTemplate, {});
 
-    expect(container.querySelectorAll('[data-slot]')).toHaveLength(7);
+    expect(container.querySelector('[data-slot="toolRail"]')).toBeNull();
+    expect(container.querySelectorAll('[data-slot]')).toHaveLength(6);
     for (const region of container.querySelectorAll('[data-slot]')) {
       expect(region.textContent).toBe('');
     }
@@ -110,6 +111,28 @@ describe('WorkbenchTemplate', () => {
     expect(viewportRegions[0].textContent).toBe(regions.viewport);
     expect(viewportRegions[0].parentElement).toBe(frame);
     expect(frame.querySelectorAll('[data-region="backdrop"]')).toHaveLength(1);
+  });
+
+  // 124 T5 (S3 + S7): the rail's commands live in the ribbon's `Board` group now, so the recipe must
+  // not keep generating a slot and a `display: contents` rule for a region nothing renders.
+  it('declares no recipe slot for the removed tool rail', () => {
+    const recipe = (
+      camcraftPreset as unknown as {
+        theme: {
+          extend: {
+            slotRecipes: {
+              workbenchTemplate: {
+                slots: string[];
+                base: Record<string, unknown>;
+              };
+            };
+          };
+        };
+      }
+    ).theme.extend.slotRecipes.workbenchTemplate;
+
+    expect(recipe.slots).not.toContain('toolRail');
+    expect(recipe.base).not.toHaveProperty('toolRail');
   });
 
   // The frame insets the viewport below the ribbon plus the 4px gutter the artboard drew, and by
