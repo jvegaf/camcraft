@@ -46,12 +46,12 @@ forma de poner verde un rojo.
 ### Un `--bless` de una sola corrida hornea el ruido de esa corrida
 
 Una corrida de `--bless` deja como referencia el número de **esa** corrida, no el del bench. La
-dispersión medida entre corridas del mismo binario contra los mismos baselines no es pareja:
+dispersión medida entre corridas del mismo binario contra los mismos baselines no es pareja (cada porcentaje es `(máx − mín) / mín` sobre las corridas citadas):
 
 | bench                                        | tiempo medido (baseline commiteado) | dispersión entre corridas                                                                     |
 | -------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| `geom/combine_union_rect_overlap`            | ~0,155 ms (0,154595 ms)             | 8,4 % mín→máx (3 corridas de re-pin: 0,161125 / 0,154595 / 0,147756 ms)                       |
-| `geom/offset_circle`                         | ~0,066 ms (0,066312 ms)             | 11,0 % mín→máx (3 corridas de re-pin: 0,066312 / 0,068001 / 0,060513 ms)                      |
+| `geom/combine_union_rect_overlap`            | ~0,155 ms (0,154595 ms)             | 9,1 % mín→máx (3 corridas de re-pin: 0,161125 / 0,154595 / 0,147756 ms)                       |
+| `geom/offset_circle`                         | ~0,066 ms (0,066312 ms)             | 12,4 % mín→máx (3 corridas de re-pin: 0,066312 / 0,068001 / 0,060513 ms)                     |
 | `geom/offset_contours_kicad_large_pours_top` | ~15,052 ms (15,051759 ms)           | 2,44 % mín→máx (T3, 3 corridas del mismo binario: 14,370 / 14,612 / 14,264 ms); 8,0 % mín→máx en las 3 corridas de re-pin (15,504 / 15,052 / 14,350 ms) |
 
 Para el bench de corpus, las tres corridas del re-pin midieron 15,504 / 15,052 / 14,350 ms (8,0 %

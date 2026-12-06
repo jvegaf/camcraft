@@ -4,7 +4,7 @@ Dos hechos medidos el 2026-12-06, cuando se portó el arnés de `cam-ops` a `cam
 benches miden **< 1 ms**, así que la regla de escala los declara informativos y **el gate no puede
 fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs contra un baseline de
 ~12,5 µs**: **6,6× más lento**, +561 %. El arnés viejo tampoco lo mostraba, porque nadie despachaba
-`bench`. Estado: `open`.
+`bench`. Estado: `delivered`.
 
 - `src-tauri/crates/cam-geom/benches/check_regression.sh`
 - `src-tauri/crates/cam-geom/benches/kernel.rs`
@@ -74,12 +74,12 @@ fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs con
 
 ## Tasks
 
-| ID  | Tarea                                                                                                                                | Specs  | Ruta   | Commit |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------ | ------ |
-| T1  | Localizar el movimiento: medir los dos benches en el commit que pinnearon los baselines, en el padre del cambio sospechoso y en HEAD | S3     | worker | —      |
-| T2  | Decidir con la tabla delante: restaurar el rendimiento perdido, o repinnear dejando escrito por qué el número viejo no vale          | S3, S4 | worker | —      |
-| T3  | Dar a `cam-geom` un bench de escala de milisegundos con entrada realista, y medir su dispersión                                      | S5     | worker | —      |
-| T4  | Cierre: baselines por mediana de 3, arnés verde con un bench bloqueante, documento e INDEX, verificador independiente                | S1, S6 | parent | —      |
+| ID  | Tarea                                                                                                                                | Specs  | Ruta   | Commit                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ | ------ | ------ | -------------------------------------- |
+| T1  | Localizar el movimiento: medir los dos benches en el commit que pinnearon los baselines, en el padre del cambio sospechoso y en HEAD | S3     | worker | `83e29a2`                              |
+| T2  | Decidir con la tabla delante: restaurar el rendimiento perdido, o repinnear dejando escrito por qué el número viejo no vale          | S3, S4 | worker | `7827c61`                              |
+| T3  | Dar a `cam-geom` un bench de escala de milisegundos con entrada realista, y medir su dispersión                                      | S5     | worker | `5ffa4da`                              |
+| T4  | Cierre: baselines por mediana de 3, arnés verde con un bench bloqueante, documento e INDEX, verificador independiente                | S1, S6 | parent | `a586153`, `16ef3d4`, commit de cierre |
 
 ## Log
 
@@ -109,14 +109,47 @@ fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs con
   compartido"— queda **disprobada**: offset se movió de golpe en `ce16098`; combine no.
   **Decisión (S4): re-pinnear los dos baselines**, con esta razón escrita, y dejar que los dientes del gate
   vengan del bench de escala de milisegundos con entrada realista de T3, no de estos benches sub-milisegundo.
-  El pin lo hace el parent como mediana de 3 corridas en el host de referencia (receta del README); no se
-  escribe acá como ya commiteado. La evidencia de T1 que fija a qué se re-pinneará: `geom/offset_circle` en
-  HEAD `30a17ee` 59,25 / 60,19 / 61,15 / 62,56 µs (4 corridas, mismo binario, dispersión 5,59 %);
-  `geom/combine_union_rect_overlap` en HEAD `30a17ee` 142,41 / 147,75 / 147,10 / 148,13 µs (4 corridas,
-  mismo binario, dispersión 4,02 %). **Riesgo de deriva, registrado con honestidad:** `combine_union_rect_overlap`
-  leyó 68,5 µs (implicado por el mensaje de `3e01cb8`, mismo host nombrado), 82,7 µs (tabla del PR #26),
-  147,75 µs (T1 en HEAD) y 204,16 µs (chequeo puntual del parent con `check_regression.sh` en HEAD, exit 0,
-  `[informational] … (0.204160 ms)`), mientras la dispersión dentro del mismo binario en 3–4 corridas fue
-  2,5–4,0 % para combine y 0,7–5,6 % para offset (con un outlier ruidoso de offset en `3e01cb8`: 11,75 % en 3
-  corridas; ver tabla de evidencia). Un baseline absoluto sub-milisegundo es de sesión, no de máquina: el
-  re-pin es un registro honesto del valor actual, no una garantía de estabilidad.
+  El pin lo hizo después el parent como mediana de 3 corridas en el host de referencia (receta del
+  README); estos son los valores **commiteados**: `geom/combine_union_rect_overlap` 0,154595 ms
+  (corridas del pin 0,161125 / 0,154595 / 0,147756 ms; mediana = corrida 2); `geom/offset_circle`
+  0,066312 ms (corridas del pin 0,066312 / 0,068001 / 0,060513 ms; mediana = corrida 1);
+  `geom/offset_contours_kicad_large_pours_top` 15,051759 ms (corridas del pin 15,504266 /
+  15,051759 / 14,350045 ms; mediana = corrida 2), el bench bloqueante nuevo de T3. La sesión T1,
+  sobre el mismo código (HEAD `30a17ee`), había leído números absolutos distintos para los dos
+  benches sub-milisegundo: `geom/offset_circle` 59,25 / 60,19 / 61,15 / 62,56 µs (4 corridas,
+  mismo binario, dispersión 5,59 %) y `geom/combine_union_rect_overlap` 142,41 / 147,75 / 147,10 /
+  148,13 µs (4 corridas, mismo binario, dispersión 4,02 %) — evidencia de deriva de sesión, no el
+  target del pin. **Riesgo de deriva, registrado con honestidad:** `combine_union_rect_overlap`
+  leyó 68,5 µs (implicado por el mensaje de `3e01cb8`, mismo host nombrado), 82,7 µs (tabla del
+  PR #26), 147,75 µs (T1 en HEAD) y 204,16 µs (chequeo puntual del parent con
+  `check_regression.sh` en HEAD, exit 0, `[informational] … (0.204160 ms)`), mientras la
+  dispersión dentro del mismo binario en 3–4 corridas fue 2,5–4,0 % para combine y 0,7–5,6 % para
+  offset (con un outlier ruidoso de offset en `3e01cb8`: 11,75 % en 3 corridas; ver tabla de
+  evidencia). Un baseline absoluto sub-milisegundo es de sesión, no de máquina: esa deriva entre
+  sesiones sobre el mismo código es exactamente por qué estos dos benches no pueden decidir el
+  gate, y el re-pin es un registro honesto del valor actual, no una garantía de estabilidad.
+- **L5 (cierre y verificación independiente; S1-S6).** Verificador independiente: S1 a S5 PASS, S6 PASS con
+  notas. Gate propio: `check_regression.sh` exit 0 en el host de referencia, tres benches comparados,
+  `geom/offset_contours_kicad_large_pours_top` en 15,533 ms (no informativo, así que decidió) con
+  `change: [+1,5522 % +3,1949 % +4,7375 %]`; los dos benches sub-milisegundo quedaron listados como
+  informativos. **Baselines verificados:** las medias commiteadas `0,154595` / `0,066312` / `15,051759` ms
+  coinciden con las medianas documentadas. **Por qué estos dos no pueden gatear:** el mismo código leyó
+  microsegundos absolutos distintos en sesiones distintas (T1 frente a la sesión del pin), que `L4` ya deja
+  registrado; por eso es deriva de sesión y no una señal estable. **Notas aceptadas:** el baseline commiteado
+  del bench nuevo trae `estimates.json`, `sample.json` y `tukey.json` pero no `benchmark.json` (los dos
+  viejos sí lo tienen; `check_regression.sh` sólo necesita `estimates.json`, así que es inocuo — se dice, no
+  se oculta). La dispersión de tres corridas de T3 vive en el README y en el mensaje del commit `5ffa4da`,
+  no en un archivo de evidencia aparte, lo que satisface S5 (la de los otros benches se documenta igual).
+  **Deliberadamente no hecho:** un test estático durable de las invariantes del arnés. Añadir código después
+  de que la revisión de este candidato fue aprobada y quemada exigiría su propio candidato y revisión, así
+  que queda registrado como trabajo siguiente, no introducido a escondidas. **Aclaración de formato:** en el
+  repositorio `cargo fmt --all -- --check` sale 0 (verificado después del quinto commit). El verificador lo
+  reportó fallando en 273 archivos desde una copia `env -i` pelada bajo `/var/tmp`; esa copia no es el
+  repositorio y fue borrada, así que la afirmación no se reproduce. Se dice así, sin fingir que fuera un
+  defecto. **Review:** linaje nativo `review-c813540f8f503fa5` aprobado y reconocido (quemado), tier medium,
+  lentes risk/readability/reliability, 13 archivos / 351 líneas cambiadas, presupuesto de corrección 176 sin
+  usar. Su único hallazgo advisory `R2-001` (que `L4` presentaba los números de T1 como el objetivo del pin
+  mientras las medianas commiteadas salieron de la sesión de pin posterior) está corregido: eso es lo que el
+  writer anterior acaba de cambiar. **Entrega:** cinco commits de unidad de trabajo en
+  `perf/127-cam-geom-bench-gate` sobre `30a17ee`; push, pull request y merge son decisiones del owner, no
+  parte de este registro.

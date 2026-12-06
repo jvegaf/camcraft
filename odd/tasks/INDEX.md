@@ -124,4 +124,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 124 | [ribbon-toolbar](124-ribbon-toolbar.md)                                             | delivered                                                                     | 2026-12-06 | `194f088`     |
 | 125 | [svelte-visual-harness](125-svelte-visual-harness.md)                               | delivered                                                                     | 2026-12-06 | `f5e1b57`     |
 | 126 | [ci-gate-latency](126-ci-gate-latency.md)                                           | delivered                                                                     | 2026-12-06 | `a8ba029`     |
-| 127 | [cam-geom-bench-blind](127-cam-geom-bench-blind.md)                                 | open                                                                          | 2026-12-06 | —             |
+| 127 | [cam-geom-bench-blind](127-cam-geom-bench-blind.md)                                 | delivered                                                                     | 2026-12-06 | `16ef3d4`     |
