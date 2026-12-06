@@ -1,0 +1,33 @@
+# 128 — el test que impide que el gate de benchmarks vuelva a dormirse
+
+Task 127 le dio a `cam-geom` un bench alimentado por corpus por encima de 1 ms. Hoy nada barato impide que una edición futura vuelva a dejar el gate dormido — un harness que *parece* medir y no mide — sin que nadie corra benchmarks. Esta tarea cierra esa clase de defecto con una prueba estática de los invariantes del harness, verificable en segundos.
+
+Estado: `open`.
+
+## Surfaces
+
+- `scripts/tests/bench-gate-invariants.sh` (nuevo test de script; `scripts/tests/` es la superficie de script tests del repositorio).
+- `src-tauri/crates/cam-geom/benches/kernel.rs`
+- `src-tauri/crates/cam-geom/benches/check_regression.sh`
+- `src-tauri/crates/cam-geom/benches/README.md`
+- `.github/workflows/ci.yml` (el job que ya ejecuta los script tests; ahí se cablea el nuevo test).
+
+## Specs
+
+- **S1.** Cada `bench_function` declarado en `kernel.rs` tiene un `estimates.json` comprometido en `benches/baselines/criterion/<id del bench con / reemplazado por _>/committed/`. Hoy una línea base faltante solo aparece después de compilar y benchear; el test debe fallar en segundos.
+- **S2.** El bench que decide el gate sigue midiendo en o por encima de 1 ms: la media comprometida de `geom_offset_contours_kicad_large_pours_top` es `>= 1.0` ms, de modo que la regla de escala puede clasificarlo como bloqueante. Una optimización que lo baje de 1 ms debe poner este test en rojo.
+- **S3.** La regla de escala sigue derivándose del `time:` medido y nunca de una lista de nombres: `check_regression.sh` conserva `INFORMATIVE_MAX_MS=1` y `THRESHOLD_PCT=10`, y no contiene ningún caso especial por bench (ningún id de bench aparece en el script).
+- **S4.** La receta de re-pin multi-run documentada en `benches/README.md` sigue funcionando para un bench cuyo directorio `committed/` todavía no existe, porque lo crea — exactamente el caso que mordió en la tarea 127. El test lo verifica de forma estática (la receta/documentación incluye la creación del directorio); si la receta se reduce a un `cp` desnudo sin creación previa, falla.
+- **S5.** El test es barato y vive con los script tests, no en el job de benchmarks: corre en segundos, no necesita `cargo bench`, y está cableado donde el proyecto ya ejecuta esos tests (el job de script tests en `.github/workflows/ci.yml`). Se verifica confirmando que el workflow invoca `scripts/tests/bench-gate-invariants.sh`. Si la verificación de cableado no puede hacerse de forma estática y confiable, el test debe al menos existir en `scripts/tests/` y declararse en la convención que ese job ejecuta.
+
+## Tasks
+
+| ID | Tarea | Specs | Ruta | Commit |
+|----|-------|-------|------|--------|
+| T1 | Escribir el script test que afirma S1, S2 y S3 sobre los artefactos comprometidos. | S1, S2, S3 | `worker` | — |
+| T2 | Cubrir la receta de re-pin (S4) y cablear el test en el job de script tests del CI (S5). | S4, S5 | `worker` | — |
+| T3 | Probar que el test puede fallar: romper un invariante a propósito y mostrarlo en rojo, luego volver a verde. | S1-S5 | `worker` | — |
+
+## Log
+
+- **L1 (2026-12-06).** Origen: cierre de la tarea 127, entrada `L5`. El verificador independiente propuso un test estático de los invariantes del harness; el padre registró que agregar código después de que la review de ese candidato quedó aprobada y quemada requeriría su propio candidato y review. Se abre como tarea propia en vez de colarlo en 127.
