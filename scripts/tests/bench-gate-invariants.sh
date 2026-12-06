@@ -38,9 +38,13 @@ fi
 # kernel.rs — and its committed mean must be >= 1.0 ms. The baseline path comes from the derived id, so
 # after a rename a stale committed directory can no longer satisfy this check on its own.
 corpus_declared=0
-for id in "${ids[@]}"; do
-  [ "$id" = "$CORPUS_ID" ] && corpus_declared=1
-done
+# Guarded like S1: under `set -u`, bash older than 4.4 treats an empty array expansion as unbound and
+# would abort before S2's diagnostic and before S3-S5 ever run.
+if [ "${#ids[@]}" -gt 0 ]; then
+  for id in "${ids[@]}"; do
+    [ "$id" = "$CORPUS_ID" ] && corpus_declared=1
+  done
+fi
 CORPUS_MAPPED="${CORPUS_ID//\//_}"
 CORPUS_ESTIMATES="$BASELINES/$CORPUS_MAPPED/committed/estimates.json"
 if [ "$corpus_declared" -ne 1 ]; then
