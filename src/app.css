@@ -33,5 +33,12 @@
     --shadow-float: 0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42);
     --font: token(fonts.sans);
     --mono: token(fonts.mono);
+    /* 124 T4 (S6): the ribbon chrome height is the single source every top offset reads. */
+    --ribbon-h: 96px;
+    --ribbon-h-collapsed: 34px;
+  }
+
+  [data-ribbon='collapsed'] {
+    --ribbon-h: var(--ribbon-h-collapsed);
   }
 }

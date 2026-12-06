@@ -6,9 +6,10 @@ import CommandSearch from './CommandSearch.svelte';
 // Molecule contract: a presentational search field with the artboard's exact placeholder and the
 // "⌘K" hint. It reports what was typed through `onquery`; it never queries anything itself.
 //
-// The app has no command palette wired yet and `TopBar` passes no handler today, so the honest
-// state is a real `disabled` field that says why it is unavailable (ToolRail's policy for Capas /
-// Origen / Generar plan). An enabled field that accepts and discards what the operator types is the
+// The app has no command palette wired yet and the ribbon renders `CommandSearch` with no handler
+// today, so the honest state is a real `disabled` field that says why it is unavailable (the
+// ribbon's `Board` group — `Layers`, `Origin` — follows the same policy for its disabled commands).
+// An enabled field that accepts and discards what the operator types is the
 // regression this contract pins.
 describe('CommandSearch', () => {
   it('renders the artboard placeholder and keyboard hint inside a search landmark', () => {

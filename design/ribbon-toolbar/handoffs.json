@@ -3,11 +3,13 @@
   "chosen": "02-tabbed-ribbon.html",
   "handoffs": {
     "02-tabbed-ribbon.html": {
-      "status": "sent",
-      "queued": true,
-      "sentAt": "2026-12-06T00:11:41.654Z",
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-06T01:20:39.461Z",
       "startedAt": null,
-      "implementedAt": null
+      "implementedAt": "2026-12-06T01:21:13.359Z",
+      "note": "Ribbon implementado en la rama feat/ribbon-toolbar (9a07f63..42700e1): RibbonToolbar (organismo) + RibbonCommand/RibbonTab (átomos) + RibbonGroup/RibbonTabs (moléculas), --ribbon-h como única fuente de altura y colapso 96→34. Tres desvíos del artboard, todos registrados en odd/tasks/124: la franja tiene solo la pestaña Home (Board/View entran cuando tengan comandos), la tool rail flotante se absorbió en el grupo Board, y el pill Floating layout queda como texto estático en vez de grupo Workspace. 246 tests, svelte-check 0 errores, revisión nativa approved.",
+      "previewUrl": "http://127.0.0.1:5173/workbench"
     }
   }
 }

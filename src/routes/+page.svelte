@@ -3,7 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { css } from 'styled-system/css';
 import { goto } from '$app/navigation';
-import { StartScreen, StatusBar, TopBar } from '$lib/components/organisms';
+import {
+  RibbonToolbar,
+  StartScreen,
+  StatusBar
+} from '$lib/components/organisms';
 import {
   openSettings,
   workbenchState
@@ -18,6 +22,7 @@ type RecentProject = {
 let error = $state('');
 let recents = $state<RecentProject[]>([]);
 let showNew = $state(false);
+let collapsed = $state(false);
 
 function formatError(e: unknown): string {
   if (typeof e === 'string') return e;
@@ -92,7 +97,7 @@ const shell = css({
 });
 const content = css({
   position: 'absolute',
-  top: '48px',
+  top: 'var(--ribbon-h)',
   left: '0',
   right: '0',
   bottom: '34px',
@@ -100,9 +105,10 @@ const content = css({
 });
 </script>
 
-<div class={shell}>
-  <TopBar
+<div class={shell} data-ribbon={collapsed ? 'collapsed' : 'expanded'}>
+  <RibbonToolbar
     projectName="Camcraft"
+    {collapsed}
     onNew={() => (showNew = true)}
     onOpen={openDocument}
     onSettings={openSettings}

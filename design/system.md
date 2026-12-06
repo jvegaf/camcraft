@@ -116,11 +116,15 @@ Registrados en `src/lib/ds/camcraft.preset.ts` y consumidos como `textStyle: '<n
 | `radii.dialog` | `10px` | Modals/dialogs |
 | `control-h` | 28–30 | Controles estándar (`atomButton` sm 28 / md 30) |
 | `row-h` | 28–32 | Filas de lista/browser |
-| `appbar-h` | 48 | Top bar compacta **actual** |
+| `appbar-h` | 96 (34 colapsado) | Ribbon de pestañas: franja de 32 + banda de 64 |
 | `status-h` | 30–34 | Status bar |
 | `hairline` | 1 | Separadores y bordes finos |
 
-`appbar-h` y `status-h` son **intención de diseño, no tokens**: la altura vive como literal en `TopBar.svelte` (`h: '48px'`) y sus consumidores compensan el complemento a mano (`+page.svelte` `top: 48px`, `ToolRail.svelte` `top: 64px`, `ViewportHud.svelte` `top: 64px`, `templates.ts` `viewport.top = 52px`). Cambiar la altura de la barra obliga a tocar las cuatro: cualquier ribbon debe promover esa altura a una sola fuente.
+`appbar-h` y `status-h` son **intención de diseño, no tokens** del preset. La altura del cromo tiene una sola
+fuente: `--ribbon-h` / `--ribbon-h-collapsed` en `src/app.css`, conmutadas por `[data-ribbon='collapsed']`
+en la raíz del workbench. El ribbon, los floats del browser y el inspector, el HUD del viewport y
+`templates.ts` `viewport.top` la leen por `var(--ribbon-h)` y el colapso los mueve juntos. El `status-h`
+sigue siendo un literal (`templates.ts`, `+page.svelte`, `StatusBar.svelte`): nadie lo pidió todavía.
 
 ## Sombras
 
@@ -142,13 +146,19 @@ No hay tokens `durations.*`/`easings.*` propios de Camcraft: los que aparecen en
 
 ## Componentes (patrones SolidCraft family)
 
-### App bar / command bar
+### App bar / command bar (ribbon)
 
-- Fondo `panel`, borde inferior `hairline`, altura `48px` hoy.
-- Izquierda: mark/producto, separador, documento/estado.
-- Centro: command search con scope visible (`Search command, layer or operation…`).
-- Derecha: acciones de vista/layout/tema/configuración.
-- Sin `onquery` no hay búsqueda: el campo va `disabled` con su razón en texto, no un `⌘K` que promete un acelerador inexistente (`CommandSearch.svelte`).
+- Fondo `panel`, borde inferior `hairline`, alto `96px` — `34px` colapsado.
+- Franja de pestañas de 32px: mark/producto, documento, pestaña `Home`, y a la derecha el command search y
+  las acciones de tema y configuración. `Board` y `View` entran cuando tengan comandos: una pestaña vacía
+  no se dibuja.
+- Banda de comandos de 64px con grupos rotulados (`File`, `Board`, `Job`) y su caption al pie. El comando
+  primario CAM (`Generate plan`) usa el acento `cut`; los que no tienen comando detrás van `disabled` con
+  la razón en el DOM.
+- Colapsado: una fila de `34px` con los mismos comandos en el mismo orden, en tamaño icono, más tema,
+  configuración y el control de expandir. El colapso es del operador: la preferencia no se persiste.
+- Sin `onquery` no hay búsqueda: el campo va `disabled` con su razón en texto, no un `⌘K` que promete un
+  acelerador inexistente (`CommandSearch.svelte`).
 
 ### Command search
 

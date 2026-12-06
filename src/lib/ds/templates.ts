@@ -21,7 +21,6 @@ export const workbenchTemplateRecipe = defineSlotRecipe({
     'root',
     'backdrop',
     'topBar',
-    'toolRail',
     'viewport',
     'viewportHud',
     'browser',
@@ -71,15 +70,14 @@ export const workbenchTemplateRecipe = defineSlotRecipe({
     // every child still positions itself absolutely against `root`, which is the same containing
     // block the hand-rolled shell stack used to provide.
     topBar: { display: 'contents' },
-    toolRail: { display: 'contents' },
-    // 095 T3 item 6: the viewport is inset like the artboard's `.board-svg` (`.board-svg {
-    // inset:52px 0 34px 0 }` inside the `.shell` frame) plus the 34px side gutter, so the frame's
+    // 095 T3 item 6 / 124 T4 S6: the viewport is inset below the ribbon (the single `--ribbon-h`
+    // source) plus the 4px gutter the artboard drew, and by the 34px side gutter, so the frame's
     // gridded backdrop reads in the gutter instead of being covered by an opaque canvas. The canvas
     // keeps its own opaque surface — only the region it fills shrinks, and `BoardCanvas` already
     // follows its container with a `ResizeObserver`.
     viewport: {
       position: 'absolute',
-      top: '52px',
+      top: 'calc(var(--ribbon-h) + 4px)',
       right: '34px',
       bottom: '34px',
       left: '34px'

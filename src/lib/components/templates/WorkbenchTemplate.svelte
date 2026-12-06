@@ -10,7 +10,6 @@ interface Props {
   /** Accessible name of the frame landmark. */
   ariaLabel?: string;
   topBar?: Snippet;
-  toolRail?: Snippet;
   viewport?: Snippet;
   viewportHud?: Snippet;
   browser?: Snippet;
@@ -21,7 +20,6 @@ interface Props {
 let {
   ariaLabel = 'Camcraft Floating Studio',
   topBar,
-  toolRail,
   viewport,
   viewportHud,
   browser,
@@ -41,7 +39,6 @@ const styles = workbenchTemplate();
   <div class={styles.backdrop} data-region="backdrop" aria-hidden="true"></div>
   <div class={styles.viewport} data-slot="viewport">{@render viewport?.()}</div>
   <div class={styles.topBar} data-slot="topBar">{@render topBar?.()}</div>
-  <div class={styles.toolRail} data-slot="toolRail">{@render toolRail?.()}</div>
   <div class={styles.viewportHud} data-slot="viewportHud">
     {@render viewportHud?.()}
   </div>

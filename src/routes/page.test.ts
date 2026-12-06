@@ -9,7 +9,7 @@ import {
 import Page from './+page.svelte';
 
 // Route test for the start screen (`src/routes/+page.svelte`, 095 T5 follow-up, S8 + risk item 6).
-// The page owns the file actions the shared `TopBar` and `StartScreen` render, so the assertions go
+// The page owns the file actions the shared `RibbonToolbar` and `StartScreen` render, so the assertions go
 // through the DOM: the actions are there and each one reaches the command the page wires to it. The
 // Tauri bridge and the navigation are mocked at their module boundaries.
 const { invokeMock, gotoMock, openMock } = vi.hoisted(() => ({
