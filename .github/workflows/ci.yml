@@ -435,11 +435,15 @@ jobs:
           rustc --version
           cargo --version
 
-      # Se niega a comparar antes de gastar los minutos del bench: el baseline es un tiempo absoluto
-      # del i7-10875H de 16 CPUs, y el mensaje de fallo nombra el host esperado y el encontrado,
-      # además de explicar que un desplazamiento uniforme no es una regresión de código.
+      # Se niega a comparar antes de gastar los minutos del bench: los baselines de los dos arneses son
+      # tiempos absolutos del i7-10875H de 16 CPUs, y el mensaje de fallo nombra el host esperado y el
+      # encontrado, además de explicar que un desplazamiento uniforme no es una regresión de código.
+      # El guard cubre los dos arneses: si sólo cuidara cam-ops, cam-geom compararía en otro host y el
+      # rojo parecería una regresión de código.
       - name: Refuse to compare on a host that is not the reference i7-10875H
-        run: bash src-tauri/crates/cam-ops/benches/check_regression.sh --check-host
+        run: |
+          bash src-tauri/crates/cam-geom/benches/check_regression.sh --check-host
+          bash src-tauri/crates/cam-ops/benches/check_regression.sh --check-host
 
       # Medición reproducible de S2/T1 publicada antes de los gates: si un gate falla, el log ya
       # tiene el split unite/fill/clip de la placa grande. No es el gate; el gate es Criterion.
