@@ -54,7 +54,10 @@
 #   webkit2gtk-4.1 + gtk3 + libsoup3 dev/runtime, sway, grim, imagemagick (`identify`), jq, python3,
 #   pnpm + node, and a writable $XDG_RUNTIME_DIR (the harness refuses to run without one). It also
 #   needs `pnpm build` to have a working panda codegen and a ~275 MB `target/debug/camcraft`; a cold
-#   Rust build is minutes, not the 3 s measured here on a warm target/.
+#   Rust build is minutes, not the 3 s measured here on a warm target/. Freshness is decided by
+#   mtimes, so a checkout that restores sources without updating build/ gets a rebuild; and the
+#   re-embed touches src-tauri/build.rs, so the tree has to be writable and every run pays the
+#   ~3-4 s camcraft recompile instead of a 0.2 s no-op.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -141,8 +144,37 @@ done
 TMP_ROOT=$(mktemp -d)
 
 # --- static frontend (adapter-static -> build/) ---------------------------
-if [[ ! -f "$ROOT/build/index.html" || ${REBUILD_FRONTEND:-0} == 1 ]]; then
+# A `build/` that exists is not a `build/` that matches the checkout. This used to rebuild only when
+# index.html was missing, so a bundle left over from an earlier state was embedded and the capture
+# showed UI the sources had already removed (task 125, S6). Freshness is an mtime question: if any
+# source or build config is newer than the bundle, the bundle is stale and `pnpm build` runs (~4 s).
+FRONTEND_CONFIGS=(svelte.config.js panda.config.ts package.json pnpm-lock.yaml)
+
+frontend_newer_than_bundle() { # prints every source/config newer than build/index.html
+  local bundle="$ROOT/build/index.html" config
+  {
+    find "$ROOT/src" -type f -newer "$bundle" -print || true
+    for config in "${FRONTEND_CONFIGS[@]}"; do
+      [[ -f "$ROOT/$config" && "$ROOT/$config" -nt "$bundle" ]] && printf '%s\n' "$ROOT/$config"
+    done
+  } 2>/dev/null
+  return 0
+}
+
+frontend_step="no se reconstruyó: build/index.html ya era más nuevo que src/ y los configs"
+if [[ ! -f "$ROOT/build/index.html" || ${REBUILD_FRONTEND:-0} == 1 ]] \
+  || [[ -n "$(frontend_newer_than_bundle)" ]]; then
   ( cd "$ROOT" && pnpm build )
+  frontend_step="pnpm build"
+fi
+
+# If the bundle is *still* older than its sources after the build attempt, refuse to capture. A gate
+# that photographs old pixels and says OK is worse than no gate: name the culprit and what ran.
+stale="$(frontend_newer_than_bundle)"
+if [[ -n "$stale" ]]; then
+  printf 'ui-review-svelte: bundle viejo, no se captura: %s es más nuevo que build/index.html (corrió: %s)\n' \
+    "${stale%%$'\n'*}" "$frontend_step" >&2
+  exit 1
 fi
 
 # --- Tauri debug binary serving the embedded build at the scene's route ---
@@ -154,6 +186,15 @@ build_binary() { # route
   jq -n --arg route "$route" --argjson w "$W" --argjson h "$H" \
     '{build: {devUrl: null}, app: {windows: [{title: "camcraft", width: $w, height: $h, url: $route}]}}' \
     >"$overlay"
+  # The bundle is embedded when `tauri::generate_context!` expands while `camcraft_lib` compiles,
+  # not by `tauri_build::build()`: tauri-build 2.7.6's own docs say that with `generate_context!` the
+  # code is only regenerated when the crate itself is recompiled. A `cargo build` right after
+  # `pnpm build` is therefore a 0.2 s no-op that keeps the old bundle inside the binary. Touching
+  # build.rs makes cargo re-run the build script, which makes it recompile `camcraft_lib` and
+  # re-expand the macro over `../build`. Deleting the build-script artifact or `cargo clean -p`
+  # would also force it, but the touch is cheaper and changes no source content; doing it here, right
+  # before every build, is what guarantees the binary always embeds the bundle verified above.
+  touch "$ROOT/src-tauri/build.rs"
   ( cd "$ROOT" && TAURI_CONFIG="$(cat "$overlay")" \
       cargo build -p camcraft --manifest-path src-tauri/Cargo.toml )
   BIN="$ROOT/target/debug/camcraft"
