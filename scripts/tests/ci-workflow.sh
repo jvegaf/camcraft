@@ -589,8 +589,24 @@ for shard in rust-a rust-b; do
     "$WORK/$shard-job.txt" "run: cargo test --doc"
   expect_contains "shard $shard remembers a red run in the cache (L4)" \
     "$WORK/$shard-job.txt" "cache-on-failure: true"
-  expect_contains "shard $shard names its cache key explicitly (L4)" \
-    "$WORK/$shard-job.txt" "shared-key:"
+  # La clave del cache tiene que nombrar el perfil de compilación: `Swatinem/rust-cache` no lo incluye
+  # por su cuenta, y una clave compartida entre perfiles restaura artefactos que cargo descarta y
+  # recompila enteros. Nombrar la clave no es cosmético: es lo que separa los dos namespaces.
+  cache_key=$(sed -n 's/^[[:space:]]*shared-key:[[:space:]]*\([^[:space:]]*\).*$/\1/p' \
+    "$WORK/$shard-job.txt" | head -1)
+  if [ -n "$cache_key" ]; then
+    pass "shard $shard names its cache key explicitly (L4)"
+  else
+    fail "shard $shard names its cache key explicitly (L4) (no «shared-key:» in $WORK/$shard-job.txt)"
+  fi
+  case "$cache_key" in
+    *tests-opt2*)
+      pass "shard $shard names the test profile in its cache key (L4)"
+      ;;
+    *)
+      fail "shard $shard names the test profile in its cache key (L4): «$cache_key» does not name the test profile, so it would restore the artifacts of another profile"
+      ;;
+  esac
   expect_missing "shard $shard does not swallow a failure" \
     "$WORK/$shard-job.txt" "continue-on-error"
   expect_no_swallow_on "the $shard test step does not swallow its failure" \
