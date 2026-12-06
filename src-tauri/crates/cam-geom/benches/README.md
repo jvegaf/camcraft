@@ -19,8 +19,14 @@ traerlos él mismo o quedarse `#[ignore]` como el resto de las mediciones caras.
 
 El baseline comprometido vive en `src-tauri/crates/cam-geom/benches/baselines/criterion/`, un
 directorio `committed/` por bench, con los datos de Criterion (`estimates.json`, `sample.json`,
-`tukey.json`). Cubre los dos benches declarados en el `criterion_group!` de `kernel.rs`:
-`geom/combine_union_rect_overlap` y `geom/offset_circle`.
+`tukey.json`). Cubre los tres benches declarados en el `criterion_group!` de `kernel.rs`:
+
+- `geom/combine_union_rect_overlap` — unión de dos rectángulos superpuestos (sintético).
+- `geom/offset_circle` — offset de un círculo (sintético).
+- `geom/offset_contours_kicad_large_pours_top` — parsea `fixtures/corpus/kicad-large-pours/top.gbr`
+  con `cam_gerber` y desplaza cada contorno de región con `offset_contour`
+  (`OffsetOptions::standard()`, -0.05 mm). Es la entrada realista que lleva el gate a escala de
+  milisegundos y el único bench que hoy lo decide (ver «Regresión»).
 
 Es un tiempo **absoluto** medido en el host de referencia (el i7-10875H de 16 CPUs que declara
 `check_regression.sh`), por eso el arnés se niega a comparar en otro host.
@@ -42,16 +48,28 @@ forma de poner verde un rojo.
 Una corrida de `--bless` deja como referencia el número de **esa** corrida, no el del bench. La
 dispersión medida entre corridas del mismo binario contra los mismos baselines no es pareja:
 
-| bench                             | tiempo medido | dispersión entre corridas |
-| --------------------------------- | ------------- | ------------------------- |
-| `geom/combine_union_rect_overlap` | ~83 µs        | ±5 % (9,8 % mín→máx)      |
-| `geom/offset_circle`              | ~34 µs        | ±2 % (3,7 % mín→máx)      |
+| bench                                        | tiempo medido (baseline commiteado) | dispersión entre corridas                                                                     |
+| -------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| `geom/combine_union_rect_overlap`            | ~0,155 ms (0,154595 ms)             | 8,4 % mín→máx (3 corridas de re-pin: 0,161125 / 0,154595 / 0,147756 ms)                       |
+| `geom/offset_circle`                         | ~0,066 ms (0,066312 ms)             | 11,0 % mín→máx (3 corridas de re-pin: 0,066312 / 0,068001 / 0,060513 ms)                      |
+| `geom/offset_contours_kicad_large_pours_top` | ~15,052 ms (15,051759 ms)           | 2,44 % mín→máx (T3, 3 corridas del mismo binario: 14,370 / 14,612 / 14,264 ms); 8,0 % mín→máx en las 3 corridas de re-pin (15,504 / 15,052 / 14,350 ms) |
+
+Para el bench de corpus, las tres corridas del re-pin midieron 15,504 / 15,052 / 14,350 ms (8,0 %
+mín→máx), así que tampoco conviene sobrestimar su estabilidad: el baseline tiene que ser la mediana,
+no una corrida suelta.
 
 Un `--bless` de una corrida deja el baseline en un extremo de ese rango; la corrida siguiente mide el
-otro extremo y el gate flapea al revés, con el baseline como culpable. Hoy los dos benches de
+otro extremo y el gate flapea al revés, con el baseline como culpable. Los dos benches sintéticos de
 cam-geom miden muy por debajo de 1 ms, así que esa dispersión no decide el rojo —el arnés los imprime
-como informativos, ver «Regresión»— pero un baseline que representa la mediana sigue siendo mejor
-referencia que uno sacado de una corrida al azar.
+como informativos, ver «Regresión»—. El bench de corpus mide ~15 ms y sí decide. En todos los casos un
+baseline que representa la mediana sigue siendo mejor referencia que uno sacado de una corrida al azar.
+
+Además de la dispersión dentro del mismo binario, los valores absolutos de los benches
+sub-milisegundo derivan entre sesiones en el host de referencia:
+`geom/combine_union_rect_overlap` leyó 68,5 / 82,7 / 147,75 / 204,16 µs entre sesiones (mientras la
+dispersión dentro del mismo binario en 3–4 corridas fue de 2,5–4,0 %). Es otra razón para que no
+puedan decidir el gate: un baseline absoluto sub-milisegundo es un registro de sesión, no una
+garantía estable de máquina (el mismo riesgo queda registrado en `odd/tasks/127-cam-geom-bench-blind.md`, L4).
 
 ### Re-pin serio: mediana de N corridas en el host de referencia
 
@@ -103,6 +121,7 @@ for bench in sorted(p.name for p in (scratch / "run1").iterdir()):
     ]
     median = statistics.median(means)
     chosen = means.index(median) + 1
+    (committed / bench / "committed").mkdir(parents=True, exist_ok=True)
     for name in ("estimates", "sample", "tukey"):
         shutil.copyfile(scratch / f"run{chosen}" / bench / f"{name}.json", committed / bench / "committed" / f"{name}.json")
     print(f"{bench}: {[round(m, 6) for m in means]} ms -> corrida {chosen}")
@@ -150,9 +169,15 @@ el cambio medido (el valor `mid`) supera el umbral. El umbral es **10 % de desac
 baseline**, por encima del ruido normal entre corridas y muy por debajo de la regresión de 3,4× que
 este gate tiene que atrapar. Deciden sólo los benches que miden **1 ms o más**: uno que mide menos ya
 es informativo (la dispersión entre corridas haría flapear cualquier umbral), así que se imprime con
-su `change:` y no decide el rojo. La regla sale del `time:` medido, no de una lista de nombres. Hoy
-los dos benches de cam-geom están bajo 1 ms, así que el gate mide e informa pero no bloquea por
-ellos. La salida dice contra qué baseline comparó, qué benches cubre y con qué umbral; el mensaje de
-fallo nombra el bench, el baseline, el umbral y el cambio medido.
+su `change:` y no decide el rojo. La regla sale del `time:` medido, no de una lista de nombres.
+
+Hoy los dos benches sintéticos (`geom/combine_union_rect_overlap` y `geom/offset_circle`) miden en
+microsegundos: son informativos y no pueden fallar el gate. El bench
+`geom/offset_contours_kicad_large_pours_top` mide ~15 ms y es el que decide: parsea
+`fixtures/corpus/kicad-large-pours/top.gbr` con `cam_gerber` y desplaza cada contorno de región con
+`offset_contour` (`OffsetOptions::standard()`, -0.05 mm), así que un rojo suyo apunta a una regresión
+real en el offset de contornos sobre una entrada de corpus, no a ruido de medición. La salida dice
+contra qué baseline comparó, qué benches cubre y con qué umbral; el mensaje de fallo nombra el bench,
+el baseline, el umbral y el cambio medido.
 
 Cualquier argumento extra se pasa a Criterion, por ejemplo `--noplot`.
