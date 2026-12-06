@@ -7,7 +7,7 @@ fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs con
 `bench`. Estado: `open`.
 
 - `src-tauri/crates/cam-geom/benches/check_regression.sh`
-- `src-tauri/crates/cam-geom/benches/toolpaths.rs`
+- `src-tauri/crates/cam-geom/benches/kernel.rs`
 - `src-tauri/crates/cam-geom/benches/baselines/criterion/`
 - `src-tauri/crates/cam-geom/benches/README.md`
 - `src-tauri/crates/cam-geom/src/`
@@ -59,7 +59,7 @@ fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs con
   (`check_regression.sh --check-host`); cualquier medición fuera de él no sirve para decidir. Usar
   `TMPDIR=/var/tmp` para builds fríos: `/tmp` es tmpfs de 16 G en esta máquina y se llena.
 - **Correr los benches de `cam-geom`:**
-  `TMPDIR=/var/tmp cargo bench -p cam-geom --bench toolpaths -- --noplot`
+  `TMPDIR=/var/tmp cargo bench -p cam-geom --bench kernel -- --noplot`
 - **Un solo bench:** agregar el filtro como argumento posicional de Criterion, después de `--`
   (`... -- --noplot combine_union`).
 - **Medir en un commit viejo sin ensuciar el árbol:** `git worktree add /tmp/wt-<sha> <sha>` y correr ahí;
@@ -95,3 +95,28 @@ fallar**. Y uno de ellos, `geom/combine_union_rect_overlap`, mide **82,7 µs con
   benches en commits viejos del workspace, con el corpus; no es un ajuste de configuración y no debería
   compartir PR con el port que ya está mergeado. El documento se abre ahora para que la evidencia no se
   pierda y la decisión se tome con números, no con la memoria de quien la escribió.
+- **L4 (T2, decisión con la tabla de T1 delante; S3, S4).** Evidencia:
+  `odd/tasks/evidence/127-bench-movement.md` (medido 2026-12-06, host de referencia i7-10875H, sin
+  `--bless`, sin cambio de código). **No se restaura nada**: nada se perdió después del pin del baseline.
+  **`geom/offset_circle` sí se movió**, y el commit es `ce16098` (`feat(cam-geom): ship the tolerance floor
+  of one hundredth of a millimetre`; `DEFAULT_CHORD` 0,001 -> 0,01, `DEFAULT_EPSILON` 1e-6 -> 0,01, leídos
+  por `OffsetOptions::standard()` / `TolerancePolicy::standard()`): 579,55 µs en `d0d6c2e` (padre) ->
+  59,65 µs en `ce16098`, 0,68 % de dispersión mín→máx en 3 corridas del mismo binario. **`geom/combine_union_rect_overlap`
+  no tiene regresión posterior al pin**: su baseline commiteado de 12,497 µs ya era inalcanzable en el host
+  de referencia en el commit que lo pinneó (`3e01cb8`: 126,81 µs, `change: [+900,33 % +915,84 % +931,25 %]`),
+  y el propio mensaje de `3e01cb8` dice que era un registro "pre-regression" que necesitaba una máquina 5,5×
+  más rápida. La hipótesis de S3 —"una mejora de 16× al lado de un retroceso de 6,6× es la firma de un cambio
+  compartido"— queda **disprobada**: offset se movió de golpe en `ce16098`; combine no.
+  **Decisión (S4): re-pinnear los dos baselines**, con esta razón escrita, y dejar que los dientes del gate
+  vengan del bench de escala de milisegundos con entrada realista de T3, no de estos benches sub-milisegundo.
+  El pin lo hace el parent como mediana de 3 corridas en el host de referencia (receta del README); no se
+  escribe acá como ya commiteado. La evidencia de T1 que fija a qué se re-pinneará: `geom/offset_circle` en
+  HEAD `30a17ee` 59,25 / 60,19 / 61,15 / 62,56 µs (4 corridas, mismo binario, dispersión 5,59 %);
+  `geom/combine_union_rect_overlap` en HEAD `30a17ee` 142,41 / 147,75 / 147,10 / 148,13 µs (4 corridas,
+  mismo binario, dispersión 4,02 %). **Riesgo de deriva, registrado con honestidad:** `combine_union_rect_overlap`
+  leyó 68,5 µs (implicado por el mensaje de `3e01cb8`, mismo host nombrado), 82,7 µs (tabla del PR #26),
+  147,75 µs (T1 en HEAD) y 204,16 µs (chequeo puntual del parent con `check_regression.sh` en HEAD, exit 0,
+  `[informational] … (0.204160 ms)`), mientras la dispersión dentro del mismo binario en 3–4 corridas fue
+  2,5–4,0 % para combine y 0,7–5,6 % para offset (con un outlier ruidoso de offset en `3e01cb8`: 11,75 % en 3
+  corridas; ver tabla de evidencia). Un baseline absoluto sub-milisegundo es de sesión, no de máquina: el
+  re-pin es un registro honesto del valor actual, no una garantía de estabilidad.
