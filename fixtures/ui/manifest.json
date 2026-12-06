@@ -4,9 +4,13 @@
   "how_to_run": "Capturar la escena al tamaño de referencia y comparar contra fixtures/ui/<id>.png (sway headless/grim o harness webview cuando esté cableado).",
   "diff_output": "target/ui-review-diffs/<id>.actual.png y <id>.diff.png",
   "update_policy": "Las referencias en fixtures/ui son read-only para el tooling. Si una referencia cambia intencionalmente, reemplazá el PNG a mano y revisá el diff antes de commitear.",
+  "notes": [
+    "svelte-workbench captura el ribbon expandido: colapsarlo necesita un click y todavía no hay capa de interacción, así que no se declara una escena de ribbon colapsado."
+  ],
   "scenes": [
     {
       "id": "start-screen",
+      "renderer": "egui",
       "reference": "start-screen.png",
       "artboard": "design/start-screen/",
       "artboard_section": "Start screen · misma familia",
@@ -21,6 +25,7 @@
     },
     {
       "id": "floating-shell",
+      "renderer": "egui",
       "reference": "floating-shell.png",
       "artboard": "design/camcraft-workbench-v2/02-floating-studio.html",
       "artboard_section": "Floating Studio main shell",
@@ -42,6 +47,7 @@
     },
     {
       "id": "settings",
+      "renderer": "egui",
       "reference": "settings.png",
       "artboard": "design/camcraft-workbench-v2/04-settings.html",
       "artboard_section": "Settings modal",
@@ -55,6 +61,68 @@
       "roadmap_gaps": [
         "Settings pages beyond wired controls may show placeholders by design until their backing state exists."
       ]
+    },
+    {
+      "id": "svelte-start-empty",
+      "renderer": "tauri",
+      "reference": "svelte-start-empty.png",
+      "route": "/",
+      "seed": { "recents": [] },
+      "artboard": "design/start-screen/",
+      "artboard_section": "Start screen · lista de recientes vacía",
+      "covers": [
+        "Ribbon toolbar con la franja de pestañas Home y los grupos File, Board y Job",
+        "Start screen con copy de bienvenida y acciones New PCB project / Open project",
+        "Panel Recent vacío desde un XDG_DATA_HOME nuevo y declarado",
+        "Status bar"
+      ],
+      "roadmap_gaps": []
+    },
+    {
+      "id": "svelte-start-recents",
+      "renderer": "tauri",
+      "reference": "svelte-start-recents.png",
+      "route": "/",
+      "seed": {
+        "recents": [
+          {
+            "name": "controller-board",
+            "path": "/fixtures/controller-board.cmc",
+            "lastOpened": "2026-01-01 10:00"
+          },
+          {
+            "name": "panel-cutout",
+            "path": "/fixtures/panel-cutout.cmc",
+            "lastOpened": "2026-01-02 09:30"
+          }
+        ]
+      },
+      "artboard": "design/start-screen/",
+      "artboard_section": "Start screen · lista de recientes declarada",
+      "covers": [
+        "Ribbon toolbar con la franja de pestañas Home y los grupos File, Board y Job",
+        "Start screen con copy de bienvenida y acciones New PCB project / Open project",
+        "Panel Recent con los dos documentos sembrados en recents.json",
+        "Status bar"
+      ],
+      "roadmap_gaps": []
+    },
+    {
+      "id": "svelte-workbench",
+      "renderer": "tauri",
+      "reference": "svelte-workbench.png",
+      "route": "/workbench",
+      "seed": { "recents": [] },
+      "artboard": "design/ribbon-toolbar/02-tabbed-ribbon.html",
+      "artboard_section": "Tabbed ribbon · banda Home expandida",
+      "covers": [
+        "Ribbon toolbar expandido: franja de pestañas Home y grupos File, Board y Job",
+        "Object browser panel",
+        "Operation inspector sobre el viewport",
+        "Board canvas y su viewport HUD con el perf readout en vivo",
+        "Status bar"
+      ],
+      "roadmap_gaps": []
     }
   ]
 }

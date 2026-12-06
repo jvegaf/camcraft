@@ -5,8 +5,11 @@ set -euo pipefail
 # Corre en background (compositor propio), no toca tu sesión Hyprland.
 #
 # Uso:
-#   scripts/ui-review-sway.sh            # todas las escenas del manifest
-#   scripts/ui-review-sway.sh settings   # una escena
+#   scripts/ui-review-sway.sh            # todas las escenas egui del manifest
+#   scripts/ui-review-sway.sh settings   # una escena egui
+#
+# El manifest también cataloga las escenas del workbench Svelte (`renderer: "tauri"`); esas no las
+# captura este arnés porque no son ventanas egui. `scripts/ui-review-svelte.sh` se encarga de ellas.
 #
 # Requisitos: sway, grim, jq, python3, cargo.
 
@@ -25,8 +28,15 @@ mkdir -p "$DIFF_DIR"
 
 if [[ -n "$SCENES" ]]; then
   scene_ids=($SCENES)
+  for scene in "${scene_ids[@]}"; do
+    renderer=$(jq -r --arg id "$scene" '.scenes[] | select(.id == $id) | .renderer // empty' "$MANIFEST")
+    if [[ "$renderer" != "egui" ]]; then
+      echo "ui-review-sway: $scene no es una escena egui (renderer=${renderer:-desconocido}); usá scripts/ui-review-svelte.sh" >&2
+      exit 2
+    fi
+  done
 else
-  mapfile -t scene_ids < <(jq -r '.scenes[].id' "$MANIFEST")
+  mapfile -t scene_ids < <(jq -r '.scenes[] | select(.renderer == "egui") | .id' "$MANIFEST")
 fi
 
 # Sway headless en un socket propio para no tocar la sesión actual.
