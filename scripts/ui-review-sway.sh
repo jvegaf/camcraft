@@ -10,6 +10,7 @@ set -euo pipefail
 #
 # El manifest también cataloga las escenas del workbench Svelte (`renderer: "tauri"`); esas no las
 # captura este arnés porque no son ventanas egui. `scripts/ui-review-svelte.sh` se encarga de ellas.
+# La comparación y su tolerancia viven en `scripts/lib/ui-diff.py`, compartidas con ese arnés.
 #
 # Requisitos: sway, grim, jq, python3, cargo.
 
@@ -30,8 +31,16 @@ if [[ -n "$SCENES" ]]; then
   scene_ids=($SCENES)
   for scene in "${scene_ids[@]}"; do
     renderer=$(jq -r --arg id "$scene" '.scenes[] | select(.id == $id) | .renderer // empty' "$MANIFEST")
+    # Tres diagnósticos distintos: un id que no existe no es una escena del otro renderer. Mandar a
+    # `ui-review-svelte.sh` con un typo hace que ese arnés rechace el mismo id, y el operador se
+    # queda sin saber que el problema es el nombre.
+    if [[ -z "$renderer" ]]; then
+      echo "ui-review-sway: escena desconocida: $scene" >&2
+      echo "escenas egui: $(jq -r '[.scenes[] | select(.renderer == "egui") | .id] | join(", ")' "$MANIFEST")" >&2
+      exit 2
+    fi
     if [[ "$renderer" != "egui" ]]; then
-      echo "ui-review-sway: $scene no es una escena egui (renderer=${renderer:-desconocido}); usá scripts/ui-review-svelte.sh" >&2
+      echo "ui-review-sway: $scene no es una escena egui (renderer=$renderer); usá scripts/ui-review-svelte.sh" >&2
       exit 2
     fi
   done
@@ -157,122 +166,7 @@ PY
   # aborta el script antes de capturar su código, y una escena fallida se llevaba por delante el
   # informe de todas las demás. Guardado así, el loop sigue y el resumen final dice cuántas fallaron.
   rc=0
-  python3 - "$ref" "$actual" "$diff" "$scene" <<'PY' || rc=$?
-import sys, struct, zlib, os
-ref_p, act_p, diff_p, name = sys.argv[1:5]
-
-def read_png(path):
-    with open(path,'rb') as f: data=f.read()
-    i=8; ihdr=None; idat=b''; ct=6
-    while i < len(data):
-        length=struct.unpack('>I',data[i:i+4])[0]
-        ctype=data[i+4:i+8]
-        chunk=data[i+8:i+8+length]
-        i+=12+length
-        if ctype==b'IHDR':
-            w,h,bit,cm,comp,filt,inter=struct.unpack('>IIBBBBB',chunk)
-            ihdr=(w,h); ct=cm
-        elif ctype==b'IDAT':
-            idat+=chunk
-        elif ctype==b'IEND':
-            break
-    w,h=ihdr
-    if ct == 2: bpp=3
-    elif ct == 6: bpp=4
-    else: raise SystemExit(f"color type {ct} no soportado en {path}")
-    raw=zlib.decompress(idat)
-    stride=w*bpp
-    def paeth(a,b,c):
-        p=a+b-c; pa,pb,pc=abs(p-a),abs(p-b),abs(p-c)
-        return a if pa<=pb and pa<=pc else (b if pb<=pc else c)
-    recon=bytearray(h*stride)
-    j=0
-    for row in range(h):
-        fb=raw[j]; j+=1
-        cur=bytearray(raw[j:j+stride]); j+=stride
-        row_off=row*stride
-        for k in range(stride):
-            a=recon[row_off+k-bpp] if k>=bpp else 0
-            b=recon[(row-1)*stride+k] if row>0 else 0
-            c=recon[(row-1)*stride+k-bpp] if row>0 and k>=bpp else 0
-            if fb==0: v=cur[k]
-            elif fb==1: v=(cur[k]+a)&255
-            elif fb==2: v=(cur[k]+b)&255
-            elif fb==3: v=(cur[k]+((a+b)//2))&255
-            elif fb==4: v=(cur[k]+paeth(a,b,c))&255
-            else: v=cur[k]
-            recon[row_off+k]=v
-    if bpp == 3:
-        rgba=bytearray(w*h*4)
-        for i in range(w*h):
-            rgba[i*4:i*4+3]=recon[i*3:i*3+3]
-            rgba[i*4+3]=255
-        recon=rgba
-    return w,h,recon
-
-def write_png(path,w,h,rgba):
-    raw=bytearray()
-    stride=w*4
-    for row in range(h):
-        raw.append(0)
-        raw.extend(rgba[row*stride:(row+1)*stride])
-    comp=zlib.compress(bytes(raw))
-    def chunk(t,d):
-        c=struct.pack('>I',len(d))+t+d
-        return c+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
-    out=b'\x89PNG\r\n\x1a\n'
-    out+=chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))
-    out+=chunk(b'IDAT',comp)
-    out+=chunk(b'IEND',b'')
-    with open(path,'wb') as f: f.write(out)
-
-rw,rh,ref=read_png(ref_p)
-aw,ah,act=read_png(act_p)
-if (rw,rh)!=(aw,ah):
-    print(f"ui-review: {name}  SIZE_MISMATCH ref={rw}x{rh} actual={aw}x{ah}")
-    sys.exit(2)
-total=rw*rh
-diff_px=0; channel=0
-diff_img=bytearray(total*4)
-# Umbral por pixel para ignorar ruido de AA/render entre rutas distintas: es un piso de ruido,
-# no un margen de igualdad. Total de diff de canal (R+G+B+A) por pixel; por defecto 16.
-pix_threshold=int(os.environ.get('UI_REVIEW_PIXEL_THRESHOLD','16'))
-for i in range(0,total*4,4):
-    dr=abs(ref[i]-act[i]); dg=abs(ref[i+1]-act[i+1]); db=abs(ref[i+2]-act[i+2]); da=abs(ref[i+3]-act[i+3])
-    p=dr+dg+db+da; channel+=p
-    if p>pix_threshold:
-        diff_px+=1
-        alpha=max(80,min(255,p))
-        diff_img[i:i+4]=bytes([255,0,0,alpha])
-    else:
-        g=(ref[i]+ref[i+1]+ref[i+2])//3
-        diff_img[i:i+4]=bytes([g//3,g//3,g//3,255])
-pct=diff_px*100.0/total
-if diff_px==0:
-    try: os.remove(diff_p)
-    except: pass
-    try: os.remove(act_p)
-    except: pass
-    # Cero pixeles por encima del piso de ruido no es un match exacto: es un match dentro de la
-    # tolerancia por pixel, y decirlo así es la diferencia entre "no cambió nada" y "no cambió nada
-    # que supere el ruido". Con `UI_REVIEW_PIXEL_THRESHOLD=0` el piso desaparece y sí es exacto.
-    if pix_threshold == 0:
-        print(f"ui-review: {name}  OK  match byte a byte (0/{total} px distintos, umbral 0)")
-    else:
-        print(f"ui-review: {name}  OK  0/{total} px por encima del umbral por pixel ({pix_threshold}/canal); no es un match byte a byte")
-    sys.exit(0)
-write_png(diff_p,rw,rh,diff_img)
-print(f"ui-review: {name}  DIFF  {diff_px}/{total} px ({pct:.3}%), channel_diff={channel}")
-print(f"  reference: {ref_p}")
-print(f"  actual:    {act_p}")
-print(f"  diff:      {diff_p}")
-max_pct=0.50
-max_channel=total*4*2
-if pct<=max_pct and channel<=max_channel:
-    print(f"ui-review: {name}  OK  dentro de tolerancia ({diff_px}/{total} px, {pct:.3f}%, channel_diff={channel})")
-    sys.exit(0)
-sys.exit(1)
-PY
+  python3 "$ROOT/scripts/lib/ui-diff.py" --style sway --name "$scene" "$ref" "$actual" "$diff" || rc=$?
   if [[ $rc -ne 0 ]]; then
     status=1
     failed+=("$scene: diferencia visual (rc=$rc)")

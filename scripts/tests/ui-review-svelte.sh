@@ -53,6 +53,14 @@ if grep -Eq "pnpm build|cargo build|sway -c|grim " "$WORK/out" "$WORK/err"; then
 else
   pass "no build or compositor is started for an unknown scene"
 fi
+# A typo and a scene of the other renderer are different mistakes: the first has to name the ids
+# that do exist, the second may point at the other harness.
+if grep -Fq "svelte-workbench" "$WORK/err"; then
+  pass "the unknown-scene refusal lists the tauri ids that exist"
+else
+  fail "the unknown-scene refusal does not list the tauri ids that exist"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
 
 echo "== every tauri scene declares the fields the harness reads =="
 missing=$(jq -r '
@@ -156,6 +164,52 @@ if grep -Fq '.renderer == "egui"' "$SWAY"; then
 else
   fail "ui-review-sway does not filter the manifest to egui scenes"
 fi
+if grep -Fq "escena desconocida" "$SWAY"; then
+  pass "ui-review-sway distinguishes an unknown scene from the other renderer"
+else
+  fail "ui-review-sway reports an unknown scene as the other renderer"
+fi
+if grep -Fq "escenas egui:" "$SWAY"; then
+  pass "ui-review-sway lists the egui ids an unknown scene could be"
+else
+  fail "ui-review-sway does not list the egui ids for an unknown scene"
+fi
+
+# Under `set -u` an EXIT trap that runs before the variable is assigned replaces the real failure
+# with an unbound-variable error, so every pid the trap touches has to be guarded.
+if grep -Eq '\$\{sway_pid:-\}' "$HARNESS"; then
+  pass "the svelte capture trap guards an unset sway_pid"
+else
+  fail "the svelte capture trap expands sway_pid unguarded"
+fi
+
+echo "== the comparison lives in one shared script =="
+DIFF_LIB="$REPO_ROOT/scripts/lib/ui-diff.py"
+if [ -f "$DIFF_LIB" ]; then
+  pass "scripts/lib/ui-diff.py exists"
+else
+  fail "missing shared comparison script: $DIFF_LIB"
+fi
+if grep -Fq "MAX_PCT" "$DIFF_LIB" 2>/dev/null \
+  && grep -Fq "UI_REVIEW_PIXEL_THRESHOLD" "$DIFF_LIB" 2>/dev/null; then
+  pass "the shared script owns the tolerance constants"
+else
+  fail "the shared script does not own the tolerance constants"
+fi
+for harness in "$HARNESS" "$SWAY"; do
+  name=$(basename "$harness")
+  if grep -Fq "scripts/lib/ui-diff.py" "$harness"; then
+    pass "$name calls the shared comparison"
+  else
+    fail "$name does not call scripts/lib/ui-diff.py"
+  fi
+  # Two copies of the tolerance drift silently: the constants belong to the shared script only.
+  if grep -Eq 'max_pct|max_channel|UI_REVIEW_PIXEL_THRESHOLD|pix_threshold' "$harness"; then
+    fail "$name still carries its own copy of the comparison"
+  else
+    pass "$name carries no copy of the tolerance constants"
+  fi
+done
 
 echo "== justfile targets =="
 ui_recipe=$(recipe ui-review)
