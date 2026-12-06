@@ -293,13 +293,11 @@ if [ "$status" -ne 0 ]; then
 fi
 
 parse_status=0
-CHANGES="$(awk -v thr="$THRESHOLD_PCT" -v info_ms="$INFORMATIVE_MAX_MS" '
-  # `time_ms` starts unset. If a `change:` line arrives without a parsed `time:` line, the scale is
-  # unknown and the bench must fail closed; leaving it at the awk default 0 would read as "under 1 ms"
-  # and let a real regression above the threshold pass as informational.
-  BEGIN { time_ms = -1 }
+PARSED="$(awk -v thr="$THRESHOLD_PCT" -v info_ms="$INFORMATIVE_MAX_MS" '
+  function is_number(value) { return value ~ /^[+-]?[0-9]+([.][0-9]+)?$/ }
   # `time: [low mid high]` carries the unit on each value; convert the mid to ms to decide the scale.
   function to_ms(value, unit,   v) {
+    if (!is_number(value)) return -1
     v = value + 0
     if (unit == "ns") return v / 1000000
     if (unit == "µs" || unit == "μs" || unit == "us") return v / 1000
@@ -307,6 +305,10 @@ CHANGES="$(awk -v thr="$THRESHOLD_PCT" -v info_ms="$INFORMATIVE_MAX_MS" '
     if (unit == "s") return v * 1000
     return -1
   }
+  # A result is complete only when both the measured time and a numeric change mid were read. Every
+  # other shape is emitted as an explicit B (bad) record instead of being silently treated as zero,
+  # which is what made a missing `time:` or an empty mid read as "informational, no regression".
+  BEGIN { time_ms = -1 }
   /^[A-Za-z0-9_]+\/[A-Za-z0-9_]+( |$)/ { id = $1; time_ms = -1 }
   /time:[[:space:]]*\[/ {
     s = $0; sub(/.*time:[[:space:]]*\[/, "", s); sub(/\].*/, "", s)
@@ -318,34 +320,88 @@ CHANGES="$(awk -v thr="$THRESHOLD_PCT" -v info_ms="$INFORMATIVE_MAX_MS" '
   /change: \[/ {
     s = $0; sub(/.*change: \[/, "", s); sub(/\].*/, "", s)
     split(s, b, " "); mid = b[2]; sub(/%$/, "", mid)
-    saw_change = 1
     if (time_ms < 0) {
-      bad = 1
-      printf "  [blocking] %s change: [%s] (no `time:` line to read the scale from)\n", id, s
-      next
+      printf "B|%s|time|%s\n", id, s
+    } else if (!is_number(mid)) {
+      printf "B|%s|mid|%s\n", id, s
+    } else if (time_ms < info_ms) {
+      printf "R|%s|%.6f|%s|%s|info\n", id, time_ms, s, mid
+    } else if (mid + 0 > thr) {
+      printf "R|%s|%.6f|%s|%s|block\n", id, time_ms, s, mid
+    } else {
+      printf "R|%s|%.6f|%s|%s|ok\n", id, time_ms, s, mid
     }
-    if (time_ms < info_ms) {
-      printf "  [informational] %s (%g ms) change: [%s]\n", id, time_ms, s
-      next
-    }
-    if (mid + 0 > thr) { bad = 1; printf "  [blocking] %s (%g ms) change: [%s]\n", id, time_ms, s }
+    id = ""; time_ms = -1
   }
-  END { if (!saw_change) { print "  no Criterion change line found in " FILENAME; exit 1 }; exit (bad ? 1 : 0) }
 ' "$LOG")" || parse_status=$?
 
-INFORMATIONAL="$(printf '%s\n' "$CHANGES" | grep -F '  [informational] ' || true)"
+# The invariant: one complete result per declared `bench_function`, and no unreadable line. Count and
+# names are checked against BENCHES, so a filtered or truncated run, a missing `time:` and a bad
+# change value all fail naming the bench. "Could not compare" is never reported as "no regression".
+declare -A SEEN=()
+RESULTS=0
+INFORMATIONAL=""
+BLOCKING=""
+PROBLEMS=""
 
-if [ "${parse_status:-0}" -ne 0 ]; then
+while IFS='|' read -r kind f1 f2 f3 f4 f5; do
+  case "$kind" in
+    B)
+      case "$f2" in
+        time)
+          PROBLEMS+="  [blocking] $f1 change: [$f3] (no \`time:\` line to read the scale from)"$'\n'
+          ;;
+        mid)
+          PROBLEMS+="  [unreadable] $f1 change: [$f3] (change value is not a number)"$'\n'
+          ;;
+        *)
+          PROBLEMS+="  [unreadable] $f1 change: [$f3]"$'\n'
+          ;;
+      esac
+      ;;
+    R)
+      RESULTS=$((RESULTS + 1))
+      SEEN["$f1"]=$(( ${SEEN["$f1"]:-0} + 1 ))
+      case "$f5" in
+        info) INFORMATIONAL+="  [informational] $f1 ($f2 ms) change: [$f3]"$'\n' ;;
+        block) BLOCKING+="  [blocking] $f1 ($f2 ms) change: [$f3]"$'\n' ;;
+      esac
+      ;;
+  esac
+done <<<"$PARSED"
+
+if [ "$RESULTS" -ne "${#BENCHES[@]}" ]; then
+  PROBLEMS+="  expected ${#BENCHES[@]} complete bench results, parsed $RESULTS"$'\n'
+fi
+for bench_id in "${BENCHES[@]}"; do
+  seen=${SEEN["$bench_id"]:-0}
+  if [ "$seen" -eq 0 ]; then
+    PROBLEMS+="  [missing] no result for '$bench_id'"$'\n'
+  elif [ "$seen" -gt 1 ]; then
+    PROBLEMS+="  [duplicate] $seen results for '$bench_id'"$'\n'
+  fi
+done
+
+if [ "${parse_status:-0}" -ne 0 ] || [ -n "$PROBLEMS" ] || [ -n "$BLOCKING" ]; then
+  if [ "${parse_status:-0}" -ne 0 ] && [ -z "$PROBLEMS" ] && [ -z "$BLOCKING" ]; then
+    PROBLEMS="  the Criterion output could not be parsed"$'\n'
+  fi
   echo "" >&2
-  echo "REGRESSION (or unparseable bench output) vs $BASE_SRC, threshold +${THRESHOLD_PCT}%:" >&2
-  printf '%s\n' "$CHANGES" >&2
+  if [ -n "$PROBLEMS" ]; then
+    echo "UNPARSEABLE OR INCOMPLETE bench output vs $BASE_SRC:" >&2
+    printf '%s' "$PROBLEMS" >&2
+  fi
+  if [ -n "$BLOCKING" ]; then
+    echo "REGRESSION vs $BASE_SRC, threshold +${THRESHOLD_PCT}%:" >&2
+    printf '%s' "$BLOCKING" >&2
+  fi
   exit 1
 fi
 
 echo ""
 if [ -n "$INFORMATIONAL" ]; then
   echo "Informational: measured under ${INFORMATIVE_MAX_MS} ms, so printed but not deciding the gate:"
-  printf '%s\n' "$INFORMATIONAL"
+  printf '%s' "$INFORMATIONAL"
   echo ""
 fi
 echo "OK: ${#BENCHES[@]} cam-geom benches compared against $BASE_SRC, none regressed above +${THRESHOLD_PCT}%"

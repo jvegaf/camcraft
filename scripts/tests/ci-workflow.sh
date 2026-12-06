@@ -645,6 +645,67 @@ expect_contains "[$CRATE] the failure names the missing time line" \
 expect_missing "[$CRATE] a change line with no parsed time is never informational" \
   "$WORK/bench-notime-$CRATE.out" "[informational]"
 
+# La familia entera de fail-open se cierra con un invariante, no con un caso más: el arnés cuenta los
+# resultados completos y los compara con los `bench_function` declarados. Un `change:` vacío, uno no
+# numérico o un bench que no aparece en la salida son todos «no pude comparar este bench» y fallan
+# nombrando el bench, nunca «no hay regresión» por no haber podido leer.
+echo "== el parser exige un resultado completo por bench declarado =="
+cat >"$WORK/criterion-empty-mid-$CRATE.txt" <<OUT
+$ID_MICRO                time:   [1.1000 ms 1.1000 ms 1.1000 ms]
+                         change: []
+$ID_LARGE                time:   [509.100 ms 509.400 ms 509.700 ms]
+                         change: [-55.0000% -55.0000% -55.0000%] (p = 0.00 < 0.05)
+                         Performance has improved.
+OUT
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-empty-mid-$CRATE.txt" \
+  bash "$NOTIME_BENCHES/check_regression.sh" \
+  >"$WORK/bench-empty-mid-$CRATE.out" 2>"$WORK/bench-empty-mid-$CRATE.err"
+empty_mid_status=$?
+expect_equal "[$CRATE] an empty change value fails the gate" "1" "$empty_mid_status"
+expect_contains "[$CRATE] the empty change value is reported as unreadable" \
+  "$WORK/bench-empty-mid-$CRATE.err" "[unreadable] $ID_MICRO"
+expect_contains "[$CRATE] the empty change failure names the bench" \
+  "$WORK/bench-empty-mid-$CRATE.err" "$ID_MICRO change: []"
+expect_contains "[$CRATE] the empty change failure says the value is not a number" \
+  "$WORK/bench-empty-mid-$CRATE.err" "change value is not a number"
+
+cat >"$WORK/criterion-non-numeric-mid-$CRATE.txt" <<OUT
+$ID_MICRO                time:   [1.1000 ms 1.1000 ms 1.1000 ms]
+                         change: [+abc% +xyz% +abc%] (p = 0.00 < 0.05)
+$ID_LARGE                time:   [509.100 ms 509.400 ms 509.700 ms]
+                         change: [-55.0000% -55.0000% -55.0000%] (p = 0.00 < 0.05)
+                         Performance has improved.
+OUT
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-non-numeric-mid-$CRATE.txt" \
+  bash "$NOTIME_BENCHES/check_regression.sh" \
+  >"$WORK/bench-non-numeric-mid-$CRATE.out" 2>"$WORK/bench-non-numeric-mid-$CRATE.err"
+non_numeric_mid_status=$?
+expect_equal "[$CRATE] a non-numeric change value fails the gate" "1" \
+  "$non_numeric_mid_status"
+expect_contains "[$CRATE] the non-numeric change value is reported as unreadable" \
+  "$WORK/bench-non-numeric-mid-$CRATE.err" "[unreadable] $ID_MICRO"
+expect_contains "[$CRATE] the non-numeric failure names the bench" \
+  "$WORK/bench-non-numeric-mid-$CRATE.err" "$ID_MICRO change: [+abc% +xyz% +abc%]"
+
+cat >"$WORK/criterion-missing-bench-$CRATE.txt" <<OUT
+$ID_MICRO                time:   [0.6900 µs 0.7000 µs 0.7100 µs]
+                         change: [+16.3000% +16.3000% +16.3000%] (p = 0.00 < 0.05)
+                         Performance has regressed.
+OUT
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-missing-bench-$CRATE.txt" \
+  bash "$NOTIME_BENCHES/check_regression.sh" \
+  >"$WORK/bench-missing-$CRATE.out" 2>"$WORK/bench-missing-$CRATE.err"
+missing_bench_status=$?
+expect_equal "[$CRATE] a declared bench with no result fails the gate" "1" \
+  "$missing_bench_status"
+expect_contains "[$CRATE] the missing bench is named" \
+  "$WORK/bench-missing-$CRATE.err" "[missing] no result for '$ID_LARGE'"
+expect_missing "[$CRATE] an incomplete run never prints OK" \
+  "$WORK/bench-missing-$CRATE.out" "OK:"
+
 # `--bless` no puede conformarse con que `new/estimates.json` exista: un filtro de Criterion pasado
 # como argumento deja benches declarados sin re-medir y el archivo viejo esperando. La medición tiene
 # que ser de esta corrida; una anterior cuenta como faltante y no se copia nada.
