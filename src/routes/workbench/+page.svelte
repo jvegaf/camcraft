@@ -111,12 +111,9 @@ async function handleSaveAs() {
 
 async function handleNew() {
   try {
-    const status = await invoke<typeof workbenchState.document>(
-      'new_document',
-      {
-        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
-      }
-    );
+    // A new document declares no stock: the backend creates it from the domain's default board, and
+    // the stock a real job uses arrives with the document that is imported or opened.
+    const status = await invoke<typeof workbenchState.document>('new_document');
     setDocument(status);
     setStatus('New document', 'ok');
     void refreshRecents();

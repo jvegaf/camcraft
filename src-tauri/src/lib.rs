@@ -158,14 +158,6 @@ pub struct DocumentStatusDto {
   pub board_thickness_mm: f64,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NewDocumentRequest {
-  pub width_mm: f64,
-  pub height_mm: f64,
-  pub thickness_mm: f64,
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamContextDto {
@@ -398,19 +390,14 @@ fn document_status_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, Comma
   Ok(snapshot(&state))
 }
 
-fn new_document_impl(
-  runtime: &AppRuntime,
-  request: NewDocumentRequest,
-) -> Result<DocumentStatusDto, CommandErrorDto> {
+// A new document declares no stock: it is the domain's default board, and the stock a real job uses
+// arrives with the document that is imported or opened.
+fn new_document_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, CommandErrorDto> {
   let mut state = runtime
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  let mut board = Board::default_board();
-  board.width = cam_units::Length::from_mm(request.width_mm);
-  board.height = cam_units::Length::from_mm(request.height_mm);
-  board.thickness = cam_units::Length::from_mm(request.thickness_mm);
-  let doc = Document::new(board);
+  let doc = Document::new(Board::default_board());
   state.app.replace_document(doc);
   state.path = None;
   Ok(snapshot(&state))
@@ -500,11 +487,8 @@ fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, 
 }
 
 #[tauri::command]
-fn new_document(
-  runtime: State<'_, AppRuntime>,
-  request: NewDocumentRequest,
-) -> Result<DocumentStatusDto, CommandErrorDto> {
-  new_document_impl(&runtime, request)
+fn new_document(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
+  new_document_impl(&runtime)
 }
 
 #[tauri::command]
@@ -1643,18 +1627,12 @@ mod tests {
       let mut state = rt.0.lock().expect("lock");
       state.path = Some(PathBuf::from("/tmp/old.cmc"));
     }
-    let dto = new_document_impl(
-      &rt,
-      NewDocumentRequest {
-        width_mm: 100.0,
-        height_mm: 200.0,
-        thickness_mm: 3.0,
-      },
-    )
-    .expect("new document");
-    assert_eq!(dto.board_width_mm, 100.0);
-    assert_eq!(dto.board_height_mm, 200.0);
-    assert_eq!(dto.board_thickness_mm, 3.0);
+    // No request: the new document is the domain's default board, as the model defines it.
+    let dto = new_document_impl(&rt).expect("new document");
+    let default_board = Board::default_board();
+    assert_eq!(dto.board_width_mm, default_board.width.mm());
+    assert_eq!(dto.board_height_mm, default_board.height.mm());
+    assert_eq!(dto.board_thickness_mm, default_board.thickness.mm());
     assert_eq!(dto.path, None);
     assert!(!dto.dirty);
   }
@@ -1665,15 +1643,15 @@ mod tests {
     let _ = fs::remove_file(&path);
 
     let rt = runtime();
-    new_document_impl(
-      &rt,
-      NewDocumentRequest {
-        width_mm: 321.0,
-        height_mm: 654.0,
-        thickness_mm: 5.0,
-      },
-    )
-    .expect("new");
+    {
+      // Give the document a stock of its own so the round trip has something distinct to carry.
+      let mut board = Board::default_board();
+      board.width = cam_units::Length::from_mm(321.0);
+      board.height = cam_units::Length::from_mm(654.0);
+      board.thickness = cam_units::Length::from_mm(5.0);
+      let mut state = rt.0.lock().expect("lock");
+      state.app.replace_document(Document::new(board));
+    }
 
     let saved = save_document_impl(&rt, Some(path.to_string_lossy().into_owned())).expect("save");
     assert_eq!(saved.path.as_deref(), path.to_str());

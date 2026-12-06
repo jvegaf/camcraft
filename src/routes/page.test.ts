@@ -86,11 +86,13 @@ describe('start screen route', () => {
 
     await user.click(screen.getByRole('button', { name: /New PCB project/ }));
 
+    // A new document declares no stock: the backend owns the board default.
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('new_document', {
-        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
-      })
+      expect(invokeMock).toHaveBeenCalledWith('new_document')
     );
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'new_document')
+    ).toEqual([['new_document']]);
     await waitFor(() => expect(gotoMock).toHaveBeenCalledWith('/workspace'));
   });
 
