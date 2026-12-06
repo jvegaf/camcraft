@@ -209,10 +209,7 @@ fn floor() -> TolerancePolicy {
 }
 
 /// The floor's image of a slice, asserted to be the one-micrometre reference's image.
-fn the_floor_composes_what_the_shipped_tolerance_composes(
-  layer: &str,
-  count: usize,
-) -> Region {
+fn the_floor_composes_what_the_shipped_tolerance_composes(layer: &str, count: usize) -> Region {
   let gerber = cam_gerber::parse(&corpus(layer)).expect("the layer parses");
   let slice = slice(&gerber, count);
 
@@ -265,7 +262,10 @@ fn the_floor_composes_the_layer_once_the_bands_are_decoupled() {
   // The case that survived decoupling the band, the cut guard and the probes: `command 199: …
   // revisits a piece …`, with two degree-1 ends 4.622764 µm apart. The repair's census and its window
   // were the residual; they are the resolution and the comparison tolerance now.
-  the_floor_composes_what_the_shipped_tolerance_composes("kicad-2l-simple/silk-top.gbr", SILK_TOP_SLICE);
+  the_floor_composes_what_the_shipped_tolerance_composes(
+    "kicad-2l-simple/silk-top.gbr",
+    SILK_TOP_SLICE,
+  );
 }
 
 #[test]

@@ -12,7 +12,6 @@ use super::paint::{command_icon, icon_button, section_toggle};
 /// One palette chip: the glyph and the command it runs.
 type PaletteChip = (Icon, Command);
 
-
 /// A labelled run of palette chips: the group's name and the chips under it.
 type PaletteRun = (Group, Vec<PaletteChip>);
 

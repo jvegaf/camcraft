@@ -173,10 +173,7 @@ impl TolerancePolicy {
 
   /// Return a copy with a different computational resolution.
   pub const fn with_resolution(self, resolution: f64) -> Self {
-    Self {
-      resolution,
-      ..self
-    }
+    Self { resolution, ..self }
   }
 
   /// The band the kernel answers its *numerical* questions under, in millimetres.

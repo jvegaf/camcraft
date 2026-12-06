@@ -312,11 +312,13 @@ fn recovering_from_a_refused_union_applies_a_few_runs_and_not_every_construct() 
 
   for constructs in [100_usize, 400] {
     let (covered, expected) = covered_window(&gerber, constructs);
-    let (region, applies) = covered.image_applying(refusal_policy()).unwrap_or_else(|refusal| {
-      panic!(
-        "the covered window of {constructs} constructs composes, and it was refused: {refusal}"
-      )
-    });
+    let (region, applies) = covered
+      .image_applying(refusal_policy())
+      .unwrap_or_else(|refusal| {
+        panic!(
+          "the covered window of {constructs} constructs composes, and it was refused: {refusal}"
+        )
+      });
     assert_eq!(
       region.boundaries.len(),
       1,
@@ -415,7 +417,8 @@ fn several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost() {
   const PAIRS: usize = 3;
   // Without the cover the same material is refused, so the fixture's refusals are still refusals and
   // the composition below is a recovery and not a batch that stopped being refused.
-  let bare = cam_gerber::parse(&stacked_layer(false, PAIRS)).expect("the bare synthetic layer parses");
+  let bare =
+    cam_gerber::parse(&stacked_layer(false, PAIRS)).expect("the bare synthetic layer parses");
   let message = bare
     .image(TolerancePolicy::standard())
     .expect_err("a spike the probes cannot place refuses its union")
@@ -428,7 +431,9 @@ fn several_refusals_in_one_batch_are_each_divided_and_nothing_is_lost() {
   let gerber = cam_gerber::parse(&stacked_pairs(PAIRS)).expect("the synthetic layer parses");
   let (region, applies) = gerber
     .image_applying(TolerancePolicy::standard())
-    .unwrap_or_else(|refusal| panic!("the covered layer composes from its divided runs: {refusal}"));
+    .unwrap_or_else(|refusal| {
+      panic!("the covered layer composes from its divided runs: {refusal}")
+    });
   assert_eq!(
     applies,
     1 + 2 * PAIRS,
@@ -494,7 +499,10 @@ fn a_long_run_of_adjacent_refusals_divides_without_growing_the_call_stack() {
     1 + 2 * DEEP_PAIRS,
     "each of the {DEEP_PAIRS} refusals is divided into its two constructs and applied in order"
   );
-  assert_eq!(boundaries, 1, "the cover with the pairs inside it is one boundary");
+  assert_eq!(
+    boundaries, 1,
+    "the cover with the pairs inside it is one boundary"
+  );
   assert!(
     close(area, STACKED_AREA),
     "the whole run contributes the cover and one overhang, {} mm², and it composed to {area}",
@@ -646,9 +654,12 @@ fn measure_corpus() {
     .split(',')
     .map(|value| value.trim().to_owned())
     .collect();
-  let roles: Option<Vec<String>> = std::env::var("ROLES")
-    .ok()
-    .map(|value| value.split(',').map(|role| role.trim().to_owned()).collect());
+  let roles: Option<Vec<String>> = std::env::var("ROLES").ok().map(|value| {
+    value
+      .split(',')
+      .map(|role| role.trim().to_owned())
+      .collect()
+  });
   let tolerance = match std::env::var("EPS") {
     Ok(text) => TolerancePolicy::uniform(text.parse().expect("a tolerance")),
     Err(_) => TolerancePolicy::standard(),
@@ -966,8 +977,8 @@ fn disjoint_squares(count: usize) -> String {
 fn the_tree_count_is_unions_and_not_constructs() {
   // (constructs, trees, applies)
   for (constructs, trees, applies) in [(0_usize, 0_usize, 0_usize), (1, 0, 1), (2, 1, 1)] {
-    let gerber = cam_gerber::parse(&disjoint_squares(constructs))
-      .expect("the synthetic layer parses");
+    let gerber =
+      cam_gerber::parse(&disjoint_squares(constructs)).expect("the synthetic layer parses");
     let (_, counted) = gerber
       .image_trees(TolerancePolicy::standard())
       .unwrap_or_else(|refusal| panic!("{constructs} disjoint squares compose: {refusal}"));
@@ -1110,7 +1121,11 @@ fn the_recovered_layer_is_the_region_the_abandoned_tree_pairs() {
     sides.halving
   );
 
-  assert_eq!(region.boundaries.len(), 634, "the layer's pinned polygon count");
+  assert_eq!(
+    region.boundaries.len(),
+    634,
+    "the layer's pinned polygon count"
+  );
   assert_eq!(
     (sides.batch, sides.halving),
     (3, 2),

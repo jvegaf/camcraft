@@ -36,18 +36,16 @@ fn area(region: &Region) -> f64 {
 }
 
 fn rectangle(min: Point2, max: Point2) -> Region {
-  Region::new(vec![
-    Contour::from_points(
-      &[
-        min,
-        Point2::new(max.x, min.y),
-        max,
-        Point2::new(min.x, max.y),
-      ],
-      true,
-    )
-    .expect("a closed contour"),
-  ])
+  Region::new(vec![Contour::from_points(
+    &[
+      min,
+      Point2::new(max.x, min.y),
+      max,
+      Point2::new(min.x, max.y),
+    ],
+    true,
+  )
+  .expect("a closed contour")])
   .expect("one boundary")
 }
 

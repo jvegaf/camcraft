@@ -455,18 +455,16 @@ fn document_entered_from_the_far_corner() -> Document {
 
 /// A square exclusion area at millimetre coordinates, the way a keep-out reaches the document.
 fn exclusion_area(x0: f64, y0: f64, x1: f64, y1: f64) -> cam_geom::region::Region {
-  cam_geom::region::Region::new(vec![
-    Contour::from_points(
-      &[
-        Point2::new(x0, y0),
-        Point2::new(x1, y0),
-        Point2::new(x1, y1),
-        Point2::new(x0, y1),
-      ],
-      true,
-    )
-    .expect("a closed square"),
-  ])
+  cam_geom::region::Region::new(vec![Contour::from_points(
+    &[
+      Point2::new(x0, y0),
+      Point2::new(x1, y0),
+      Point2::new(x1, y1),
+      Point2::new(x0, y1),
+    ],
+    true,
+  )
+  .expect("a closed square")])
   .expect("a region")
 }
 
@@ -574,7 +572,8 @@ fn a_program_does_not_report_a_cutout_detour_as_a_drilled_move() {
 }
 
 #[test]
-fn program_requires_a_drill_file() {  let directory = scratch("no-drill");
+fn program_requires_a_drill_file() {
+  let directory = scratch("no-drill");
   let document = write_document(&directory, &document(Vec::new()));
   let post = directory.join("post.pp");
   std::fs::write(&post, POST).expect("post writes");

@@ -740,7 +740,11 @@ fn a_corpus_board_imports_through_the_folder_import_at_the_floor() {
   // the board's per-layer breakdown, which is how the cost of this import gets attributed layer by
   // layer, happy path and refusal path separately. It is not the leftover diagnostic that was
   // removed before.
-  let measured: f64 = result.layer_timings.iter().map(|timing| timing.seconds).sum();
+  let measured: f64 = result
+    .layer_timings
+    .iter()
+    .map(|timing| timing.seconds)
+    .sum();
   eprintln!(
     "kicad-2l-simple at tolerance {:.4} mm: {measured:.2} s of layer import across {} files",
     options.tolerance,

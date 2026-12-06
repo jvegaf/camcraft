@@ -20,11 +20,8 @@ fn a_library_that_was_read_once(scratch: &Scratch, shell: &mut Shell) -> std::pa
     !shell.tools().is_empty(),
     "the fixture must leave the window a snapshot to go stale"
   );
-  std::fs::write(
-    &path,
-    b"not a SQLite database, whatever it used to be",
-  )
-  .expect("the file is replaced");
+  std::fs::write(&path, b"not a SQLite database, whatever it used to be")
+    .expect("the file is replaced");
   path
 }
 

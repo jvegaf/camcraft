@@ -1735,8 +1735,7 @@ mod tests {
   fn open_board_sources_imports_the_smallest_corpus_board_and_clears_the_path() {
     // `kicad-2l-simple` is the smallest board in `fixtures/corpus` (456 KB), so it is the one this
     // debug build can import without turning a functional test into a benchmark.
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-      .join("../fixtures/corpus/kicad-2l-simple");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
     assert!(
       dir.is_dir(),
       "fixtures/corpus is part of the repository: {} is missing",

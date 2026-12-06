@@ -623,7 +623,11 @@ fn a_slot_whose_stadium_cannot_be_built_is_refused_instead_of_dropped() {
   // so the stadium's vertices collapse onto each other and the kernel refuses the contour. Writing
   // the file without the slot would be a valid SVG of a document that still holds geometry the
   // file does not: a silent loss the user would only meet at the machine.
-  let slot = slot_kind(Point2::new(1.0e17, 1.0e17), Point2::new(2.0e17, 1.0e17), 0.002);
+  let slot = slot_kind(
+    Point2::new(1.0e17, 1.0e17),
+    Point2::new(2.0e17, 1.0e17),
+    0.002,
+  );
   let document = drill_slot_document(vec![slot]);
 
   let error = refusal(&document);

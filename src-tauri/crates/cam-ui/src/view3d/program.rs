@@ -40,7 +40,12 @@ pub fn build_preview_stream(
     };
     match &toolpath.operation {
       Operation::Isolation(params) => {
-        let contours = collect_contours(document, &toolpath.entity_ids, &toolpath.name, &mut warnings);
+        let contours = collect_contours(
+          document,
+          &toolpath.entity_ids,
+          &toolpath.name,
+          &mut warnings,
+        );
         if contours.is_empty() {
           warn_skipped(&toolpath.name, "it cites no usable contours", &mut warnings);
           continue;
@@ -78,7 +83,12 @@ pub fn build_preview_stream(
         }
       }
       Operation::NonCopperClear(params) => {
-        let contours = collect_contours(document, &toolpath.entity_ids, &toolpath.name, &mut warnings);
+        let contours = collect_contours(
+          document,
+          &toolpath.entity_ids,
+          &toolpath.name,
+          &mut warnings,
+        );
         if contours.is_empty() {
           warn_skipped(&toolpath.name, "it cites no usable contours", &mut warnings);
           continue;
@@ -93,7 +103,12 @@ pub fn build_preview_stream(
         }
       }
       Operation::Cutout(params) => {
-        let contours = collect_contours(document, &toolpath.entity_ids, &toolpath.name, &mut warnings);
+        let contours = collect_contours(
+          document,
+          &toolpath.entity_ids,
+          &toolpath.name,
+          &mut warnings,
+        );
         if contours.is_empty() {
           warn_skipped(&toolpath.name, "it cites no usable contours", &mut warnings);
           continue;
@@ -176,7 +191,12 @@ pub fn build_preview_stream(
         }
       }
       Operation::Paint(params) => {
-        let contours = collect_contours(document, &toolpath.entity_ids, &toolpath.name, &mut warnings);
+        let contours = collect_contours(
+          document,
+          &toolpath.entity_ids,
+          &toolpath.name,
+          &mut warnings,
+        );
         if contours.is_empty() {
           warn_skipped(&toolpath.name, "it cites no usable contours", &mut warnings);
           continue;

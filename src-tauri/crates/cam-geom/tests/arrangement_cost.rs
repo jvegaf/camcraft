@@ -75,7 +75,7 @@ fn truncated(points: &[Point2], count: usize) -> Region {
     points.pop();
   }
   Region::new(vec![
-    Contour::from_points(&points, true).expect("the prefix closes into a contour"),
+    Contour::from_points(&points, true).expect("the prefix closes into a contour")
   ])
   .expect("the contour is a region")
 }
@@ -109,7 +109,10 @@ fn the_truncated_combine_is_no_longer_quadratic() {
         .iter()
         .map(|boundary| boundary.vertices().len())
         .sum();
-      assert_eq!(segments, count, "{layer}: the truncation has {count} segments");
+      assert_eq!(
+        segments, count,
+        "{layer}: the truncation has {count} segments"
+      );
       let started = Instant::now();
       let result = combine(
         &region,

@@ -28,10 +28,7 @@ const APERTURE: f64 = 0.08;
 /// The straight stroke's length: the file's command 28 runs 7.64 mm.
 const RUN: f64 = 0.2;
 /// Where the straight stroke ends: the file's command 28 destination.
-const STRAIGHT_END: Point2 = Point2 {
-  x: 80.93,
-  y: -60.1,
-};
+const STRAIGHT_END: Point2 = Point2 { x: 80.93, y: -60.1 };
 /// Where the arc stroke ends: the file's command 36 destination, one micrometre below it.
 const ARC_END: Point2 = Point2 {
   x: 80.93,
@@ -144,7 +141,11 @@ fn expect_close(actual: f64, expected: f64, what: &str) {
 fn two_strokes_joined_at_a_shared_cap_unite_into_one_region() {
   let path = path_arc();
   let stroke = arc_stroke(path, APERTURE);
-  let straight = capsule(Point2::new(STRAIGHT_END.x + RUN, STRAIGHT_END.y), STRAIGHT_END, APERTURE);
+  let straight = capsule(
+    Point2::new(STRAIGHT_END.x + RUN, STRAIGHT_END.y),
+    STRAIGHT_END,
+    APERTURE,
+  );
 
   // Why this pair is a join and not two shapes that merely touch: both blocks end in a disc of the
   // same radius, and the two centres sit 1.1 µm apart — the 40 µm cap to well within what the
@@ -174,7 +175,8 @@ fn two_strokes_joined_at_a_shared_cap_unite_into_one_region() {
   // the one cap the two share. Nothing else overlaps measurably: the two bodies leave the shared disc
   // at 6°, and the wedge between them is three orders of magnitude below the floor asserted here.
   let straight_area = RUN * APERTURE + std::f64::consts::PI * radius * radius;
-  let stroke_area = 2.0 * radius * path.radius() * path.sweep().abs() + std::f64::consts::PI * radius * radius;
+  let stroke_area =
+    2.0 * radius * path.radius() * path.sweep().abs() + std::f64::consts::PI * radius * radius;
   let shared_cap = std::f64::consts::PI * radius * radius;
   expect_close(
     area(&union),

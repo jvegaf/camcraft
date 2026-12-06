@@ -345,12 +345,8 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
   // that travels: counting the cutout's moves before routing charged every detour it added to the
   // drilling half by subtraction, so a board whose cutout stepped around a keep-out reported drilled
   // moves no drill made (R3-002, R4-003).
-  let moves_in = |segments: &[Segment]| -> usize {
-    segments
-      .iter()
-      .map(|segment| segment.moves.len())
-      .sum()
-  };
+  let moves_in =
+    |segments: &[Segment]| -> usize { segments.iter().map(|segment| segment.moves.len()).sum() };
   let drill_moves = moves_in(&stream.segments[..drill_segments]);
   let cutout_moves = moves_in(&stream.segments[drill_segments..]);
   let bite_hits: usize = runs

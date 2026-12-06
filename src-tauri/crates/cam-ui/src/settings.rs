@@ -229,8 +229,11 @@ impl Shell {
                 );
                 // Magnifier icon
                 let icon_c = search_rect.left_center() + egui::vec2(16.0, 0.0);
-                ui.painter()
-                  .circle_stroke(icon_c + egui::vec2(-1.0, -1.0), 5.0, Stroke::new(1.5, palette.get(Role::TextDim)));
+                ui.painter().circle_stroke(
+                  icon_c + egui::vec2(-1.0, -1.0),
+                  5.0,
+                  Stroke::new(1.5, palette.get(Role::TextDim)),
+                );
                 ui.painter().line_segment(
                   [icon_c + egui::vec2(2.5, 2.5), icon_c + egui::vec2(5.5, 5.5)],
                   Stroke::new(1.5, palette.get(Role::TextDim)),
@@ -244,7 +247,10 @@ impl Shell {
                 );
                 let kbd_w = kbd_galley.size().x + 10.0;
                 let kbd_rect = egui::Rect::from_min_size(
-                  egui::pos2(search_rect.max.x - kbd_w - 6.0, search_rect.center().y - 9.0),
+                  egui::pos2(
+                    search_rect.max.x - kbd_w - 6.0,
+                    search_rect.center().y - 9.0,
+                  ),
                   egui::vec2(kbd_w, 18.0),
                 );
                 ui.painter().rect(
@@ -513,16 +519,26 @@ fn paint_nav_icon(
         egui::StrokeKind::Inside,
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 4.0, r.min.y + 6.0), egui::pos2(r.max.x - 4.0, r.min.y + 6.0)],
+        [
+          egui::pos2(r.min.x + 4.0, r.min.y + 6.0),
+          egui::pos2(r.max.x - 4.0, r.min.y + 6.0),
+        ],
         Stroke::new(1.0, color),
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 4.0, r.min.y + 9.0), egui::pos2(r.max.x - 6.0, r.min.y + 9.0)],
+        [
+          egui::pos2(r.min.x + 4.0, r.min.y + 9.0),
+          egui::pos2(r.max.x - 6.0, r.min.y + 9.0),
+        ],
         Stroke::new(1.0, color),
       );
     }
     SettingsPage::Layout => {
-      for (x, y, w, h) in [(1.0, 2.0, 6.0, 5.0), (9.0, 2.0, 6.0, 5.0), (1.0, 9.0, 6.0, 5.0)] {
+      for (x, y, w, h) in [
+        (1.0, 2.0, 6.0, 5.0),
+        (9.0, 2.0, 6.0, 5.0),
+        (1.0, 9.0, 6.0, 5.0),
+      ] {
         painter.rect_stroke(
           egui::Rect::from_min_size(r.min + egui::vec2(x, y), egui::vec2(w, h)),
           1.0,
@@ -533,23 +549,38 @@ fn paint_nav_icon(
     }
     SettingsPage::Canvas => {
       painter.line_segment(
-        [egui::pos2(r.min.x + 2.0, r.max.y - 2.0), egui::pos2(r.min.x + 2.0, r.min.y + 2.0)],
+        [
+          egui::pos2(r.min.x + 2.0, r.max.y - 2.0),
+          egui::pos2(r.min.x + 2.0, r.min.y + 2.0),
+        ],
         s,
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 2.0, r.max.y - 2.0), egui::pos2(r.max.x - 1.0, r.max.y - 2.0)],
+        [
+          egui::pos2(r.min.x + 2.0, r.max.y - 2.0),
+          egui::pos2(r.max.x - 1.0, r.max.y - 2.0),
+        ],
         s,
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 4.0, r.max.y - 5.0), egui::pos2(r.min.x + 7.0, r.min.y + 6.0)],
+        [
+          egui::pos2(r.min.x + 4.0, r.max.y - 5.0),
+          egui::pos2(r.min.x + 7.0, r.min.y + 6.0),
+        ],
         s,
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 7.0, r.min.y + 6.0), egui::pos2(r.min.x + 10.0, r.min.y + 8.0)],
+        [
+          egui::pos2(r.min.x + 7.0, r.min.y + 6.0),
+          egui::pos2(r.min.x + 10.0, r.min.y + 8.0),
+        ],
         s,
       );
       painter.line_segment(
-        [egui::pos2(r.min.x + 10.0, r.min.y + 8.0), egui::pos2(r.max.x - 2.0, r.min.y + 4.0)],
+        [
+          egui::pos2(r.min.x + 10.0, r.min.y + 8.0),
+          egui::pos2(r.max.x - 2.0, r.min.y + 4.0),
+        ],
         s,
       );
     }
@@ -587,7 +618,10 @@ fn paint_nav_icon(
       painter.line_segment([c + egui::vec2(-3.5, 0.0), c + egui::vec2(0.0, 3.5)], s);
       painter.line_segment([c + egui::vec2(3.5, 0.0), c + egui::vec2(0.0, 3.5)], s);
       painter.line_segment(
-        [egui::pos2(r.min.x + 2.0, r.max.y - 2.0), egui::pos2(r.max.x - 2.0, r.max.y - 2.0)],
+        [
+          egui::pos2(r.min.x + 2.0, r.max.y - 2.0),
+          egui::pos2(r.max.x - 2.0, r.max.y - 2.0),
+        ],
         s,
       );
     }
@@ -809,7 +843,13 @@ fn paint_general(ui: &mut egui::Ui, palette: &theme::Palette, draft: &mut Settin
     "Qué mostrar cuando no hay un proyecto reabierto por el sistema.",
     |ui| {
       let selected = if draft.startup_start_screen { 0 } else { 1 };
-      let sel = segmented_control(ui, palette, "startup", ["Start screen", "Proyecto vacío"], selected);
+      let sel = segmented_control(
+        ui,
+        palette,
+        "startup",
+        ["Start screen", "Proyecto vacío"],
+        selected,
+      );
       draft.startup_start_screen = sel == 0;
     },
   );
@@ -857,7 +897,12 @@ fn paint_general(ui: &mut egui::Ui, palette: &theme::Palette, draft: &mut Settin
     "Confirmar antes de cerrar",
     "Pedir confirmación si hay cambios sin guardar.",
     |ui| {
-      styled_checkbox(ui, palette, "confirm-close", &mut draft.confirm_before_close);
+      styled_checkbox(
+        ui,
+        palette,
+        "confirm-close",
+        &mut draft.confirm_before_close,
+      );
     },
   );
 

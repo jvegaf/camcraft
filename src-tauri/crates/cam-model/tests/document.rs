@@ -2314,12 +2314,7 @@ fn a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads() {
   let mut document = five_parts_on_one_sheet();
   // 5 x 100 x 100 = 50 000 mm² of placed footprint on the one 500 x 100 = 50 000 mm² sheet the
   // placements name, so the utilisation is 1.0 and its complement is exactly 0.0.
-  document
-    .nesting
-    .as_mut()
-    .expect("a section")
-    .sheets[0]
-    .height = Length::from_mm(100.0);
+  document.nesting.as_mut().expect("a section").sheets[0].height = Length::from_mm(100.0);
   assert_eq!(
     document.nesting_utilisation(),
     Some(1.0),
@@ -2357,10 +2352,7 @@ fn a_cost_record_exactly_on_the_tolerance_against_the_derivation_still_loads() {
   assert!(
     matches!(
       error,
-      ModelError::NestingCostFractionMismatch {
-        field: "waste",
-        ..
-      }
+      ModelError::NestingCostFractionMismatch { field: "waste", .. }
     ),
     "{error:?}"
   );
@@ -2592,13 +2584,7 @@ fn expected_drill_refusal(x: f64, y: f64, diameter: f64) -> String {
   )
 }
 
-fn expected_slot_refusal(
-  start_x: f64,
-  start_y: f64,
-  end_x: f64,
-  end_y: f64,
-  width: f64,
-) -> String {
+fn expected_slot_refusal(start_x: f64, start_y: f64, end_x: f64, end_y: f64, width: f64) -> String {
   format!(
     "slot entity \"S1\" on layer \"L-drill\" must have finite endpoints and a positive finite \
      width, got ({start_x} mm, {start_y} mm) to ({end_x} mm, {end_y} mm) with width {width} mm"
@@ -2613,11 +2599,19 @@ fn a_drill_with_a_non_finite_centre_or_non_positive_diameter_is_refused() {
   let cases = [
     // (centre, diameter, the offending numbers as the refusal names them)
     (Point2::new(f64::NAN, 20.0), 0.8, (f64::NAN, 20.0, 0.8)),
-    (Point2::new(10.0, f64::INFINITY), 0.8, (10.0, f64::INFINITY, 0.8)),
+    (
+      Point2::new(10.0, f64::INFINITY),
+      0.8,
+      (10.0, f64::INFINITY, 0.8),
+    ),
     (Point2::new(10.0, 20.0), 0.0, (10.0, 20.0, 0.0)),
     (Point2::new(10.0, 20.0), -0.8, (10.0, 20.0, -0.8)),
     (Point2::new(10.0, 20.0), f64::NAN, (10.0, 20.0, f64::NAN)),
-    (Point2::new(10.0, 20.0), f64::INFINITY, (10.0, 20.0, f64::INFINITY)),
+    (
+      Point2::new(10.0, 20.0),
+      f64::INFINITY,
+      (10.0, 20.0, f64::INFINITY),
+    ),
   ];
 
   for (center, diameter, (x, y, named_diameter)) in cases {
@@ -2856,7 +2850,10 @@ fn every_layer_role_keeps_its_own_color_and_label() {
     let (color, label) = pinned(role);
     assert_eq!(role.color_rgb(), color, "{role:?} must keep its colour");
     assert_eq!(role.label(), label, "{role:?} must keep its label");
-    assert!(colors.insert(color), "{role:?} reuses another role's colour");
+    assert!(
+      colors.insert(color),
+      "{role:?} reuses another role's colour"
+    );
     assert!(labels.insert(label), "{role:?} reuses another role's label");
   }
 

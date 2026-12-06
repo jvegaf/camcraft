@@ -832,17 +832,15 @@ fn a_capped_long_travel_catches_a_narrow_keepout_between_two_of_its_samples() {
   // tool runs along, so a sample sees it when it is nearer than the cutter's radius — within
   // `sqrt(radius^2 - height^2)` of the apex in `x`, whichever side it comes from.
   let spike = |apex_x: f64, height: f64| {
-    Region::new(vec![
-      Contour::from_points(
-        &[
-          G2::new(apex_x, height),
-          G2::new(apex_x - 2.0, height + 10.0),
-          G2::new(apex_x + 2.0, height + 10.0),
-        ],
-        true,
-      )
-      .expect("the spike is a closed contour"),
-    ])
+    Region::new(vec![Contour::from_points(
+      &[
+        G2::new(apex_x, height),
+        G2::new(apex_x - 2.0, height + 10.0),
+        G2::new(apex_x + 2.0, height + 10.0),
+      ],
+      true,
+    )
+    .expect("the spike is a closed contour")])
     .expect("the spike is one closed boundary")
   };
   // The apex sits exactly midway between two samples, which is the one placement a sampler cannot get for

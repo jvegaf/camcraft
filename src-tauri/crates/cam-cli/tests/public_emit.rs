@@ -14,7 +14,8 @@ use cam_units::Length;
 const POST: &str = include_str!("../../cam-post/tests/fixtures/post_mm.pp");
 
 fn scratch(name: &str) -> PathBuf {
-  let directory = std::env::temp_dir().join(format!("camcli-pubemit-{}-{name}", std::process::id()));
+  let directory =
+    std::env::temp_dir().join(format!("camcli-pubemit-{}-{name}", std::process::id()));
   let _ = std::fs::remove_dir_all(&directory);
   std::fs::create_dir_all(&directory).expect("scratch directory");
   directory
