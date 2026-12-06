@@ -364,6 +364,11 @@ for BENCH_SPEC in cam-ops:toolpaths:ops cam-geom:kernel:geom; do
   cat >"$BENCH_FIXTURE/bin/cargo" <<'STUB'
 #!/usr/bin/env bash
 cat "$CRITERION_FIXTURE_OUTPUT"
+# Criterion writes `new/` when it actually measures a bench; the stub copies a fresh tree at run
+# time so a `--bless` can tell this run's measurements from files left by an earlier one.
+if [ -n "${CRITERION_FIXTURE_FRESH:-}" ]; then
+  cp -R "$CRITERION_FIXTURE_FRESH"/. "$CRITERION_FIXTURE_NEW"/
+fi
 STUB
   cat >"$BENCH_FIXTURE/bin/lscpu" <<'STUB'
 #!/usr/bin/env bash
@@ -501,16 +506,18 @@ expect_contains "the --bless branch copies in place, into the committed tree" "$
 echo "== un --bless que falla a mitad dice cómo revertirlo con git =="
 BASELINES="$BENCHES_DIR/baselines/criterion"
 BENCH_TARGET="$BENCH_FIXTURE/target/criterion"
+FRESH_TREE="$BENCH_FIXTURE/fresh"
 mkdir -p "$BASELINES/$DIR_MICRO/committed" "$BASELINES/$DIR_LARGE/committed" \
-  "$BENCH_TARGET/$DIR_MICRO/new" "$BENCH_TARGET/$DIR_LARGE/new"
+  "$BENCH_TARGET/$DIR_MICRO/new" "$BENCH_TARGET/$DIR_LARGE/new" \
+  "$FRESH_TREE/$DIR_MICRO/new" "$FRESH_TREE/$DIR_LARGE/new"
 printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
   >"$BASELINES/$DIR_MICRO/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
   >"$BASELINES/$DIR_LARGE/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
-  >"$BENCH_TARGET/$DIR_MICRO/new/estimates.json"
+  >"$FRESH_TREE/$DIR_MICRO/new/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 4000000.0\n  }\n}\n' \
-  >"$BENCH_TARGET/$DIR_LARGE/new/estimates.json"
+  >"$FRESH_TREE/$DIR_LARGE/new/estimates.json"
 
 BLESS_FAIL_BIN="$WORK/bench-bin-bless-fail"
 mkdir -p "$BLESS_FAIL_BIN"
@@ -527,6 +534,7 @@ STUB
 chmod +x "$BLESS_FAIL_BIN/cp"
 env PATH="$BLESS_FAIL_BIN:$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
   CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
+  CRITERION_FIXTURE_FRESH="$FRESH_TREE" CRITERION_FIXTURE_NEW="$BENCH_TARGET" \
   bash "$BENCHES_DIR/check_regression.sh" --bless \
   >"$WORK/bless-fail.out" 2>"$WORK/bless-fail.err"
 bless_fail_status=$?
@@ -547,6 +555,7 @@ expect_contains "[$CRATE] the bench that failed to copy is still the old baselin
 # `git diff` para revisarlo y `git checkout -- <baselines>` para revertirlo.
 env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
   CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
+  CRITERION_FIXTURE_FRESH="$FRESH_TREE" CRITERION_FIXTURE_NEW="$BENCH_TARGET" \
   bash "$BENCHES_DIR/check_regression.sh" --bless \
   >"$WORK/bless-ok.out" 2>"$WORK/bless-ok.err"
 bless_ok_status=$?
@@ -576,8 +585,9 @@ echo "== un --bless con mediciones incompletas no toca ningún baseline =="
 PARTIAL_BENCHES="$WORK/bench-partial-$CRATE/src-tauri/crates/$CRATE/benches"
 PARTIAL_BASELINES="$PARTIAL_BENCHES/baselines/criterion"
 PARTIAL_TARGET="$WORK/bench-partial-$CRATE/target/criterion"
+PARTIAL_FRESH="$WORK/bench-partial-fresh-$CRATE"
 mkdir -p "$PARTIAL_BASELINES/$DIR_MICRO/committed" "$PARTIAL_BASELINES/$DIR_LARGE/committed" \
-  "$PARTIAL_TARGET/$DIR_MICRO/new"
+  "$PARTIAL_TARGET/$DIR_MICRO/new" "$PARTIAL_FRESH/$DIR_MICRO/new"
 cp "$HARNESS" "$PARTIAL_BENCHES/check_regression.sh"
 printf 'bench_function("%s", micro);\nbench_function("%s", large);\n' "$ID_MICRO" "$ID_LARGE" \
   >"$PARTIAL_BENCHES/$BENCH.rs"
@@ -586,10 +596,11 @@ printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
 printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
   >"$PARTIAL_BASELINES/$DIR_LARGE/committed/estimates.json"
 printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
-  >"$PARTIAL_TARGET/$DIR_MICRO/new/estimates.json"
+  >"$PARTIAL_FRESH/$DIR_MICRO/new/estimates.json"
 
 env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
   CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
+  CRITERION_FIXTURE_FRESH="$PARTIAL_FRESH" CRITERION_FIXTURE_NEW="$PARTIAL_TARGET" \
   bash "$PARTIAL_BENCHES/check_regression.sh" --bless \
   >"$WORK/bless-partial.out" 2>"$WORK/bless-partial.err"
 partial_status=$?
@@ -604,6 +615,74 @@ expect_missing "[$CRATE] the refused --bless does not copy the measurement it di
   "$PARTIAL_BASELINES/$DIR_MICRO/committed/estimates.json" "3000.0"
 expect_contains "[$CRATE] the bench with no fresh measurement keeps its committed baseline" \
   "$PARTIAL_BASELINES/$DIR_LARGE/committed/estimates.json" "2000000.0"
+
+# Un `change:` sin `time:` parseado no puede caer del lado informativo: el peor caso es el fallo
+# seguro que nombra la línea faltante, no asumir «mide menos de 1 ms». Si la escala se leyera como 0
+# por defecto, una regresión real por encima del umbral pasaría el gate en verde.
+echo "== un change sin time parseado falla cerrado, no se vuelve informativo =="
+NOTIME_BENCHES="$WORK/bench-notime-$CRATE/src-tauri/crates/$CRATE/benches"
+NOTIME_BASELINES="$NOTIME_BENCHES/baselines/criterion"
+mkdir -p "$NOTIME_BASELINES/$DIR_MICRO/committed" "$NOTIME_BASELINES/$DIR_LARGE/committed"
+cp "$HARNESS" "$NOTIME_BENCHES/check_regression.sh"
+printf 'bench_function("%s", micro);\nbench_function("%s", large);\n' "$ID_MICRO" "$ID_LARGE" \
+  >"$NOTIME_BENCHES/$BENCH.rs"
+: >"$NOTIME_BASELINES/$DIR_MICRO/committed/estimates.json"
+: >"$NOTIME_BASELINES/$DIR_LARGE/committed/estimates.json"
+cat >"$WORK/criterion-no-time-$CRATE.txt" <<'OUT'
+                         change: [+580.0000% +580.0000% +580.0000%] (p = 0.00 < 0.05)
+                         Performance has regressed.
+OUT
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-no-time-$CRATE.txt" \
+  bash "$NOTIME_BENCHES/check_regression.sh" \
+  >"$WORK/bench-notime-$CRATE.out" 2>"$WORK/bench-notime-$CRATE.err"
+notime_status=$?
+expect_equal "[$CRATE] a change line with no parsed time fails the gate" "1" "$notime_status"
+expect_contains "[$CRATE] the missing time is reported as blocking" \
+  "$WORK/bench-notime-$CRATE.err" "[blocking]"
+expect_contains "[$CRATE] the failure names the missing time line" \
+  "$WORK/bench-notime-$CRATE.err" "no \`time:\` line to read the scale from"
+expect_missing "[$CRATE] a change line with no parsed time is never informational" \
+  "$WORK/bench-notime-$CRATE.out" "[informational]"
+
+# `--bless` no puede conformarse con que `new/estimates.json` exista: un filtro de Criterion pasado
+# como argumento deja benches declarados sin re-medir y el archivo viejo esperando. La medición tiene
+# que ser de esta corrida; una anterior cuenta como faltante y no se copia nada.
+echo "== un --bless no copia mediciones viejas aunque el archivo exista =="
+STALE_BENCHES="$WORK/bench-stale-$CRATE/src-tauri/crates/$CRATE/benches"
+STALE_BASELINES="$STALE_BENCHES/baselines/criterion"
+STALE_TARGET="$WORK/bench-stale-$CRATE/target/criterion"
+mkdir -p "$STALE_BASELINES/$DIR_MICRO/committed" "$STALE_BASELINES/$DIR_LARGE/committed" \
+  "$STALE_TARGET/$DIR_MICRO/new" "$STALE_TARGET/$DIR_LARGE/new"
+cp "$HARNESS" "$STALE_BENCHES/check_regression.sh"
+printf 'bench_function("%s", micro);\nbench_function("%s", large);\n' "$ID_MICRO" "$ID_LARGE" \
+  >"$STALE_BENCHES/$BENCH.rs"
+printf '{\n  "mean": {\n    "point_estimate": 1000.0\n  }\n}\n' \
+  >"$STALE_BASELINES/$DIR_MICRO/committed/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 2000000.0\n  }\n}\n' \
+  >"$STALE_BASELINES/$DIR_LARGE/committed/estimates.json"
+# Los archivos existen, pero son de una corrida anterior: no se regeneran durante el `cargo bench`.
+printf '{\n  "mean": {\n    "point_estimate": 3000.0\n  }\n}\n' \
+  >"$STALE_TARGET/$DIR_MICRO/new/estimates.json"
+printf '{\n  "mean": {\n    "point_estimate": 4000000.0\n  }\n}\n' \
+  >"$STALE_TARGET/$DIR_LARGE/new/estimates.json"
+sleep 1
+env PATH="$BENCH_FIXTURE/bin:$PATH" TMPDIR="$WORK/bench-tmp" \
+  CRITERION_FIXTURE_OUTPUT="$WORK/criterion-micro-regressed-$CRATE.txt" \
+  bash "$STALE_BENCHES/check_regression.sh" --bless \
+  >"$WORK/bless-stale-$CRATE.out" 2>"$WORK/bless-stale-$CRATE.err"
+stale_status=$?
+expect_equal "[$CRATE] a --bless with stale measurements fails" "1" "$stale_status"
+expect_contains "[$CRATE] the stale bench is treated as missing" \
+  "$WORK/bless-stale-$CRATE.err" "Missing fresh measurement for '$ID_MICRO'"
+expect_contains "[$CRATE] the refused stale --bless keeps the committed baseline" \
+  "$WORK/bless-stale-$CRATE.err" "Nothing was copied: the committed baseline is unchanged."
+expect_contains "[$CRATE] the stale bench keeps its old committed baseline" \
+  "$STALE_BASELINES/$DIR_MICRO/committed/estimates.json" "1000.0"
+expect_missing "[$CRATE] the stale measurement is not copied over the baseline" \
+  "$STALE_BASELINES/$DIR_MICRO/committed/estimates.json" "3000.0"
+expect_contains "[$CRATE] the second stale bench keeps its old committed baseline" \
+  "$STALE_BASELINES/$DIR_LARGE/committed/estimates.json" "2000000.0"
 
 done
 

@@ -197,6 +197,11 @@ if [ "$MODE" = "bless" ]; then
   echo "  threshold is not involved: --bless measures, it does not compare."
 
   cd "$WORKSPACE_ROOT"
+  # A measurement counts only if THIS run wrote it. Extra arguments are passed through to Criterion,
+  # so a filter can skip a declared bench and leave an earlier measurement waiting; existence alone
+  # would copy that stale file into the committed baseline. The run's start time is the proof,
+  # without a marker file, a cleanup step or a backup tree.
+  BLESS_STARTED_AT="@$(LC_ALL=C date +%s.%N)"
   cargo bench -p "$CRATE" --bench "$BENCH" -- --noplot "${CRITERION_ARGS[@]}"
 
   mean_ms() { # estimates.json -> mean point estimate in ms, "?" if unreadable
@@ -213,8 +218,10 @@ if [ "$MODE" = "bless" ]; then
   missing=0
   for bench_id in "${BENCHES[@]}"; do
     dir="${bench_id//\//_}"
-    if [ ! -f "$BASE_DST/$dir/new/estimates.json" ]; then
-      echo "Missing fresh measurement for '$bench_id' at $BASE_DST/$dir/new" >&2
+    fresh="$BASE_DST/$dir/new/estimates.json"
+    if [ ! -f "$fresh" ] ||
+       [ -z "$(find "$fresh" -newermt "$BLESS_STARTED_AT" -print -quit 2>/dev/null)" ]; then
+      echo "Missing fresh measurement for '$bench_id' at $BASE_DST/$dir/new (not written by this run)" >&2
       missing=1
     fi
   done
@@ -286,6 +293,10 @@ fi
 
 parse_status=0
 CHANGES="$(awk -v thr="$THRESHOLD_PCT" -v info_ms="$INFORMATIVE_MAX_MS" '
+  # `time_ms` starts unset. If a `change:` line arrives without a parsed `time:` line, the scale is
+  # unknown and the bench must fail closed; leaving it at the awk default 0 would read as "under 1 ms"
+  # and let a real regression above the threshold pass as informational.
+  BEGIN { time_ms = -1 }
   # `time: [low mid high]` carries the unit on each value; convert the mid to ms to decide the scale.
   function to_ms(value, unit,   v) {
     v = value + 0
