@@ -1074,6 +1074,7 @@ version = "0.1.0"
 dependencies = [
  "cam-app",
  "cam-geom",
+ "cam-import",
  "cam-model",
  "cam-move",
  "cam-sim",

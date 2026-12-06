@@ -27,6 +27,7 @@ tauri-plugin-log = "2"
 
 # Dominio CAM
 cam-app = { workspace = true }
+cam-import = { workspace = true }
 cam-model = { workspace = true }
 cam-store = { workspace = true }
 cam-units = { workspace = true }

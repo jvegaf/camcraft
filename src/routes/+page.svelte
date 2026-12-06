@@ -10,6 +10,7 @@ import {
 } from '$lib/components/organisms';
 import {
   openSettings,
+  setStatus,
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
 
@@ -18,6 +19,20 @@ type RecentProject = {
   path: string;
   lastOpened: string;
 };
+
+// `open_board_sources` replaces the document and reports the folder import's own counts, so the
+// operator sees how many layers entered and what was left out.
+type BoardSourcesResult = {
+  schema: string;
+  document: NonNullable<typeof workbenchState.document>;
+  importedCount: number;
+  unrecognizedCount: number;
+  warningCount: number;
+};
+
+function boardSourcesSummary(result: BoardSourcesResult): string {
+  return `Board sources opened: ${result.document.layerCount} layers from ${result.importedCount} files · ${result.unrecognizedCount} unrecognized · ${result.warningCount} warnings`;
+}
 
 let error = $state('');
 let recents = $state<RecentProject[]>([]);
@@ -61,6 +76,21 @@ async function openDocument() {
     });
     if (typeof selected !== 'string') return;
     await invoke('open_document', { path: selected });
+    await goto('/workspace');
+  } catch (e) {
+    error = formatError(e);
+  }
+}
+
+async function openBoardSources() {
+  error = '';
+  try {
+    const selected = await open({ directory: true, multiple: false });
+    if (typeof selected !== 'string') return;
+    const result = await invoke<BoardSourcesResult>('open_board_sources', {
+      path: selected
+    });
+    setStatus(boardSourcesSummary(result), 'ok');
     await goto('/workspace');
   } catch (e) {
     error = formatError(e);
@@ -116,6 +146,7 @@ const content = css({
       {error}
       onCreate={createDocument}
       onOpen={openDocument}
+      onOpenBoardSources={openBoardSources}
       onOpenRecent={openRecent}
       onSettings={openSettings}
     />

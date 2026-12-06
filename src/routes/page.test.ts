@@ -39,6 +39,20 @@ describe('start screen route', () => {
       if (command === 'open_document' || command === 'new_document') {
         return Promise.resolve({ dirty: false, path: '/tmp/x.cmc' });
       }
+      if (command === 'open_board_sources') {
+        return Promise.resolve({
+          schema: 'cam-board-sources@1',
+          document: {
+            dirty: true,
+            path: null,
+            layerCount: 8,
+            toolpathCount: 0
+          },
+          importedCount: 8,
+          unrecognizedCount: 2,
+          warningCount: 0
+        });
+      }
       if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
       if (command === 'update_settings')
         return Promise.resolve({ theme: 'dark' });
@@ -126,6 +140,52 @@ describe('start screen route', () => {
       })
     );
     await waitFor(() => expect(gotoMock).toHaveBeenCalledWith('/workspace'));
+  });
+
+  it('opens a board sources folder through its own start screen action', async () => {
+    openMock.mockResolvedValue('/tmp/board-sources');
+    const user = userEvent.setup();
+    render(Page);
+
+    await user.click(
+      screen.getByRole('button', { name: /Open board sources/ })
+    );
+
+    // A folder picker, not the `.cmc` file picker `Open project` uses.
+    await waitFor(() =>
+      expect(openMock).toHaveBeenCalledWith({
+        directory: true,
+        multiple: false
+      })
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources'
+      })
+    );
+    await waitFor(() => expect(gotoMock).toHaveBeenCalledWith('/workspace'));
+  });
+
+  it('shows the bridge error and stays put when board sources fail', async () => {
+    openMock.mockResolvedValue('/tmp/board-sources');
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'list_recents') return Promise.resolve([recent]);
+      if (command === 'open_board_sources') {
+        return Promise.reject('no fabrication layer could be imported');
+      }
+      return Promise.resolve({});
+    });
+    const user = userEvent.setup();
+    render(Page);
+
+    await user.click(
+      screen.getByRole('button', { name: /Open board sources/ })
+    );
+
+    expect(
+      await screen.findByText('no fabrication layer could be imported')
+    ).toBeTruthy();
+    expect(gotoMock).not.toHaveBeenCalled();
   });
 
   // `+layout.svelte` mounts the settings dialog once for every route, so the route test mounts the

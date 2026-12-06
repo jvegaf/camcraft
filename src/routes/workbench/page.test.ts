@@ -53,6 +53,19 @@ describe('workbench page', () => {
           return Promise.resolve(recents);
         case 'open_document':
           return Promise.resolve(documentStatus);
+        case 'open_board_sources':
+          return Promise.resolve({
+            schema: 'cam-board-sources@1',
+            document: {
+              ...documentStatus,
+              dirty: true,
+              path: null,
+              layerCount: 8
+            },
+            importedCount: 8,
+            unrecognizedCount: 2,
+            warningCount: 0
+          });
         case 'new_document':
           return Promise.resolve(documentStatus);
         case 'save_document':
@@ -111,6 +124,63 @@ describe('workbench page', () => {
     await waitFor(() =>
       expect(
         within(screen.getByLabelText('Status bar')).getByText(/Document opened/)
+      ).toBeTruthy()
+    );
+  });
+
+  // 124 T5: `Import` was a second copy of `Open`. It is now the folder action the backend can back:
+  // a directory picker and `open_board_sources`, with the import's own counts on the status bar.
+  it('opens board sources through the ribbon folder action and reports the counts', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        directory: true,
+        multiple: false
+      })
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources'
+      })
+    );
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/8 layers from 8 files/)).toBeTruthy()
+    );
+    expect(status.getByText(/2 unrecognized/)).toBeTruthy();
+    expect(status.getByText(/0 warnings/)).toBeTruthy();
+  });
+
+  it('reports a refused board sources import on the status bar and keeps the document', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/empty-folder');
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'open_board_sources') {
+        return Promise.reject('no fabrication layer could be imported');
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(
+        status.getByText(/no fabrication layer could be imported/)
       ).toBeTruthy()
     );
   });

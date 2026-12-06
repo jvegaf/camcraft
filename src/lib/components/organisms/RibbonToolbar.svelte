@@ -10,7 +10,7 @@ import { setStatus, workbenchState } from '../workbench/workbench.svelte';
 // `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band,
 // collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
 // change the import and the tag. 124 T5 folds the old viewport `ToolRail` into the `Board` group:
-// `Import` carries the page's file-dialog handler, and `Layers` / `Origin` are the rail's disabled
+// `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` are the rail's disabled
 // commands with their exact reasons. `Generate plan` already lives in `Job`.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
@@ -215,7 +215,7 @@ async function handleTheme() {
         {#if onImport}
           <RibbonCommand
             icon="import"
-            label="Import"
+            label="Open board sources"
             size="mini"
             onclick={onImport}
           />
@@ -286,7 +286,11 @@ async function handleTheme() {
       </RibbonGroup>
       <RibbonGroup label="Board">
         {#if onImport}
-          <RibbonCommand icon="import" label="Import" onclick={onImport} />
+          <RibbonCommand
+            icon="import"
+            label="Open board sources"
+            onclick={onImport}
+          />
         {/if}
         <RibbonCommand
           icon="layers"
