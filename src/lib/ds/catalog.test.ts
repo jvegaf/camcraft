@@ -49,10 +49,10 @@ describe('catalog manifest', () => {
       'board-canvas',
       'cam-object-browser',
       'operation-inspector',
+      'ribbon-toolbar',
       'settings-dialog',
       'status-bar',
       'tool-library-panel',
-      'top-bar',
       'viewport-hud'
     ]);
     for (const entry of notRenderable) {
@@ -89,12 +89,13 @@ describe('catalog manifest', () => {
         'RibbonCommand.svelte',
         'CommandSearch.svelte',
         'PanelRow.svelte',
+        'RibbonToolbar.svelte',
         'SettingsDialog.svelte',
         'ToolRail.svelte'
       ],
-      IconButton: ['TopBar.svelte'],
+      IconButton: ['RibbonToolbar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
-      RibbonCommand: [],
+      RibbonCommand: ['RibbonToolbar.svelte'],
       RibbonTab: ['RibbonTabs.svelte'],
       StatusDot: ['PanelRow.svelte']
     });
@@ -110,15 +111,11 @@ describe('catalog manifest', () => {
     expect(board.layers.reduce((total, layer) => total + layer.inUse, 0)).toBe(
       inUse.length
     );
-    // 102 S3: no fallback re-inflates a zero. 124 L7 ships the two ribbon atoms together with the
-    // two molecules so the atoms already have a real consumer; `RibbonToolbar` (T3) is the file that
-    // finally names the molecules and the command atom it fills their rows with. The assertion stays
-    // so any other component that ends at zero is reported instead of hidden.
-    expect(zero.map(component => component.name)).toEqual([
-      'RibbonCommand',
-      'RibbonGroup',
-      'RibbonTabs'
-    ]);
+    // 102 S3: no fallback re-inflates a zero. 124 L7 shipped the two ribbon atoms together with the
+    // two molecules so the atoms already had a real consumer; 124 T3 makes `RibbonToolbar` the file
+    // that names the molecules and the command atom it fills their rows with, so the list is empty.
+    // The assertion stays so any component that ends at zero is reported instead of hidden.
+    expect(zero.map(component => component.name)).toEqual([]);
   });
 
   it('finds an entry by slug and returns undefined for anything else', () => {
@@ -176,7 +173,8 @@ describe('catalog manifest', () => {
     // inventory dropped from 21 to 20 components and nothing carries the old name. 124 T0 registers
     // the five `ToolLibrary*` organisms that were committed without a catalog entry, so the same
     // derived inventory counted 25. 124 T1 + T2 add the two ribbon atoms and the two ribbon
-    // molecules delivered as one unit (L7), which makes 29.
+    // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
+    // `RibbonToolbar`, so the count stays 29: one organism out, one in.
     expect(inventory).toHaveLength(29);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')

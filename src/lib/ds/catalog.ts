@@ -23,6 +23,7 @@ import RibbonTabs from '$lib/components/molecules/RibbonTabs.svelte';
 import BoardCanvas from '$lib/components/organisms/BoardCanvas.svelte';
 import CamObjectBrowser from '$lib/components/organisms/CamObjectBrowser.svelte';
 import OperationInspector from '$lib/components/organisms/OperationInspector.svelte';
+import RibbonToolbar from '$lib/components/organisms/RibbonToolbar.svelte';
 import SettingsDialog from '$lib/components/organisms/SettingsDialog.svelte';
 import StartScreen from '$lib/components/organisms/StartScreen.svelte';
 import StatusBar from '$lib/components/organisms/StatusBar.svelte';
@@ -32,7 +33,6 @@ import ToolLibraryPanel from '$lib/components/organisms/ToolLibraryPanel.svelte'
 import ToolLibraryPreview from '$lib/components/organisms/ToolLibraryPreview.svelte';
 import ToolLibraryTree from '$lib/components/organisms/ToolLibraryTree.svelte';
 import ToolRail from '$lib/components/organisms/ToolRail.svelte';
-import TopBar from '$lib/components/organisms/TopBar.svelte';
 import ViewportHud from '$lib/components/organisms/ViewportHud.svelte';
 import WorkbenchTemplate from '$lib/components/templates/WorkbenchTemplate.svelte';
 import { type ComponentEntry, LAYERS, type Layer } from './inventory';
@@ -632,12 +632,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     ]
   },
   {
-    slug: 'top-bar',
-    name: 'TopBar',
+    slug: 'ribbon-toolbar',
+    name: 'RibbonToolbar',
     layer: 'organism',
-    purpose: 'App bar with brand, project, search and file actions.',
-    path: 'src/lib/components/organisms/TopBar.svelte',
-    component: asCatalogComponent(TopBar),
+    purpose:
+      'Ribbon toolbar with the Home tab, grouped file/job commands, command search and theme/settings actions.',
+    path: 'src/lib/components/organisms/RibbonToolbar.svelte',
+    component: asCatalogComponent(RibbonToolbar),
     renderable: false,
     reason:
       'The theme action calls update_settings over Tauri IPC and reads the live store; does not render in isolation.',

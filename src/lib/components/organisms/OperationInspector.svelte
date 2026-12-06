@@ -16,7 +16,7 @@ import { workbenchState } from '../workbench/workbench.svelte';
 const UNKNOWN = '—';
 
 const panelPos = css({
-  top: '64px',
+  top: 'calc(var(--ribbon-h) + 16px)',
   right: '16px',
   w: '324px',
   maxH: 'calc(100% - 114px)'

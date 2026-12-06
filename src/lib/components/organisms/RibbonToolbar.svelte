@@ -1,0 +1,279 @@
+<script lang="ts">
+import { css } from 'styled-system/css';
+import { saveThemePreference, toggleTheme } from '$lib/ds/theme';
+import { Icon, IconButton } from '../atoms';
+import RibbonCommand from '../atoms/RibbonCommand.svelte';
+import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
+import { setStatus, workbenchState } from '../workbench/workbench.svelte';
+
+// Organism (124 T3 + T4, S1 + S2 + S3 + S5 + S6 + S7): the ribbon toolbar of
+// `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band,
+// collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
+// change the import and the tag.
+//
+// It owns no document state: the file actions are the page's handlers, the active tab is local UI
+// state and `collapsed` is a prop because the page root carries the geometry attribute. The theme
+// action applies *and stores* the theme through the shared mechanism in `src/lib/ds/theme.ts` — the
+// `update_settings` path `SettingsDialog` writes with — so the two surfaces cannot disagree.
+//
+// The tab strip is data, not a fixed set of buttons: only `Home` has commands behind it. `Board` and
+// `View` are structure in the artboard, and rendering an empty tab would be the affordance lie S7
+// forbids, so they enter when their commands do.
+interface Props {
+  projectName?: string;
+  onNew?: () => void;
+  onOpen?: () => void;
+  onSave?: () => void;
+  onSaveAs?: () => void;
+  onSettings?: () => void;
+  onBack?: () => void;
+  collapsed?: boolean;
+  ontogglecollapse?: () => void;
+}
+
+let {
+  projectName = 'controller-board.cam',
+  onNew,
+  onOpen,
+  onSave,
+  onSaveAs,
+  onSettings,
+  onBack,
+  collapsed = false,
+  ontogglecollapse
+}: Props = $props();
+
+const tabs = [{ id: 'home', label: 'Home' }];
+let active = $state('home');
+
+const ribbon = css({
+  position: 'absolute',
+  top: '0',
+  left: '0',
+  right: '0',
+  h: 'var(--ribbon-h)',
+  display: 'flex',
+  flexDirection: 'column',
+  background: 'panel',
+  backdropFilter: 'blur(8px)',
+  borderBottom: '1px solid',
+  borderColor: 'hairline',
+  zIndex: '30'
+});
+const tabstrip = css({
+  h: '32px',
+  flex: 'none',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  px: '12px',
+  borderBottom: '1px solid',
+  borderColor: 'hairline'
+});
+const collapsedRow = css({
+  h: 'var(--ribbon-h)',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  px: '12px'
+});
+const mark = css({
+  w: '22px',
+  h: '22px',
+  borderRadius: 'panel',
+  display: 'grid',
+  placeItems: 'center',
+  background: 'raised',
+  border: '1px solid',
+  borderColor: 'border',
+  color: 'sel',
+  textStyle: 'label',
+  fontWeight: 'bold',
+  flex: 'none',
+  cursor: 'pointer'
+});
+const product = css({
+  textStyle: 'title',
+  color: 'textHi',
+  letterSpacing: '-0.01em'
+});
+const sep = css({ w: '1px', h: '16px', bg: 'hairline', flex: 'none' });
+const workspace = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  px: '8px',
+  py: '5px',
+  borderRadius: 'panel',
+  color: 'text',
+  textStyle: 'small',
+  border: '1px solid transparent',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+  _hover: { bg: 'raised', borderColor: 'hairline' }
+});
+const muted = css({ color: 'textOff' });
+const spacer = css({ flex: '1' });
+const band = css({
+  h: 'calc(var(--ribbon-h) - 32px)',
+  display: 'flex',
+  alignItems: 'stretch',
+  px: '12px'
+});
+const bandRight = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  pl: '10px'
+});
+const miniRow = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '2px',
+  ml: '6px'
+});
+const miniSep = css({ w: '1px', h: '14px', bg: 'hairline', flex: 'none' });
+const layoutPill = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  px: '8px',
+  py: '4px',
+  borderRadius: 'panel',
+  border: '1px solid',
+  borderColor: 'hairline',
+  bg: 'raised',
+  textStyle: 'small',
+  color: 'textDim',
+  whiteSpace: 'nowrap',
+  '& b': { color: 'text', fontWeight: '500' }
+});
+const collapseButton = css({
+  w: '26px',
+  h: '26px',
+  display: 'grid',
+  placeItems: 'center',
+  borderRadius: 'panel',
+  color: 'textDim',
+  border: '1px solid transparent',
+  cursor: 'pointer',
+  _hover: { bg: 'raised', borderColor: 'hairline', color: 'textHi' },
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
+const collapseGlyph = css({ transform: 'rotate(-90deg)' });
+const expandGlyph = css({ transform: 'rotate(90deg)' });
+
+async function handleTheme() {
+  // Apply first so the bar answers the click immediately, then store the preference: the dialog
+  // reads it back through `get_settings`, so a theme that is not stored would be reverted there.
+  const next = toggleTheme();
+  try {
+    await saveThemePreference(next);
+  } catch (e) {
+    setStatus(`Error: could not save the theme (${String(e)})`, 'error');
+  }
+}
+</script>
+
+<header class={ribbon}>
+  {#if collapsed}
+    <div class={collapsedRow}>
+      <button class={mark} aria-label="Home" onclick={onBack}>C</button>
+      <div class={product}>Camcraft</div>
+      <div class={sep} aria-hidden="true"></div>
+      <button class={workspace} aria-label="Current project" onclick={onOpen}>
+        <span>{projectName}{workbenchState.document?.dirty ? ' •' : ''}</span>
+        <span class={muted}>▾</span>
+      </button>
+      <RibbonTabs {tabs} active={active} />
+      <div class={miniRow} role="group" aria-label="Home commands, collapsed">
+        <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
+        <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
+        <RibbonCommand icon="save" label="Save" size="mini" onclick={onSave} />
+        {#if onSaveAs}
+          <RibbonCommand
+            icon="save-as"
+            label="Save as"
+            size="mini"
+            onclick={onSaveAs}
+          />
+        {/if}
+        <div class={miniSep} aria-hidden="true"></div>
+        <RibbonCommand
+          icon="arrow-right"
+          label="Generate plan"
+          size="mini"
+          disabled
+          reason="— not available yet: the backend does not expose plan generation."
+        />
+      </div>
+      <div class={spacer}></div>
+      <CommandSearch />
+      {#if ontogglecollapse}
+        <button
+          type="button"
+          class={collapseButton}
+          aria-label="Expand ribbon"
+          aria-expanded={!collapsed}
+          onclick={ontogglecollapse}
+        >
+          <Icon name="arrow-right" size="sm" class={expandGlyph} />
+        </button>
+      {/if}
+    </div>
+  {:else}
+    <div class={tabstrip}>
+      <button class={mark} aria-label="Home" onclick={onBack}>C</button>
+      <div class={product}>Camcraft</div>
+      <div class={sep} aria-hidden="true"></div>
+      <button class={workspace} aria-label="Current project" onclick={onOpen}>
+        <span>{projectName}{workbenchState.document?.dirty ? ' •' : ''}</span>
+        <span class={muted}>▾</span>
+      </button>
+      <RibbonTabs {tabs} active={active} />
+      <div class={spacer}></div>
+      <CommandSearch />
+      <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
+      <IconButton ariaLabel="Settings" icon="settings" onclick={onSettings} />
+    </div>
+    <div class={band} role="tabpanel" aria-label="Home commands">
+      <RibbonGroup label="File">
+        <RibbonCommand icon="plus" label="New" onclick={onNew} />
+        <RibbonCommand icon="folder" label="Open" onclick={onOpen} />
+        <RibbonCommand icon="save" label="Save" onclick={onSave} />
+        {#if onSaveAs}
+          <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
+        {/if}
+      </RibbonGroup>
+      <RibbonGroup label="Job">
+        <RibbonCommand
+          icon="arrow-right"
+          label="Generate plan"
+          disabled
+          reason="— not available yet: the backend does not expose plan generation."
+        />
+      </RibbonGroup>
+      <div class={spacer}></div>
+      <div class={bandRight}>
+        <div class={layoutPill} aria-label="Floating layout"
+          ><b>Floating</b> layout</div
+        >
+        {#if ontogglecollapse}
+          <button
+            type="button"
+            class={collapseButton}
+            aria-label="Collapse ribbon"
+            aria-expanded={!collapsed}
+            onclick={ontogglecollapse}
+          >
+            <Icon name="arrow-right" size="sm" class={collapseGlyph} />
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+</header>

@@ -174,6 +174,21 @@ describe('workbench page', () => {
     );
   });
 
+  // 124 T4 (S6): the page owns the collapse state and the root carries the geometry attribute so
+  // every chrome offset reads the same `--ribbon-h` source.
+  it('flips the root data-ribbon attribute from the ribbon control', async () => {
+    const user = userEvent.setup();
+    const { container } = render(WorkbenchPage, {});
+
+    const root = container.querySelector('[data-ribbon]') as HTMLElement;
+    expect(root?.getAttribute('data-ribbon')).toBe('expanded');
+
+    await user.click(screen.getByRole('button', { name: 'Collapse ribbon' }));
+
+    expect(root?.getAttribute('data-ribbon')).toBe('collapsed');
+    expect(screen.getByRole('button', { name: 'Expand ribbon' })).toBeTruthy();
+  });
+
   // 095 T3 item 4/5: the HUD and status bar read real state only.
   it('renders the artboard chrome labels without inventing coordinates', () => {
     render(WorkbenchPage, {});

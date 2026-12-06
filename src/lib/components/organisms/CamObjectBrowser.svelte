@@ -43,7 +43,7 @@ type BoardObjectRow = { id: string; label: string; value: string };
 const MAX_RECENTS = 5;
 
 const panelPos = css({
-  top: '64px',
+  top: 'calc(var(--ribbon-h) + 16px)',
   left: '16px',
   w: '284px',
   maxH: 'calc(100% - 114px)'

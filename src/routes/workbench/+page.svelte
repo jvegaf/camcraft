@@ -7,9 +7,9 @@ import {
   BoardCanvas,
   CamObjectBrowser,
   OperationInspector,
+  RibbonToolbar,
   StatusBar,
   ToolRail,
-  TopBar,
   ViewportHud
 } from '$lib/components/organisms';
 import { WorkbenchTemplate } from '$lib/components/templates';
@@ -35,6 +35,9 @@ interface Props {
 }
 
 let { projectName = 'document.cam' }: Props = $props();
+
+// 124 T4 (S6): the page root carries the geometry attribute and the page owns the collapsed state.
+let collapsed = $state(false);
 
 onMount(() => {
   void refreshDocumentStatus();
@@ -137,34 +140,38 @@ async function handleBack() {
   wiring stay here. `WorkbenchTemplate` (atomic tier: Template) only supplies the frame, the
   backdrop and the region slots.
 -->
-<WorkbenchTemplate ariaLabel="Camcraft Floating Studio">
-  {#snippet viewport()}
-    <BoardCanvas />
-  {/snippet}
-  {#snippet topBar()}
-    <TopBar
-      projectName={workbenchState.document?.path?.split('/').pop() ?? projectName}
-      onNew={handleNew}
-      onOpen={handleOpen}
-      onSave={handleSave}
-      onSaveAs={handleSaveAs}
-      onSettings={handleSettings}
-      onBack={handleBack}
-    />
-  {/snippet}
-  {#snippet toolRail()}
-    <ToolRail onOpen={handleOpen} />
-  {/snippet}
-  {#snippet viewportHud()}
-    <ViewportHud />
-  {/snippet}
-  {#snippet browser()}
-    <CamObjectBrowser onOpenRecent={handleOpenRecent} />
-  {/snippet}
-  {#snippet inspector()}
-    <OperationInspector />
-  {/snippet}
-  {#snippet statusBar()}
-    <StatusBar />
-  {/snippet}
-</WorkbenchTemplate>
+<div data-ribbon={collapsed ? 'collapsed' : 'expanded'} style="display: contents">
+  <WorkbenchTemplate ariaLabel="Camcraft Floating Studio">
+    {#snippet viewport()}
+      <BoardCanvas />
+    {/snippet}
+    {#snippet topBar()}
+      <RibbonToolbar
+        projectName={workbenchState.document?.path?.split('/').pop() ?? projectName}
+        {collapsed}
+        ontogglecollapse={() => (collapsed = !collapsed)}
+        onNew={handleNew}
+        onOpen={handleOpen}
+        onSave={handleSave}
+        onSaveAs={handleSaveAs}
+        onSettings={handleSettings}
+        onBack={handleBack}
+      />
+    {/snippet}
+    {#snippet toolRail()}
+      <ToolRail onOpen={handleOpen} />
+    {/snippet}
+    {#snippet viewportHud()}
+      <ViewportHud />
+    {/snippet}
+    {#snippet browser()}
+      <CamObjectBrowser onOpenRecent={handleOpenRecent} />
+    {/snippet}
+    {#snippet inspector()}
+      <OperationInspector />
+    {/snippet}
+    {#snippet statusBar()}
+      <StatusBar />
+    {/snippet}
+  </WorkbenchTemplate>
+</div>

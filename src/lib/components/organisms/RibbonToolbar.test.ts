@@ -1,22 +1,23 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setStatus, workbenchState } from '../workbench/workbench.svelte';
-import TopBar from './TopBar.svelte';
+import RibbonToolbar from './RibbonToolbar.svelte';
 
-// Organism contract (095 T3, S4 + S8 + T5 follow-up). Reference:
-// `design/camcraft-workbench-v2/02-floating-studio.html` `.topbar` — `CommandSearch` in the centre,
-// quiet icon actions on the right. The file actions were text buttons before T3; they are icon
-// actions now, so the assertions are the accessible names (an icon alone is never a name) plus the
-// handler each one still calls. The theme action applies *and persists* the theme through the shared
-// mechanism (`src/lib/ds/theme.ts`, `update_settings`) — the command `SettingsDialog` stores with —
-// so opening the dialog after a toggle no longer reverts the visible theme.
+// Organism contract (124 T3 + T4, S1 + S2 + S3 + S5 + S6 + S7). Reference:
+// `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band, with
+// the collapsed 34px row swapping the labelled commands for the same commands at mini size.
+//
+// The file actions still call the page handlers; the theme action applies *and persists* the theme
+// through the shared mechanism (`src/lib/ds/theme.ts`, `update_settings`), so opening Settings after
+// a toggle never reverts the visible theme. The tab strip is data: only the populated `Home` tab is
+// rendered, because an empty tab is the affordance lie S7 forbids.
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 
 const resetTheme = () => document.documentElement.removeAttribute('data-theme');
 
-describe('TopBar', () => {
+describe('RibbonToolbar', () => {
   beforeEach(() => {
     resetTheme();
     setStatus('Ready', 'ok');
@@ -37,7 +38,7 @@ describe('TopBar', () => {
     const onOpen = vi.fn();
     const onSave = vi.fn();
     const onSaveAs = vi.fn();
-    render(TopBar, { onNew, onOpen, onSave, onSaveAs });
+    render(RibbonToolbar, { onNew, onOpen, onSave, onSaveAs });
 
     const actions = [
       ['New', onNew],
@@ -55,7 +56,7 @@ describe('TopBar', () => {
   });
 
   it('gives Save and Save as their own glyphs', () => {
-    render(TopBar, { onSave: vi.fn(), onSaveAs: vi.fn() });
+    render(RibbonToolbar, { onSave: vi.fn(), onSaveAs: vi.fn() });
 
     const glyphOf = (name: string) =>
       screen.getByRole('button', { name }).querySelector('svg');
@@ -66,17 +67,51 @@ describe('TopBar', () => {
   });
 
   it('omits Save as on a page that has no such handler', () => {
-    render(TopBar, { onNew: vi.fn(), onOpen: vi.fn(), onSave: vi.fn() });
+    render(RibbonToolbar, { onNew: vi.fn(), onOpen: vi.fn(), onSave: vi.fn() });
 
     expect(screen.queryByRole('button', { name: 'Save as' })).toBeNull();
     // The actions the start screen does pass keep rendering.
     expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
   });
 
+  it('renders exactly the populated Home tab and marks it selected', () => {
+    render(RibbonToolbar, {});
+
+    const tablist = screen.getByRole('tablist');
+    const tabs = within(tablist).getAllByRole('tab');
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].textContent).toBe('Home');
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    // Board and View are structure in the artboard, not commands the app can back yet (L3).
+    expect(screen.queryByRole('tab', { name: 'Board' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'View' })).toBeNull();
+  });
+
+  it('renders the band groups by their accessible labels', () => {
+    render(RibbonToolbar, {});
+
+    const file = screen.getByRole('group', { name: 'File' });
+    const job = screen.getByRole('group', { name: 'Job' });
+    expect(within(file).getByRole('button', { name: 'New' })).toBeTruthy();
+    expect(
+      within(job).getByRole('button', { name: 'Generate plan' })
+    ).toBeTruthy();
+  });
+
+  it('renders Generate plan disabled with its reason in the DOM', () => {
+    render(RibbonToolbar, {});
+
+    const button = screen.getByRole('button', { name: 'Generate plan' });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.textContent).toContain(
+      '— not available yet: the backend does not expose plan generation.'
+    );
+  });
+
   // 095 T5 follow-up: the bar passes no query handler, so the search renders the artboard
   // placeholder in an honest disabled state instead of accepting text nobody consumes.
   it('renders the command search with the artboard placeholder', () => {
-    render(TopBar, {});
+    render(RibbonToolbar, {});
 
     const landmark = screen.getByRole('search');
     expect(landmark.getAttribute('aria-label')).toBe('Search command');
@@ -91,7 +126,7 @@ describe('TopBar', () => {
 
   it('flips data-theme on the document element from the theme action', async () => {
     const user = userEvent.setup();
-    render(TopBar, {});
+    render(RibbonToolbar, {});
 
     const toggle = screen.getByRole('button', { name: 'Theme' });
 
@@ -106,7 +141,7 @@ describe('TopBar', () => {
   // lost as soon as a surface reads the stored preference (the Settings dialog does).
   it('persists the theme it applies through the settings command', async () => {
     const user = userEvent.setup();
-    render(TopBar, {});
+    render(RibbonToolbar, {});
 
     await user.click(screen.getByRole('button', { name: 'Theme' }));
 
@@ -130,7 +165,7 @@ describe('TopBar', () => {
           pending.push(() => resolve({ theme: args?.settings?.theme }))
         )
     );
-    render(TopBar, {});
+    render(RibbonToolbar, {});
 
     const toggle = screen.getByRole('button', { name: 'Theme' });
     await user.click(toggle);
@@ -173,7 +208,7 @@ describe('TopBar', () => {
         return Promise.resolve({ theme });
       }
     );
-    render(TopBar, {});
+    render(RibbonToolbar, {});
 
     const toggle = screen.getByRole('button', { name: 'Theme' });
     await user.click(toggle);
@@ -195,12 +230,50 @@ describe('TopBar', () => {
   it('keeps the artboard layout pill and settings action', async () => {
     const user = userEvent.setup();
     const onSettings = vi.fn();
-    render(TopBar, { onSettings });
+    render(RibbonToolbar, { onSettings });
 
     expect(screen.getByLabelText('Floating layout').textContent).toBe(
       'Floating layout'
     );
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders no collapse control when the page passes no handler', () => {
+    render(RibbonToolbar, {});
+
+    expect(
+      screen.queryByRole('button', { name: 'Collapse ribbon' })
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Expand ribbon' })).toBeNull();
+  });
+
+  it('flips the collapse control and swaps the commands to mini size', async () => {
+    const user = userEvent.setup();
+    const ontogglecollapse = vi.fn();
+    const { rerender } = render(RibbonToolbar, {
+      collapsed: false,
+      ontogglecollapse
+    });
+
+    const collapse = screen.getByRole('button', { name: 'Collapse ribbon' });
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+    await user.click(collapse);
+    expect(ontogglecollapse).toHaveBeenCalledTimes(1);
+
+    await rerender({ collapsed: true, ontogglecollapse });
+
+    const expand = screen.getByRole('button', { name: 'Expand ribbon' });
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    // Same commands, same order; the mini size drops the visible label.
+    expect(
+      screen.getByRole('button', { name: 'New' }).textContent?.trim()
+    ).toBe('');
+    expect(
+      screen.getByRole('button', { name: 'Generate plan' }).textContent
+    ).toContain(
+      '— not available yet: the backend does not expose plan generation.'
+    );
+    expect(screen.queryByRole('group', { name: 'File' })).toBeNull();
   });
 });

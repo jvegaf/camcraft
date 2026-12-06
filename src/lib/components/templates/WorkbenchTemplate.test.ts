@@ -112,11 +112,11 @@ describe('WorkbenchTemplate', () => {
     expect(frame.querySelectorAll('[data-region="backdrop"]')).toHaveLength(1);
   });
 
-  // The artboard `.board-svg` is `inset:52px 0 34px 0` inside `.shell`; the frame insets the
-  // viewport to the same 52px top plus the 34px side/bottom gutter, so the gridded backdrop reads in
-  // the gutter (095 T3 item 6 / L8c). The four values are pinned on the recipe that emits the
-  // viewport class, and that class is checked above to be the one the rendered region wears.
-  it('resolves the viewport inset to 52/34/34/34 through the template recipe', () => {
+  // The frame insets the viewport below the ribbon plus the 4px gutter the artboard drew, and by
+  // the 34px side/bottom gutter, so the gridded backdrop reads in the gutter (095 T3 item 6 / L8c,
+  // 124 T4 S6). The values are pinned on the recipe that emits the viewport class, and that class is
+  // checked above to be the one the rendered region wears.
+  it('resolves the viewport inset to the ribbon height plus 4px and the 34px gutter', () => {
     const recipe = (
       camcraftPreset as unknown as {
         theme: {
@@ -132,7 +132,7 @@ describe('WorkbenchTemplate', () => {
     ).theme.extend.slotRecipes.workbenchTemplate;
 
     expect(recipe.base.viewport).toMatchObject({
-      top: '52px',
+      top: 'calc(var(--ribbon-h) + 4px)',
       right: '34px',
       bottom: '34px',
       left: '34px'
