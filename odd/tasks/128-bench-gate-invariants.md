@@ -31,3 +31,12 @@ Estado: `open`.
 ## Log
 
 - **L1 (2026-12-06).** Origen: cierre de la tarea 127, entrada `L5`. El verificador independiente propuso un test estático de los invariantes del harness; el padre registró que agregar código después de que la review de ese candidato quedó aprobada y quemada requeriría su propio candidato y review. Se abre como tarea propia en vez de colarlo en 127.
+- **L2 (2026-12-06, follow-up del advisory `R2-001`).** La review nativa de esta tarea la aprobó con un
+  advisory: `S2` validaba una identidad de bench y un directorio de baseline **hardcodeados** y nunca
+  comprobaba que esa identidad estuviera entre los ids derivados de `kernel.rs`, así que tras un renombrado
+  del bench de corpus `S2` podía seguir verde contra un baseline viejo mientras **ningún bench vivo quedaba
+  cubierto** por el chequeo de escala. Corregido: `CORPUS_MAPPED` se deriva del id en vez de ser un segundo
+  nombre hardcodeado, y `S2` falla cerrado si el id ya no está declarado. Evidencia: con
+  `CORPUS_ID="geom/does_not_exist"` el test da `9 passed, 1 failed` y exit 1; en el árbol real
+  `10 passed, 0 failed` y exit 0. El bloque `S2` anterior no podía detectarlo porque no leía `ids` en
+  absoluto, sólo la constante.
