@@ -118,3 +118,13 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   cromo compartida: los floats del browser y el inspector, el HUD del viewport y el `viewport.top` del
   template consumen el mismo offset que esta ficha cambia, y el pedido nombró solo la barra superior. Por
   eso T6 incluye verificador independiente además de la revisión nativa.
+- **L6 (frontera de los slices entregados).** `b8847f4` + `2b92ba6` + `dcdc79a` son el slice de diseño y
+  documentación: 3 artboards (≈1 400 líneas de HTML autocontenido), el sync del sistema y la ficha. No es
+  código de producción y no compite con el límite de ~400 líneas por unidad revisable. `25f924b` es T0
+  solo. Desde T1 cada unidad es su propio commit de ≤400 líneas autoradas, tests y docs incluidos.
+- **L7 (T1 y T2 se entregan como una sola unidad).** `catalog.test.ts` afirma que ningún componente queda
+  con cero consumidores. Un átomo sin su molécula rompe esa aserción por una razón que no es un defecto,
+  y arreglarla dos veces (T1 y otra vez en T2) sería churn de un test que dice la verdad. Los átomos
+  `RibbonCommand`/`RibbonTab` y sus moléculas `RibbonGroup`/`RibbonTabs` se entregan juntos: al cerrar la
+  unidad los dos átomos ya tienen consumidor real y la lista de ceros sólo nombra a las dos moléculas,
+  con el comentario diciendo quién las consume en T3.
