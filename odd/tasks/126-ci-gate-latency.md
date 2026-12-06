@@ -58,14 +58,14 @@ suite Rust. Estado: `in_progress`.
 
 ## Tasks
 
-| ID  | Tarea                                                                                                    | Specs   | Ruta   | Commit |
-| --- | -------------------------------------------------------------------------------------------------------- | ------- | ------ | ------ |
-| T1  | Medición legible: partir build y run, y dejar los tiempos por paso en el log                               | S1, S3  | worker | —      |
-| T2  | L2: detectar paths cambiados, fail-open ante la duda, con su test local                                    | S5      | worker | —      |
-| T3  | L3: repartir la suite con guard de cobertura contra `cargo metadata` y paso explícito de doctests          | S6      | worker | —      |
-| T4  | L4: `CACHE_ON_FAILURE`, `shared-key` y linker rápido                                                      | S3      | worker | —      |
-| T5  | Extender `ci-workflow.sh` a los invariantes nuevos y actualizar los comentarios de política del workflow    | S4      | worker | —      |
-| T6  | Cierre: `just test-tooling`, gate verde, medición real post-merge, verificador independiente               | S7      | parent | —      |
+| ID  | Tarea                                                                                                    | Specs  | Ruta   | Commit |
+| --- | -------------------------------------------------------------------------------------------------------- | ------ | ------ | ------ |
+| T1  | Medición legible: partir build y run, y dejar los tiempos por paso en el log                             | S1, S3 | worker | —      |
+| T2  | L2: detectar paths cambiados, fail-open ante la duda, con su test local                                  | S5     | worker | —      |
+| T3  | L3: repartir la suite con guard de cobertura contra `cargo metadata` y paso explícito de doctests        | S6     | worker | —      |
+| T4  | L4: `CACHE_ON_FAILURE`, `shared-key` y linker rápido                                                     | S3     | worker | —      |
+| T5  | Extender `ci-workflow.sh` a los invariantes nuevos y actualizar los comentarios de política del workflow | S4     | worker | —      |
+| T6  | Cierre: `just test-tooling`, gate verde, medición real post-merge, verificador independiente             | S7     | parent | —      |
 
 ## Log
 

@@ -23,9 +23,11 @@ if [ ! -f "$CI" ]; then
 fi
 
 # The workflow is parsed by indentation rather than with PyYAML: this test has to run on a bare shell
-# with `grep`/`awk`/`sed`/`python3`, and only three things are read — the triggers, their branch
-# lists, and each job's `name:`/`if:`. Both the flow list (`branches: [master]`) and the block list
-# (`branches:` plus `- master`) are understood, so reformatting the file does not silently pass.
+# with `grep`/`awk`/`sed`/`python3`, and only a few things are read — the triggers, their branch
+# lists, and each job's `name:`/`if:`/`needs:`. Both the flow list (`branches: [master]`,
+# `needs: [ changes, rust-a ]`) and the block list (`branches:` plus `- master`) are understood and
+# normalized to one token per entry, so the whitespace a formatter puts inside the brackets is not
+# something an assertion can trip on.
 cat >"$WORK/parse.py" <<'PY'
 import re
 import sys
@@ -89,17 +91,21 @@ def flow_list(value):
     return [part.strip().strip("\"'") for part in value[1:-1].split(",") if part.strip()]
 
 
-def branches(index, value):
+def sequence(index, value):
+    """An ordered list, whatever form it is written in: `[a, b]`, a bare `a`, or `a:` plus `- a`."""
     if value:
         parsed = flow_list(value)
-        if parsed is None:
-            raise SystemExit(f"ERROR: unsupported branches form: {value!r}")
-        return parsed
+        if parsed is not None:
+            return parsed
+        if value.startswith(("[", "{")):
+            raise SystemExit(f"ERROR: unsupported list form: {value!r}")
+        # YAML reads a bare scalar as a one-entry list: `needs: changes` means `needs: [changes]`.
+        return [value.strip().strip("\"'")]
     out = []
     for i in nested(index):
         text = items[i][1]
         if not text.startswith("- "):
-            raise SystemExit(f"ERROR: unsupported branches entry: {text!r}")
+            raise SystemExit(f"ERROR: unsupported list entry: {text!r}")
         out.append(text[2:].strip().strip("\"'"))
     return out
 
@@ -118,7 +124,7 @@ for i in immediate(on_index):
         if found is None:
             continue
         branches_index, branches_value = found
-        print(f"{key}_branches=" + " ".join(branches(branches_index, branches_value)))
+        print(f"{key}_branches=" + " ".join(sequence(branches_index, branches_value)))
 
 jobs_index = top_index("jobs")
 if jobs_index is None:
@@ -131,8 +137,14 @@ for i in immediate(jobs_index):
     print(f"job={key}")
     for j in immediate(i):
         field, field_value = key_of(items[j][1])
-        if field in ("name", "if", "needs"):
-            print(f"{key}_{field}={field_value.strip('[]')}")
+        if field in ("name", "if"):
+            print(f"{key}_{field}={field_value}")
+        elif field == "needs":
+            # An ordered list, normalized to one token per job: `[ changes, rust-a ]`, `[changes,
+            # rust-a]` and the `- changes` block form all read the same. Which whitespace a
+            # formatter chose around the brackets and commas is not something the contract asserts;
+            # which jobs the umbrella waits for, and in what order, is.
+            print(f"{key}_needs=" + " ".join(sequence(j, field_value)))
 PY
 
 if ! python3 "$WORK/parse.py" "$CI" >"$PARSED" 2>"$WORK/parse-err"; then
@@ -336,7 +348,7 @@ DECISION="$REPO_ROOT/scripts/ci-changed-paths.sh"
 echo "== el paraguas gate espera a todos y falla por ellos =="
 job_block gate >"$WORK/gate-job.txt"
 expect_equal "gate waits for the decision, the frontend and both Rust shards" \
-  "changes, frontend, rust-a, rust-b" "$(value gate_needs)"
+  "changes frontend rust-a rust-b" "$(value gate_needs)"
 expect_equal "gate runs even when a needed job failed" "always()" "$(value gate_if)"
 expect_contains "gate still runs the workflow shape check" "$WORK/gate-job.txt" \
   "bash scripts/tests/ci-workflow.sh"
