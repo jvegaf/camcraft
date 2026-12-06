@@ -330,9 +330,9 @@ expect_contains "the cam-ops bench README cites the measured microsecond dispers
   "$CAM_OPS_README" "±18 %"
 CAM_GEOM_README="$REPO_ROOT/src-tauri/crates/cam-geom/benches/README.md"
 expect_contains "the cam-geom bench README cites its own measured dispersion" \
-  "$CAM_GEOM_README" "9,8 % mín→máx"
-expect_contains "the cam-geom bench README says both kernel benches are under 1 ms" \
-  "$CAM_GEOM_README" "los dos benches de cam-geom están bajo 1 ms"
+  "$CAM_GEOM_README" "9,1 % mín→máx"
+expect_contains "the cam-geom bench README names the corpus bench as the one that decides the gate" \
+  "$CAM_GEOM_README" "mide ~15 ms y es el que decide"
 expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
 expect_missing "the workflow no longer claims any single-bench red blocks on any host" "$CI" \
   "es real en cualquier host y bloquea."
