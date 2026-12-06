@@ -53,6 +53,33 @@ describe('RibbonCommand', () => {
     expect(onclick).toHaveBeenCalledTimes(1);
   });
 
+  it('draws the cut primary tone and keeps it on a disabled command', async () => {
+    const { rerender } = render(RibbonCommand, {
+      icon: 'arrow-right',
+      label: 'Generate plan',
+      tone: 'cut'
+    });
+
+    const button = screen.getByRole('button', { name: 'Generate plan' });
+    expect(button.getAttribute('class')).toContain('ribbonCommand--tone_cut');
+    expect(button.getAttribute('class')).not.toContain(
+      'ribbonCommand--tone_default'
+    );
+
+    await rerender({
+      icon: 'arrow-right',
+      label: 'Generate plan',
+      tone: 'cut',
+      disabled: true,
+      reason:
+        '— not available yet: the backend does not expose plan generation.'
+    });
+
+    const disabled = screen.getByRole('button', { name: 'Generate plan' });
+    expect(disabled.getAttribute('class')).toContain('ribbonCommand--tone_cut');
+    expect(disabled.hasAttribute('disabled')).toBe(true);
+  });
+
   it('renders a disabled command with its reason as text in the DOM', async () => {
     const user = userEvent.setup();
     const onclick = vi.fn();

@@ -50,6 +50,11 @@ let {
 const tabs = [{ id: 'home', label: 'Home' }];
 let active = $state('home');
 
+// A tab press is a real selection of the local active tab, idempotent while only `Home` exists.
+function selectTab(id: string) {
+  active = id;
+}
+
 const ribbon = css({
   position: 'absolute',
   top: '0',
@@ -193,7 +198,7 @@ async function handleTheme() {
         <span>{projectName}{workbenchState.document?.dirty ? ' •' : ''}</span>
         <span class={muted}>▾</span>
       </button>
-      <RibbonTabs {tabs} active={active} />
+      <RibbonTabs {tabs} active={active} onselect={selectTab} />
       <div class={miniRow} role="group" aria-label="Home commands, collapsed">
         <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
         <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
@@ -234,12 +239,15 @@ async function handleTheme() {
           icon="arrow-right"
           label="Generate plan"
           size="mini"
+          tone="cut"
           disabled
           reason="— not available yet: the backend does not expose plan generation."
         />
       </div>
       <div class={spacer}></div>
       <CommandSearch />
+      <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
+      <IconButton ariaLabel="Settings" icon="settings" onclick={onSettings} />
       {#if ontogglecollapse}
         <button
           type="button"
@@ -261,7 +269,7 @@ async function handleTheme() {
         <span>{projectName}{workbenchState.document?.dirty ? ' •' : ''}</span>
         <span class={muted}>▾</span>
       </button>
-      <RibbonTabs {tabs} active={active} />
+      <RibbonTabs {tabs} active={active} onselect={selectTab} />
       <div class={spacer}></div>
       <CommandSearch />
       <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
@@ -297,6 +305,7 @@ async function handleTheme() {
         <RibbonCommand
           icon="arrow-right"
           label="Generate plan"
+          tone="cut"
           disabled
           reason="— not available yet: the backend does not expose plan generation."
         />

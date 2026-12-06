@@ -46,7 +46,7 @@ const panelPos = css({
   top: 'calc(var(--ribbon-h) + 16px)',
   left: '16px',
   w: '284px',
-  maxH: 'calc(100% - 114px)'
+  maxH: 'calc(100% - var(--ribbon-h) - 66px)'
 });
 const empty = css({
   px: '8px',

@@ -18,6 +18,9 @@ interface Props {
   disabled?: boolean;
   reason?: string;
   size?: 'big' | 'mini';
+  // The Cut accent marks the single primary CAM action; every other command keeps the default
+  // chrome tone.
+  tone?: 'default' | 'cut';
   onclick?: () => void;
   class?: string;
 }
@@ -28,6 +31,7 @@ let {
   disabled = false,
   reason,
   size = 'big',
+  tone = 'default',
   onclick,
   class: className = ''
 }: Props = $props();
@@ -35,7 +39,7 @@ let {
 
 <button
   type="button"
-  class={cx(ribbonCommandRecipe({ size }), className)}
+  class={cx(ribbonCommandRecipe({ size, tone }), className)}
   aria-label={label}
   {disabled}
   {onclick}

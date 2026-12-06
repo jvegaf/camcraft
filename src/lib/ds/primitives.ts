@@ -352,9 +352,32 @@ export const ribbonCommandRecipe = defineRecipe({
     size: {
       big: { w: '58px', h: '48px', gridTemplateRows: '20px 11px' },
       mini: { w: '28px', h: '24px', gridTemplateRows: '14px' }
+    },
+    // The primary CAM action (`Generate plan`) wears the Cut accent the design system reserves for
+    // toolpath/fabrication: cut text on a cutSoft wash. It never turns into a grey hover surface,
+    // and a disabled primary keeps the accent dimmed instead of pretending to be a normal command.
+    tone: {
+      default: {},
+      cut: {
+        color: 'cut',
+        background: 'cutSoft',
+        '& span': { color: 'cut' },
+        _hover: {
+          color: 'cut',
+          background: 'cut/22',
+          '& span': { color: 'cut' }
+        },
+        _disabled: {
+          color: 'cut',
+          opacity: '0.5',
+          background: 'cutSoft',
+          '& span': { color: 'cut' },
+          _hover: { background: 'cutSoft' }
+        }
+      }
     }
   },
-  defaultVariants: { size: 'big' }
+  defaultVariants: { size: 'big', tone: 'default' }
 });
 
 export const ribbonTabRecipe = defineRecipe({
