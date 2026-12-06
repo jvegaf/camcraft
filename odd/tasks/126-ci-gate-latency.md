@@ -51,10 +51,11 @@ suite Rust. Estado: `in_progress`.
   exclusiones ya decididas: `cam-ui` y `cam-desktop`) y exige **cobertura completa y disjunta**, con su test
   local en `scripts/tests/`. Un doctest roto también tiene que seguir fallando: si el runner de tests no
   corre doctests, hay un paso que los corre.
-- **S7 (cierre con evidencia).** `just test-tooling` verde; el `gate` del PR verde; **y después del merge**,
-  una medición real antes/después de los runs de `master` (tiempos por paso, sacados de la API de Actions) y
-  el resultado en este documento. Un cambio de CI no se declara exitoso con verde local: recién se sabe
-  cuando corre.
+- **S7 (cierre con evidencia).** `just test-tooling` verde; el `gate` del PR verde; **y una medición real del run del PR**
+  (tiempos por job y por binario de test, sacados de la API de Actions) con el resultado en este documento.
+  Un cambio de CI no se declara exitoso con verde local. **Corrección: un `pull_request` corre el `ci.yml`
+  del propio PR** (el merge ref), no el de la rama base, así que la medición existe ya en el run del PR —
+  no hay que esperar al merge.
 
 ## Tasks
 
@@ -123,3 +124,20 @@ suite Rust. Estado: `in_progress`.
   Se pineó con un stub de `git` que cuenta invocaciones: un solo `diff`, y si esa única lectura falla, la
   respuesta es `rust=true diff-failed`. Dato que salió de acá: el caso `diff-failed` existía en el script
   pero **ningún test lo cubría**.
+  \n- **L10 (medición real del run, y el hallazgo que cambia el plan).** Run `47603772484` del PR #8, todo verde:
+  `policy` **7 s**, `changes` 4 s, `frontend` **39 s**, `rust-b` **138 s**, `gate` **13 s** (era 760 s), y
+  **`rust-a` 1 106 s** — total 1 134 s, o sea **prácticamente igual que los 1 116 s de antes**. El reparto
+  por crate no balancea nada, y la medición por binario de test dice por qué:
+  `parity` **696 s con 4 tests** (62 % del gate), `region_offset` **193 s con 18**, y el resto del workspace
+  entre 0 y 21 s. `cam-geom` sola es 930 s de los 944 s atribuidos.
+  **Compilar contra correr, medido por primera vez:** el build de shard es 114 s y la ejecución 945 s, así que
+  el costo está en correr tests, no en compilar. Y el primer dato mata mi hipótesis de sharding: partir el
+  workspace 9/7 por cantidad de crates no acerca nada al objetivo, porque el peso no está en la cantidad de
+  crates sino en dos binarios de test de `cam-geom`.
+  **El hallazgo de fondo:** `parity` es un test **estructural del corpus** —6 boards, 8 roles por board,
+  provenance y goldens— que corre en cada push, mientras el job `parity` del workflow sigue siendo un
+  placeholder de migración que sólo se dispara a mano. O sea que el gate que el repo cree deshabilitado corre
+  igual, adentro de otro job, y es el 62 % del tiempo de CI. `region_offset` (193 s) es el segundo.
+  Lo que este cambio **sí** entregó, medido: el paraguas pasó de 760 s a 13 s, el fallo barato vuelve a
+  llegar en 7 s, el frontend corre en paralelo, y la decisión de qué corre tiene fail-open con guard de
+  cobertura. Lo que **no** entregó es latencia, y la razón está medida.
