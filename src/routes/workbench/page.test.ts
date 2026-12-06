@@ -131,7 +131,7 @@ describe('workbench page', () => {
     await user.click(screen.getByRole('button', { name: 'New' }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('new_document', {
-        request: { width: 100, height: 100, thickness: 1.6 }
+        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
       })
     );
 

@@ -80,19 +80,35 @@ describe('start screen route', () => {
     await waitFor(() => expect(gotoMock).toHaveBeenCalledWith('/workspace'));
   });
 
-  it('creates a document through the New action', async () => {
+  it('creates a document through the New action in one press', async () => {
     const user = userEvent.setup();
     render(Page);
 
     await user.click(screen.getByRole('button', { name: /New PCB project/ }));
-    await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('new_document', {
-        request: { widthMm: 1219, heightMm: 2438, thicknessMm: 18 }
+        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
       })
     );
     await waitFor(() => expect(gotoMock).toHaveBeenCalledWith('/workspace'));
+  });
+
+  it('shows the bridge error and stays put when New fails', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'list_recents') return Promise.resolve([recent]);
+      if (command === 'new_document') {
+        return Promise.reject('storage unavailable');
+      }
+      return Promise.resolve({});
+    });
+    const user = userEvent.setup();
+    render(Page);
+
+    await user.click(screen.getByRole('button', { name: /New PCB project/ }));
+
+    expect(await screen.findByText('storage unavailable')).toBeTruthy();
+    expect(gotoMock).not.toHaveBeenCalled();
   });
 
   it('opens a document through the Open action', async () => {

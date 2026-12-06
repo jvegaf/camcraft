@@ -114,7 +114,7 @@ async function handleNew() {
     const status = await invoke<typeof workbenchState.document>(
       'new_document',
       {
-        request: { width: 100, height: 100, thickness: 1.6 }
+        request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
       }
     );
     setDocument(status);

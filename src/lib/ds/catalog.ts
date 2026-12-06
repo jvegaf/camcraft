@@ -488,7 +488,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     slug: 'start-screen',
     name: 'StartScreen',
     layer: 'organism',
-    purpose: 'Start screen: file actions, new-document form and recents.',
+    purpose:
+      'Start screen: create, open and recent actions around an empty project.',
     path: 'src/lib/components/organisms/StartScreen.svelte',
     component: asCatalogComponent(StartScreen),
     renderable: true,
@@ -507,7 +508,6 @@ export const CATALOG: readonly CatalogEntry[] = [
         }
       },
       { label: 'with error', props: { error: 'state poisoned' } },
-      { label: 'new project', props: { showNew: true } },
       {
         label: 'with handlers',
         props: {

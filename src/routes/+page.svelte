@@ -21,7 +21,6 @@ type RecentProject = {
 
 let error = $state('');
 let recents = $state<RecentProject[]>([]);
-let showNew = $state(false);
 let collapsed = $state(false);
 
 function formatError(e: unknown): string {
@@ -41,14 +40,12 @@ async function refreshRecents() {
   }
 }
 
-async function createDocument(request: {
-  widthMm: number;
-  heightMm: number;
-  thicknessMm: number;
-}) {
+async function createDocument() {
   error = '';
   try {
-    await invoke('new_document', { request });
+    await invoke('new_document', {
+      request: { widthMm: 100, heightMm: 100, thicknessMm: 1.6 }
+    });
     await goto('/workspace');
   } catch (e) {
     error = formatError(e);
@@ -109,7 +106,7 @@ const content = css({
   <RibbonToolbar
     projectName="Camcraft"
     {collapsed}
-    onNew={() => (showNew = true)}
+    onNew={createDocument}
     onOpen={openDocument}
     onSettings={openSettings}
   />
@@ -117,7 +114,6 @@ const content = css({
     <StartScreen
       {recents}
       {error}
-      bind:showNew
       onCreate={createDocument}
       onOpen={openDocument}
       onOpenRecent={openRecent}

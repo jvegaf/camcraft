@@ -1,6 +1,5 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
-import { button, input } from 'styled-system/recipes';
 
 interface RecentItem {
   name: string;
@@ -12,12 +11,7 @@ interface RecentItem {
 interface Props {
   recents?: RecentItem[];
   error?: string;
-  showNew?: boolean;
-  onCreate?: (request: {
-    widthMm: number;
-    heightMm: number;
-    thicknessMm: number;
-  }) => void;
+  onCreate?: () => void;
   onOpen?: () => void;
   onOpenRecent?: (path: string) => void;
   onSettings?: () => void;
@@ -26,27 +20,14 @@ interface Props {
 let {
   recents = [],
   error = '',
-  showNew = $bindable(false),
   onCreate,
   onOpen,
   onOpenRecent,
   onSettings
 }: Props = $props();
-let widthMm = $state(1219);
-let heightMm = $state(2438);
-let thicknessMm = $state(18);
 
 function recentWhen(item: RecentItem): string {
   return item.when || item.lastOpened || '';
-}
-
-function submitNew(event: Event) {
-  event.preventDefault();
-  onCreate?.({
-    widthMm: Number(widthMm),
-    heightMm: Number(heightMm),
-    thicknessMm: Number(thicknessMm)
-  });
 }
 
 const startShell = css({
@@ -220,26 +201,6 @@ const settingsBtn = css({
   flex: 'none',
   _hover: { bg: 'raised', color: 'textHi', borderColor: 'border' }
 });
-const newDocForm = css({
-  display: 'grid',
-  gap: '10px',
-  mt: '14px',
-  p: '14px',
-  bg: 'raised',
-  border: '1px solid',
-  borderColor: 'hairline',
-  borderRadius: '8px'
-});
-const fieldLabel = css({
-  display: 'grid',
-  gap: '4px',
-  fontSize: '12px',
-  color: 'textDim'
-});
-const formActions = css({ display: 'flex', gap: '8px', mt: '4px' });
-const btn = button({ variant: 'solid', size: 'sm' });
-const btnPrimary = button({ variant: 'primary', size: 'sm' });
-const inputCls = input();
 </script>
 
 <div class={startShell}>
@@ -257,23 +218,12 @@ const inputCls = input();
         {/if}
       </div>
       <p class={lead}>Open a board or resume a project. The shell uses floating surfaces, a clear border hierarchy and central command search.</p>
-      <button class={action} type="button" onclick={() => (showNew = !showNew)}>
+      <button class={action} type="button" onclick={() => onCreate?.()}>
         <span class={`${actionIcon} ${actionIconPrimary}`}>
           <svg class={icon} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         </span>
-        <div><strong class={actionTitle}>New PCB project</strong><span class={actionDesc}>Configure stock, origin and board</span></div>
+        <div><strong class={actionTitle}>New PCB project</strong><span class={actionDesc}>Start empty, then import the board</span></div>
       </button>
-      {#if showNew}
-        <form class={newDocForm} onsubmit={submitNew}>
-          <label class={fieldLabel}>Width (mm)<input class={inputCls} type="number" step="any" bind:value={widthMm} /></label>
-          <label class={fieldLabel}>Height (mm)<input class={inputCls} type="number" step="any" bind:value={heightMm} /></label>
-          <label class={fieldLabel}>Thickness (mm)<input class={inputCls} type="number" step="any" bind:value={thicknessMm} /></label>
-          <div class={formActions}>
-            <button type="submit" class={`${btn} ${btnPrimary}`}>Create</button>
-            <button type="button" class={btn} onclick={() => (showNew = false)}>Cancel</button>
-          </div>
-        </form>
-      {/if}
       <button class={action} type="button" onclick={onOpen}>
         <span class={actionIcon}>
           <svg class={icon} viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg>
