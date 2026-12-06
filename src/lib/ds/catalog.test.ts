@@ -51,6 +51,7 @@ describe('catalog manifest', () => {
       'operation-inspector',
       'settings-dialog',
       'status-bar',
+      'tool-library-panel',
       'top-bar',
       'viewport-hud'
     ]);
@@ -65,7 +66,8 @@ describe('catalog manifest', () => {
   it('credits an atom only to the file that names it, not to its barrel siblings', () => {
     // Before 102 every importer of `atoms/index.ts` counted as a consumer of all six atoms: three
     // files x six atoms. With the named binding, `ToolRail` (Button, Icon) no longer credits
-    // `Glyph`, `KeyHint` or `StatusDot`, and each atom keeps only its real importers.
+    // `Glyph`, `KeyHint` or `StatusDot`, and each atom keeps only its real importers. The tool
+    // library page names `Button` alone through the barrel, so it credits no other atom.
     const atoms = Object.fromEntries(
       inventory
         .filter(component => component.layer === 'atom')
@@ -76,7 +78,11 @@ describe('catalog manifest', () => {
     );
 
     expect(atoms).toEqual({
-      Button: ['SettingsDialog.svelte', 'ToolRail.svelte'],
+      Button: [
+        'SettingsDialog.svelte',
+        'ToolLibraryPage.svelte',
+        'ToolRail.svelte'
+      ],
       Glyph: ['SettingsDialog.svelte'],
       Icon: [
         'IconButton.svelte',
@@ -158,8 +164,10 @@ describe('catalog manifest', () => {
 
   it('stops counting the workbench page as a component', () => {
     // The shell became the body of `src/routes/workbench/+page.svelte` (101 T2), so the derived
-    // inventory drops from 21 to 20 components and nothing carries the old name.
-    expect(inventory).toHaveLength(20);
+    // inventory dropped from 21 to 20 components and nothing carries the old name. 124 T0 registers
+    // the five `ToolLibrary*` organisms that were committed without a catalog entry, so the same
+    // derived inventory now counts 25.
+    expect(inventory).toHaveLength(25);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

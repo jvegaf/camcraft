@@ -22,6 +22,11 @@ import OperationInspector from '$lib/components/organisms/OperationInspector.sve
 import SettingsDialog from '$lib/components/organisms/SettingsDialog.svelte';
 import StartScreen from '$lib/components/organisms/StartScreen.svelte';
 import StatusBar from '$lib/components/organisms/StatusBar.svelte';
+import ToolLibraryDetail from '$lib/components/organisms/ToolLibraryDetail.svelte';
+import ToolLibraryPage from '$lib/components/organisms/ToolLibraryPage.svelte';
+import ToolLibraryPanel from '$lib/components/organisms/ToolLibraryPanel.svelte';
+import ToolLibraryPreview from '$lib/components/organisms/ToolLibraryPreview.svelte';
+import ToolLibraryTree from '$lib/components/organisms/ToolLibraryTree.svelte';
 import ToolRail from '$lib/components/organisms/ToolRail.svelte';
 import TopBar from '$lib/components/organisms/TopBar.svelte';
 import ViewportHud from '$lib/components/organisms/ViewportHud.svelte';
@@ -59,6 +64,48 @@ export type CatalogEntry = {
 
 const noop = () => undefined;
 const noopQuery = (_query: string) => undefined;
+
+// The `tool_detail` command's payload, shared by the detail and preview sheets so both render the
+// same real record instead of two copies that could drift.
+const toolDetail = {
+  schema: 'tool-detail@1',
+  id: 'flat-22',
+  name: 'End mill 1.0 mm',
+  kind: 'flat-end-mill',
+  kindLabel: 'Flat end mill',
+  number: 22,
+  diameterMm: 1.0,
+  flutes: 1,
+  cutLengthMm: 8.0,
+  shankMm: 3.175,
+  overallLengthMm: 38.0,
+  includedAngleDeg: null,
+  flatDiameterMm: null,
+  spindleRpm: 18000,
+  cutFeedMmPerMin: 800,
+  plungeFeedMmPerMin: 200,
+  stepoverMm: 0.4,
+  stepoverPercent: null
+};
+
+// The `tool_library_tree` command's `groups`, in the shape the tree sheet hands over.
+const toolGroups = [
+  {
+    kind: 'flat-end-mill',
+    label: 'Flat end mill',
+    count: 2,
+    tools: [
+      { id: 'flat-1', number: 1, name: 'Flat 1.0 mm', meta: '1F' },
+      { id: 'flat-22', number: 22, name: 'End mill 1.0 mm', meta: '1F' }
+    ]
+  },
+  {
+    kind: 'drill',
+    label: 'Drill',
+    count: 1,
+    tools: [{ id: 'drill-4', number: 4, name: 'Drill 0.8 mm', meta: '118°' }]
+  }
+];
 
 export const CATALOG: readonly CatalogEntry[] = [
   {
@@ -391,6 +438,92 @@ export const CATALOG: readonly CatalogEntry[] = [
     reason:
       'Reads the live pointer, selection and workbench state; does not render in isolation.',
     states: [{ label: 'store state', props: {} }]
+  },
+  {
+    slug: 'tool-library-detail',
+    name: 'ToolLibraryDetail',
+    layer: 'organism',
+    purpose:
+      'Tool library detail form: title badge, geometry and read-only feeds.',
+    path: 'src/lib/components/organisms/ToolLibraryDetail.svelte',
+    component: asCatalogComponent(ToolLibraryDetail),
+    renderable: true,
+    states: [
+      { label: 'without onedit', props: { detail: toolDetail } },
+      { label: 'with onedit', props: { detail: toolDetail, onedit: noop } }
+    ]
+  },
+  {
+    slug: 'tool-library-page',
+    name: 'ToolLibraryPage',
+    layer: 'organism',
+    purpose:
+      'Tool library page shell: three columns with the create action and the validity badge.',
+    path: 'src/lib/components/organisms/ToolLibraryPage.svelte',
+    component: asCatalogComponent(ToolLibraryPage),
+    renderable: true,
+    states: [
+      { label: 'without handlers', props: {} },
+      {
+        label: 'with oncreate and valid',
+        props: { oncreate: noop, valid: true }
+      }
+    ]
+  },
+  {
+    slug: 'tool-library-panel',
+    name: 'ToolLibraryPanel',
+    layer: 'organism',
+    purpose:
+      'Tool library wiring: loads the tree and the detail, owns the draft and the save.',
+    path: 'src/lib/components/organisms/ToolLibraryPanel.svelte',
+    component: asCatalogComponent(ToolLibraryPanel),
+    renderable: false,
+    reason:
+      'Loads the tree and the detail over Tauri IPC and reads them on mount; does not render in isolation.',
+    states: [{ label: 'settings dialog host', props: {} }]
+  },
+  {
+    slug: 'tool-library-preview',
+    name: 'ToolLibraryPreview',
+    layer: 'organism',
+    purpose:
+      'Cutting-zone drawing of the selected tool with its stored metadata.',
+    path: 'src/lib/components/organisms/ToolLibraryPreview.svelte',
+    component: asCatalogComponent(ToolLibraryPreview),
+    renderable: true,
+    states: [
+      { label: 'with geometry', props: { detail: toolDetail } },
+      {
+        label: 'without dimensions',
+        props: {
+          detail: {
+            ...toolDetail,
+            diameterMm: null,
+            cutLengthMm: null,
+            shankMm: null
+          }
+        }
+      }
+    ]
+  },
+  {
+    slug: 'tool-library-tree',
+    name: 'ToolLibraryTree',
+    layer: 'organism',
+    purpose:
+      'Tool library tree: one group per kind and one selectable row per tool.',
+    path: 'src/lib/components/organisms/ToolLibraryTree.svelte',
+    component: asCatalogComponent(ToolLibraryTree),
+    renderable: true,
+    states: [
+      { label: 'without selection', props: { groups: toolGroups } },
+      {
+        label: 'with selection',
+        props: { groups: toolGroups, selectedId: 'flat-22' }
+      },
+      { label: 'with onselect', props: { groups: toolGroups, onselect: noop } }
+    ]
   },
   {
     slug: 'tool-rail',

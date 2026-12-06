@@ -12,6 +12,7 @@ export const inventory: ComponentEntry[] = [
     test: 'src/lib/components/atoms/Button.test.ts',
     consumers: [
       'src/lib/components/organisms/SettingsDialog.svelte',
+      'src/lib/components/organisms/ToolLibraryPage.svelte',
       'src/lib/components/organisms/ToolRail.svelte'
     ]
   },
@@ -134,6 +135,41 @@ export const inventory: ComponentEntry[] = [
     layer: 'organism',
     test: 'src/lib/components/organisms/StatusBar.test.ts',
     consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryDetail.svelte',
+    name: 'ToolLibraryDetail',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryDetail.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryPage.svelte',
+    name: 'ToolLibraryPage',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryPage.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryPanel.svelte',
+    name: 'ToolLibraryPanel',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryPanel.test.ts',
+    consumers: ['src/lib/components/organisms/SettingsDialog.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryPreview.svelte',
+    name: 'ToolLibraryPreview',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryPreview.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryTree.svelte',
+    name: 'ToolLibraryTree',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryTree.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
   },
   {
     path: 'src/lib/components/organisms/ToolRail.svelte',
