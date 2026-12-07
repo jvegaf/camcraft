@@ -2,7 +2,7 @@
 
 Task 127 le dio a `cam-geom` un bench alimentado por corpus por encima de 1 ms. Hoy nada barato impide que una edición futura vuelva a dejar el gate dormido — un harness que *parece* medir y no mide — sin que nadie corra benchmarks. Esta tarea cierra esa clase de defecto con una prueba estática de los invariantes del harness, verificable en segundos.
 
-Estado: `open`.
+Estado: `delivered`.
 
 ## Surfaces
 
@@ -24,9 +24,9 @@ Estado: `open`.
 
 | ID | Tarea | Specs | Ruta | Commit |
 |----|-------|-------|------|--------|
-| T1 | Escribir el script test que afirma S1, S2 y S3 sobre los artefactos comprometidos. | S1, S2, S3 | `worker` | — |
-| T2 | Cubrir la receta de re-pin (S4) y cablear el test en el job de script tests del CI (S5). | S4, S5 | `worker` | — |
-| T3 | Probar que el test puede fallar: romper un invariante a propósito y mostrarlo en rojo, luego volver a verde. | S1-S5 | `worker` | — |
+| T1 | Escribir el script test que afirma S1, S2 y S3 sobre los artefactos comprometidos. | S1, S2, S3 | `worker` | `a45f664` |
+| T2 | Cubrir la receta de re-pin (S4) y cablear el test en el job de script tests del CI (S5). | S4, S5 | `worker` | `3095b60` |
+| T3 | Probar que el test puede fallar: romper un invariante a propósito y mostrarlo en rojo, luego volver a verde. | S1-S5 | `worker` | `a45f664` |
 
 ## Log
 
@@ -40,3 +40,16 @@ Estado: `open`.
   `CORPUS_ID="geom/does_not_exist"` el test da `9 passed, 1 failed` y exit 1; en el árbol real
   `10 passed, 0 failed` y exit 0. El bloque `S2` anterior no podía detectarlo porque no leía `ids` en
   absoluto, sólo la constante.
+- **L3 (2026-12-06, cierre).** Entregado. Se agregó `scripts/tests/bench-gate-invariants.sh` con los cinco
+  invariantes (S1–S5): cada `bench_function` de `kernel.rs` con su `estimates.json` comprometido, la media de
+  `geom_offset_contours_kicad_large_pours_top` por encima de 1 ms, la regla de escala derivada solo del
+  `time:` medido (sin ids de bench en `check_regression.sh`), la receta de re-pin creando `committed/` cuando
+  falta, y el cableado en el job `policy`. Se probó la capacidad de fallar (T3): al mover un directorio
+  `committed/` a un lado el test dio `8 passed, 2 failed` y exit 1; luego volvió a verde. Sus propias reviews
+  produjeron tres follow-ups ya en `master`: `0d8e712` (corregir S3 para exigir los valores activos exactos,
+  no subcadenas), `6efe6f3` (S2 falla cerrado si el bench de corpus deja de estar declarado) y `b145592`
+  (guardia del bucle de ids de S2 ante una lista derivada vacía). Las tres reviews quedaron aprobadas:
+  `review-d2ee543fc40fd83e` (PR #29, donde salió la crítica R3-001 que corrigió `0d8e712`),
+  `review-a19c24b3673dde57` (PR #30, advisory R2-001 ya atendido por ese PR) y `review-145afe91ae3d9ebd`
+  (PR #31). Nota honesta: la tarea se implementó y se fusionó antes de cerrar su documento; es un retraso de
+  registro, no trabajo faltante.
