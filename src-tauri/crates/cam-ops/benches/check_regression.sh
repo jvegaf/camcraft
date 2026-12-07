@@ -156,7 +156,12 @@ require_quiet_host() {
         if [ -z "$max_ns" ]; then
           max_ns="$ns"
         else
-          max_ns="$(awk -v a="$max_ns" -v b="$ns" 'BEGIN { print (b + 0 > a + 0) ? b : a }')" || max_ns="$max_ns"
+          _prev_max_ns="$max_ns"
+          if ! max_ns="$(awk -v a="$_prev_max_ns" -v b="$ns" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"; then
+            max_ns="$_prev_max_ns"
+          elif [ -z "$max_ns" ]; then
+            max_ns="$_prev_max_ns"
+          fi
         fi
       fi
     done
