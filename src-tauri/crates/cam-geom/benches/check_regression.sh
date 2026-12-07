@@ -160,8 +160,9 @@ REFUSING TO COMPARE ON THIS HOST.
   limit:         ${limit} load per CPU
 
 The committed baseline is an absolute time measured on a quiet reference host, so the comparison is
-not meaningful right now: the host load could not be read. Quiet the machine, or raise
-LOAD_PER_CPU_MAX deliberately for this run.
+not meaningful right now: the load average could not be read from ${loadavg_file} (CPUs:
+${cpus:-unknown}). Point LOADAVG_FILE at a readable file with a real load average, or fix why
+${loadavg_file} and the CPU count are unreadable.
 EOF
     exit 1
   fi

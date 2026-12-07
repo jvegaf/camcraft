@@ -335,8 +335,12 @@ CAM_GEOM_KERNEL="$REPO_ROOT/src-tauri/crates/cam-geom/benches/kernel.rs"
 geom_declared_benches="$(grep -oE 'bench_function\("[^"]+"' "$CAM_GEOM_KERNEL" 2>/dev/null | wc -l | tr -d ' ')"
 geom_dispersion_rows="$(grep -c ' % mín→máx' "$CAM_GEOM_README" 2>/dev/null || true)"
 [ -n "$geom_dispersion_rows" ] || geom_dispersion_rows=0
-expect_equal "the cam-geom bench README carries one measured dispersion row per declared bench" \
-  "$geom_declared_benches" "$geom_dispersion_rows"
+if [ -z "$geom_declared_benches" ] || [ "$geom_declared_benches" = "0" ]; then
+  fail "no bench_function declarations found in $CAM_GEOM_KERNEL (the dispersion row count would be vacuous)"
+else
+  expect_equal "the cam-geom bench README carries one measured dispersion row per declared bench" \
+    "$geom_declared_benches" "$geom_dispersion_rows"
+fi
 expect_contains "the cam-geom bench README names the corpus bench as the one that decides the gate" \
   "$CAM_GEOM_README" "mide ~15 ms y es el que decide"
 expect_contains "the workflow keeps the stable 509 ms bench blocking" "$CI" "±1 %"
