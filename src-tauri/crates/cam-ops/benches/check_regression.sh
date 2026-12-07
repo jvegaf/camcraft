@@ -130,9 +130,54 @@ EOF
 # load per CPU exceeds the limit. `--bless` uses the same guard, because blessing on a busy host bakes
 # a bad number into the baseline.
 require_quiet_host() {
-  local loadavg_file limit load1 cpus load_per_cpu
+  local loadavg_file limit limit_source load1 cpus load_per_cpu
+  local max_ns ns f max_ms
   loadavg_file="${LOADAVG_FILE:-/proc/loadavg}"
-  limit="${LOAD_PER_CPU_MAX:-0.5}"
+  if [ -n "${LOAD_PER_CPU_MAX:-}" ]; then
+    limit="${LOAD_PER_CPU_MAX}"
+    limit_source="from LOAD_PER_CPU_MAX"
+  else
+    # Default derived from the committed baselines: a bench that already runs for hundreds of
+    # milliseconds is sensitive to ordinary host noise, so it needs a stricter quiet-host limit
+    # than a microsecond bench (which the 1 ms scale rule already keeps informational). Read the
+    # mean point estimate (ns) the same way mean_ms() does; fall back to 0.5 if nothing is readable.
+    max_ns=""
+    for f in "$BASE_SRC"/*/committed/estimates.json; do
+      [ -f "$f" ] || continue
+      ns="$(tr ',' '\n' <"$f" 2>/dev/null | awk '
+        /"mean":/ { in_mean = 1 }
+        in_mean && /"point_estimate"/ {
+          s = $0; sub(/.*"point_estimate"[[:space:]]*:[[:space:]]*/, "", s); sub(/[^0-9.eE+-].*/, "", s)
+          if (s ~ /^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/) print s
+          exit
+        }
+      ' 2>/dev/null)" || ns=""
+      if [ -n "$ns" ]; then
+        if [ -z "$max_ns" ]; then
+          max_ns="$ns"
+        else
+          _prev_max_ns="$max_ns"
+          if ! max_ns="$(awk -v a="$_prev_max_ns" -v b="$ns" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"; then
+            max_ns="$_prev_max_ns"
+          elif [ -z "$max_ns" ]; then
+            max_ns="$_prev_max_ns"
+          fi
+        fi
+      fi
+    done
+    if [ -z "$max_ns" ]; then
+      limit="0.5"
+      limit_source="baselines unreadable, default 0.5"
+    else
+      max_ms="$(awk -v ns="$max_ns" 'BEGIN { printf "%.3f", ns / 1000000 }')"
+      if awk -v ns="$max_ns" 'BEGIN { exit (ns + 0 >= 100000000) ? 0 : 1 }'; then
+        limit="0.1"
+      else
+        limit="0.5"
+      fi
+      limit_source="slowest committed baseline ${max_ms} ms"
+    fi
+  fi
   load1=""
   if [ -r "$loadavg_file" ]; then
     load1="$(awk 'NR==1 { print $1; exit }' "$loadavg_file" 2>/dev/null || true)"
@@ -181,7 +226,7 @@ EOF
     exit 1
   fi
 
-  echo "Host load: ${load1} (1-minute), ${cpus} CPUs, ${load_per_cpu} per CPU (limit ${limit})."
+  echo "Host load: ${load1} (1-minute), ${cpus} CPUs, ${load_per_cpu} per CPU (limit ${limit}, ${limit_source})."
 }
 
 MODE=compare
