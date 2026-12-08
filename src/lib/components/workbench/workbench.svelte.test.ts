@@ -514,6 +514,40 @@ describe('workbench operations document (129 T4)', () => {
     });
   });
 
+  it('keeps a toolpath whose operation type or tool is absent, with absence in that field', async () => {
+    restore = installBridge(async () =>
+      operationsPayload([
+        operationRow({ id: 'TP1', operationType: undefined }),
+        operationRow({ id: 'TP2', index: 2, tool: undefined })
+      ])
+    );
+
+    await refreshOperations();
+
+    // The backend reported both rows; a missing field is absence, not a reason to hide the row.
+    expect(workbenchState.operations.map(o => o.id)).toEqual(['TP1', 'TP2']);
+    expect(workbenchState.operations[0].operationType).toBeNull();
+    expect(workbenchState.operations[1].tool).toBeNull();
+    expect(workbenchState.browserToolpaths).toEqual([
+      {
+        kind: 'toolpath',
+        id: 'TP1',
+        name: 'Top isolation',
+        operation: null,
+        tool: 'T1',
+        provenance: null
+      },
+      {
+        kind: 'toolpath',
+        id: 'TP2',
+        name: 'Top isolation',
+        operation: 'isolation',
+        tool: null,
+        provenance: null
+      }
+    ]);
+  });
+
   it('refuses a payload that is not the operations document instead of inventing one', () => {
     expect('error' in normalizeOperationsPayload({})).toBe(true);
     expect('error' in normalizeOperationsPayload(null)).toBe(true);
@@ -584,6 +618,35 @@ describe('workbench operations document (129 T4)', () => {
         provenance: null
       }
     ]);
+  });
+
+  it('clears a stale command refusal on a successful refreshOperations', async () => {
+    workbenchState.operationsRefusal = {
+      code: 'toolpath_command_refused',
+      message: "a toolpath's name must not be empty"
+    };
+    workbenchState.operationsLoad = { status: 'error', message: 'stale' };
+    restore = installBridge(async () => operationsPayload([operationRow()]));
+
+    await refreshOperations();
+
+    // The read succeeded, so the condition the refusal described no longer exists.
+    expect(workbenchState.operationsRefusal).toBeNull();
+    expect(workbenchState.operationsLoad).toEqual({ status: 'ready' });
+    expect(workbenchState.operations.map(o => o.id)).toEqual(['TP1']);
+  });
+
+  it('reports an unreadable operations payload as an error, not as an empty list', async () => {
+    restore = installBridge(async () => ({ schema: 'cam-operations@1' }));
+
+    await refreshOperations();
+
+    expect(workbenchState.operations).toEqual([]);
+    expect(workbenchState.operationsLoad).toEqual({
+      status: 'error',
+      message:
+        'cam_operations payload does not expose a toolpath list (operations).'
+    });
   });
 
   it('refreshOperations says why the list is unavailable outside the desktop app', async () => {

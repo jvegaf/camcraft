@@ -44,10 +44,10 @@ export type CamOperation = {
   /** 1-based position in the document, used by the artboard's "1 · …" row prefix. */
   index: number;
   name: string;
-  /** The operation's serde tag: `isolation`, `cutout`, `drilling`, … */
-  operationType: string;
+  /** The operation's serde tag: `isolation`, `cutout`, `drilling`, … or absence. */
+  operationType: string | null;
   /** The bound tool's library id, or its number in `T` notation. One value, not a list. */
-  tool: string;
+  tool: string | null;
   zCutMm: number | null;
   plungeFeedMmPerMin: number | null;
   spindleRpm: number | null;
@@ -140,7 +140,10 @@ export type WorkbenchState = {
   operations: CamOperation[];
   /** Whether the operations document has been read yet, and why it could not be. */
   operationsLoad: BrowserLoadState;
-  /** The last refusal a mutation crossed the boundary with; cleared by the next answer. */
+  /**
+   * The last refusal a mutation crossed the boundary with; a successful answer clears it, a refusal
+   * sets it.
+   */
   operationsRefusal: CommandRefusal | null;
   selectedOperationId: string | null;
   selectedBoardObjectId: string | null;
@@ -465,13 +468,7 @@ function normalizeOperation(value: unknown): CamOperation | null {
   const operationType = asString(obj.operationType);
   const tool = asString(obj.tool);
   const index = asNumber(obj.index);
-  if (
-    !id ||
-    name === null ||
-    operationType === null ||
-    tool === null ||
-    index === null
-  ) {
+  if (!id || name === null || index === null) {
     return null;
   }
   return {
@@ -491,8 +488,11 @@ function normalizeOperation(value: unknown): CamOperation | null {
 /**
  * Normalize the `cam-operations@1` payload.
  *
- * Returns an error when the payload is not the operations document, so the panel can report absence
- * instead of inventing a list; a row without an id is not a row a panel can address and is skipped.
+ * Returns an error only when the payload is not the operations document (not an object, or without
+ * an `operations` array); that is the fact "unreadable", which the panel reports instead of showing
+ * an empty list. A row that is not an object, or has no id, name, or 1-based index, cannot be
+ * addressed as a toolpath and is skipped. Every other missing field stays `null` (absence), so a
+ * real toolpath is never hidden because its operation type or tool is absent.
  */
 export function normalizeOperationsPayload(
   payload: unknown
@@ -557,6 +557,10 @@ function applyToolpathRows(rows: BrowserToolpathRow[]) {
 
 /** Install an operations document, or report why it is not one. */
 function applyOperationsPayload(payload: unknown) {
+  // Every successful command answer passes through here, so an earlier refusal is stale: the
+  // document has just been re-read, and the panel must not keep an error about a state that no
+  // longer exists. Only a refused command sets a refusal again (in `invokeToolpathCommand`).
+  workbenchState.operationsRefusal = null;
   const normalized = normalizeOperationsPayload(payload);
   if ('error' in normalized) {
     workbenchState.operations = [];
@@ -593,7 +597,6 @@ async function invokeToolpathCommand(
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const payload = await invoke<unknown>(command, args);
-    workbenchState.operationsRefusal = null;
     applyOperationsPayload(payload);
   } catch (error) {
     workbenchState.operationsRefusal = normalizeCommandRefusal(error);

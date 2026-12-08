@@ -414,20 +414,52 @@ describe('OperationInspector', () => {
     const calls: [string, unknown][] = [];
     restore = bridgeWith(calls, async () => operationsPayload([known]));
 
-    render(OperationInspector);
+    const { container } = render(OperationInspector);
+    // The tool select is populated by the mount-time tool read, so let it land first.
+    await screen.findByLabelText('Tool');
 
     const note = screen.getByText(/operation's parameters/i);
     expect(
       note.closest('[data-unavailable]')?.getAttribute('data-unavailable')
     ).toBe('operation-parameters');
 
-    // Walk every enabled control in the panel: none of them writes an operation.
-    for (const control of screen.getAllByRole('button')) {
-      expect(control.getAttribute('data-command')).not.toBe(
-        'toolpath_set_operation'
-      );
+    // Walk every enabled control the panel puts on screen, not only the buttons: an
+    // operation-parameter editor added as an input, a select, or an attribute-free button would
+    // otherwise slip past this assertion.
+    const controls = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea'
+      )
+    );
+    // The walk is only meaningful if it found the controls the panel really renders.
+    expect(
+      controls.some(control => control.id === 'inspector-toolpath-name')
+    ).toBe(true);
+    expect(
+      controls.some(control => control.id === 'inspector-toolpath-tool')
+    ).toBe(true);
+
+    for (const control of controls) {
+      if ((control as HTMLButtonElement).disabled) continue;
+      if (control.tagName === 'BUTTON') {
+        await user.click(control);
+      } else if (control.tagName === 'INPUT') {
+        await user.clear(control as HTMLInputElement);
+        await user.type(control as HTMLInputElement, '0.25');
+      } else if (control.tagName === 'SELECT') {
+        const select = control as HTMLSelectElement;
+        const option = Array.from(select.options).find(
+          candidate =>
+            !candidate.disabled &&
+            candidate.value !== '' &&
+            candidate.value !== select.value
+        );
+        if (option) await user.selectOptions(select, option);
+      } else if (control.tagName === 'TEXTAREA') {
+        await user.type(control as HTMLTextAreaElement, '0.25');
+      }
     }
-    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
     expect(calls.some(([cmd]) => cmd === 'toolpath_set_operation')).toBe(false);
   });
 
