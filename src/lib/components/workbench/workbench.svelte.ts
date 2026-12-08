@@ -6,10 +6,11 @@ export type ViewportSelection = {
 
 /**
  * Board-space point under the pointer, as published by `BoardCanvas`: `x`/`y` are the board plane
- * coordinates in mm and `z` is the height. `null` means the pointer is not over the canvas, so there
- * is no position to report (095 T3).
+ * coordinates in mm. `z` is the height and has no value in the 2D board view (131 T3), so it is
+ * absent there and the status bar keeps its em dash instead of claiming a height nobody measured.
+ * `null` means the pointer is not over the canvas, so there is no position to report (095 T3).
  */
-export type PointerPosition = { x: number; y: number; z: number } | null;
+export type PointerPosition = { x: number; y: number; z?: number } | null;
 
 export type DocumentStatus = {
   schema: string;
@@ -140,6 +141,17 @@ export type BrowserLoadState =
 export type WorkbenchState = {
   selection: ViewportSelection;
   pointer: PointerPosition;
+  /**
+   * Zoom of the 2D board view in pixels per millimetre, as `BoardCanvas` publishes it (131 T3).
+   * `null` means no view is showing a board, so the HUD reports absence instead of a number.
+   */
+  viewportZoom: number | null;
+  /**
+   * Bumped by the page after a fresh import (131 T3). Importing a folder replaces the document but
+   * may keep the same path (`null`) and layer count, so a revision is the only signal that the
+   * geometry is a new board the viewport has to read again.
+   */
+  boardRevision: number;
   statusMessage: string;
   statusKind: StatusKind;
   document: DocumentStatus | null;
@@ -167,6 +179,8 @@ export type WorkbenchState = {
 export const workbenchState: WorkbenchState = $state({
   selection: null,
   pointer: null,
+  viewportZoom: null,
+  boardRevision: 0,
   statusMessage: 'Ready',
   statusKind: 'ok',
   document: null,
@@ -191,6 +205,16 @@ export function setSelection(selection: ViewportSelection) {
 
 export function setPointerPosition(pointer: PointerPosition) {
   workbenchState.pointer = pointer;
+}
+
+/** Published by `BoardCanvas` whenever its scale changes (fit, zoom). */
+export function setViewportZoom(zoom: number | null) {
+  workbenchState.viewportZoom = zoom;
+}
+
+/** Signals a fresh board import so the 2D view reads the geometry again (131 T3). */
+export function bumpBoardRevision() {
+  workbenchState.boardRevision += 1;
 }
 
 export function setStatus(message: string, kind: StatusKind = 'info') {
@@ -247,6 +271,29 @@ export async function refreshRecents(): Promise<void> {
   } catch {
     // recents are optional in shell
   }
+}
+
+/**
+ * Close the open project locally (131 T1, S12). `Back` used to leave for the start screen; with no
+ * start screen to return to, it empties the workbench instead. Everything an open document installs
+ * goes with it — the document status, the cam_context layer rows, the toolpath rows and their
+ * selections — so the viewport falls back to its empty state and no panel keeps a row that no
+ * document owns.
+ */
+export function clearProject() {
+  workbenchState.document = null;
+  workbenchState.selection = null;
+  workbenchState.pointer = null;
+  workbenchState.viewportZoom = null;
+  workbenchState.operations = [];
+  workbenchState.operationsLoad = { status: 'idle' };
+  workbenchState.operationsRefusal = null;
+  workbenchState.selectedOperationId = null;
+  workbenchState.selectedBoardObjectId = null;
+  workbenchState.browserSources = [];
+  workbenchState.browserToolpaths = [];
+  workbenchState.browserSelectedId = null;
+  workbenchState.browserLoad = { status: 'idle' };
 }
 
 export function openSettings() {

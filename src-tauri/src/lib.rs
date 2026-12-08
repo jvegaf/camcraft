@@ -12,6 +12,7 @@ use cam_view::{Camera3d, build_stock_box, build_surface};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
+mod board_geometry;
 mod program;
 
 #[derive(Debug, Serialize)]
@@ -262,6 +263,26 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
     setup_origin: board.origin,
     setup_side_up: board.side_up,
   })
+}
+
+/// The open document's board geometry, as the 2D viewport draws it.
+///
+/// The document is the only source: the same locked `AppState` `cam_context` reads, read per call,
+/// with no cached copy that could drift from what the operator has open. The pure conversion lives
+/// in [`board_geometry::geometry_for`].
+fn board_geometry_impl(document: &Document) -> board_geometry::BoardGeometryDto {
+  board_geometry::geometry_for(document)
+}
+
+#[tauri::command]
+fn board_geometry(
+  runtime: State<'_, AppRuntime>,
+) -> Result<board_geometry::BoardGeometryDto, CommandErrorDto> {
+  let state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  Ok(board_geometry_impl(state.app.document()))
 }
 
 /// One toolpath of the open document, as the CAM browser lists it and the operation inspector shows
@@ -1861,6 +1882,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     update_settings,
     scene_snapshot,
     cam_context,
+    board_geometry,
     cam_operations,
     toolpath_add,
     toolpath_set_selection,
@@ -2268,6 +2290,303 @@ mod tests {
     assert_eq!(dto.stock_width_mm, 1219.0);
     assert_eq!(dto.stock_height_mm, 2438.0);
     assert_eq!(dto.stock_thickness_mm, 18.0);
+  }
+
+  /// A layer holding an open contour: a line from `(0, 0)` to `(10, 0)`, then a quarter circle of
+  /// radius 10 centred at the origin, ending at `(0, 10)`.
+  fn quarter_circle_contour() -> cam_geom::Contour {
+    let bulge = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
+    cam_geom::Contour::new(
+      vec![
+        cam_geom::Vertex::corner(cam_geom::Point2::new(0.0, 0.0)),
+        cam_geom::Vertex::new(cam_geom::Point2::new(10.0, 0.0), bulge),
+        cam_geom::Vertex::corner(cam_geom::Point2::new(0.0, 10.0)),
+      ],
+      false,
+    )
+    .expect("the bulge is a valid quarter arc")
+  }
+
+  fn quarter_circle_arc() -> cam_geom::Arc {
+    let bulge = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
+    cam_geom::Arc::from_endpoints_bulge(
+      cam_geom::Point2::new(10.0, 0.0),
+      cam_geom::Point2::new(0.0, 10.0),
+      bulge,
+    )
+    .expect("quarter arc")
+  }
+
+  fn contour_entity_of(contour: cam_geom::Contour) -> cam_model::Entity {
+    cam_model::Entity {
+      id: "contour-1".to_string(),
+      kind: cam_model::EntityKind::Contour { contour },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  #[test]
+  fn board_geometry_reports_schema_units_and_an_empty_document() {
+    let dto = super::board_geometry_impl(&Document::new(Board::default_board()));
+    assert_eq!(dto.schema, "cam-board-geometry@1");
+    assert_eq!(dto.units, "mm");
+    assert_eq!(dto.bounds, None);
+    assert!(dto.layers.is_empty());
+    assert_eq!(
+      serde_json::to_value(&dto).expect("json"),
+      serde_json::json!({
+        "schema": "cam-board-geometry@1",
+        "units": "mm",
+        "bounds": null,
+        "layers": []
+      })
+    );
+  }
+
+  #[test]
+  fn board_geometry_publishes_camel_case_layer_identity_and_bounds() {
+    let mut doc = Document::new(Board::default_board());
+    let mut drill_layer = layer("drill", cam_model::LayerRole::Drill);
+    drill_layer.name = "Drill".to_string();
+    drill_layer.color = "#bebec8".to_string();
+    drill_layer.entities = vec![cam_model::Entity {
+      id: "h1".to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(1.0, 2.0),
+        diameter: cam_units::Length::from_mm(1.0),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    doc.layers = vec![drill_layer];
+
+    let dto = super::board_geometry_impl(&doc);
+    assert_eq!(
+      serde_json::to_value(&dto).expect("json"),
+      serde_json::json!({
+        "schema": "cam-board-geometry@1",
+        "units": "mm",
+        "bounds": { "minX": 0.5, "minY": 1.5, "maxX": 1.5, "maxY": 2.5 },
+        "layers": [
+          {
+            "id": "drill",
+            "name": "Drill",
+            "role": "drill",
+            "side": "top",
+            "visible": true,
+            "color": "#bebec8",
+            "bounds": { "minX": 0.5, "minY": 1.5, "maxX": 1.5, "maxY": 2.5 },
+            "contours": [],
+            "drills": [{ "x": 1.0, "y": 2.0, "diameter": 1.0 }],
+            "slots": []
+          }
+        ]
+      })
+    );
+  }
+
+  #[test]
+  fn board_geometry_flattens_arcs_and_reports_every_primitive_per_layer() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.name = "  Top Copper  ".to_string();
+    copper.color = "#dc5a5a".to_string();
+    copper.entities = vec![
+      contour_entity_of(quarter_circle_contour()),
+      cam_model::Entity {
+        id: "h1".to_string(),
+        kind: cam_model::EntityKind::Drill {
+          center: cam_geom::Point2::new(2.0, 3.0),
+          diameter: cam_units::Length::from_mm(1.0),
+        },
+        source: cam_model::Provenance::default(),
+      },
+      cam_model::Entity {
+        id: "s1".to_string(),
+        kind: cam_model::EntityKind::Slot {
+          start: cam_geom::Point2::new(5.0, 5.0),
+          end: cam_geom::Point2::new(9.0, 5.0),
+          width: cam_units::Length::from_mm(2.0),
+        },
+        source: cam_model::Provenance::default(),
+      },
+    ];
+    // Every layer is published, including one with no entities, so the identity set matches
+    // `cam_context` one to one.
+    let mut empty = layer("silkscreen", cam_model::LayerRole::Silk);
+    empty.name = "Silkscreen".to_string();
+    empty.side = cam_model::Side::Bottom;
+    empty.visible = false;
+    doc.layers = vec![copper, empty];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc.clone()),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+    let context = cam_context_impl(&rt).expect("cam context");
+    let dto = super::board_geometry_impl(&doc);
+
+    assert_eq!(dto.schema, "cam-board-geometry@1");
+    assert_eq!(dto.units, "mm");
+    assert_eq!(
+      dto.layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+      context.layer_names.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+
+    let copper = &dto.layers[0];
+    assert_eq!(copper.name, "Top Copper");
+    assert_eq!(copper.role, cam_model::LayerRole::CopperTop);
+    assert_eq!(copper.side, cam_model::Side::Top);
+    assert!(copper.visible);
+    assert_eq!(copper.color, "#dc5a5a");
+
+    assert_eq!(copper.contours.len(), 1);
+    let contour = &copper.contours[0];
+    assert!(!contour.closed);
+    // 1 contour start + 1 line end + 18 arc samples (the pinned count for radius 10 mm at the
+    // arc's 0.01 mm chord tolerance).
+    assert_eq!(contour.points.len(), 20 * 2);
+    let point = |index: usize| (contour.points[2 * index], contour.points[2 * index + 1]);
+    assert_eq!(point(0), (0.0, 0.0));
+    assert_eq!(point(1), (10.0, 0.0));
+    // The last sample is the arc's own end point, not an approximation of it.
+    let arc_end = quarter_circle_arc().end_point();
+    assert_eq!(point(19), (arc_end.x, arc_end.y));
+    for index in 2..20 {
+      let (x, y) = point(index);
+      let radius = (x * x + y * y).sqrt();
+      assert!((radius - 10.0).abs() < 1.0e-9, "sample {index} off the arc");
+    }
+
+    assert_eq!(copper.drills.len(), 1);
+    assert_eq!(
+      (copper.drills[0].x, copper.drills[0].y, copper.drills[0].diameter),
+      (2.0, 3.0, 1.0)
+    );
+    assert_eq!(copper.slots.len(), 1);
+    assert_eq!(
+      (
+        copper.slots[0].x1,
+        copper.slots[0].y1,
+        copper.slots[0].x2,
+        copper.slots[0].y2,
+        copper.slots[0].width
+      ),
+      (5.0, 5.0, 9.0, 5.0, 2.0)
+    );
+    // The contour spans 0..10 in both axes (the arc's computed end is within a rounding step of
+    // y = 10), the drill adds 2.5..3.5 and the slot 4..10 x 4..6.
+    let bounds = copper.bounds.as_ref().expect("copper bounds");
+    for (actual, expected) in [
+      (bounds.min_x, 0.0),
+      (bounds.min_y, 0.0),
+      (bounds.max_x, 10.0),
+      (bounds.max_y, 10.0),
+    ] {
+      assert!((actual - expected).abs() < 1.0e-9, "{actual} != {expected}");
+    }
+
+    let empty = &dto.layers[1];
+    assert_eq!(empty.id, "silkscreen");
+    assert_eq!(empty.name, "Silkscreen");
+    assert_eq!(empty.role, cam_model::LayerRole::Silk);
+    assert_eq!(empty.side, cam_model::Side::Bottom);
+    assert!(!empty.visible);
+    assert!(empty.contours.is_empty());
+    assert!(empty.drills.is_empty());
+    assert!(empty.slots.is_empty());
+    assert_eq!(empty.bounds, None);
+
+    // The global bounds are the union of every layer that has geometry.
+    assert_eq!(dto.bounds, copper.bounds);
+  }
+
+  #[test]
+  fn board_geometry_unions_layer_bounds_into_one_global_box() {
+    let mut doc = Document::new(Board::default_board());
+    let mut holes = layer("holes", cam_model::LayerRole::Drill);
+    holes.entities = vec![cam_model::Entity {
+      id: "h1".to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(0.0, 0.0),
+        diameter: cam_units::Length::from_mm(2.0),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    let mut slots = layer("slots", cam_model::LayerRole::Drill);
+    slots.entities = vec![cam_model::Entity {
+      id: "s1".to_string(),
+      kind: cam_model::EntityKind::Slot {
+        start: cam_geom::Point2::new(10.0, 10.0),
+        end: cam_geom::Point2::new(20.0, 10.0),
+        width: cam_units::Length::from_mm(4.0),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    doc.layers = vec![holes, slots];
+
+    let dto = super::board_geometry_impl(&doc);
+    assert_eq!(
+      dto.layers[0].bounds,
+      Some(super::board_geometry::BoundsDto {
+        min_x: -1.0,
+        min_y: -1.0,
+        max_x: 1.0,
+        max_y: 1.0,
+      })
+    );
+    assert_eq!(
+      dto.layers[1].bounds,
+      Some(super::board_geometry::BoundsDto {
+        min_x: 8.0,
+        min_y: 8.0,
+        max_x: 22.0,
+        max_y: 12.0,
+      })
+    );
+    assert_eq!(
+      dto.bounds,
+      Some(super::board_geometry::BoundsDto {
+        min_x: -1.0,
+        min_y: -1.0,
+        max_x: 22.0,
+        max_y: 12.0,
+      })
+    );
+  }
+
+  #[test]
+  fn board_geometry_arc_flattening_is_deterministic_and_pinned() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![contour_entity_of(quarter_circle_contour())];
+    doc.layers = vec![copper];
+
+    // Same document, same output: the arc is flattened by a fixed rule, not by whatever the
+    // running platform's trig happens to return at a different sample count.
+    let first = super::board_geometry_impl(&doc);
+    let second = super::board_geometry_impl(&doc);
+    assert_eq!(first.layers[0].contours, second.layers[0].contours);
+    assert_eq!(first.layers[0].contours[0].points.len(), 20 * 2);
+  }
+
+  #[test]
+  fn board_geometry_is_registered_and_answers_over_ipc() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![contour_entity_of(quarter_circle_contour())];
+    doc.layers = vec![copper];
+    let app = toolpath_app(runtime_with(doc));
+    let webview = mock_webview(&app);
+
+    let answer = invoke(&webview, "board_geometry", serde_json::json!({}))
+      .expect("the registered command answers");
+    assert_eq!(answer["schema"], serde_json::json!("cam-board-geometry@1"));
+    assert_eq!(answer["units"], serde_json::json!("mm"));
+    assert_eq!(answer["layers"][0]["id"], serde_json::json!("top-copper"));
+    assert_eq!(answer["layers"][0]["contours"][0]["closed"], serde_json::json!(false));
   }
 
   fn toolpath(

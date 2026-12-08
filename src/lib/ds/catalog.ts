@@ -21,11 +21,11 @@ import PanelSection from '$lib/components/molecules/PanelSection.svelte';
 import RibbonGroup from '$lib/components/molecules/RibbonGroup.svelte';
 import RibbonTabs from '$lib/components/molecules/RibbonTabs.svelte';
 import BoardCanvas from '$lib/components/organisms/BoardCanvas.svelte';
+import BoardEmptyState from '$lib/components/organisms/BoardEmptyState.svelte';
 import CamObjectBrowser from '$lib/components/organisms/CamObjectBrowser.svelte';
 import OperationInspector from '$lib/components/organisms/OperationInspector.svelte';
 import RibbonToolbar from '$lib/components/organisms/RibbonToolbar.svelte';
 import SettingsDialog from '$lib/components/organisms/SettingsDialog.svelte';
-import StartScreen from '$lib/components/organisms/StartScreen.svelte';
 import StatusBar from '$lib/components/organisms/StatusBar.svelte';
 import ToolLibraryDetail from '$lib/components/organisms/ToolLibraryDetail.svelte';
 import ToolLibraryPage from '$lib/components/organisms/ToolLibraryPage.svelte';
@@ -437,13 +437,47 @@ export const CATALOG: readonly CatalogEntry[] = [
     slug: 'board-canvas',
     name: 'BoardCanvas',
     layer: 'organism',
-    purpose: 'three.js viewport of the board with the real scene snapshot.',
+    purpose:
+      '2D canvas viewport of the imported board: top-down, millimetres, Y up, one colour per layer.',
     path: 'src/lib/components/organisms/BoardCanvas.svelte',
     component: asCatalogComponent(BoardCanvas),
     renderable: false,
     reason:
-      'Needs a WebGL canvas and the live workbench store; does not render in isolation.',
+      'Needs a 2D canvas, `board_geometry` over Tauri IPC and the live workbench store; does not render in isolation.',
     states: [{ label: 'store and canvas state', props: {} }]
+  },
+  {
+    slug: 'board-empty-state',
+    name: 'BoardEmptyState',
+    layer: 'organism',
+    purpose:
+      'Viewport empty state: no board open, the folder and document actions, and recent projects.',
+    path: 'src/lib/components/organisms/BoardEmptyState.svelte',
+    component: asCatalogComponent(BoardEmptyState),
+    renderable: true,
+    states: [
+      { label: 'without recents', props: {} },
+      {
+        label: 'with recents',
+        props: {
+          recents: [
+            {
+              name: 'controller-board.cmc',
+              path: '/tmp/controller-board.cmc',
+              lastOpened: '2026-11-26T00:00:00Z'
+            }
+          ]
+        }
+      },
+      {
+        label: 'with handlers',
+        props: {
+          onopenboardfolder: noop,
+          onopenproject: noop,
+          onopenrecent: noop
+        }
+      }
+    ]
   },
   {
     slug: 'cam-object-browser',
@@ -480,41 +514,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     reason:
       'Writes settings/theme over Tauri IPC and reads the live store; does not render in isolation.',
     states: [{ label: 'store state (settingsOpen)', props: {} }]
-  },
-  {
-    slug: 'start-screen',
-    name: 'StartScreen',
-    layer: 'organism',
-    purpose:
-      'Start screen: create, open and recent actions around an empty project.',
-    path: 'src/lib/components/organisms/StartScreen.svelte',
-    component: asCatalogComponent(StartScreen),
-    renderable: true,
-    states: [
-      { label: 'without recents', props: {} },
-      {
-        label: 'with recents',
-        props: {
-          recents: [
-            {
-              name: 'controller-board.cmc',
-              path: '/tmp/controller-board.cmc',
-              lastOpened: '2026-11-26T00:00:00Z'
-            }
-          ]
-        }
-      },
-      { label: 'with error', props: { error: 'state poisoned' } },
-      {
-        label: 'with handlers',
-        props: {
-          onOpen: noop,
-          onOpenRecent: noop,
-          onCreate: noop,
-          onSettings: noop
-        }
-      }
-    ]
   },
   {
     slug: 'status-bar',
@@ -631,11 +630,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     slug: 'viewport-hud',
     name: 'ViewportHud',
     layer: 'organism',
-    purpose: 'Viewport HUD cards with the real selection.',
+    purpose:
+      'Viewport HUD cards naming the 2D board view and reporting the cursor in mm and the zoom.',
     path: 'src/lib/components/organisms/ViewportHud.svelte',
     component: asCatalogComponent(ViewportHud),
     renderable: false,
-    reason: 'Reads the live workbench selection; does not render in isolation.',
+    reason:
+      'Reads the live workbench pointer and zoom; does not render in isolation.',
     states: [{ label: 'store state', props: {} }]
   },
   {

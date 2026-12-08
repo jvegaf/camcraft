@@ -56,6 +56,17 @@ const camContext = {
   toolpaths: []
 };
 
+// jsdom has no `ResizeObserver` and no 2D context: the board view only needs to mount here, and the
+// page must render without either. Stubbed once at module load so a mount effect that flushes after
+// the test body still finds them.
+class NoopResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+vi.stubGlobal('ResizeObserver', NoopResizeObserver);
+vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
 describe('workbench page', () => {
   beforeEach(() => {
     invoke.mockReset();
@@ -84,6 +95,10 @@ describe('workbench page', () => {
           return Promise.resolve(documentStatus);
         case 'save_document':
           return Promise.resolve(documentStatus);
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
         default:
           // `scene_snapshot` lands here: jsdom has no WebGL, so `BoardCanvas` stops at its
           // snapshot guard instead of creating a renderer. The shell must render without it.
@@ -92,6 +107,7 @@ describe('workbench page', () => {
     });
     setDocument(null);
     setStatus('Ready', 'info');
+    workbenchState.recents = [];
   });
 
   it('renders the frame and every region the artboard names', () => {
@@ -209,13 +225,6 @@ describe('workbench page', () => {
       expect(screen.getByRole('button', { name })).toBeTruthy();
     }
 
-    await user.click(screen.getByRole('button', { name: 'New' }));
-    // A new document declares no stock: the backend owns the board default.
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('new_document'));
-    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'new_document')).toEqual(
-      [['new_document']]
-    );
-
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('save_document', {
@@ -229,6 +238,127 @@ describe('workbench page', () => {
         path: '/tmp/copiado.cmc'
       })
     );
+  });
+
+  // 131 T1 (S2): `New project` no longer creates an empty document that the viewport answers with a
+  // made-up scene. It asks for the Gerber/Excellon folder and imports it, exactly like the ribbon's
+  // folder action.
+  it('asks for the board folder through New and never creates a document', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'New' }));
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        directory: true,
+        multiple: false
+      })
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources'
+      })
+    );
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'new_document')).toEqual(
+      []
+    );
+  });
+
+  it('does nothing at all when the board folder picker is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue(null);
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'New' }));
+    await waitFor(() => expect(dialog.open).toHaveBeenCalled());
+
+    const commands = invoke.mock.calls.map(([cmd]) => cmd);
+    expect(commands).not.toContain('open_board_sources');
+    expect(commands).not.toContain('new_document');
+    expect(workbenchState.statusMessage).not.toMatch(
+      /Board sources opened|New document/
+    );
+  });
+
+  // 131 T1 (S8): with no document the viewport declares absence and offers the folder action instead
+  // of drawing a board nobody imported.
+  it('renders the empty board state with its folder action when no document is open', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(null);
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'cam_context') {
+        return Promise.resolve({ layers: [], toolpaths: [] });
+      }
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'open_board_sources') {
+        return Promise.resolve({
+          schema: 'cam-board-sources@1',
+          document: {
+            ...documentStatus,
+            dirty: true,
+            path: null,
+            layerCount: 8
+          },
+          importedCount: 8,
+          unrecognizedCount: 2,
+          warningCount: 0
+        });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    expect(await screen.findByText(/No board is open/)).toBeTruthy();
+    // The recents the empty state shows are the page's own `list_recents` read, not a second fetch.
+    expect(await screen.findByText(recents[0].name)).toBeTruthy();
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'list_recents')
+    ).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Open board folder' }));
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        directory: true,
+        multiple: false
+      })
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources'
+      })
+    );
+  });
+
+  // 131 T1 (S12): `Back` used to navigate to `/`, the start screen. It now closes the project where
+  // it is, so the ribbon keeps its command and the workbench shows its empty state.
+  it('closes the project locally on Back without navigating', async () => {
+    const navigation = await import('$app/navigation');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(workbenchState.document).not.toBeNull());
+    const [home] = screen.getAllByLabelText('Home');
+    await user.click(home);
+
+    await waitFor(() => expect(workbenchState.document).toBeNull());
+    expect(navigation.goto).not.toHaveBeenCalled();
+    expect(workbenchState.operations).toEqual([]);
+    expect(workbenchState.browserSources).toEqual([]);
+    expect(workbenchState.browserToolpaths).toEqual([]);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(/No project open/)
+    ).toBeTruthy();
+    expect(await screen.findByText(/No board is open/)).toBeTruthy();
   });
 
   // 129: the Browser used to list recents and reopen one through the bridge (095 T5 / L8e).
@@ -246,9 +376,7 @@ describe('workbench page', () => {
       name: /F\.Cu/
     });
     expect(sourceRow).toBeTruthy();
-    expect(
-      within(browser).getByRole('tab', { name: /Sources/ })
-    ).toBeTruthy();
+    expect(within(browser).getByRole('tab', { name: /Sources/ })).toBeTruthy();
     expect(
       within(browser).getByRole('tab', { name: /Toolpaths/ })
     ).toBeTruthy();
@@ -279,12 +407,65 @@ describe('workbench page', () => {
     render(WorkbenchPage, {});
 
     const hud = screen.getByLabelText('Viewport status');
-    // The HUD names the 3D viewport the app draws and claims no grid unit: there is no 2D mode and
-    // no grid control behind a `Grid 1 mm` claim in the viewport.
-    expect(hud.textContent).toContain('3D Viewport');
-    expect(hud.textContent).not.toContain('2D Board');
-    expect(hud.textContent).not.toMatch(/grid/i);
+    // The HUD names the 2D board view the app draws; the 3D viewport claim went with the 3D renderer.
+    expect(hud.textContent).toContain('2D Board');
+    expect(hud.textContent).not.toContain('3D Viewport');
     expect(screen.getByText('X —')).toBeTruthy();
     expect(screen.getByText('mm · Grid 1 mm · GRBL')).toBeTruthy();
+  });
+
+  // 131 T3 (S9): an import is a fresh board even when the new document keeps the previous path and
+  // layer count, so the page bumps the revision the 2D view watches and the geometry is read again.
+  it('signals a fresh import so the board view refetches its geometry', async () => {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'board_geometry':
+          return Promise.resolve({
+            schema: 'cam-board-geometry@1',
+            units: 'mm',
+            bounds: null,
+            layers: []
+          });
+        case 'open_board_sources':
+          // Same path and layer count as the document already open: only the revision differs.
+          return Promise.resolve({
+            schema: 'cam-board-sources@1',
+            document: documentStatus,
+            importedCount: 8,
+            unrecognizedCount: 0,
+            warningCount: 0
+          });
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([cmd]) => cmd === 'board_geometry')
+      ).toHaveLength(1)
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([cmd]) => cmd === 'board_geometry')
+      ).toHaveLength(2)
+    );
   });
 });

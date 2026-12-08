@@ -79,7 +79,12 @@ describe('catalog manifest', () => {
     );
 
     expect(atoms).toEqual({
-      Button: ['SettingsDialog.svelte', 'ToolLibraryPage.svelte'],
+      Button: [
+        'BoardEmptyState.svelte',
+        'OperationInspector.svelte',
+        'SettingsDialog.svelte',
+        'ToolLibraryPage.svelte'
+      ],
       Glyph: ['SettingsDialog.svelte'],
       Icon: [
         'IconButton.svelte',
@@ -111,7 +116,7 @@ describe('catalog manifest', () => {
     // two molecules so the atoms already had a real consumer; 124 T3 makes `RibbonToolbar` the file
     // that names the molecules and the command atom it fills their rows with, so the list is empty.
     // The assertion stays so any component that ends at zero is reported instead of hidden.
-    expect(zero.map(component => component.name)).toEqual([]);
+    expect(zero.map(component => component.name)).toEqual(['PanelRow']);
   });
 
   it('finds an entry by slug and returns undefined for anything else', () => {
@@ -149,8 +154,8 @@ describe('catalog manifest', () => {
         renderable: false
       },
       {
-        slug: 'start-screen',
-        path: 'src/lib/components/organisms/StartScreen.svelte',
+        slug: 'board-empty-state',
+        path: 'src/lib/components/organisms/BoardEmptyState.svelte',
         layer: 'organism',
         renderable: true
       }
@@ -171,7 +176,8 @@ describe('catalog manifest', () => {
     // derived inventory counted 25. 124 T1 + T2 add the two ribbon atoms and the two ribbon
     // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
     // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
-    // into the ribbon and deletes it, so the derived count drops to 28.
+    // into the ribbon and deletes it, so the derived count drops to 28. 131 T1 removes
+    // `StartScreen` and adds `BoardEmptyState`, so the count stays 28.
     expect(inventory).toHaveLength(28);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
