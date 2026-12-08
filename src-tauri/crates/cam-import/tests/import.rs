@@ -5,8 +5,8 @@ use std::path::Path;
 
 use cam_geom::{primitive, Contour, Point2};
 use cam_import::{
-  detect, into_document, into_document_with, Format, ImportError, ImportOptions, ImportReport,
-  Imported, ImportedLayer, PLACEMENT_MARGIN,
+  detect, import_into_document, into_document, into_document_with, Format, ImportError,
+  ImportOptions, ImportReport, Imported, ImportedLayer, PLACEMENT_MARGIN,
 };
 
 fn report_with_counts() -> ImportReport {
@@ -274,4 +274,83 @@ fn dxf_svg_import_can_assign_role_and_side() {
   assert_eq!(document.layers[0].side, cam_model::Side::Top);
   assert_eq!(document.layers[0].entities.len(), 1);
   assert!(document.layers[0].entities[0].source.format.is_some());
+}
+
+#[test]
+fn importing_the_same_file_twice_into_one_document_yields_distinguishable_layers_and_validates() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  import_into_document(&mut document, &imported, None).expect("second import");
+
+  let names: Vec<&str> = document.layers.iter().map(|l| l.name.as_str()).collect();
+  assert_eq!(names, vec!["top", "top (2)"]);
+  document.validate().expect("merged document validates");
+}
+
+#[test]
+fn importing_into_existing_document_keeps_preexisting_layer_untouched() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  let before = document.layers[0].clone();
+
+  let other =
+    cam_import::import_bytes("other.svg", svg, &ImportOptions::default()).expect("import other");
+  import_into_document(&mut document, &other, None).expect("second import");
+
+  assert_eq!(document.layers[0], before);
+  assert_eq!(document.layers[0].id, before.id);
+  assert_eq!(document.layers[0].name, before.name);
+}
+
+#[test]
+fn importing_into_existing_document_keeps_ids_unique_across_the_merged_document() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  import_into_document(&mut document, &imported, None).expect("second import");
+
+  let mut layer_ids = std::collections::BTreeSet::new();
+  for layer in &document.layers {
+    assert!(
+      layer_ids.insert(layer.id.as_str()),
+      "duplicate layer id {}",
+      layer.id
+    );
+  }
+  let mut entity_ids = std::collections::BTreeSet::new();
+  for entity in document.entities() {
+    assert!(
+      entity_ids.insert(entity.id.as_str()),
+      "duplicate entity id {}",
+      entity.id
+    );
+  }
+}
+
+#[test]
+fn importing_into_existing_document_disambiguates_against_effective_name() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  // Simulate a pre-name layer whose effective name falls back to its id.
+  document.layers[0].name.clear();
+  document.layers[0].id = "top".to_string();
+  assert_eq!(document.layers[0].effective_name(), "top");
+
+  let fresh = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+  import_into_document(&mut document, &fresh, None).expect("second import");
+
+  let names: Vec<String> = document
+    .layers
+    .iter()
+    .map(|l| l.effective_name().to_owned())
+    .collect();
+  assert_eq!(names, vec!["top", "top (2)"]);
+  document.validate().expect("merged document validates");
 }

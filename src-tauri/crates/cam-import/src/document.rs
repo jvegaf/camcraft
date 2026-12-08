@@ -44,6 +44,50 @@ pub fn into_document_with(
   side: Option<Side>,
 ) -> Result<Document, ImportError> {
   let format = imported.format.name();
+  let (bounds, offset) = placement(imported, format)?;
+
+  let mut board = Board::default_board();
+  board.width = Length::from_mm(bounds.width() + 2.0 * PLACEMENT_MARGIN);
+  board.height = Length::from_mm(bounds.height() + 2.0 * PLACEMENT_MARGIN);
+
+  let mut document = Document::new(board);
+  append_imported_layers(&mut document, imported, single_layer, role, side, offset)?;
+  Ok(document)
+}
+
+/// Import into an existing document, appending the imported layers and their entities.
+///
+/// The imported geometry is translated so its bounds start at
+/// `(PLACEMENT_MARGIN, PLACEMENT_MARGIN)`, the same placement rule as [`into_document`]. The new
+/// layers and entities are appended after the existing ones; nothing already in the document is
+/// mutated, renamed or reordered. Layer ids and entity ids are unique across the whole resulting
+/// document, and layer names are disambiguated against the names already in the document by
+/// comparing each existing layer's effective name (the name validation enforces).
+pub fn import_into_document(
+  document: &mut Document,
+  imported: &Imported,
+  single_layer: Option<&str>,
+) -> Result<(), ImportError> {
+  import_into_document_with(document, imported, single_layer, None, None)
+}
+
+/// Import into an existing document, assigning an explicit layer role and/or side.
+///
+/// See [`import_into_document`] for the merge contract and [`into_document_with`] for the role/side
+/// rules.
+pub fn import_into_document_with(
+  document: &mut Document,
+  imported: &Imported,
+  single_layer: Option<&str>,
+  role: Option<LayerRole>,
+  side: Option<Side>,
+) -> Result<(), ImportError> {
+  let format = imported.format.name();
+  let (_bounds, offset) = placement(imported, format)?;
+  append_imported_layers(document, imported, single_layer, role, side, offset)
+}
+
+fn placement(imported: &Imported, format: &'static str) -> Result<(Bounds, Vec2), ImportError> {
   let mut bounds = Bounds::empty();
   for layer in &imported.layers {
     for contour in &layer.contours {
@@ -61,13 +105,18 @@ pub fn into_document_with(
     PLACEMENT_MARGIN - bounds.min.x,
     PLACEMENT_MARGIN - bounds.min.y,
   );
+  Ok((bounds, offset))
+}
 
-  let mut board = Board::default_board();
-  board.width = Length::from_mm(bounds.width() + 2.0 * PLACEMENT_MARGIN);
-  board.height = Length::from_mm(bounds.height() + 2.0 * PLACEMENT_MARGIN);
-
-  let mut document = Document::new(board);
-  let mut entity_number: usize = 1;
+fn append_imported_layers(
+  document: &mut Document,
+  imported: &Imported,
+  single_layer: Option<&str>,
+  role: Option<LayerRole>,
+  side: Option<Side>,
+  offset: Vec2,
+) -> Result<(), ImportError> {
+  let format = imported.format.name();
 
   let source_stem = imported
     .source_name
@@ -108,8 +157,16 @@ pub fn into_document_with(
     }
   }
 
-  let mut used_ids: HashSet<String> = HashSet::new();
-  let mut used_names: HashSet<String> = HashSet::new();
+  let mut used_ids: HashSet<String> = document.layers.iter().map(|l| l.id.clone()).collect();
+  let mut used_names: HashSet<String> = document
+    .layers
+    .iter()
+    .map(|l| l.effective_name().to_owned())
+    .collect();
+  let used_entity_ids: HashSet<String> = document.entities().map(|e| e.id.clone()).collect();
+  let mut entity_number: usize = 1;
+
+  let mut new_layers: Vec<Layer> = Vec::new();
   for (index, (name, contours)) in groups.into_iter().enumerate() {
     let assigned_role = role.unwrap_or(if index == 0 {
       LayerRole::Outline
@@ -145,24 +202,36 @@ pub fn into_document_with(
       let contour = transform::translate(&contour, offset)
         .map_err(|error| ImportError::parse_plain(format, error.to_string()))?;
       layer.entities.push(Entity {
-        id: format!("E{entity_number}"),
+        id: next_entity_id(&mut entity_number, &used_entity_ids),
         kind: EntityKind::Contour { contour },
         source: Provenance {
           format: Some(imported.format.name().to_owned()),
           ..Provenance::default()
         },
       });
-      entity_number += 1;
     }
     if !layer.entities.is_empty() {
-      document.layers.push(layer);
+      new_layers.push(layer);
     }
   }
 
-  document
-    .validate()
-    .map_err(|error| ImportError::parse_plain(format, error.to_string()))?;
-  Ok(document)
+  let start = document.layers.len();
+  document.layers.extend(new_layers);
+  if let Err(error) = document.validate() {
+    document.layers.truncate(start);
+    return Err(ImportError::parse_plain(format, error.to_string()));
+  }
+  Ok(())
+}
+
+fn next_entity_id(counter: &mut usize, used: &HashSet<String>) -> String {
+  loop {
+    let id = format!("E{counter}");
+    *counter += 1;
+    if !used.contains(&id) {
+      return id;
+    }
+  }
 }
 
 /// Produce a layer id that is safe for terminal/stream output and unique in the document.
@@ -170,11 +239,7 @@ pub fn into_document_with(
 /// Imported group names are untrusted: control characters are stripped (terminal injection),
 /// surrounding whitespace is trimmed (export/DXF readers reject it), and an empty or colliding
 /// result falls back to a generated `L{n}`-style id so ids never repeat.
-fn safe_unique_layer_id(
-  name: &str,
-  index: usize,
-  used: &std::collections::HashSet<String>,
-) -> String {
+fn safe_unique_layer_id(name: &str, index: usize, used: &HashSet<String>) -> String {
   let sanitized: String = name.chars().filter(|ch| !ch.is_control()).collect();
   let trimmed = sanitized.trim();
   let base = if trimmed.is_empty() {

@@ -22,7 +22,10 @@ mod document;
 mod naming;
 mod report;
 
-pub use document::{into_document, into_document_with, PLACEMENT_MARGIN};
+pub use document::{
+  import_into_document, import_into_document_with, into_document, into_document_with,
+  PLACEMENT_MARGIN,
+};
 pub use folder::{
   detect_role, import_folder, BoardRole, Detection, FolderImport, GroupedFile, LayerTiming,
 };
