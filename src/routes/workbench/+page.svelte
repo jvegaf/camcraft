@@ -16,7 +16,6 @@ import {
   openSettings,
   refreshCamContext,
   refreshDocumentStatus,
-  refreshRecents,
   setDocument,
   setStatus,
   workbenchState
@@ -24,7 +23,7 @@ import {
 
 // Workbench page (101 T2, S2): the body of the old `WorkbenchShell` component, now the route screen
 // the `atomic-design` skill asks for ("Route screen wiring data/actions → Page in `src/routes/`").
-// Every Tauri handler, the mount-time bridge calls and the document status/recents wiring live here;
+// Every Tauri handler, the mount-time bridge calls and the document status wiring live here;
 // `WorkbenchTemplate` (atomic tier: Template) only supplies the frame, the backdrop and the region
 // slots.
 //
@@ -55,7 +54,6 @@ let collapsed = $state(false);
 
 onMount(() => {
   void refreshDocumentStatus();
-  void refreshRecents();
   void refreshCamContext();
 });
 
@@ -72,7 +70,6 @@ async function handleOpen() {
     );
     setDocument(status);
     setStatus('Document opened', 'ok');
-    void refreshRecents();
     void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -88,22 +85,6 @@ async function handleOpenBoardSources() {
     });
     setDocument(result.document);
     setStatus(boardSourcesSummary(result), 'ok');
-    void refreshRecents();
-    void refreshCamContext();
-  } catch (e) {
-    setStatus(`Error: ${String(e)}`, 'error');
-  }
-}
-
-async function handleOpenRecent(path: string) {
-  try {
-    const status = await invoke<typeof workbenchState.document>(
-      'open_document',
-      { path }
-    );
-    setDocument(status);
-    setStatus('Document opened', 'ok');
-    void refreshRecents();
     void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -119,7 +100,6 @@ async function handleSave() {
     );
     setDocument(status);
     setStatus('Document saved', 'ok');
-    void refreshRecents();
     void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -138,7 +118,6 @@ async function handleSaveAs() {
     );
     setDocument(status);
     setStatus('Document saved', 'ok');
-    void refreshRecents();
     void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -152,7 +131,6 @@ async function handleNew() {
     const status = await invoke<typeof workbenchState.document>('new_document');
     setDocument(status);
     setStatus('New document', 'ok');
-    void refreshRecents();
     void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
@@ -169,7 +147,7 @@ async function handleBack() {
 </script>
 
 <!--
-  Page controller: every Tauri handler, the mount-time bridge calls and the document status/recents
+  Page controller: every Tauri handler, the mount-time bridge calls and the document status
   wiring stay here. `WorkbenchTemplate` (atomic tier: Template) only supplies the frame, the
   backdrop and the region slots.
 -->
@@ -196,7 +174,7 @@ async function handleBack() {
       <ViewportHud />
     {/snippet}
     {#snippet browser()}
-      <CamObjectBrowser onOpenRecent={handleOpenRecent} />
+      <CamObjectBrowser />
     {/snippet}
     {#snippet inspector()}
       <OperationInspector />

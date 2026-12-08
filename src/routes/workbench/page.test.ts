@@ -63,8 +63,6 @@ describe('workbench page', () => {
       switch (command) {
         case 'document_status':
           return Promise.resolve(documentStatus);
-        case 'list_recents':
-          return Promise.resolve(recents);
         case 'cam_context':
           return Promise.resolve(camContext);
         case 'open_document':
@@ -94,7 +92,6 @@ describe('workbench page', () => {
     });
     setDocument(null);
     setStatus('Ready', 'info');
-    workbenchState.recents = [];
   });
 
   it('renders the frame and every region the artboard names', () => {
@@ -111,11 +108,10 @@ describe('workbench page', () => {
     expect(screen.getByText('Camcraft')).toBeTruthy();
   });
 
-  it('asks the bridge for document status and recents on mount', async () => {
+  it('asks the bridge for document status on mount', async () => {
     const { container } = render(WorkbenchPage, {});
 
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('list_recents'));
     // The mocked status reaches the top bar through the existing store wiring.
     const topBar = container.querySelector('header') as HTMLElement;
     await waitFor(() =>
@@ -180,7 +176,6 @@ describe('workbench page', () => {
     vi.mocked(dialog.open).mockResolvedValue('/tmp/empty-folder');
     invoke.mockImplementation((command: string) => {
       if (command === 'document_status') return Promise.resolve(documentStatus);
-      if (command === 'list_recents') return Promise.resolve(recents);
       if (command === 'open_board_sources') {
         return Promise.reject('no fabrication layer could be imported');
       }
@@ -240,13 +235,10 @@ describe('workbench page', () => {
   // The object browser was replaced by the cam_context Sources/Toolpaths view (approved design:
   // design/object-browser/01-grouped-tree.html). Recents are no longer rendered in the Browser and
   // there is no browser affordance to reopen one, so the reopen-by-click coverage is gone with that
-  // affordance. The page still loads recents on mount; this test asserts that truth and the real
-  // browser content.
-  it('loads recents on mount and shows cam_context objects in the browser (no recent-reopen affordance)', async () => {
+  // affordance. The test asserts the real browser content and that the removed recents section is
+  // absent.
+  it('shows cam_context objects in the browser (no recent-reopen affordance)', async () => {
     render(WorkbenchPage, {});
-
-    // The recents loader still runs on mount (store refresh).
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('list_recents'));
 
     // The browser now renders the real cam_context objects, not recents.
     const browser = screen.getByLabelText('Browser');
