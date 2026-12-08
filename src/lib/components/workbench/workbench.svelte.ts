@@ -508,6 +508,38 @@ export async function refreshCamContext(): Promise<void> {
   }
 }
 
+/** The answer every document mutation crosses the boundary with (`GeometryEditDto`). */
+type GeometryEdit = { document: DocumentStatus };
+
+/**
+ * Hide or show one source layer (`layer_set_visible`), as one undoable document step.
+ *
+ * The command answers the document it wrote, so its status is installed and the Browser re-reads
+ * `cam_context` instead of flipping the row locally. The board revision refetches the 2D view: the
+ * hidden layer keeps its place in the board bounds, so the view redraws without refitting.
+ *
+ * A refusal leaves every displayed value as it was and answers `false`; the command's own sentence
+ * is the caller's to surface.
+ */
+export async function setLayerVisible(
+  layerId: string,
+  visible: boolean
+): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const edit = await invoke<GeometryEdit>('layer_set_visible', {
+      layerId,
+      visible
+    });
+    setDocument(edit.document);
+    bumpBoardRevision();
+    await refreshCamContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // The toolpath document (129 T4, S4 + S6). Five commands author a toolpath — `toolpath_add`,
 // `toolpath_set_operation`, `toolpath_set_name`, `toolpath_set_tool`, `toolpath_delete` — and every
 // one of them answers the same `cam-operations@2` payload `cam_operations` publishes

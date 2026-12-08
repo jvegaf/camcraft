@@ -610,6 +610,80 @@ mod tests {
     assert_contained(&dto.layers, &dto.bounds);
   }
 
+  /// Holds S8's bounds invariant: hiding a layer removes none of its geometry from the payload, and
+  /// the global box keeps covering it. The layer hidden here defines part of the board extent, while
+  /// another layer still carries geometry, so a bounds computation that started filtering on
+  /// `visible` would visibly shrink the global box instead of passing unnoticed.
+  #[test]
+  fn hiding_a_layer_keeps_global_and_layer_bounds_and_primitives() {
+    fn rectangle(id: &str, x: f64, y: f64) -> Entity {
+      let contour = Contour::from_points(
+        &[
+          Point2::new(x, y),
+          Point2::new(x + 10.0, y),
+          Point2::new(x + 10.0, y + 10.0),
+          Point2::new(x, y + 10.0),
+        ],
+        true,
+      )
+      .expect("a valid rectangle");
+      Entity {
+        id: id.to_string(),
+        kind: EntityKind::Contour { contour },
+        source: Provenance::default(),
+      }
+    }
+
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![
+      layer("kept", vec![rectangle("kept-1", 0.0, 0.0)]),
+      layer("hidden", vec![rectangle("hidden-1", 100.0, 100.0)]),
+    ];
+    let mut app = cam_app::AppState::new(doc);
+
+    let baseline = geometry_for(app.document());
+    let baseline_bounds = baseline.bounds.clone().expect("both layers draw");
+    let baseline_hidden = baseline
+      .layers
+      .iter()
+      .find(|layer| layer.id == "hidden")
+      .expect("the hidden layer is published before hiding")
+      .bounds
+      .clone()
+      .expect("the hidden layer has geometry");
+    assert_eq!(
+      baseline_bounds,
+      BoundsDto { min_x: 0.0, min_y: 0.0, max_x: 110.0, max_y: 110.0 }
+    );
+
+    app
+      .execute(cam_app::Command::SetLayerVisible {
+        layer_id: "hidden".to_owned(),
+        visible: false,
+      })
+      .expect("the layer is hidden");
+
+    let hidden = geometry_for(app.document());
+    assert_eq!(
+      serde_json::to_string(&hidden.bounds).expect("serialise hidden bounds"),
+      serde_json::to_string(&baseline.bounds).expect("serialise baseline bounds"),
+      "hiding must not move or shrink the global bounds"
+    );
+
+    let hidden_layer = hidden
+      .layers
+      .iter()
+      .find(|layer| layer.id == "hidden")
+      .expect("a hidden layer stays in the payload");
+    assert!(!hidden_layer.visible, "the layer reports itself hidden");
+    assert!(!hidden_layer.contours.is_empty(), "its primitives stay published");
+    assert_eq!(
+      hidden_layer.bounds,
+      Some(baseline_hidden),
+      "its own bounds are unchanged"
+    );
+  }
+
   /// Holds the slot-extent regression: a slot's bounds grow by half its width past both endpoints,
   /// so a fit-to-bounds does not crop the round-capped ends.
   #[test]

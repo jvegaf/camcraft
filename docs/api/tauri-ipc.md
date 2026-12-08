@@ -108,7 +108,7 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
 
 ## Mutaciones de autoría
 
-Las diez responden el mismo payload que publica `cam_operations` —la lista entera de toolpaths— o
+Las once responden el mismo payload que publica `cam_operations` —la lista entera de toolpaths— o
 el estado del documento tras el paso de undo (`src-tauri/src/lib.rs:367-372`). Un rechazo de
 autoría se mapea a un código estable (`authoring_error`, `src-tauri/src/lib.rs:617-632`):
 
@@ -138,6 +138,7 @@ autoría se mapea a un código estable (`authoring_error`, `src-tauri/src/lib.rs
 | `geometry_delete` | `request: GeometryDeleteRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:1220` |
 | `geometry_combine` | `request: GeometryCombineRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:1229` |
 | `geometry_subtract` | `request: GeometrySubtractRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:1238` |
+| `layer_set_visible` | `layer_id: String`, `visible: bool` | `GeometryEditDto` | `layer_unknown`, los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:1175` |
 
 Forma de los payloads (`src-tauri/src/lib.rs`):
 
@@ -189,16 +190,16 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:1853-1882`, dentro de la función que empieza
-en `:1851`) enumera **28** comandos, y hay
-exactamente 28 atributos `#[tauri::command]` en el archivo, uno por entrada de la lista:
+El registro `invoke_handler` (`src-tauri/src/lib.rs:1790-1820`, dentro de la función que empieza
+en `:1788`) enumera **29** comandos, y hay
+exactamente 29 atributos `#[tauri::command]` en el archivo, uno por entrada de la lista:
 
 - Documento y archivos: 8.
 - Estado CAM: 6.
-- Mutaciones de autoría: 10.
+- Mutaciones de autoría: 11.
 - Biblioteca de herramientas: 4.
 
-Total: **28**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **29**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:1844-1850`).
 

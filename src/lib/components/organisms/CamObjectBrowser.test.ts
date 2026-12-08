@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
   CamContextLayer,
   CamContextToolpath
@@ -68,13 +68,36 @@ function load(payload: unknown) {
   applyCamContext(payload);
 }
 
+type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+/** The desktop bridge `@tauri-apps/api/core` talks to, so a test sees the exact request body. */
+function installBridge(invoke: Invoke): () => void {
+  const w = window as unknown as Record<string, unknown>;
+  const previous = w.__TAURI_INTERNALS__;
+  w.__TAURI_INTERNALS__ = { invoke };
+  return () => {
+    if (previous === undefined) {
+      delete w.__TAURI_INTERNALS__;
+    } else {
+      w.__TAURI_INTERNALS__ = previous;
+    }
+  };
+}
+
 describe('CamObjectBrowser', () => {
+  let restore: (() => void) | null = null;
+
   beforeEach(() => {
     workbenchState.browserSources = [];
     workbenchState.browserToolpaths = [];
     workbenchState.browserSelectedId = null;
     workbenchState.browserTab = 'sources';
     workbenchState.browserLoad = { status: 'idle' };
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
   });
 
   it('renders Browser heading with no total counter and two tabs with own counts', () => {
@@ -104,9 +127,7 @@ describe('CamObjectBrowser', () => {
     const toolpathsTab = screen.getByRole('tab', { name: /Toolpaths/ });
     expect(sourcesTab.getAttribute('aria-selected')).toBe('true');
     expect(toolpathsTab.getAttribute('aria-selected')).toBe('false');
-    expect(
-      screen.getByRole('listbox', { name: 'Source objects' })
-    ).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Source objects' })).toBeTruthy();
     expect(
       screen.queryByRole('listbox', { name: 'Toolpath objects' })
     ).toBeNull();
@@ -115,9 +136,7 @@ describe('CamObjectBrowser', () => {
     await user.click(toolpathsTab);
     expect(sourcesTab.getAttribute('aria-selected')).toBe('false');
     expect(toolpathsTab.getAttribute('aria-selected')).toBe('true');
-    expect(
-      screen.queryByRole('listbox', { name: 'Source objects' })
-    ).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Source objects' })).toBeNull();
     expect(
       screen.getByRole('listbox', { name: 'Toolpath objects' })
     ).toBeTruthy();
@@ -163,12 +182,12 @@ describe('CamObjectBrowser', () => {
     // two copper_top rows grouped together under one role label
     expect(screen.getByText('Copper Top')).toBeTruthy();
     expect(screen.getByText('Drill')).toBeTruthy();
-    const listbox = screen.getByRole('listbox', { name: 'Source objects' });
-    const options = within(listbox).getAllByRole('option');
-    expect(options).toHaveLength(3);
-    expect(options[0].textContent).toContain('top.gtl');
-    expect(options[1].textContent).toContain('top-rev2.gtl');
-    expect(options[2].textContent).toContain('drill.drl');
+    const list = screen.getByRole('list', { name: 'Source objects' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0].textContent).toContain('top.gtl');
+    expect(rows[1].textContent).toContain('top-rev2.gtl');
+    expect(rows[2].textContent).toContain('drill.drl');
   });
 
   it('shows entity count as labelled quantity with accessible name and title, never a bare number', () => {
@@ -215,7 +234,7 @@ describe('CamObjectBrowser', () => {
     load({ layers, toolpaths });
     render(CamObjectBrowser);
 
-    await user.click(screen.getByRole('option', { name: /top\.gtl/ }));
+    await user.click(screen.getByRole('button', { name: /^top\.gtl/ }));
     const detail = screen.getByLabelText('Selected object details');
     expect(within(detail).getByText('File')).toBeTruthy();
     expect(within(detail).getByText('top.gtl')).toBeTruthy();
@@ -231,8 +250,8 @@ describe('CamObjectBrowser', () => {
     // missing fields
     load({ layers: [{ id: 'x' }], toolpaths: [{ id: 'p1' }] });
     render(CamObjectBrowser);
-    const listbox = screen.getByRole('listbox', { name: 'Source objects' });
-    const opt = within(listbox).getByRole('option');
+    const list = screen.getByRole('list', { name: 'Source objects' });
+    const opt = within(list).getByRole('listitem');
     // name absent -> fallback label, not invented
     expect(opt.textContent).toContain('Unnamed source');
     // entity count absent -> em dash with accessible name
@@ -241,7 +260,9 @@ describe('CamObjectBrowser', () => {
     expect(screen.getByText('Unknown role')).toBeTruthy();
 
     // select it: provenance absent -> dashes, not fabricated
-    await userEvent.click(opt);
+    await userEvent.click(
+      within(opt).getByRole('button', { name: /^Unnamed source/ })
+    );
     const detail = screen.getByLabelText('Selected object details');
     expect(within(detail).getAllByText('—').length).toBeGreaterThanOrEqual(1);
 
@@ -262,5 +283,104 @@ describe('CamObjectBrowser', () => {
     expect(
       screen.getByText('No source objects reported by cam_context.')
     ).toBeTruthy();
+  });
+
+  it('renders a real visibility toggle per source row and none on toolpath rows', async () => {
+    const user = userEvent.setup();
+    load({
+      layers: layers.map(row =>
+        row.id === 'l3' ? { ...row, visible: false } : row
+      ),
+      toolpaths
+    });
+    render(CamObjectBrowser);
+
+    const list = screen.getByRole('list', { name: 'Source objects' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    // Source rows are list items, not listbox options.
+    expect(within(list).queryByRole('option')).toBeNull();
+
+    const hide = screen.getByRole('button', {
+      name: 'Visibility of layer top.gtl'
+    });
+    expect(hide.getAttribute('aria-pressed')).toBe('true');
+    expect(hide.getAttribute('title')).toBe('Hide layer top.gtl');
+    // The control is a sibling of the row's selection button, never a button inside it.
+    expect(hide.closest('button')).toBe(hide);
+    expect(hide.closest('[role="listitem"]')).not.toBeNull();
+
+    const show = screen.getByRole('button', {
+      name: 'Visibility of layer drill.drl'
+    });
+    expect(show.getAttribute('aria-pressed')).toBe('false');
+    expect(show.getAttribute('title')).toBe('Show layer drill.drl');
+
+    await user.click(screen.getByRole('tab', { name: /Toolpaths/ }));
+    expect(
+      screen.queryByRole('button', { name: /^Visibility of layer/ })
+    ).toBeNull();
+  });
+
+  it('invokes layer_set_visible with exact arguments, keeps the selection, and renders the refreshed document', async () => {
+    const user = userEvent.setup();
+    workbenchState.browserSelectedId = 'l2';
+    const calls: [string, unknown][] = [];
+    const afterHide = layers.map(row =>
+      row.id === 'l1' ? { ...row, visible: false } : row
+    );
+
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_visible') {
+        return {
+          schema: 'cam-geometry@1',
+          document: {
+            schema: 'cam-document-status@1',
+            documentSchema: 'camcraft.document',
+            dirty: true,
+            path: null,
+            layerCount: layers.length,
+            toolpathCount: toolpaths.length,
+            boardWidthMm: 100,
+            boardHeightMm: 50,
+            boardThicknessMm: 1.6
+          },
+          historyDepth: 1,
+          canUndo: true,
+          canRedo: false,
+          createdEntities: [],
+          removedEntities: []
+        };
+      }
+      if (cmd === 'cam_context') {
+        return { schema: 'cam-context@2', layers: afterHide, toolpaths };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Visibility of layer top.gtl' })
+    );
+
+    await waitFor(() =>
+      expect(calls[0]).toEqual([
+        'layer_set_visible',
+        { layerId: 'l1', visible: false }
+      ])
+    );
+    await waitFor(() =>
+      expect(calls.map(([cmd]) => cmd)).toContain('cam_context')
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Visibility of layer top.gtl' })
+          .getAttribute('aria-pressed')
+      ).toBe('false')
+    );
+    expect(workbenchState.browserSelectedId).toBe('l2');
   });
 });

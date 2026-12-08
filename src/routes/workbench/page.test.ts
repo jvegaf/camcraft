@@ -427,8 +427,8 @@ describe('workbench page', () => {
 
     // The browser now renders the real cam_context objects, not recents.
     const browser = screen.getByLabelText('Browser');
-    const sourceRow = await within(browser).findByRole('option', {
-      name: /F\.Cu/
+    const sourceRow = await within(browser).findByRole('button', {
+      name: /^F\.Cu/
     });
     expect(sourceRow).toBeTruthy();
     expect(within(browser).getByRole('tab', { name: /Sources/ })).toBeTruthy();

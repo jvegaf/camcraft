@@ -548,6 +548,15 @@ fn geometry_edit_impl(
   command: cam_app::Command,
   removed_entities: Vec<String>,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(runtime, command, removed_entities, geometry_error)
+}
+
+fn geometry_edit_impl_with(
+  runtime: &AppRuntime,
+  command: cam_app::Command,
+  removed_entities: Vec<String>,
+  map_error: fn(cam_app::CommandError) -> CommandErrorDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
   let mut state = runtime
     .0
     .lock()
@@ -555,7 +564,7 @@ fn geometry_edit_impl(
   let outcome = state
     .app
     .execute_with_outcome(command)
-    .map_err(geometry_error)?;
+    .map_err(map_error)?;
   Ok(GeometryEditDto {
     schema: "cam-geometry@1".into(),
     document: snapshot(&state),
@@ -625,6 +634,32 @@ fn geometry_subtract_impl(
       first_entity_index: request.first_entity_index,
     },
     vec![request.subtrahend_id],
+  )
+}
+
+/// Why a layer-visibility command was refused, as a page receives it.
+///
+/// Only this command's path gives `UnknownLayer` its own code; every other refusal keeps the
+/// geometry mapping the rest of the geometry commands publish.
+fn layer_visibility_error(error: cam_app::CommandError) -> CommandErrorDto {
+  match &error {
+    cam_app::CommandError::UnknownLayer(_) => {
+      CommandErrorDto::new("layer_unknown", error.to_string())
+    }
+    _ => geometry_error(error),
+  }
+}
+
+fn layer_set_visible_impl(
+  runtime: &AppRuntime,
+  layer_id: String,
+  visible: bool,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(
+    runtime,
+    cam_app::Command::SetLayerVisible { layer_id, visible },
+    Vec::new(),
+    layer_visibility_error,
   )
 }
 
@@ -1130,6 +1165,19 @@ fn geometry_subtract(
   request: GeometrySubtractRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   geometry_subtract_impl(&runtime, request)
+}
+
+/// Hide or show one source layer as one undoable document step.
+///
+/// The layer's geometry stays in the document and keeps counting towards the board bounds; only
+/// its `visible` flag changes, so hiding is not deleting and undo restores it.
+#[tauri::command]
+fn layer_set_visible(
+  runtime: State<'_, AppRuntime>,
+  layer_id: String,
+  visible: bool,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  layer_set_visible_impl(&runtime, layer_id, visible)
 }
 
 #[tauri::command]
@@ -1761,6 +1809,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     geometry_delete,
     geometry_combine,
     geometry_subtract,
+    layer_set_visible,
     cam_output,
     cam_program,
     cam_program_write,
@@ -5087,5 +5136,112 @@ mod tests {
       refusal["message"],
       "entity \"E1\" is cited by toolpath [\"TP1\"]; re-point or delete the toolpath first"
     );
+  }
+
+  #[test]
+  fn a_geometry_edit_targeting_an_unknown_layer_still_answers_geometry_edit_refused() {
+    let rt = runtime_with(geometry_document());
+
+    let refusal = geometry_edit_impl(
+      &rt,
+      cam_app::Command::AddRectangle {
+        layer_id: "missing".to_owned(),
+        entity_id: "E9".to_owned(),
+        at: cam_geom::Point2::ORIGIN,
+        width: 10.0,
+        height: 10.0,
+      },
+      Vec::new(),
+    )
+    .expect_err("an unknown layer is refused");
+
+    assert_eq!(refusal.code, "geometry_edit_refused");
+    assert_eq!(refusal.message, "layer \"missing\" does not exist");
+  }
+
+  #[test]
+  fn layer_set_visible_hides_and_shows_again_as_undoable_steps() {
+    let rt = runtime_with(geometry_document());
+
+    let hidden = layer_set_visible_impl(&rt, "top".to_owned(), false).expect("hide the layer");
+    assert_eq!(hidden.schema, "cam-geometry@1");
+    assert_eq!(hidden.history_depth, 1);
+    assert!(hidden.can_undo);
+    assert!(!hidden.can_redo);
+    assert!(hidden.created_entities.is_empty());
+    assert!(hidden.removed_entities.is_empty());
+    {
+      let state = rt.0.lock().expect("runtime state");
+      assert!(!state.app.document().layers[0].visible);
+    }
+
+    let shown = layer_set_visible_impl(&rt, "top".to_owned(), true).expect("show the layer");
+    assert_eq!(shown.history_depth, 2);
+    assert!(shown.can_undo);
+    {
+      let mut state = rt.0.lock().expect("runtime state");
+      assert!(state.app.document().layers[0].visible);
+      assert!(state.app.undo(), "the show is an undoable step");
+      assert!(!state.app.document().layers[0].visible);
+      assert!(state.app.undo(), "the hide is an undoable step");
+      assert!(state.app.document().layers[0].visible);
+    }
+  }
+
+  #[test]
+  fn layer_set_visible_refuses_an_unknown_layer_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_set_visible_impl(&rt, "missing".to_owned(), false)
+      .expect_err("an unknown layer is refused");
+
+    assert_eq!(refusal.code, "layer_unknown");
+    assert_eq!(refusal.message, "layer \"missing\" does not exist");
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_set_visible_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let hidden = invoke(
+      &webview,
+      "layer_set_visible",
+      serde_json::json!({ "layerId": "top", "visible": false }),
+    )
+    .expect("layer_set_visible answers");
+    assert_eq!(hidden["schema"], "cam-geometry@1");
+    assert_eq!(hidden["historyDepth"], 1);
+    assert_eq!(hidden["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["visible"], false);
+
+    let refusal = invoke(
+      &webview,
+      "layer_set_visible",
+      serde_json::json!({ "layerId": "missing", "visible": false }),
+    )
+    .expect_err("an unknown layer is refused");
+    assert_eq!(refusal["code"], "layer_unknown");
   }
 }

@@ -330,6 +330,36 @@ describe('BoardCanvas', () => {
     );
   });
 
+  // 132 S6: a visibility change refetches the same board. Its bounds still include the hidden
+  // layer, so the refetch redraws the view without fitting it again or jumping the zoom.
+  it('refetches after a visibility revision without changing the fit or zoom', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    await fireEvent.wheel(canvas, {
+      clientX: 300,
+      clientY: 200,
+      deltaY: -120
+    });
+    const zoomed = zoomOrThrow();
+    const callsAfterMount = invoke.mock.calls.filter(
+      ([command]) => command === 'board_geometry'
+    ).length;
+
+    bumpBoardRevision();
+
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([command]) => command === 'board_geometry')
+          .length
+      ).toBe(callsAfterMount + 1)
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(zoomOrThrow()).toBeCloseTo(zoomed, 9);
+  });
+
   // R3-002: a slower older response must never overwrite the geometry and fit of a newer one.
   it('keeps the newest load when an older request resolves last', async () => {
     const olderBounds = { minX: 0, minY: 0, maxX: 10, maxY: 10 };

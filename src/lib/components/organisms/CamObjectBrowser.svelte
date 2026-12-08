@@ -8,6 +8,7 @@ import type {
 import {
   selectBrowserObject,
   setBrowserTab,
+  setLayerVisible,
   workbenchState
 } from '../workbench/workbench.svelte';
 
@@ -91,8 +92,14 @@ const groupCount = css({
   color: 'textOff',
   whiteSpace: 'nowrap'
 });
+const rowItem = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '2px'
+});
 const row = css({
-  w: '100%',
+  flex: '1',
+  minW: '0',
   display: 'flex',
   alignItems: 'center',
   gap: '8px',
@@ -183,6 +190,26 @@ const visIcon = css({
   flex: '0 0 auto',
   color: 'textDim'
 });
+const visToggle = css({
+  w: '24px',
+  h: '24px',
+  flex: '0 0 auto',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '0',
+  border: '1px solid transparent',
+  borderRadius: '4px',
+  background: 'transparent',
+  color: 'textDim',
+  cursor: 'pointer',
+  _hover: { color: 'text', background: 'raised' },
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
 
 let sources = $derived(workbenchState.browserSources);
 let toolpaths = $derived(workbenchState.browserToolpaths);
@@ -269,6 +296,19 @@ function displayName(name: string | null, fallback: string): string {
   return name?.trim() ? name : fallback;
 }
 
+function layerVisibilityName(item: BrowserSourceRow): string {
+  return `Visibility of layer ${displayName(item.name, 'Unnamed source')}`;
+}
+
+function layerVisibilityAction(item: BrowserSourceRow): string {
+  const action = item.visible === false ? 'Show' : 'Hide';
+  return `${action} layer ${displayName(item.name, 'Unnamed source')}`;
+}
+
+function toggleLayerVisibility(item: BrowserSourceRow) {
+  void setLayerVisible(item.id, item.visible === false);
+}
+
 function provenanceEntries(
   row: BrowserSourceRow | BrowserToolpathRow
 ): { key: string; value: string }[] {
@@ -339,7 +379,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
         {#if sources.length === 0}
           <p class={empty} data-empty="sources">No source objects reported by cam_context.</p>
         {:else}
-          <div role="listbox" aria-label="Source objects">
+          <div role="list" aria-label="Source objects">
             {#each sourceGroups as group (`${group.role ?? '__none__'}:${group.label}`)}
               <div class={groupHead}>
                 <span class={dot} style={dotStyle(group.role)} aria-hidden="true"></span>
@@ -348,41 +388,56 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
               </div>
               {#each group.items as item (item.id)}
                 {@const selected = selectedId === item.id}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  class={`${row} ${selected ? rowSelected : ''}`}
-                  onclick={() => selectBrowserObject(item.id)}
-                >
-                  <svg class={visIcon} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
-                    {#if item.visible === false}
-                      <path d="M2 8s2.2-3.5 6-3.5 6 3.5 6 3.5-2.2 3.5-6 3.5-6-3.5-6-3.5z" />
-                      <path d="M4 4l8 8" />
-                    {:else}
-                      <path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z" />
-                      <circle cx="8" cy="8" r="2" />
-                    {/if}
-                  </svg>
-                  <span class={rowName}>{displayName(item.name, 'Unnamed source')}</span>
-                  <span class={meta} title={entityTitle(item.entityCount)} aria-label={entityLabel(item.entityCount)}>
-                    <span>{entityText(item.entityCount)}</span>
-                    <span class={metaUnit} aria-hidden="true">ent.</span>
-                  </span>
-                </button>
-                {#if selected}
-                  <div class={detail} aria-label="Selected object details">
-                    {#if hasProvenance(item)}
-                      {#each provenanceEntries(item) as entry (entry.key)}
-                        <div class={detailLine}><span class={detailKey}>{entry.key}</span><span class={detailVal}>{entry.value}</span></div>
-                      {/each}
-                    {:else}
-                      <div class={detailLine}><span class={detailKey}>File</span><span class={detailVal}>—</span></div>
-                      <div class={detailLine}><span class={detailKey}>Format</span><span class={detailVal}>—</span></div>
-                      <div class={detailLine}><span class={detailKey}>Date</span><span class={detailVal}>—</span></div>
-                    {/if}
+                {@const visibilityName = layerVisibilityName(item)}
+                {@const visibilityAction = layerVisibilityAction(item)}
+                <div role="listitem">
+                  <div class={rowItem}>
+                    <button
+                      type="button"
+                      class={visToggle}
+                      aria-label={visibilityName}
+                      aria-pressed={item.visible !== false}
+                      title={visibilityAction}
+                      data-layer-visibility={item.id}
+                      onclick={() => toggleLayerVisibility(item)}
+                    >
+                      <svg class={visIcon} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+                        {#if item.visible === false}
+                          <path d="M2 8s2.2-3.5 6-3.5 6 3.5 6 3.5-2.2 3.5-6 3.5-6-3.5-6-3.5z" />
+                          <path d="M4 4l8 8" />
+                        {:else}
+                          <path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z" />
+                          <circle cx="8" cy="8" r="2" />
+                        {/if}
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      aria-current={selected ? 'true' : undefined}
+                      class={`${row} ${selected ? rowSelected : ''}`}
+                      onclick={() => selectBrowserObject(item.id)}
+                    >
+                      <span class={rowName}>{displayName(item.name, 'Unnamed source')}</span>
+                      <span class={meta} title={entityTitle(item.entityCount)} aria-label={entityLabel(item.entityCount)}>
+                        <span>{entityText(item.entityCount)}</span>
+                        <span class={metaUnit} aria-hidden="true">ent.</span>
+                      </span>
+                    </button>
                   </div>
-                {/if}
+                  {#if selected}
+                    <div class={detail} aria-label="Selected object details">
+                      {#if hasProvenance(item)}
+                        {#each provenanceEntries(item) as entry (entry.key)}
+                          <div class={detailLine}><span class={detailKey}>{entry.key}</span><span class={detailVal}>{entry.value}</span></div>
+                        {/each}
+                      {:else}
+                        <div class={detailLine}><span class={detailKey}>File</span><span class={detailVal}>—</span></div>
+                        <div class={detailLine}><span class={detailKey}>Format</span><span class={detailVal}>—</span></div>
+                        <div class={detailLine}><span class={detailKey}>Date</span><span class={detailVal}>—</span></div>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
               {/each}
             {/each}
           </div>

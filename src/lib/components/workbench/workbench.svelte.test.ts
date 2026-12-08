@@ -16,6 +16,7 @@ import {
   selectOperation,
   setBrowserTab,
   setDocument,
+  setLayerVisible,
   setOperations,
   setPointerPosition,
   setStatus,
@@ -1026,5 +1027,118 @@ describe('authoring a toolpath from the selected layer (129 T4)', () => {
     // The panel shows the answer: the object the command published, not the one that was sent.
     expect(workbenchState.operations[0].operation).toEqual(edited);
     expect(workbenchState.operationsRefusal).toBeNull();
+  });
+});
+
+// 132 T2 + T3 (S5, S6, S7, S8): the row's visibility control is a document mutation. The command
+// answers the same `GeometryEditDto` as the geometry edits, and the Browser re-reads `cam_context`
+// so the row renders the stored `visible` instead of a guess. A refusal changes nothing on screen.
+describe('layer visibility (132 T2)', () => {
+  let restore: (() => void) | null = null;
+
+  const documentStatus: DocumentStatus = {
+    schema: 'cam-document-status@1',
+    documentSchema: 'camcraft.document',
+    dirty: true,
+    path: null,
+    layerCount: 1,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+
+  const sourceRow = {
+    kind: 'source' as const,
+    id: 'l1',
+    name: 'top.gtl',
+    role: 'copper_top',
+    side: 'top',
+    visible: true,
+    entityCount: 12,
+    provenance: null
+  };
+
+  beforeEach(() => {
+    workbenchState.browserSources = [{ ...sourceRow }];
+    workbenchState.browserToolpaths = [];
+    workbenchState.browserSelectedId = 'l1';
+    workbenchState.browserTab = 'sources';
+    workbenchState.browserLoad = { status: 'ready' };
+    workbenchState.document = null;
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('applies the returned document, refreshes cam_context and bumps the board revision', async () => {
+    const calls: [string, unknown][] = [];
+    const revision = workbenchState.boardRevision;
+
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_visible') {
+        return {
+          schema: 'cam-geometry@1',
+          document: documentStatus,
+          historyDepth: 1,
+          canUndo: true,
+          canRedo: false,
+          createdEntities: [],
+          removedEntities: []
+        };
+      }
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ ...sourceRow, visible: false }],
+          toolpaths: []
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await setLayerVisible('l1', false);
+
+    expect(applied).toBe(true);
+    expect(calls[0]).toEqual([
+      'layer_set_visible',
+      { layerId: 'l1', visible: false }
+    ]);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'layer_set_visible',
+      'cam_context'
+    ]);
+    expect(workbenchState.document).toEqual(documentStatus);
+    expect(workbenchState.boardRevision).toBe(revision + 1);
+    expect(workbenchState.browserSources[0].visible).toBe(false);
+    expect(workbenchState.browserSelectedId).toBe('l1');
+  });
+
+  it('a refusal leaves the displayed row, document and board revision untouched', async () => {
+    const before = [{ ...sourceRow }];
+    workbenchState.browserSources = before;
+    const beforeDocument = { ...documentStatus };
+    workbenchState.document = beforeDocument;
+    const revision = workbenchState.boardRevision;
+    const calls: string[] = [];
+
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      throw {
+        code: 'layer_unknown',
+        message: 'layer "missing" does not exist'
+      };
+    });
+
+    const applied = await setLayerVisible('missing', false);
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['layer_set_visible']);
+    expect(workbenchState.browserSources).toEqual(before);
+    expect(workbenchState.document).toEqual(beforeDocument);
+    expect(workbenchState.boardRevision).toBe(revision);
   });
 });
