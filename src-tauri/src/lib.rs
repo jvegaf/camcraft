@@ -450,6 +450,166 @@ pub struct SetToolpathSelectionRequestDto {
   pub layer_id: Option<String>,
 }
 
+/// One request to move a selection by an explicit delta.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryMoveRequestDto {
+  /// Entities to move; at least one and no repeats.
+  pub entity_ids: Vec<String>,
+  /// Displacement along X, in millimetres.
+  pub dx: f64,
+  /// Displacement along Y, in millimetres.
+  pub dy: f64,
+}
+
+/// One request to delete a selection in one undo step.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryDeleteRequestDto {
+  /// Entities to remove; at least one and no repeats.
+  pub entity_ids: Vec<String>,
+}
+
+/// One request to combine closed contours with the kernel's boolean union.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryCombineRequestDto {
+  /// Closed contours to combine; at least two and no repeats.
+  pub entity_ids: Vec<String>,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+  /// Number in the first minted additional entity id.
+  pub first_entity_index: u32,
+}
+
+/// One request to subtract one closed contour from another.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometrySubtractRequestDto {
+  /// The contour material is kept from.
+  pub minuend_id: String,
+  /// The contour whose material is removed.
+  pub subtrahend_id: String,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+  /// Number in the first minted additional entity id.
+  pub first_entity_index: u32,
+}
+
+/// The answer to a geometry edit: the document's state after the one undoable step.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeometryEditDto {
+  pub schema: String,
+  pub document: DocumentStatusDto,
+  pub history_depth: usize,
+  pub can_undo: bool,
+  pub can_redo: bool,
+  /// Entities the operation minted, in creation order.
+  pub created_entities: Vec<String>,
+  /// Entities the operation consumed, in request order.
+  pub removed_entities: Vec<String>,
+}
+
+/// Why a geometry edit was refused, as a page receives it.
+///
+/// The message is the command's own sentence, so the entity and the toolpaths it names cross the
+/// boundary unchanged.
+fn geometry_error(error: cam_app::CommandError) -> CommandErrorDto {
+  let code = match &error {
+    cam_app::CommandError::EntityCitedByToolpath { .. } => "geometry_entity_cited",
+    cam_app::CommandError::OpenContour(_) => "geometry_entity_open_contour",
+    cam_app::CommandError::UnknownEntity(_) => "geometry_entity_unknown",
+    _ => "geometry_edit_refused",
+  };
+  CommandErrorDto::new(code, error.to_string())
+}
+
+fn geometry_edit_impl(
+  runtime: &AppRuntime,
+  command: cam_app::Command,
+  removed_entities: Vec<String>,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  let outcome = state
+    .app
+    .execute_with_outcome(command)
+    .map_err(geometry_error)?;
+  Ok(GeometryEditDto {
+    schema: "cam-geometry@1".into(),
+    document: snapshot(&state),
+    history_depth: state.app.history_depth(),
+    can_undo: state.app.can_undo(),
+    can_redo: state.app.can_redo(),
+    created_entities: outcome.created_entities,
+    removed_entities,
+  })
+}
+
+fn geometry_move_impl(
+  runtime: &AppRuntime,
+  request: GeometryMoveRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::TransformEntities {
+      entity_ids: request.entity_ids,
+      transform: cam_app::Transform::Translate {
+        delta: cam_geom::Vec2::new(request.dx, request.dy),
+      },
+    },
+    Vec::new(),
+  )
+}
+
+fn geometry_delete_impl(
+  runtime: &AppRuntime,
+  request: GeometryDeleteRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::DeleteEntities {
+      entity_ids: request.entity_ids.clone(),
+    },
+    request.entity_ids,
+  )
+}
+
+fn geometry_combine_impl(
+  runtime: &AppRuntime,
+  request: GeometryCombineRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let removed_entities = request.entity_ids.iter().skip(1).cloned().collect();
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::CombineEntities {
+      entity_ids: request.entity_ids,
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+      first_entity_index: request.first_entity_index,
+    },
+    removed_entities,
+  )
+}
+
+fn geometry_subtract_impl(
+  runtime: &AppRuntime,
+  request: GeometrySubtractRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::SubtractEntities {
+      minuend_id: request.minuend_id,
+      subtrahend_id: request.subtrahend_id.clone(),
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+      first_entity_index: request.first_entity_index,
+    },
+    vec![request.subtrahend_id],
+  )
+}
+
 /// Why an authoring command was refused, as a page receives it.
 ///
 /// The message is always the refusal's own words — the same sentence the crate would print — so a
@@ -1045,6 +1205,42 @@ fn toolpath_delete(
   toolpath_id: String,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
   toolpath_delete_impl(&runtime, toolpath_id)
+}
+
+/// Move a selection by an explicit delta, as one undo step.
+#[tauri::command]
+fn geometry_move(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryMoveRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_move_impl(&runtime, request)
+}
+
+/// Delete a selection, refusing an entity a toolpath cites.
+#[tauri::command]
+fn geometry_delete(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryDeleteRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_delete_impl(&runtime, request)
+}
+
+/// Combine closed contours with the kernel's boolean union.
+#[tauri::command]
+fn geometry_combine(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryCombineRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_combine_impl(&runtime, request)
+}
+
+/// Subtract one closed contour from another with the kernel's boolean difference.
+#[tauri::command]
+fn geometry_subtract(
+  runtime: State<'_, AppRuntime>,
+  request: GeometrySubtractRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_subtract_impl(&runtime, request)
 }
 
 #[tauri::command]
@@ -1672,6 +1868,10 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     toolpath_set_name,
     toolpath_set_tool,
     toolpath_delete,
+    geometry_move,
+    geometry_delete,
+    geometry_combine,
+    geometry_subtract,
     cam_output,
     cam_program,
     cam_program_write,
@@ -4548,5 +4748,160 @@ mod tests {
     assert_eq!(stored.entity_ids, vec!["E2".to_owned()]);
 
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  fn rectangle_entity(id: &str, x: f64, y: f64, width: f64, height: f64) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(x, y),
+            cam_geom::Point2::new(x + width, y),
+            cam_geom::Point2::new(x + width, y + height),
+            cam_geom::Point2::new(x, y + height),
+          ],
+          true,
+        )
+        .expect("the rectangle is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  fn geometry_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![
+        rectangle_entity("E1", 0.0, 0.0, 10.0, 10.0),
+        rectangle_entity("E2", 5.0, 0.0, 10.0, 10.0),
+      ],
+    )];
+    doc
+  }
+
+  #[test]
+  fn geometry_move_and_delete_are_registered_and_answer_over_ipc() {
+    let rt = runtime_with(geometry_document());
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let moved = invoke(
+      &webview,
+      "geometry_move",
+      request_body(serde_json::json!({
+        "entityIds": ["E1"],
+        "dx": 3.0,
+        "dy": 4.0,
+      })),
+    )
+    .expect("geometry_move answers");
+    assert_eq!(moved["schema"], "cam-geometry@1");
+    assert_eq!(moved["historyDepth"], 1);
+    assert_eq!(moved["canUndo"], true);
+
+    let deleted = invoke(
+      &webview,
+      "geometry_delete",
+      request_body(serde_json::json!({ "entityIds": ["E2"] })),
+    )
+    .expect("geometry_delete answers");
+    assert_eq!(deleted["schema"], "cam-geometry@1");
+    assert_eq!(
+      deleted["removedEntities"],
+      serde_json::json!(["E2"]),
+      "the answer names what it consumed"
+    );
+  }
+
+  #[test]
+  fn geometry_combine_and_subtract_reach_the_kernel_over_ipc() {
+    let combined = {
+      let rt = runtime_with(geometry_document());
+      let app = toolpath_app(rt);
+      let webview = mock_webview(&app);
+      invoke(
+        &webview,
+        "geometry_combine",
+        request_body(serde_json::json!({
+          "entityIds": ["E1", "E2"],
+          "toleranceMm": 0.01,
+          "firstEntityIndex": 10,
+        })),
+      )
+      .expect("geometry_combine answers")
+    };
+    assert_eq!(combined["schema"], "cam-geometry@1");
+    assert_eq!(combined["removedEntities"], serde_json::json!(["E2"]));
+    assert_eq!(combined["createdEntities"], serde_json::json!([]));
+
+    let subtracted = {
+      let mut doc = Document::new(Board::default_board());
+      doc.layers = vec![layer_with(
+        "top",
+        cam_model::LayerRole::CopperTop,
+        vec![
+          rectangle_entity("E1", 0.0, 0.0, 10.0, 10.0),
+          rectangle_entity("E2", 5.0, 5.0, 10.0, 10.0),
+        ],
+      )];
+      let app = toolpath_app(runtime_with(doc));
+      let webview = mock_webview(&app);
+      invoke(
+        &webview,
+        "geometry_subtract",
+        request_body(serde_json::json!({
+          "minuendId": "E1",
+          "subtrahendId": "E2",
+          "toleranceMm": 0.01,
+          "firstEntityIndex": 10,
+        })),
+      )
+      .expect("geometry_subtract answers")
+    };
+    assert_eq!(subtracted["schema"], "cam-geometry@1");
+    assert_eq!(subtracted["removedEntities"], serde_json::json!(["E2"]));
+  }
+
+  #[test]
+  fn deleting_a_cited_entity_over_ipc_names_the_toolpath_and_writes_nothing() {
+    let rt = runtime_with(geometry_document());
+    toolpath_add_impl(
+      &rt,
+      AddToolpathRequestDto {
+        toolpath_id: "TP1".to_owned(),
+        name: "TP1".to_owned(),
+        entity_ids: Some(vec!["E1".to_owned()]),
+        layer_id: None,
+        tool_id: None,
+        tool_number: 1,
+        operation: cam_model::Operation::Isolation(cam_model::IsolationParams {
+          passes: 1,
+          overlap: 0.5,
+          direction: cam_model::MillingDirection::Climb,
+          kind: cam_model::IsolationKind::Full,
+          cut_depth: Length::from_mm(0.1),
+          keep_pours: false,
+        }),
+      },
+    )
+    .expect("the toolpath is added");
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let refusal = invoke(
+      &webview,
+      "geometry_delete",
+      request_body(serde_json::json!({ "entityIds": ["E1"] })),
+    )
+    .expect_err("a cited entity cannot be deleted");
+
+    assert_eq!(refusal["code"], "geometry_entity_cited");
+    assert_eq!(
+      refusal["message"],
+      "entity \"E1\" is cited by toolpath [\"TP1\"]; re-point or delete the toolpath first"
+    );
   }
 }
