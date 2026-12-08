@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation } from '../workbench/workbench.svelte';
 import {
+  selectBrowserObject,
   selectOperation,
   setOperations,
   setStatus,
@@ -15,12 +16,32 @@ import OperationInspector from './OperationInspector.svelte';
 // constant. 129 T4 makes it editable: the name and the bound tool are the two authoring steps whose
 // whole input is published, and each one sends its own command and then renders the *answer*
 // (`cam-operations@1`), never a local guess. The «Estado» block shows the real workbench status.
+/** The drilling operation as `cam-operations@2` publishes it verbatim. */
+const drillingOperation = {
+  kind: 'drilling',
+  cut_depth: -1.8,
+  peck_depth: 0,
+  dwell: 0
+};
+
+/** The isolation operation as `cam-operations@2` publishes it verbatim. */
+const isolationOperation = {
+  kind: 'isolation',
+  passes: 1,
+  overlap: 0.5,
+  direction: 'climb',
+  isolation_kind: 'full',
+  cut_depth: 0.1,
+  keep_pours: false
+};
+
 const known: CamOperation = {
   id: 'op-2',
   index: 2,
   name: 'Drill 0.8 / 1.0',
   operationType: 'drilling',
   tool: 'T1',
+  operation: drillingOperation,
   zCutMm: -1.8,
   plungeFeedMmPerMin: 120,
   spindleRpm: 12000,
@@ -34,11 +55,24 @@ const unknown: CamOperation = {
   name: 'Isolation top',
   operationType: 'isolation',
   tool: 'T2',
+  operation: null,
   zCutMm: null,
   plungeFeedMmPerMin: null,
   spindleRpm: null,
   hits: null,
   durationS: null
+};
+
+/** A source layer as the Browser publishes it: the selection a new toolpath is authored from. */
+const layerRow = {
+  kind: 'source' as const,
+  id: 'l1',
+  name: 'top.gtl',
+  role: 'copper_top',
+  side: 'top',
+  visible: true,
+  entityCount: 1284,
+  provenance: null
 };
 
 const sectionOf = (title: string) =>
@@ -54,6 +88,7 @@ function operationRow(over: Record<string, unknown> = {}) {
     name: 'Drill 0.8 / 1.0',
     operationType: 'drilling',
     tool: 'T1',
+    operation: drillingOperation,
     zCutMm: -1.8,
     plungeFeedMmPerMin: null,
     spindleRpm: null,
@@ -130,6 +165,8 @@ describe('OperationInspector', () => {
   beforeEach(() => {
     workbenchState.operations = [];
     workbenchState.selectedOperationId = null;
+    workbenchState.browserSources = [];
+    workbenchState.browserSelectedId = null;
     workbenchState.collapsedSections = [];
     workbenchState.operationsLoad = { status: 'idle' };
     workbenchState.operationsRefusal = null;
@@ -267,11 +304,12 @@ describe('OperationInspector', () => {
     // The dash is not a blank to a screen reader: each one is named as a value that was not
     // reported, the way the Browser names its unknown-kind badge.
     expect(
-      within(inspector).getByLabelText('Operation type not reported').textContent
+      within(inspector).getByLabelText('Operation type not reported')
+        .textContent
     ).toBe('—');
-    expect(within(inspector).getByLabelText('Tool not reported').textContent).toBe(
-      '—'
-    );
+    expect(
+      within(inspector).getByLabelText('Tool not reported').textContent
+    ).toBe('—');
   });
 
   it('renders the real workbench status message in the Status block', async () => {
@@ -430,66 +468,6 @@ describe('OperationInspector', () => {
     ]);
   });
 
-  // S7 / requirement 3: nothing may offer an edit the IPC cannot publish. The operation's own
-  // parameters are not in `cam-operations@1` (only the kind and Z cut are), so no control sends
-  // `toolpath_set_operation`, and the panel says why instead of showing empty inputs.
-  it('offers no operation-parameter edit and says why', async () => {
-    const user = userEvent.setup();
-    setOperations([known]);
-    selectOperation('op-2');
-
-    const calls: [string, unknown][] = [];
-    restore = bridgeWith(calls, async () => operationsPayload([known]));
-
-    const { container } = render(OperationInspector);
-    // The tool select is populated by the mount-time tool read, so let it land first.
-    await screen.findByLabelText('Tool');
-
-    const note = screen.getByText(/operation's parameters/i);
-    expect(
-      note.closest('[data-unavailable]')?.getAttribute('data-unavailable')
-    ).toBe('operation-parameters');
-
-    // Walk every enabled control the panel puts on screen, not only the buttons: an
-    // operation-parameter editor added as an input, a select, or an attribute-free button would
-    // otherwise slip past this assertion.
-    const controls = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        'button, input, select, textarea'
-      )
-    );
-    // The walk is only meaningful if it found the controls the panel really renders.
-    expect(
-      controls.some(control => control.id === 'inspector-toolpath-name')
-    ).toBe(true);
-    expect(
-      controls.some(control => control.id === 'inspector-toolpath-tool')
-    ).toBe(true);
-
-    for (const control of controls) {
-      if ((control as HTMLButtonElement).disabled) continue;
-      if (control.tagName === 'BUTTON') {
-        await user.click(control);
-      } else if (control.tagName === 'INPUT') {
-        await user.clear(control as HTMLInputElement);
-        await user.type(control as HTMLInputElement, '0.25');
-      } else if (control.tagName === 'SELECT') {
-        const select = control as HTMLSelectElement;
-        const option = Array.from(select.options).find(
-          candidate =>
-            !candidate.disabled &&
-            candidate.value !== '' &&
-            candidate.value !== select.value
-        );
-        if (option) await user.selectOptions(select, option);
-      } else if (control.tagName === 'TEXTAREA') {
-        await user.type(control as HTMLTextAreaElement, '0.25');
-      }
-    }
-
-    expect(calls.some(([cmd]) => cmd === 'toolpath_set_operation')).toBe(false);
-  });
-
   it('says why no tool can be bound outside the desktop app', async () => {
     setOperations([known]);
     selectOperation('op-2');
@@ -507,5 +485,261 @@ describe('OperationInspector', () => {
     } finally {
       if (prev !== undefined) w.__TAURI_INTERNALS__ = prev;
     }
+  });
+
+  // 129 T4 (S4, S6): the create action. The Browser's selection addresses a layer, and the form
+  // turns it into a toolpath. A new toolpath has no parameters until the operator supplies them, so
+  // every field starts unset and a submit with one missing is refused, naming it — no depth or
+  // overlap is prefilled.
+  it('creates a toolpath from the selected layer and renders the returned document', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const created = { ...isolationOperation, passes: 2, cut_depth: 0.18 };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'TP-TOP-ISOLATION',
+          name: 'Top isolation',
+          operationType: 'isolation',
+          operation: created,
+          zCutMm: 0.18
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Top isolation'
+    );
+    await user.selectOptions(screen.getByLabelText('Operation'), 'isolation');
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    await user.type(screen.getByLabelText('Passes'), '2');
+    await user.type(screen.getByLabelText('Overlap'), '0.5');
+    await user.selectOptions(screen.getByLabelText('Direction'), 'climb');
+    await user.selectOptions(screen.getByLabelText('Isolation kind'), 'full');
+    await user.type(screen.getByLabelText('Cut depth'), '0.18');
+    await user.selectOptions(screen.getByLabelText('Keep pours'), 'false');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    await waitFor(() =>
+      expect(workbenchState.selectedOperationId).toBe('TP-TOP-ISOLATION')
+    );
+    // One request, nested under `request`, addressing the layer rather than entity ids.
+    expect(writesIn(calls)).toEqual([
+      [
+        'toolpath_add',
+        {
+          request: {
+            toolpathId: 'TP-TOP-ISOLATION',
+            name: 'Top isolation',
+            layerId: 'l1',
+            toolId: 'tool-1',
+            toolNumber: 1,
+            operation: created
+          }
+        }
+      ]
+    ]);
+    // The panel renders the answer: the operation the command published, and its cut depth.
+    const inspector = screen.getByLabelText('Inspector');
+    expect(within(inspector).getByText('Top isolation')).toBeTruthy();
+    expect(within(inspector).getByText('isolation')).toBeTruthy();
+    expect(workbenchState.operations[0].zCutMm).toBe(0.18);
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('refuses to create while a required parameter is unset, naming every missing one', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Top isolation'
+    );
+    await user.selectOptions(screen.getByLabelText('Operation'), 'isolation');
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    // Passes and cut depth are filled; the rest are not, and overlap is never given a default.
+    await user.type(screen.getByLabelText('Passes'), '1');
+    await user.type(screen.getByLabelText('Cut depth'), '0.1');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    const missing = await screen.findByText(/^Missing: /);
+    for (const label of [
+      'Overlap',
+      'Direction',
+      'Isolation kind',
+      'Keep pours'
+    ]) {
+      expect(missing.textContent).toContain(label);
+    }
+    // Filled fields are not named, and nothing was sent.
+    expect(missing.textContent).not.toContain('Passes');
+    expect(missing.textContent).not.toContain('Cut depth');
+    expect(calls.filter(([cmd]) => cmd === 'toolpath_add')).toEqual([]);
+    expect(workbenchState.operations).toEqual([]);
+  });
+
+  it('offers only the operation variants the backend can author', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+    render(OperationInspector);
+
+    const select = (await screen.findByLabelText(
+      'Operation'
+    )) as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual([
+      '',
+      'isolation',
+      'cutout',
+      'drilling'
+    ]);
+    // authoring refuses these three with its own reasons, so no form offers them.
+    for (const refused of ['non_copper_clear', 'paint', 'panelize']) {
+      expect(
+        within(select).queryByRole('option', { name: refused })
+      ).toBeNull();
+    }
+    await user.selectOptions(select, 'drilling');
+    expect(screen.getByLabelText('Peck depth')).toBeTruthy();
+  });
+
+  // 129 T4 (S4, S6): editing one parameter sends the operation object back whole — the published
+  // shape, with the one field the operator changed — and the panel renders the answer.
+  it('edits one operation parameter, sends the whole object and renders the answer', async () => {
+    const user = userEvent.setup();
+    const stored = { ...isolationOperation };
+    setOperations([
+      {
+        ...known,
+        id: 'op-4',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-4');
+
+    const edited = { ...stored, cut_depth: 0.2 };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'op-4',
+          name: 'Top isolation',
+          operation: edited,
+          zCutMm: 0.2
+        })
+      ])
+    );
+
+    render(OperationInspector);
+
+    const cutDepth = screen.getByLabelText('Cut depth') as HTMLInputElement;
+    // The form shows what the model published, not a suggestion.
+    expect(cutDepth.value).toBe('0.1');
+    await user.clear(cutDepth);
+    await user.type(cutDepth, '0.2');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    await waitFor(() =>
+      expect(workbenchState.operations[0].operation).toEqual(edited)
+    );
+    expect(writesIn(calls)).toEqual([
+      ['toolpath_set_operation', { toolpathId: 'op-4', operation: edited }]
+    ]);
+    // Rendered from the answer, so the field reads the value the document now holds.
+    expect((screen.getByLabelText('Cut depth') as HTMLInputElement).value).toBe(
+      '0.2'
+    );
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('shows a parameter refusal as the crate wrote it and leaves the panel unchanged', async () => {
+    const user = userEvent.setup();
+    setOperations([
+      {
+        ...known,
+        id: 'op-4',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: { ...isolationOperation },
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-4');
+
+    // The selection the toolpath already holds cannot carry the operation: the crate's sentence.
+    const message =
+      'toolpath "op-4" cites entity "e1", which is a drill hole, not a contour';
+    restore = bridgeWith([], async () => {
+      throw { code: 'toolpath_entity_kind_mismatch', message };
+    });
+
+    render(OperationInspector);
+
+    const cutDepth = screen.getByLabelText('Cut depth') as HTMLInputElement;
+    await user.clear(cutDepth);
+    await user.type(cutDepth, '0.2');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    const refusal = await screen.findByText(message);
+    expect(refusal.closest('[data-refusal]')?.getAttribute('data-code')).toBe(
+      'toolpath_entity_kind_mismatch'
+    );
+    // Unchanged: the panel reads the published value, not the refused draft.
+    expect((screen.getByLabelText('Cut depth') as HTMLInputElement).value).toBe(
+      '0.1'
+    );
+    expect(workbenchState.operations[0].operation).toEqual(isolationOperation);
+  });
+
+  it('renders a published variant the backend cannot author as read-only fields', () => {
+    setOperations([
+      {
+        ...known,
+        id: 'op-6',
+        name: 'Paint the mask',
+        operationType: 'paint',
+        operation: {
+          kind: 'paint',
+          overlap: 0.5,
+          offset: 0,
+          method: 'standard',
+          connect: false,
+          contour: true,
+          cut_depth: 0.1
+        }
+      }
+    ]);
+    selectOperation('op-6');
+
+    render(OperationInspector);
+
+    // The model's own field names, the values it published, and no editable control.
+    expect(screen.getByText('cut_depth')).toBeTruthy();
+    expect(screen.getByText('0.1')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Save parameters' })
+    ).toBeNull();
   });
 });

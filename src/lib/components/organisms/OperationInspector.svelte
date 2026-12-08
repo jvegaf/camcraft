@@ -6,9 +6,12 @@ import { Button } from '../atoms';
 import { FloatCard, PanelSection } from '../molecules';
 import type { CamOperation } from '../workbench/workbench.svelte';
 import {
+  addToolpath,
   deleteToolpath,
   renameToolpath,
   retoolToolpath,
+  setToolpathOperation,
+  toolpathIdFor,
   workbenchState
 } from '../workbench/workbench.svelte';
 
@@ -26,10 +29,14 @@ import {
 // - the name (`toolpath_set_name { toolpathId, name }`) and the bound tool
 //   (`toolpath_set_tool { toolpathId, toolId, toolNumber }`), whose whole input the payload and
 //   `tool_library_tree` carry;
-// - not the operation. `cam-operations@1` publishes the operation's kind and cut depth only, while
-//   `toolpath_set_operation` needs the whole variant (passes, overlap, direction, tabs, …). Sending
-//   one would mean inventing the values the backend never sent (S6), so no control offers it and
-//   the panel says why.
+// - the operation's own parameters. `cam-operations@2` publishes the operation object verbatim, in
+//   the same serde shape `toolpath_set_operation` accepts, so the form renders the fields of its
+//   variant and sends the same object back with the edited fields. Nothing is flattened and no
+//   field name is re-spelled.
+//
+// Creation is where "no invented values" bites (129 T4): a new toolpath has no parameters until the
+// operator supplies them, so every field starts unset and a submit with one missing is refused,
+// naming it. No depth, overlap or feed is prefilled and no enum is preselected.
 //
 // Every answer is rendered, not assumed: after a mutation the list the command returned replaces the
 // panel's state, and a refusal (`{ code, message }`) is shown as the crate wrote it while the list
@@ -123,6 +130,146 @@ const note = css({
   lineHeight: '1.45',
   color: 'textOff'
 });
+const paramRow = css({ display: 'flex', alignItems: 'center', gap: '6px' });
+const tabRow = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(3, 1fr) auto',
+  gap: '4px',
+  alignItems: 'center',
+  mb: '6px'
+});
+const entryLine = css({ display: 'flex', gap: '8px', lineHeight: '1.6' });
+const entryKey = css({ color: 'textOff', minW: '84px', flex: '0 0 auto' });
+const entryValue = css({ color: 'text', minW: '0', wordBreak: 'break-word' });
+const missingNote = css({
+  m: '0 0 10px',
+  p: '8px 10px',
+  borderRadius: 'control',
+  border: '1px solid',
+  borderColor: 'danger/22',
+  background: 'danger/8',
+  textStyle: 'small',
+  lineHeight: '1.45',
+  color: 'text'
+});
+
+/** A form value: the raw string the operator typed or picked. Empty means "not supplied". */
+type FormValues = Record<string, string>;
+
+type TabMode = '' | 'none' | 'rows';
+
+type TabDraft = { position: string; width: string; height: string };
+
+type ParamKind = 'integer' | 'decimal' | 'length' | 'boolean' | 'enum' | 'tabs';
+
+type ParamField = {
+  /** The key in the model's own serde object; never a UI spelling. */
+  key: string;
+  label: string;
+  kind: ParamKind;
+  unit?: string;
+  choices?: { value: string; label: string }[];
+  rows?: { key: keyof TabDraft; label: string; kind: 'decimal' | 'length' }[];
+};
+
+type OperationSchema = { kind: string; label: string; fields: ParamField[] };
+
+const DIRECTION_CHOICES = [
+  { value: 'climb', label: 'Climb' },
+  { value: 'conventional', label: 'Conventional' }
+];
+
+/**
+ * The operation variants `cam_app::authoring` can author, with the model's own field names.
+ *
+ * Only these three: authoring refuses `NonCopperClear`, `Paint` and `Panelize` with its own reasons,
+ * so offering them here would offer a request the backend answers with a refusal.
+ */
+const AUTHORABLE_OPERATIONS: OperationSchema[] = [
+  {
+    kind: 'isolation',
+    label: 'Isolation',
+    fields: [
+      { key: 'passes', label: 'Passes', kind: 'integer' },
+      { key: 'overlap', label: 'Overlap', kind: 'decimal' },
+      {
+        key: 'direction',
+        label: 'Direction',
+        kind: 'enum',
+        choices: DIRECTION_CHOICES
+      },
+      {
+        key: 'isolation_kind',
+        label: 'Isolation kind',
+        kind: 'enum',
+        choices: [
+          { value: 'exterior', label: 'Exterior' },
+          { value: 'interior', label: 'Interior' },
+          { value: 'full', label: 'Full' }
+        ]
+      },
+      { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
+      { key: 'keep_pours', label: 'Keep pours', kind: 'boolean' }
+    ]
+  },
+  {
+    kind: 'cutout',
+    label: 'Cutout',
+    fields: [
+      { key: 'margin', label: 'Margin', kind: 'length', unit: 'mm' },
+      {
+        key: 'tabs',
+        label: 'Tabs',
+        kind: 'tabs',
+        rows: [
+          { key: 'position', label: 'Position', kind: 'decimal' },
+          { key: 'width', label: 'Width', kind: 'length' },
+          { key: 'height', label: 'Height', kind: 'length' }
+        ]
+      },
+      {
+        key: 'tab_kind',
+        label: 'Tab kind',
+        kind: 'enum',
+        choices: [
+          { value: 'straight', label: 'Straight' },
+          { value: 'thin', label: 'Thin' },
+          { value: 'mouse_bites', label: 'Mouse bites' }
+        ]
+      },
+      { key: 'pass_depth', label: 'Pass depth', kind: 'length', unit: 'mm' },
+      { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
+      { key: 'cut_interiors', label: 'Cut interiors', kind: 'boolean' }
+    ]
+  },
+  {
+    kind: 'drilling',
+    label: 'Drilling',
+    fields: [
+      { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
+      { key: 'peck_depth', label: 'Peck depth', kind: 'length', unit: 'mm' },
+      { key: 'dwell', label: 'Dwell', kind: 'decimal', unit: 's' }
+    ]
+  }
+];
+
+const BOOLEAN_CHOICES = [
+  { value: 'true', label: 'Yes' },
+  { value: 'false', label: 'No' }
+];
+
+type ParamForm = {
+  /** `new:<layerId>` for a toolpath being created, `op:<toolpathId>` for one being edited. */
+  key: string;
+  name: string;
+  toolId: string;
+  kind: string;
+  values: FormValues;
+  tabsMode: TabMode;
+  tabs: TabDraft[];
+  /** Labels of the fields a refused submit named; empty until one is refused. */
+  missing: string[];
+};
 
 /** One tool row of `tool_library_tree`, the only published list of bindable tools. */
 type ToolRow = { id: string; number: number | null; name: string };
@@ -249,7 +396,457 @@ function timecode(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
+
+// --- Operation parameters and creation (129 T4, S4 + S6) ----------------------------------------
+
+/** The source layer the Browser selected, when nothing else is selected in its place. */
+let selectedSource = $derived(
+  workbenchState.browserSelectedId === null
+    ? null
+    : (workbenchState.browserSources.find(
+        row => row.id === workbenchState.browserSelectedId
+      ) ?? null)
+);
+
+/** The form's subject: a layer being turned into a toolpath, or one toolpath being edited. */
+let subjectKey = $derived(
+  operation !== null
+    ? `op:${operation.id}`
+    : selectedSource !== null
+      ? `new:${selectedSource.id}`
+      : ''
+);
+
+/** The subject is a toolpath being created, not one being edited. */
+let creating = $derived(operation === null && selectedSource !== null);
+
+/** The operation object the payload published, when it published one. */
+let publishedOperation = $derived(
+  operation?.operation !== null && operation?.operation !== undefined
+    ? operation.operation
+    : null
+);
+
+/**
+ * The selected form, or `null` before the operator touched one.
+ *
+ * It is keyed by the subject, so selecting another object never shows one row's edit on another.
+ */
+let form = $state<ParamForm | null>(null);
+
+let activeForm = $derived(
+  form !== null && form.key === subjectKey ? form : null
+);
+
+/** The variant this subject has, from the draft or from what the document published. */
+let kind = $derived(
+  activeForm !== null
+    ? activeForm.kind
+    : publishedOperation === null
+      ? ''
+      : String(publishedOperation.kind ?? operation?.operationType ?? '')
+);
+
+let schema = $derived(
+  AUTHORABLE_OPERATIONS.find(candidate => candidate.kind === kind) ?? null
+);
+
+/** The model's published values, as the strings the form edits. */
+function publishedValues(
+  operationSchema: OperationSchema,
+  published: Record<string, unknown>
+): FormValues {
+  const values: FormValues = {};
+  for (const param of operationSchema.fields) {
+    if (param.kind === 'tabs') continue;
+    const value = published[param.key];
+    if (value === undefined || value === null) continue;
+    values[param.key] = String(value);
+  }
+  return values;
+}
+
+function publishedTabs(published: Record<string, unknown>): {
+  mode: TabMode;
+  rows: TabDraft[];
+} {
+  const value = published.tabs;
+  if (!Array.isArray(value)) return { mode: '', rows: [] };
+  if (value.length === 0) return { mode: 'none', rows: [] };
+  return {
+    mode: 'rows',
+    rows: value.map(tab => {
+      const entry = (tab ?? {}) as Record<string, unknown>;
+      const row = (key: keyof TabDraft) =>
+        entry[key] === undefined || entry[key] === null
+          ? ''
+          : String(entry[key]);
+      return {
+        position: row('position'),
+        width: row('width'),
+        height: row('height')
+      };
+    })
+  };
+}
+
+/** What the form shows with no draft: the published object, or nothing for a new toolpath. */
+let values = $derived.by((): FormValues => {
+  if (activeForm !== null) return activeForm.values;
+  if (schema !== null && publishedOperation !== null) {
+    return publishedValues(schema, publishedOperation);
+  }
+  return {};
+});
+
+let tabs = $derived.by((): { mode: TabMode; rows: TabDraft[] } => {
+  if (activeForm !== null) {
+    return { mode: activeForm.tabsMode, rows: activeForm.tabs };
+  }
+  if (
+    schema !== null &&
+    publishedOperation !== null &&
+    schema.fields.some(param => param.kind === 'tabs')
+  ) {
+    return publishedTabs(publishedOperation);
+  }
+  return { mode: '', rows: [] };
+});
+
+/** The draft a change is applied to: the current one, or the values on screen as a new draft. */
+function editForm(): ParamForm {
+  const base: ParamForm = {
+    key: subjectKey,
+    name: activeForm?.name ?? '',
+    toolId: activeForm?.toolId ?? '',
+    kind,
+    values: { ...values },
+    tabsMode: tabs.mode,
+    tabs: tabs.rows.map(row => ({ ...row })),
+    missing: []
+  };
+  return base;
+}
+
+function setValue(key: string, value: string) {
+  const next = editForm();
+  next.values = { ...next.values, [key]: value };
+  form = next;
+}
+
+function chooseVariant(nextKind: string) {
+  const next = editForm();
+  next.kind = nextKind;
+  // Another variant has other fields: keeping the last one's values would send fields it has not
+  // asked for and leave the ones it does ask for silently unset.
+  next.values = {};
+  next.tabsMode = '';
+  next.tabs = [];
+  form = next;
+}
+
+function setTabsMode(mode: TabMode) {
+  const next = editForm();
+  next.tabsMode = mode;
+  if (mode === 'none') next.tabs = [];
+  form = next;
+}
+
+function addTabRow() {
+  const next = editForm();
+  next.tabsMode = 'rows';
+  next.tabs = [...next.tabs, { position: '', width: '', height: '' }];
+  form = next;
+}
+
+function setTabValue(index: number, key: keyof TabDraft, value: string) {
+  const next = editForm();
+  next.tabs = next.tabs.map((row, position) =>
+    position === index ? { ...row, [key]: value } : row
+  );
+  form = next;
+}
+
+function removeTabRow(index: number) {
+  const next = editForm();
+  next.tabs = next.tabs.filter((_, position) => position !== index);
+  form = next;
+}
+
+function setName(value: string) {
+  const next = editForm();
+  next.name = value;
+  form = next;
+}
+
+function chooseTool(id: string) {
+  const next = editForm();
+  next.toolId = id;
+  form = next;
+}
+
+function isFilled(param: ParamField, raw: string | undefined): boolean {
+  const value = raw ?? '';
+  if (value === '') return false;
+  if (
+    param.kind === 'integer' ||
+    param.kind === 'decimal' ||
+    param.kind === 'length'
+  ) {
+    return Number.isFinite(Number(value));
+  }
+  return true;
+}
+
+/** The labels of the parameters this form cannot submit yet, in the variant's own order. */
+function missingParameters(
+  operationSchema: OperationSchema,
+  current: FormValues,
+  tabsMode: TabMode,
+  rows: TabDraft[]
+): string[] {
+  const missing: string[] = [];
+  for (const param of operationSchema.fields) {
+    if (param.kind === 'tabs') {
+      if (tabsMode === '') missing.push(param.label);
+      else if (tabsMode === 'rows' && rows.length === 0) {
+        missing.push(`${param.label} (at least one)`);
+      } else if (tabsMode === 'rows') {
+        rows.forEach((row, position) => {
+          for (const sub of param.rows ?? []) {
+            if (
+              (row[sub.key] ?? '') === '' ||
+              !Number.isFinite(Number(row[sub.key]))
+            ) {
+              missing.push(
+                `${param.label} ${position + 1} ${sub.label.toLowerCase()}`
+              );
+            }
+          }
+        });
+      }
+      continue;
+    }
+    if (!isFilled(param, current[param.key])) missing.push(param.label);
+  }
+  return missing;
+}
+
+/** The operation object with the variant's own serde shape; `null` when the variant is not authorable. */
+function buildOperation(
+  operationSchema: OperationSchema,
+  current: FormValues,
+  tabsMode: TabMode,
+  rows: TabDraft[]
+): Record<string, unknown> {
+  const built: Record<string, unknown> = { kind: operationSchema.kind };
+  for (const param of operationSchema.fields) {
+    const raw = current[param.key] ?? '';
+    switch (param.kind) {
+      case 'integer':
+        built[param.key] = Number.parseInt(raw, 10);
+        break;
+      case 'decimal':
+      case 'length':
+        built[param.key] = Number(raw);
+        break;
+      case 'boolean':
+        built[param.key] = raw === 'true';
+        break;
+      case 'enum':
+        built[param.key] = raw;
+        break;
+      case 'tabs':
+        built[param.key] =
+          tabsMode === 'none'
+            ? []
+            : rows.map(row => ({
+                position: Number(row.position),
+                width: Number(row.width),
+                height: Number(row.height)
+              }));
+        break;
+    }
+  }
+  return built;
+}
+
+/**
+ * Create the toolpath from the selected layer.
+ *
+ * The submit is refused while any field the variant needs is unset, and says which ones: a request
+ * with an invented depth or overlap would store a cut nobody chose. The toolpath id is derived from
+ * the typed name (`toolpathIdFor`), so a collision is the command's duplicate-id refusal on screen,
+ * not a counter the UI invented to dodge it.
+ */
+async function createToolpath() {
+  if (!selectedSource) return;
+  const next = editForm();
+  const missing: string[] = [];
+  if (next.name.trim() === '') missing.push('Name');
+  const tool = tools.find(candidate => candidate.id === next.toolId);
+  if (!tool || tool.number === null) missing.push('Tool');
+  const operationSchema = AUTHORABLE_OPERATIONS.find(
+    candidate => candidate.kind === next.kind
+  );
+  if (!operationSchema) missing.push('Operation');
+  else
+    missing.push(
+      ...missingParameters(
+        operationSchema,
+        next.values,
+        next.tabsMode,
+        next.tabs
+      )
+    );
+  if (missing.length > 0 || !operationSchema || !tool || tool.number === null) {
+    next.missing = missing;
+    form = next;
+    return;
+  }
+  const operation = buildOperation(
+    operationSchema,
+    next.values,
+    next.tabsMode,
+    next.tabs
+  );
+  // Drop the draft first: the document the command answers with is what the panel shows next.
+  form = null;
+  await addToolpath({
+    toolpathId: toolpathIdFor(next.name),
+    name: next.name,
+    layerId: selectedSource.id,
+    toolId: tool.id,
+    toolNumber: tool.number,
+    operation
+  });
+}
+
+/**
+ * Save the edited parameters.
+ *
+ * The whole published object goes back, with the fields the form renders replaced by their values:
+ * the shape `toolpath_set_operation` accepts is the shape `cam-operations@2` published.
+ */
+async function saveParameters() {
+  if (!operation || publishedOperation === null || schema === null) return;
+  const next = editForm();
+  const missing = missingParameters(
+    schema,
+    next.values,
+    next.tabsMode,
+    next.tabs
+  );
+  if (missing.length > 0) {
+    next.missing = missing;
+    form = next;
+    return;
+  }
+  const operationToSend = {
+    ...publishedOperation,
+    ...buildOperation(schema, next.values, next.tabsMode, next.tabs)
+  };
+  form = null;
+  await setToolpathOperation(operation.id, operationToSend);
+}
+
+/** A read-only rendering of a published variant the backend refuses to author. */
+function displayValue(value: unknown): string {
+  if (value === null || value === undefined) return UNKNOWN;
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) {
+    return `${value.length} ${value.length === 1 ? 'item' : 'items'}`;
+  }
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
 </script>
+
+  {#snippet parameters(
+    operationSchema: OperationSchema,
+    current: FormValues,
+    tabState: { mode: TabMode; rows: TabDraft[] }
+  )}
+    {#each operationSchema.fields as param (param.key)}
+      {#if param.kind === 'tabs'}
+        <div class={field} data-field="param-tabs">
+          <label class={fieldLabel} for="param-tabs">{param.label}</label>
+          <select
+            class={inputClass}
+            id="param-tabs"
+            value={tabState.mode}
+            onchange={event => setTabsMode(event.currentTarget.value as TabMode)}
+          >
+            <option value="">Choose…</option>
+            <option value="none">No tabs</option>
+            <option value="rows">Tabs, listed below</option>
+          </select>
+        </div>
+        {#if tabState.mode === 'rows'}
+          {#each tabState.rows as row, index (index)}
+            <div class={tabRow}>
+              {#each param.rows ?? [] as sub (sub.key)}
+                <input
+                  class={inputClass}
+                  aria-label={`Tab ${index + 1} ${sub.label}`}
+                  value={row[sub.key]}
+                  oninput={event =>
+                    setTabValue(index, sub.key, event.currentTarget.value)}
+                />
+              {/each}
+              <Button variant="ghost" size="sm" onclick={() => removeTabRow(index)}>
+                Remove
+              </Button>
+            </div>
+          {/each}
+          <div class={actions}>
+            <Button variant="ghost" size="sm" onclick={addTabRow}>Add tab</Button>
+          </div>
+        {/if}
+      {:else if param.kind === 'enum' || param.kind === 'boolean'}
+        <div class={field} data-field={`param-${param.key}`}>
+          <label class={fieldLabel} for={`param-${param.key}`}>{param.label}</label>
+          <select
+            class={inputClass}
+            id={`param-${param.key}`}
+            value={current[param.key] ?? ''}
+            onchange={event => setValue(param.key, event.currentTarget.value)}
+          >
+            <option value="">Choose…</option>
+            {#each (param.kind === 'boolean' ? BOOLEAN_CHOICES : (param.choices ?? [])) as choice (choice.value)}
+              <option value={choice.value}>{choice.label}</option>
+            {/each}
+          </select>
+        </div>
+      {:else}
+        <div class={field} data-field={`param-${param.key}`}>
+          <label class={fieldLabel} for={`param-${param.key}`}>{param.label}</label>
+          {#if param.unit}
+            <div class={paramRow}>
+              <input
+                class={inputClass}
+                id={`param-${param.key}`}
+                inputmode={param.kind === 'integer' ? 'numeric' : 'decimal'}
+                value={current[param.key] ?? ''}
+                placeholder={UNKNOWN}
+                oninput={event => setValue(param.key, event.currentTarget.value)}
+              />
+              <span class={unit}>{param.unit}</span>
+            </div>
+          {:else}
+            <input
+              class={inputClass}
+              id={`param-${param.key}`}
+              inputmode={param.kind === 'integer' ? 'numeric' : 'decimal'}
+              value={current[param.key] ?? ''}
+              placeholder={UNKNOWN}
+              oninput={event => setValue(param.key, event.currentTarget.value)}
+            />
+          {/if}
+        </div>
+      {/if}
+    {/each}
+  {/snippet}
 
 <FloatCard
   title="Inspector"
@@ -318,10 +915,30 @@ function timecode(seconds: number): string {
         <dt>Time</dt>
         <dd>{operation.durationS === null ? UNKNOWN : timecode(operation.durationS)}</dd>
       </dl>
-      <p class={note} data-unavailable="operation-parameters">
-        The operation's parameters are not published: cam-operations@1 carries its kind and Z cut,
-        while saving one needs the whole variant. Editing it here would send values the backend
-        never sent, so it stays read-only.
+      {#if publishedOperation === null}
+        <p class={note} data-unavailable="operation-parameters">
+          The payload carries no operation object, so its parameters are unknown here rather than
+          editable: an edit would have to invent the values the backend never sent.
+        </p>
+      {:else if schema === null}
+        <!-- The model's own field names and the values it published, with no save: authoring
+             refuses this variant, so offering the edit would offer a request it answers with a
+             refusal. -->
+        <p class={note} data-unavailable="operation-parameters">
+          This operation's variant is refused by authoring (toolpath_operation_unsupported), so its
+          parameters are shown as published and cannot be saved here.
+        </p>
+        {#each Object.entries(publishedOperation) as [key, value] (key)}
+          <div class={entryLine}>
+            <span class={entryKey}>{key}</span>
+            <span class={entryValue}>{displayValue(value)}</span>
+          </div>
+        {/each}
+      {/if}
+    {:else if creating}
+      <p class={empty} data-empty="operation">
+        No toolpath selected for editing. Pick one in the Toolpaths tab, or create one from the
+        selected layer below.
       </p>
     {:else}
       <p class={empty} data-empty="operation">
@@ -392,6 +1009,94 @@ function timecode(seconds: number): string {
       </div>
     </PanelSection>
   {/if}
+
+  {#if operation && schema !== null && publishedOperation !== null}
+    <PanelSection title="Parameters">
+      {#if activeForm !== null && activeForm.missing.length > 0}
+        <p class={missingNote} data-missing="parameters" role="alert">
+          Missing: {activeForm.missing.join(', ')}
+        </p>
+      {/if}
+      {@render parameters(schema, values, tabs)}
+      <div class={actions}>
+        <Button variant="primary" size="sm" onclick={() => void saveParameters()}>
+          Save parameters
+        </Button>
+      </div>
+    </PanelSection>
+  {/if}
+
+  {#if creating && selectedSource}
+    <PanelSection title="New toolpath">
+      <p class={note} data-field="new-toolpath-layer">
+        From layer {selectedSource.name ?? selectedSource.id}
+      </p>
+      <div class={field} data-field="new-toolpath-name">
+        <label class={fieldLabel} for="new-toolpath-name">Name</label>
+        <input
+          class={inputClass}
+          id="new-toolpath-name"
+          value={activeForm?.name ?? ''}
+          oninput={event => setName(event.currentTarget.value)}
+        />
+      </div>
+
+      <div class={field} data-field="new-toolpath-operation">
+        <label class={fieldLabel} for="new-toolpath-operation">Operation</label>
+        <select
+          class={inputClass}
+          id="new-toolpath-operation"
+          value={kind}
+          onchange={event => chooseVariant(event.currentTarget.value)}
+        >
+          <option value="">Choose…</option>
+          {#each AUTHORABLE_OPERATIONS as candidate (candidate.kind)}
+            <option value={candidate.kind}>{candidate.label}</option>
+          {/each}
+        </select>
+      </div>
+
+      <div class={field} data-field="new-toolpath-tool">
+        {#if toolsLoad === 'loading'}
+          <p class={note} data-unavailable="tool-list">Reading the tool list…</p>
+        {:else if toolsUnavailable}
+          <p class={note} data-unavailable="tool-list">{toolsUnavailable}</p>
+        {:else}
+          <label class={fieldLabel} for="new-toolpath-tool">Tool</label>
+          <select
+            class={inputClass}
+            id="new-toolpath-tool"
+            value={activeForm?.toolId ?? ''}
+            onchange={event => chooseTool(event.currentTarget.value)}
+          >
+            <option value="">Choose…</option>
+            {#each tools as tool (tool.id)}
+              <option value={tool.id} disabled={tool.number === null}>
+                {optionLabel(tool)}
+              </option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+
+      {#if schema !== null}
+        {#if activeForm !== null && activeForm.missing.length > 0}
+          <p class={missingNote} data-missing="new-toolpath" role="alert">
+            Missing: {activeForm.missing.join(', ')}
+          </p>
+        {/if}
+        {@render parameters(schema, values, tabs)}
+      {/if}
+
+      <div class={actions}>
+        <Button variant="primary" size="sm" onclick={() => void createToolpath()}>
+          Create toolpath
+        </Button>
+      </div>
+    </PanelSection>
+  {/if}
+
+
 
   <PanelSection title="Status">
     <div class={stateClass}>{workbenchState.statusMessage}</div>

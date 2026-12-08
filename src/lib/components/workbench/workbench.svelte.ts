@@ -34,10 +34,11 @@ export type CamSectionId = 'board' | 'setup' | 'operations' | 'output';
 /**
  * One operation (toolpath) as the five authoring commands publish it (129 T4).
  *
- * The shape is `CamOperationDto` verbatim (`src-tauri/src/lib.rs:273-296`): the document carries the
- * id, the 1-based index, the name, the operation's own serde tag, the single tool it is bound to and
- * its cut depth. The rest of the fields are `null` today — the document stores no feed, spindle
- * speed, hit count or machine time — and a `null` is rendered as absence, never as a zero.
+ * The shape is `CamOperationDto` verbatim (`src-tauri/src/lib.rs:267-299`): the document carries the
+ * id, the 1-based index, the name, the operation's own serde tag, the single tool it is bound to,
+ * its cut depth and — from `cam-operations@2` — the operation object itself, with its variant's own
+ * parameters. The rest of the fields are `null` today — the document stores no feed, spindle speed,
+ * hit count or machine time — and a `null` is rendered as absence, never as a zero.
  */
 export type CamOperation = {
   id: string;
@@ -48,6 +49,14 @@ export type CamOperation = {
   operationType: string | null;
   /** The bound tool's library id, or its number in `T` notation. One value, not a list. */
   tool: string | null;
+  /**
+   * The operation exactly as the model stores it, in the same serde shape
+   * `toolpath_set_operation` accepts: the variant's `kind` tag plus its own fields.
+   *
+   * This is the shape the page edits and sends back whole; it is never re-spelled here, and a
+   * payload without it is absence (`null`), not an empty operation.
+   */
+  operation: Record<string, unknown> | null;
   zCutMm: number | null;
   plungeFeedMmPerMin: number | null;
   spindleRpm: number | null;
@@ -454,12 +463,12 @@ export async function refreshCamContext(): Promise<void> {
 
 // The toolpath document (129 T4, S4 + S6). Five commands author a toolpath — `toolpath_add`,
 // `toolpath_set_operation`, `toolpath_set_name`, `toolpath_set_tool`, `toolpath_delete` — and every
-// one of them answers the same `cam-operations@1` payload `cam_operations` publishes
+// one of them answers the same `cam-operations@2` payload `cam_operations` publishes
 // (`src-tauri/src/lib.rs:354-392`: one reading, shared by the list command and the five mutations).
 // So the answer is the state: the panels render what the command returned and never patch a row from
 // the request, and a refusal leaves the list exactly as it was.
 
-/** One row of `cam-operations@1`, or `null` when it has no identity to address it by. */
+/** One row of `cam-operations@2`, or `null` when it has no identity to address it by. */
 function normalizeOperation(value: unknown): CamOperation | null {
   const obj = asObject(value);
   if (!obj) return null;
@@ -477,6 +486,7 @@ function normalizeOperation(value: unknown): CamOperation | null {
     name,
     operationType,
     tool,
+    operation: asObject(obj.operation),
     zCutMm: asNumber(obj.zCutMm),
     plungeFeedMmPerMin: asNumber(obj.plungeFeedMmPerMin),
     spindleRpm: asNumber(obj.spindleRpm),
@@ -486,7 +496,7 @@ function normalizeOperation(value: unknown): CamOperation | null {
 }
 
 /**
- * Normalize the `cam-operations@1` payload.
+ * Normalize the `cam-operations@2` payload.
  *
  * Returns an error only when the payload is not the operations document (not an object, or without
  * an `operations` array); that is the fact "unreadable", which the panel reports instead of showing
@@ -589,17 +599,22 @@ function setOperationsError(message: string) {
  *
  * A refusal is kept as `{ code, message }` and the list is left untouched: the refusal is the
  * command's own sentence, so nothing here re-words it or compensates for it.
+ *
+ * Answers whether the document was applied, so the caller can act on the state the command
+ * returned and never on what it hoped was written.
  */
 async function invokeToolpathCommand(
   command: string,
   args: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const payload = await invoke<unknown>(command, args);
     applyOperationsPayload(payload);
+    return true;
   } catch (error) {
     workbenchState.operationsRefusal = normalizeCommandRefusal(error);
+    return false;
   }
 }
 
@@ -643,4 +658,67 @@ export async function retoolToolpath(
 /** `toolpath_delete` `{ toolpathId }`. */
 export async function deleteToolpath(toolpathId: string): Promise<void> {
   await invokeToolpathCommand('toolpath_delete', { toolpathId });
+}
+
+/**
+ * The identifier a new toolpath gets, derived from what the operator typed and nothing else.
+ *
+ * `toolpath_add` requires the caller to supply `toolpathId`, and an identifier is not a measurement,
+ * so it is a deterministic function of the name: upper-cased, runs of anything that is not a letter
+ * or a digit collapsed to `-`. Two different names can derive the same id ("Top isolation" and
+ * "top-isolation"), and that is safe to surface: the command refuses a duplicate id in its own
+ * sentence and the panel shows it verbatim, so the operator renames instead of the UI silently
+ * appending a counter that nothing chose.
+ *
+ * A name with no letter or digit has no slug to derive, so the trimmed name itself is used: still
+ * the operator's input, never a generated number.
+ */
+export function toolpathIdFor(name: string): string {
+  const trimmed = name.trim();
+  const slug = trimmed
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `TP-${slug === '' ? trimmed : slug}`;
+}
+
+/** One request to author a toolpath from the selected layer (129 T4, S4 + S6). */
+export type AddToolpathRequest = {
+  toolpathId: string;
+  name: string;
+  /** The layer the selection addresses; `entityIds` is the other, mutually exclusive mode. */
+  layerId: string;
+  toolId: string | null;
+  toolNumber: number;
+  /** The variant's own serde shape, exactly as the Inspector built it. */
+  operation: Record<string, unknown>;
+};
+
+/**
+ * `toolpath_add` `{ request: { toolpathId, name, layerId, toolId, toolNumber, operation } }`.
+ *
+ * The new toolpath becomes the Inspector's subject only when the document the command returned
+ * holds it: a refused add leaves the selection where it was, and the refusal is on screen.
+ */
+export async function addToolpath(request: AddToolpathRequest): Promise<void> {
+  const applied = await invokeToolpathCommand('toolpath_add', {
+    request: { ...request }
+  });
+  if (
+    applied &&
+    workbenchState.operations.some(o => o.id === request.toolpathId)
+  ) {
+    selectBrowserObject(request.toolpathId);
+  }
+}
+
+/** `toolpath_set_operation` `{ toolpathId, operation }`: the whole object, as published. */
+export async function setToolpathOperation(
+  toolpathId: string,
+  operation: Record<string, unknown>
+): Promise<void> {
+  await invokeToolpathCommand('toolpath_set_operation', {
+    toolpathId,
+    operation
+  });
 }

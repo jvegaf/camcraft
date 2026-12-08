@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
+  addToolpath,
   applyCamContext,
   deleteToolpath,
   normalizeCamContext,
@@ -19,7 +20,9 @@ import {
   setPointerPosition,
   setStatus,
   setStatusMessage,
+  setToolpathOperation,
   toggleSection,
+  toolpathIdFor,
   workbenchState
 } from './workbench.svelte';
 
@@ -71,6 +74,7 @@ const operation: CamOperation = {
   name: 'Profile outline',
   operationType: 'cutout',
   tool: 'T1',
+  operation: null,
   zCutMm: null,
   plungeFeedMmPerMin: null,
   spindleRpm: null,
@@ -372,7 +376,8 @@ describe('workbench browser cam_context adapter', () => {
   });
 
   it('reports a human message when the desktop bridge is absent', async () => {
-    const prev = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    const prev = (window as unknown as Record<string, unknown>)
+      .__TAURI_INTERNALS__;
     delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
     try {
       await refreshCamContext();
@@ -382,15 +387,18 @@ describe('workbench browser cam_context adapter', () => {
       });
     } finally {
       if (prev === undefined) {
-        delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+        delete (window as unknown as Record<string, unknown>)
+          .__TAURI_INTERNALS__;
       } else {
-        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = prev;
+        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ =
+          prev;
       }
     }
   });
 
   it('surfaces the real cause when the command fails inside the desktop app', async () => {
-    const prev = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    const prev = (window as unknown as Record<string, unknown>)
+      .__TAURI_INTERNALS__;
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
       invoke: async () => {
         throw new Error('backend exploded');
@@ -406,9 +414,11 @@ describe('workbench browser cam_context adapter', () => {
       );
     } finally {
       if (prev === undefined) {
-        delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+        delete (window as unknown as Record<string, unknown>)
+          .__TAURI_INTERNALS__;
       } else {
-        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = prev;
+        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ =
+          prev;
       }
     }
   });
@@ -420,6 +430,17 @@ describe('workbench browser cam_context adapter', () => {
 // leaves the list exactly as it was.
 
 /** One `CamOperationDto` as the command serializes it (`src-tauri/src/lib.rs:273-296`). */
+/** The isolation operation as `cam-operations@2` publishes it verbatim. */
+const isolationOperation = {
+  kind: 'isolation',
+  passes: 1,
+  overlap: 0.5,
+  direction: 'climb',
+  isolation_kind: 'full',
+  cut_depth: 0.1,
+  keep_pours: false
+};
+
 function operationRow(over: Record<string, unknown> = {}) {
   return {
     id: 'TP1',
@@ -427,6 +448,7 @@ function operationRow(over: Record<string, unknown> = {}) {
     name: 'Top isolation',
     operationType: 'isolation',
     tool: 'T1',
+    operation: isolationOperation,
     zCutMm: 0.1,
     plungeFeedMmPerMin: null,
     spindleRpm: null,
@@ -437,7 +459,7 @@ function operationRow(over: Record<string, unknown> = {}) {
 }
 
 const operationsPayload = (operations: unknown[]) => ({
-  schema: 'cam-operations@1',
+  schema: 'cam-operations@2',
   operations
 });
 
@@ -501,6 +523,7 @@ describe('workbench operations document (129 T4)', () => {
       name: 'Top isolation',
       operationType: 'isolation',
       tool: 'T1',
+      operation: isolationOperation,
       zCutMm: 0.1,
       plungeFeedMmPerMin: null,
       spindleRpm: null,
@@ -720,6 +743,7 @@ describe('workbench operations document (129 T4)', () => {
         name: 'Top isolation',
         operationType: 'isolation',
         tool: 'T1',
+        operation: isolationOperation,
         zCutMm: 0.1,
         plungeFeedMmPerMin: null,
         spindleRpm: null,
@@ -787,6 +811,7 @@ describe('workbench operations document (129 T4)', () => {
         name: 'Top isolation',
         operationType: 'isolation',
         tool: 'T1',
+        operation: isolationOperation,
         zCutMm: 0.1,
         plungeFeedMmPerMin: null,
         spindleRpm: null,
@@ -822,5 +847,184 @@ describe('workbench operations document (129 T4)', () => {
     // When it does carry the array, it is the answer and replaces the rows.
     applyCamContext({ layers: [{ id: 'l1' }], toolpaths: [] });
     expect(workbenchState.browserToolpaths).toEqual([]);
+  });
+});
+
+// 129 T4 (S4, S6): the UI authors a toolpath from the selected layer. `toolpath_add` takes the
+// layer (a PCB toolpath addresses a whole layer, not entity ids), the name the operator typed, the
+// bound tool and the operation's whole parameter object. `toolpathId` is the UI's to supply, so it
+// is derived from what the operator typed; a collision is the command's refusal to make.
+describe('authoring a toolpath from the selected layer (129 T4)', () => {
+  let restore: (() => void) | null = null;
+
+  beforeEach(() => {
+    workbenchState.operations = [];
+    workbenchState.selectedOperationId = null;
+    workbenchState.browserToolpaths = [];
+    workbenchState.browserSelectedId = null;
+    workbenchState.operationsLoad = { status: 'idle' };
+    workbenchState.operationsRefusal = null;
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('derives a deterministic toolpath id from the typed name alone', () => {
+    expect(toolpathIdFor('Top isolation')).toBe('TP-TOP-ISOLATION');
+    expect(toolpathIdFor('  Top   isolation ')).toBe('TP-TOP-ISOLATION');
+    expect(toolpathIdFor('Cut/out (2nd)')).toBe('TP-CUT-OUT-2ND');
+    expect(toolpathIdFor('Top isolation')).toBe(toolpathIdFor('top ISOLATION'));
+    // Nothing to slug: the id still comes from what was typed, never from a counter or a guess.
+    expect(toolpathIdFor('***')).toBe('TP-***');
+  });
+
+  it('addToolpath sends the nested request with layerId and renders the returned document', async () => {
+    workbenchState.browserSources = [
+      {
+        kind: 'source',
+        id: 'l1',
+        name: 'top.gtl',
+        role: 'copper_top',
+        side: 'top',
+        visible: true,
+        entityCount: 12,
+        provenance: null
+      }
+    ];
+    const created = {
+      kind: 'isolation',
+      passes: 2,
+      overlap: 0.25,
+      direction: 'conventional',
+      isolation_kind: 'exterior',
+      cut_depth: 0.18,
+      keep_pours: true
+    };
+
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      // The answer is the whole document: the new toolpath is the one the command stored.
+      return operationsPayload([
+        operationRow({
+          id: 'TP-TOP-ISOLATION',
+          name: 'Top isolation',
+          operation: created,
+          zCutMm: 0.18
+        })
+      ]);
+    });
+
+    await addToolpath({
+      toolpathId: 'TP-TOP-ISOLATION',
+      name: 'Top isolation',
+      layerId: 'l1',
+      toolId: 'tool-1',
+      toolNumber: 1,
+      operation: created
+    });
+
+    expect(calls).toEqual([
+      [
+        'toolpath_add',
+        {
+          request: {
+            toolpathId: 'TP-TOP-ISOLATION',
+            name: 'Top isolation',
+            layerId: 'l1',
+            toolId: 'tool-1',
+            toolNumber: 1,
+            operation: created
+          }
+        }
+      ]
+    ]);
+    // Rendered from the answer, including the index and the cut depth the model recomputed.
+    expect(
+      workbenchState.operations.map(o => [o.id, o.index, o.zCutMm])
+    ).toEqual([['TP-TOP-ISOLATION', 1, 0.18]]);
+    expect(workbenchState.operations[0].operation).toEqual(created);
+    // The new toolpath is the Inspector's subject, because the answer holds it.
+    expect(workbenchState.browserSelectedId).toBe('TP-TOP-ISOLATION');
+    expect(workbenchState.selectedOperationId).toBe('TP-TOP-ISOLATION');
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('a refused add shows the command sentence and leaves every row as it was', async () => {
+    workbenchState.operations = [
+      {
+        id: 'TP1',
+        index: 1,
+        name: 'Top isolation',
+        operationType: 'isolation',
+        tool: 'T1',
+        operation: isolationOperation,
+        zCutMm: 0.1,
+        plungeFeedMmPerMin: null,
+        spindleRpm: null,
+        hits: null,
+        durationS: null
+      }
+    ];
+
+    restore = installBridge(async () => {
+      // What a colliding id lands as: the authoring guard passes the command's own sentence through.
+      throw {
+        code: 'toolpath_command_refused',
+        message: 'toolpath "TP-TOP-ISOLATION" already exists'
+      };
+    });
+
+    await addToolpath({
+      toolpathId: 'TP-TOP-ISOLATION',
+      name: 'Top isolation',
+      layerId: 'l1',
+      toolId: null,
+      toolNumber: 1,
+      operation: isolationOperation
+    });
+
+    expect(workbenchState.operationsRefusal).toEqual({
+      code: 'toolpath_command_refused',
+      message: 'toolpath "TP-TOP-ISOLATION" already exists'
+    });
+    // Unchanged: nothing was added, nothing was re-derived.
+    expect(workbenchState.operations.map(o => o.id)).toEqual(['TP1']);
+  });
+
+  it('setToolpathOperation sends the whole operation object and renders the answer', async () => {
+    const edited = { ...isolationOperation, passes: 3 };
+    workbenchState.operations = [
+      {
+        id: 'TP1',
+        index: 1,
+        name: 'Top isolation',
+        operationType: 'isolation',
+        tool: 'T1',
+        operation: isolationOperation,
+        zCutMm: 0.1,
+        plungeFeedMmPerMin: null,
+        spindleRpm: null,
+        hits: null,
+        durationS: null
+      }
+    ];
+
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      return operationsPayload([operationRow({ operation: edited })]);
+    });
+
+    await setToolpathOperation('TP1', edited);
+
+    expect(calls).toEqual([
+      ['toolpath_set_operation', { toolpathId: 'TP1', operation: edited }]
+    ]);
+    // The panel shows the answer: the object the command published, not the one that was sent.
+    expect(workbenchState.operations[0].operation).toEqual(edited);
+    expect(workbenchState.operationsRefusal).toBeNull();
   });
 });
