@@ -9,20 +9,6 @@
       "tradeoff": "Dense and scannable; artwork is grouped by role so duplicates (two copper-top sources) stay readable, but provenance is hidden until a row is selected.",
       "width": 1440,
       "height": 900
-    },
-    {
-      "file": "02-flat-sortable-table.html",
-      "title": "Flat sortable table",
-      "tradeoff": "Maximum density and comparison; one sortable list with role/side/entities/origin columns and role filter chips, but it uses more panel width and loses the role-group hierarchy.",
-      "width": 1440,
-      "height": 900
-    },
-    {
-      "file": "03-provenance-cards.html",
-      "title": "Provenance-first cards",
-      "tradeoff": "Built for auditing; every source card shows file, format, and import date prominently with a visibility toggle, but it consumes the most vertical space and shows fewer objects at once.",
-      "width": 1440,
-      "height": 900
     }
   ]
 }
