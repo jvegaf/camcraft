@@ -14,6 +14,7 @@ import {
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   openSettings,
+  refreshCamContext,
   refreshDocumentStatus,
   refreshRecents,
   setDocument,
@@ -55,6 +56,7 @@ let collapsed = $state(false);
 onMount(() => {
   void refreshDocumentStatus();
   void refreshRecents();
+  void refreshCamContext();
 });
 
 async function handleOpen() {
@@ -71,6 +73,7 @@ async function handleOpen() {
     setDocument(status);
     setStatus('Document opened', 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -86,6 +89,7 @@ async function handleOpenBoardSources() {
     setDocument(result.document);
     setStatus(boardSourcesSummary(result), 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -100,6 +104,7 @@ async function handleOpenRecent(path: string) {
     setDocument(status);
     setStatus('Document opened', 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -115,6 +120,7 @@ async function handleSave() {
     setDocument(status);
     setStatus('Document saved', 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -133,6 +139,7 @@ async function handleSaveAs() {
     setDocument(status);
     setStatus('Document saved', 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -146,6 +153,7 @@ async function handleNew() {
     setDocument(status);
     setStatus('New document', 'ok');
     void refreshRecents();
+    void refreshCamContext();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }

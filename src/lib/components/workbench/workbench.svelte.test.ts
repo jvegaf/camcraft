@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
+  applyCamContext,
+  normalizeCamContext,
   selectBoardObject,
+  selectBrowserObject,
   selectOperation,
+  setBrowserTab,
   setDocument,
   setOperations,
   setPointerPosition,
@@ -154,5 +158,206 @@ describe('workbench selection scoped to the document', () => {
     setDocument(null);
 
     expect(workbenchState.selectedBoardObjectId).toBeNull();
+  });
+});
+
+// 129 T2b / L10: browser rows come from cam_context (extended per-layer payload).
+// Missing fields render as absence; old/invalid payload is an error (no fabricated rows).
+describe('workbench browser cam_context adapter', () => {
+  beforeEach(() => {
+    workbenchState.browserSources = [];
+    workbenchState.browserToolpaths = [];
+    workbenchState.browserSelectedId = null;
+    workbenchState.browserTab = 'sources';
+    workbenchState.browserLoad = { status: 'idle' };
+  });
+
+  it('normalizes extended cam_context layers and toolpaths', () => {
+    const result = normalizeCamContext({
+      schema: 'cam-context@1',
+      layers: [
+        {
+          id: 'layer-1',
+          effectiveName: 'top.gtl',
+          role: 'copper_top',
+          side: 'top',
+          visible: true,
+          entityCount: 1284,
+          provenance: {
+            file: 'top.gtl',
+            format: 'gerber',
+            date: '2026-01-01',
+            hash: 'abc'
+          }
+        },
+        {
+          id: 'layer-2',
+          effectiveName: 'outline.gm1',
+          role: 'board_outline',
+          side: null,
+          visible: false,
+          entityCount: 1,
+          provenance: {
+            file: 'outline.gm1',
+            format: null,
+            date: null,
+            hash: null
+          }
+        }
+      ],
+      toolpaths: [
+        { id: 'tp-1', name: 'top_iso', operation: 'isolation', tool: 'T1' }
+      ]
+    });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+    expect(result.sources).toHaveLength(2);
+    expect(result.sources[0]).toEqual({
+      kind: 'source',
+      id: 'layer-1',
+      name: 'top.gtl',
+      role: 'copper_top',
+      side: 'top',
+      visible: true,
+      entityCount: 1284,
+      provenance: {
+        file: 'top.gtl',
+        format: 'gerber',
+        date: '2026-01-01',
+        hash: 'abc'
+      }
+    });
+    expect(result.sources[1].name).toBe('outline.gm1');
+    expect(result.sources[1].visible).toBe(false);
+    expect(result.sources[1].provenance).toEqual({
+      file: 'outline.gm1',
+      format: null,
+      date: null,
+      hash: null
+    });
+    expect(result.toolpaths).toEqual([
+      {
+        kind: 'toolpath',
+        id: 'tp-1',
+        name: 'top_iso',
+        operation: 'isolation',
+        tool: 'T1',
+        provenance: null
+      }
+    ]);
+  });
+
+  it('maps missing optional fields to null (absence, no invention)', () => {
+    const result = normalizeCamContext({
+      layers: [{ id: 'layer-x' }]
+    });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+    expect(result.sources[0]).toEqual({
+      kind: 'source',
+      id: 'layer-x',
+      name: null,
+      role: null,
+      side: null,
+      visible: null,
+      entityCount: null,
+      provenance: null
+    });
+    expect(result.toolpaths).toEqual([]);
+  });
+
+  it('rejects old/invalid payloads (no layers array) instead of fabricating rows', () => {
+    expect(
+      'error' in
+        normalizeCamContext({ schema: 'cam-context@1', layer_names: ['a'] })
+    ).toBe(true);
+    expect('error' in normalizeCamContext(null)).toBe(true);
+    expect('error' in normalizeCamContext('nope')).toBe(true);
+    expect('error' in normalizeCamContext({})).toBe(true);
+  });
+
+  it('skips layer objects without a stable id', () => {
+    const result = normalizeCamContext({
+      layers: [{ effectiveName: 'no-id' }, { id: 'ok', effectiveName: 'yes' }]
+    });
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+    expect(result.sources.map(s => s.id)).toEqual(['ok']);
+  });
+
+  it('applyCamContext sets ready state and keeps selection tab visible on load', () => {
+    workbenchState.browserSelectedId = 'tp-1';
+    workbenchState.browserTab = 'sources';
+    applyCamContext({
+      layers: [{ id: 'l1', effectiveName: 'top.gtl', role: 'copper_top' }],
+      toolpaths: [
+        { id: 'tp-1', name: 'iso', operation: 'isolation', tool: 'T1' }
+      ]
+    });
+    expect(workbenchState.browserLoad.status).toBe('ready');
+    expect(workbenchState.browserSources).toHaveLength(1);
+    expect(workbenchState.browserToolpaths).toHaveLength(1);
+    expect(workbenchState.browserSelectedId).toBe('tp-1');
+    expect(workbenchState.browserTab).toBe('toolpaths');
+  });
+
+  it('applyCamContext clears a selection that no longer exists', () => {
+    workbenchState.browserSelectedId = 'gone';
+    workbenchState.browserTab = 'toolpaths';
+    applyCamContext({ layers: [{ id: 'l1' }], toolpaths: [] });
+    expect(workbenchState.browserSelectedId).toBeNull();
+    expect(workbenchState.browserTab).toBe('sources');
+  });
+
+  it('applyCamContext on invalid payload sets error and no rows', () => {
+    workbenchState.browserSources = [
+      {
+        kind: 'source',
+        id: 'old',
+        name: 'old',
+        role: null,
+        side: null,
+        visible: null,
+        entityCount: null,
+        provenance: null
+      }
+    ];
+    applyCamContext({ schema: 'cam-context@1', layer_names: ['old'] });
+    expect(workbenchState.browserLoad.status).toBe('error');
+    expect(workbenchState.browserSources).toEqual([]);
+    expect(workbenchState.browserToolpaths).toEqual([]);
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  it('tab state and selection are independent', () => {
+    workbenchState.browserSources = [
+      {
+        kind: 'source',
+        id: 'l1',
+        name: 'a',
+        role: null,
+        side: null,
+        visible: null,
+        entityCount: null,
+        provenance: null
+      }
+    ];
+    workbenchState.browserToolpaths = [
+      {
+        kind: 'toolpath',
+        id: 't1',
+        name: 'b',
+        operation: null,
+        tool: null,
+        provenance: null
+      }
+    ];
+    setBrowserTab('toolpaths');
+    selectBrowserObject('l1');
+    expect(workbenchState.browserTab).toBe('toolpaths');
+    expect(workbenchState.browserSelectedId).toBe('l1');
+    // changing tab does not change selection
+    setBrowserTab('sources');
+    expect(workbenchState.browserSelectedId).toBe('l1');
   });
 });
