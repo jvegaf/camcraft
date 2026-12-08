@@ -7,10 +7,11 @@ import {
 } from '../workbench/workbench.svelte';
 import BoardCanvas from './BoardCanvas.svelte';
 
-// Organism contract (131 T3, S3 + S8 + S9 + S10). The canvas draws `board_geometry`, never
-// `scene_snapshot`: the view belongs to the document the operator opened. jsdom has no 2D context
-// and no `Path2D`, so both are stubbed minimally here and the assertions are about what the
-// renderer asked the context to do — the geometry module (`boardView.test.ts`) owns the numbers.
+// Organism contract (131 T3, S3 + S8 + S9 + S10). The canvas draws `board_geometry`, the open
+// document's layers and primitives: the view belongs to the document the operator opened. jsdom
+// has no 2D context and no `Path2D`, so both are stubbed minimally here and the assertions are
+// about what the renderer asked the context to do — the geometry module (`boardView.test.ts`) owns
+// the numbers.
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));

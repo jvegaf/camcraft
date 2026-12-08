@@ -37,8 +37,9 @@ describe('root route', () => {
         case 'list_recents':
           return Promise.resolve([]);
         default:
-          // `scene_snapshot` lands here: jsdom has no WebGL, so `BoardCanvas` stops at its
-          // snapshot guard instead of creating a renderer.
+          // `board_geometry` lands here: this route test mounts the shell without a board, so
+          // `BoardCanvas` takes its no-geometry path and the frame still renders. jsdom also has no
+          // 2D context, so the canvas is never painted here.
           return Promise.reject(new Error(`no bridge for ${command}`));
       }
     });

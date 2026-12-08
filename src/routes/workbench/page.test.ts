@@ -100,8 +100,9 @@ describe('workbench page', () => {
         case 'cam_operations':
           return Promise.resolve({ operations: [] });
         default:
-          // `scene_snapshot` lands here: jsdom has no WebGL, so `BoardCanvas` stops at its
-          // snapshot guard instead of creating a renderer. The shell must render without it.
+          // `board_geometry` lands here: these tests mount the shell without a board, so
+          // `BoardCanvas` takes its no-geometry path and the shell must render without it. jsdom
+          // also has no 2D context (stubbed to null above), so the canvas is never painted.
           return Promise.reject(new Error(`no bridge for ${command}`));
       }
     });
