@@ -27,7 +27,7 @@
 //! `Panelize` is outside the workflow this generator serves (S8). None of the three is guessed at.
 
 use cam_geom::{Contour, GeomError, Point2, TolerancePolicy};
-use cam_model::{Document, Operation};
+use cam_model::{Document, EntityKind, Operation};
 use cam_move::{MoveStream, Segment, ToolShape};
 use cam_ops::{
   cutout, isolation_moves, unite_copper, DrillHole, DrillParams, DrillRequest, CutoutRequest,
@@ -65,7 +65,7 @@ pub enum GenerateError {
     entity_id: String,
   },
   /// A toolpath cites an entity of a kind its operation cannot cut.
-  #[error("toolpath {toolpath_id:?} cites entity {entity_id:?}, which is not a {expected}")]
+  #[error("toolpath {toolpath_id:?} cites entity {entity_id:?}, which is a {found}, not a {expected}")]
   WrongEntityKind {
     /// The toolpath that cites it.
     toolpath_id: String,
@@ -73,6 +73,8 @@ pub enum GenerateError {
     entity_id: String,
     /// What the operation needed: `contour` or `drill hole`.
     expected: &'static str,
+    /// What the entity actually is, as the message names it.
+    found: &'static str,
   },
   /// No tool library was open, so no tool could be resolved.
   #[error("no tool library is open, so toolpath {toolpath_id:?} cannot resolve its tool")]
@@ -330,6 +332,15 @@ fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> Generat
   }
 }
 
+/// How the message names an entity kind the operation could not use.
+fn kind_name(kind: &EntityKind) -> &'static str {
+  match kind {
+    EntityKind::Contour { .. } => "contour",
+    EntityKind::Drill { .. } => "drill hole",
+    EntityKind::Slot { .. } => "slot",
+  }
+}
+
 /// Resolve a toolpath's cited entities as closed contours, in document order.
 fn resolve_contours(
   document: &Document,
@@ -353,6 +364,7 @@ fn resolve_contours(
           toolpath_id: toolpath.id.clone(),
           entity_id: entity_id.clone(),
           expected: "contour",
+          found: kind_name(&entity.kind),
         })?;
       Ok(contour.clone())
     })
@@ -383,6 +395,7 @@ fn resolve_holes(
             toolpath_id: toolpath.id.clone(),
             entity_id: entity_id.clone(),
             expected: "drill hole",
+            found: kind_name(&entity.kind),
           })?;
       Ok(DrillHole {
         entity: entity_id.clone(),

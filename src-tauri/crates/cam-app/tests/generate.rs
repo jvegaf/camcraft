@@ -611,6 +611,7 @@ fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
       toolpath_id: "TP1".into(),
       entity_id: "C1".into(),
       expected: "drill hole",
+      found: "contour",
     }
   );
   let message = error.to_string();
@@ -618,6 +619,10 @@ fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
   assert!(
     message.contains("drill hole"),
     "message says what the operation needed: {message}"
+  );
+  assert!(
+    message.contains("contour"),
+    "message says the kind it found, so the operator need not look C1 up: {message}"
   );
 
   // A cutting toolpath citing a drill hole.
@@ -636,6 +641,7 @@ fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
       toolpath_id: "TP1".into(),
       entity_id: "D1".into(),
       expected: "contour",
+      found: "drill hole",
     }
   );
   let message = error.to_string();
@@ -643,5 +649,9 @@ fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
   assert!(
     message.contains("contour"),
     "message says what the operation needed: {message}"
+  );
+  assert!(
+    message.contains("drill hole"),
+    "message says the kind it found, so the operator need not look D1 up: {message}"
   );
 }
