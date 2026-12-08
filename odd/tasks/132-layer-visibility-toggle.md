@@ -4,7 +4,7 @@ Convierte el glifo de ojo del browser de objetos CAM —hoy decorativo— en el 
 visibilidad de cada capa, y conecta ese control al modelo: la capa se oculta o se muestra con una
 mutación de documento deshacible, y la vista 2D deja de dibujarla.
 
-Estado: **implementado y verificado** — en la rama `feat/layer-visibility-toggle`, commit `9092da1`; revisión nativa en curso.
+Estado: **entregado** — en la rama `feat/layer-visibility-toggle`, unidad en `9092da1`, **aprobada** por revisión nativa (`review-79baa59e3fb0f03a`, lentes riesgo/legibilidad/confiabilidad, autoridad quemada).
 
 ## Surfaces
 
@@ -130,3 +130,8 @@ contrato no se puede partir sin dejar el comando a medias. Se commitea como una 
   fijado en `src-tauri/src/board_geometry.rs:613`. Queda como observación no bloqueante y
   preexistente que el encabezado de grupo es un `div` sin rol dentro del `list`, igual que en el
   baseline bajo `listbox`.
+- **L10 (revisión nativa, observada).** Informe: **aprobado** con un hallazgo no bloqueante `R2-001`
+  (legibilidad): el comentario del mutador prometía que un rechazo exponía la frase del comando al
+  caller, cuando el código devuelve `false` y no la expone. Corregido después de la aprobación, como
+  trabajo posterior separado (`docs(browser): ...`), sin reabrir la revisión de este candidato. Los
+  cuatro avisos de la verificación independiente (L9) quedaron cerrados antes de la revisión.

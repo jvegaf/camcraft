@@ -518,8 +518,9 @@ type GeometryEdit = { document: DocumentStatus };
  * `cam_context` instead of flipping the row locally. The board revision refetches the 2D view: the
  * hidden layer keeps its place in the board bounds, so the view redraws without refitting.
  *
- * A refusal leaves every displayed value as it was and answers `false`; the command's own sentence
- * is the caller's to surface.
+ * A refusal answers `false` and writes nothing: the row keeps its displayed state and the board is
+ * not refetched. The refusal sentence is not surfaced today — the browser only refreshes
+ * `cam_context` on the next read.
  */
 export async function setLayerVisible(
   layerId: string,
