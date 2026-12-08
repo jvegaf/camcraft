@@ -414,6 +414,10 @@ export async function refreshCamContext(): Promise<void> {
     const payload = await invoke<unknown>('cam_context');
     applyCamContext(payload);
   } catch (e) {
+    if (!('__TAURI_INTERNALS__' in window)) {
+      setBrowserError('Project objects are available only in the desktop app.');
+      return;
+    }
     setBrowserError(`cam_context unavailable: ${String(e)}`);
   }
 }

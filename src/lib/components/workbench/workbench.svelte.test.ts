@@ -3,6 +3,7 @@ import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   applyCamContext,
   normalizeCamContext,
+  refreshCamContext,
   selectBoardObject,
   selectBrowserObject,
   selectOperation,
@@ -359,5 +360,47 @@ describe('workbench browser cam_context adapter', () => {
     // changing tab does not change selection
     setBrowserTab('sources');
     expect(workbenchState.browserSelectedId).toBe('l1');
+  });
+
+  it('reports a human message when the desktop bridge is absent', async () => {
+    const prev = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    try {
+      await refreshCamContext();
+      expect(workbenchState.browserLoad).toEqual({
+        status: 'error',
+        message: 'Project objects are available only in the desktop app.'
+      });
+    } finally {
+      if (prev === undefined) {
+        delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      } else {
+        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = prev;
+      }
+    }
+  });
+
+  it('surfaces the real cause when the command fails inside the desktop app', async () => {
+    const prev = (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async () => {
+        throw new Error('backend exploded');
+      }
+    };
+    try {
+      await refreshCamContext();
+      expect(workbenchState.browserLoad.status).toBe('error');
+      if (workbenchState.browserLoad.status !== 'error') return;
+      expect(workbenchState.browserLoad.message).toContain('backend exploded');
+      expect(workbenchState.browserLoad.message).not.toBe(
+        'Project objects are available only in the desktop app.'
+      );
+    } finally {
+      if (prev === undefined) {
+        delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+      } else {
+        (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = prev;
+      }
+    }
   });
 });
