@@ -2,15 +2,14 @@
 import { css } from 'styled-system/css';
 import { workbenchState } from '../workbench/workbench.svelte';
 
-// Organism (095 T3, S4): the viewport HUD of
-// `design/camcraft-workbench-v2/02-floating-studio.html` `.hud` — the viewport label card plus the
-// selection card. The label card names the view the app actually draws: a three.js 3D viewport
-// (`BoardCanvas.svelte`), so the artboard's `2D Board · Grid 1 mm` is not repeated — there is no 2D
-// mode and no grid control behind a millimetre claim, and the scene's `GridHelper` cells are not
-// millimetres. The selection count is sample data in the artboard, so it is rendered from the real
-// selection. With nothing selected the card stays and states `Sin selección` (`design/system.md`
-// «Accesibilidad y comportamiento»: estados vacíos explícitos) instead of disappearing and leaving
-// the operator to guess.
+// Organism (131 T3, S4 + S9): the viewport HUD of
+// `design/camcraft-workbench-v2/02-floating-studio.html` `.hud`. The label card names what the app
+// actually draws: a top-down 2D board view in millimetres with a 1 mm grid (`BoardCanvas.svelte`),
+// so the artboard's `2D Board` is now backed and the old `3D Viewport` claim is gone with the 3D
+// renderer. The cursor card reports the board point `BoardCanvas` publishes, in millimetres, and the
+// zoom card the scale it publishes in pixels per millimetre. With no pointer and no board the cards
+// state absence (`design/system.md` «Accesibilidad y comportamiento»: estados vacíos explícitos)
+// instead of showing coordinates nobody measured.
 const hud = css({
   position: 'absolute',
   right: '356px',
@@ -31,24 +30,25 @@ const card = css({
   boxShadow: 'float',
   '& b': { color: 'text', fontWeight: '500' }
 });
-const selText = css({ color: 'sel' });
 
-// The viewport selects one triangle at a time (`workbench.svelte.ts`: `ViewportSelection` is a
-// single triangle or nothing), so the card states that single selection instead of counting a set
-// the app cannot produce today. The plural branch this used to carry was unreachable and claimed a
-// multi-select that does not exist.
-let selectionLabel = $derived(
-  workbenchState.selection ? '1 triangle selected' : 'No selection'
+function millimetres(value: number): string {
+  return value.toFixed(2);
+}
+
+let cursorLabel = $derived(
+  workbenchState.pointer
+    ? `X ${millimetres(workbenchState.pointer.x)} · Y ${millimetres(workbenchState.pointer.y)} mm`
+    : 'Cursor —'
+);
+let zoomLabel = $derived(
+  workbenchState.viewportZoom !== null
+    ? `Zoom ${workbenchState.viewportZoom.toFixed(2)} px/mm`
+    : 'Zoom —'
 );
 </script>
 
 <div class={hud} aria-label="Viewport status">
-  <div class={card}><b>3D Viewport</b></div>
-  <div class={card}>
-    {#if workbenchState.selection}
-      <span class={selText}>{selectionLabel}</span>
-    {:else}
-      <span>{selectionLabel}</span>
-    {/if}
-  </div>
+  <div class={card}><b>2D Board</b></div>
+  <div class={card}>{cursorLabel}</div>
+  <div class={card}>{zoomLabel}</div>
 </div>

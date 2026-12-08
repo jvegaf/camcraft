@@ -2,9 +2,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { onMount } from 'svelte';
-import { goto } from '$app/navigation';
 import {
   BoardCanvas,
+  BoardEmptyState,
   CamObjectBrowser,
   OperationInspector,
   RibbonToolbar,
@@ -13,10 +13,13 @@ import {
 } from '$lib/components/organisms';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
+  bumpBoardRevision,
+  clearProject,
   openSettings,
   refreshCamContext,
   refreshDocumentStatus,
   refreshOperations,
+  refreshRecents,
   setDocument,
   setStatus,
   workbenchState
@@ -59,6 +62,9 @@ onMount(() => {
   // The toolpaths the Browser lists and the Inspector edits are the ones `cam_operations` publishes:
   // `cam_context` carries layers, not toolpaths (`src-tauri/src/lib.rs:208-232`).
   void refreshOperations();
+  // The viewport's empty state offers the recents the store already reads; this is the only
+  // `list_recents` call the screen makes.
+  void refreshRecents();
 });
 
 async function handleOpen() {
@@ -81,6 +87,10 @@ async function handleOpen() {
   }
 }
 
+// 131 T1 (S2): `New project` asks for the Gerber/Excellon folder and imports it. The folder picker
+// and `open_board_sources` are the same body the ribbon's `Open board sources` command uses, so both
+// commands reach one handler. A cancelled picker does nothing at all: no `new_document`, no document
+// mutation, no status claim.
 async function handleOpenBoardSources() {
   try {
     const selected = await open({ directory: true, multiple: false });
@@ -89,7 +99,27 @@ async function handleOpenBoardSources() {
       path: selected
     });
     setDocument(result.document);
+    // 131 T3 (S9): an import replaces the geometry the viewport shows, and the new document may keep
+    // the previous path (`null`) and layer count, so the board view gets an explicit signal.
+    bumpBoardRevision();
     setStatus(boardSourcesSummary(result), 'ok');
+    void refreshCamContext();
+    void refreshOperations();
+  } catch (e) {
+    setStatus(`Error: ${String(e)}`, 'error');
+  }
+}
+
+// 131 T1 (S8): the empty state's recents reopen a saved `.cmc` through the same command
+// `Open project` uses.
+async function handleOpenRecent(path: string) {
+  try {
+    const status = await invoke<typeof workbenchState.document>(
+      'open_document',
+      { path }
+    );
+    setDocument(status);
+    setStatus('Document opened', 'ok');
     void refreshCamContext();
     void refreshOperations();
   } catch (e) {
@@ -131,25 +161,20 @@ async function handleSaveAs() {
 }
 
 async function handleNew() {
-  try {
-    // A new document declares no stock: the backend creates it from the domain's default board, and
-    // the stock a real job uses arrives with the document that is imported or opened.
-    const status = await invoke<typeof workbenchState.document>('new_document');
-    setDocument(status);
-    setStatus('New document', 'ok');
-    void refreshCamContext();
-    void refreshOperations();
-  } catch (e) {
-    setStatus(`Error: ${String(e)}`, 'error');
-  }
+  // 131 T1 (S2): there is no empty document to create. A project starts from the board folder it
+  // imports, so `New project` is the folder picker, not a `new_document` with invented contents.
+  await handleOpenBoardSources();
 }
 
 function handleSettings() {
   openSettings();
 }
 
-async function handleBack() {
-  await goto('/');
+// 131 T1 (S12): `Back` closes the project where it is. The ribbon keeps its command, and the
+// workbench falls back to its empty state without navigating anywhere.
+function handleBack() {
+  clearProject();
+  setStatus('No project open', 'info');
 }
 </script>
 
@@ -161,7 +186,16 @@ async function handleBack() {
 <div data-ribbon={collapsed ? 'collapsed' : 'expanded'} style="display: contents">
   <WorkbenchTemplate ariaLabel="Camcraft Floating Studio">
     {#snippet viewport()}
-      <BoardCanvas />
+      {#if !workbenchState.document || workbenchState.document.layerCount === 0}
+        <BoardEmptyState
+          recents={workbenchState.recents}
+          onopenboardfolder={handleOpenBoardSources}
+          onopenproject={handleOpen}
+          onopenrecent={handleOpenRecent}
+        />
+      {:else}
+        <BoardCanvas />
+      {/if}
     {/snippet}
     {#snippet topBar()}
       <RibbonToolbar

@@ -11,6 +11,8 @@ export const inventory: ComponentEntry[] = [
     layer: 'atom',
     test: 'src/lib/components/atoms/Button.test.ts',
     consumers: [
+      'src/lib/components/organisms/BoardEmptyState.svelte',
+      'src/lib/components/organisms/OperationInspector.svelte',
       'src/lib/components/organisms/SettingsDialog.svelte',
       'src/lib/components/organisms/ToolLibraryPage.svelte'
     ]
@@ -96,17 +98,14 @@ export const inventory: ComponentEntry[] = [
     name: 'PanelRow',
     layer: 'molecule',
     test: 'src/lib/components/molecules/PanelRow.test.ts',
-    consumers: ['src/lib/components/organisms/CamObjectBrowser.svelte']
+    consumers: []
   },
   {
     path: 'src/lib/components/molecules/PanelSection.svelte',
     name: 'PanelSection',
     layer: 'molecule',
     test: 'src/lib/components/molecules/PanelSection.test.ts',
-    consumers: [
-      'src/lib/components/organisms/CamObjectBrowser.svelte',
-      'src/lib/components/organisms/OperationInspector.svelte'
-    ]
+    consumers: ['src/lib/components/organisms/OperationInspector.svelte']
   },
   {
     path: 'src/lib/components/molecules/RibbonGroup.svelte',
@@ -126,7 +125,14 @@ export const inventory: ComponentEntry[] = [
     path: 'src/lib/components/organisms/BoardCanvas.svelte',
     name: 'BoardCanvas',
     layer: 'organism',
-    test: null,
+    test: 'src/lib/components/organisms/BoardCanvas.test.ts',
+    consumers: ['src/routes/workbench/+page.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/BoardEmptyState.svelte',
+    name: 'BoardEmptyState',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/BoardEmptyState.test.ts',
     consumers: ['src/routes/workbench/+page.svelte']
   },
   {
@@ -148,7 +154,7 @@ export const inventory: ComponentEntry[] = [
     name: 'RibbonToolbar',
     layer: 'organism',
     test: 'src/lib/components/organisms/RibbonToolbar.test.ts',
-    consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
+    consumers: ['src/routes/workbench/+page.svelte']
   },
   {
     path: 'src/lib/components/organisms/SettingsDialog.svelte',
@@ -158,18 +164,11 @@ export const inventory: ComponentEntry[] = [
     consumers: ['src/routes/+layout.svelte']
   },
   {
-    path: 'src/lib/components/organisms/StartScreen.svelte',
-    name: 'StartScreen',
-    layer: 'organism',
-    test: 'src/lib/components/organisms/StartScreen.test.ts',
-    consumers: ['src/routes/+page.svelte']
-  },
-  {
     path: 'src/lib/components/organisms/StatusBar.svelte',
     name: 'StatusBar',
     layer: 'organism',
     test: 'src/lib/components/organisms/StatusBar.test.ts',
-    consumers: ['src/routes/+page.svelte', 'src/routes/workbench/+page.svelte']
+    consumers: ['src/routes/workbench/+page.svelte']
   },
   {
     path: 'src/lib/components/organisms/ToolLibraryDetail.svelte',
