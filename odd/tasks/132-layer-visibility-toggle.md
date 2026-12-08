@@ -4,7 +4,7 @@ Convierte el glifo de ojo del browser de objetos CAM —hoy decorativo— en el 
 visibilidad de cada capa, y conecta ese control al modelo: la capa se oculta o se muestra con una
 mutación de documento deshacible, y la vista 2D deja de dibujarla.
 
-Estado: **implementado** — verificación del parent en verde; revisión nativa pendiente y commit de la unidad por registrar en la tabla de Tasks.
+Estado: **implementado y verificado** — en la rama `feat/layer-visibility-toggle`, commit `9092da1`; revisión nativa en curso.
 
 ## Surfaces
 
@@ -67,11 +67,11 @@ Estado: **implementado** — verificación del parent en verde; revisión nativa
 
 | ID  | Tarea                                                                                                                                                                                                                                                    | Specs                    | Ruta     | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------- | ------ |
-| T1  | Comando `layer_set_visible` sobre `Command::SetLayerVisible` con un mapeo de error propio (`layer_visibility_error`) que da `layer_unknown` sólo a este comando, fila en `docs/api/tauri-ipc.md`, y tests de Rust que fijan ocultar/mostrar, undo, rechazo de capa desconocida y que las demás mutaciones de geometría conservan `geometry_edit_refused`. | S2, S3, S4, S7           | worker   | —      |
-| T2  | Browser: botón de visibilidad real por fila de capa, hermano del botón de selección, con nombre accesible constante, estado en `aria-pressed` y sin tocar la selección; Sources pasa a `list`/`listitem` con `aria-current`; mutador en `workbench.svelte.ts` que invoca el comando, instala el documento y refresca la placa conservando el encaje. | S1, S5, S6, S8           | worker   | —      |
-| T3  | Vitest de S5/S6 en `CamObjectBrowser.test.ts`, `workbench.svelte.test.ts`, `BoardCanvas.test.ts` y `src/routes/workbench/page.test.ts`: render del botón, argumentos exactos del invoke, selección intacta y placa refrescada. | S7                       | worker   | —      |
-| T4  | Verificación del parent: `pnpm test`, `cargo test --manifest-path src-tauri/Cargo.toml`, `pnpm check` y spot check del cable completo; línea de riesgo y commit de la unidad.                                                                              | S7                       | inline   | —      |
-| T5  | Verificación independiente (riesgo item 3: `geometry_edit_impl` es un helper compartido por los comandos de geometría). | S4                       | verify   | —      |
+| T1  | Comando `layer_set_visible` sobre `Command::SetLayerVisible` con un mapeo de error propio (`layer_visibility_error`) que da `layer_unknown` sólo a este comando, fila en `docs/api/tauri-ipc.md`, y tests de Rust que fijan ocultar/mostrar, undo, rechazo de capa desconocida y que las demás mutaciones de geometría conservan `geometry_edit_refused`. | S2, S3, S4, S7           | worker   | `9092da1` |
+| T2  | Browser: botón de visibilidad real por fila de capa, hermano del botón de selección, con nombre accesible constante, estado en `aria-pressed` y sin tocar la selección; Sources pasa a `list`/`listitem` con `aria-current`; mutador en `workbench.svelte.ts` que invoca el comando, instala el documento y refresca la placa conservando el encaje. | S1, S5, S6, S8           | worker   | `9092da1` |
+| T3  | Vitest de S5/S6 en `CamObjectBrowser.test.ts`, `workbench.svelte.test.ts`, `BoardCanvas.test.ts` y `src/routes/workbench/page.test.ts`: render del botón, argumentos exactos del invoke, selección intacta y placa refrescada. | S7                       | worker   | `9092da1` |
+| T4  | Verificación del parent: `pnpm test`, `cargo test --manifest-path src-tauri/Cargo.toml`, `pnpm check` y spot check del cable completo; línea de riesgo y commit de la unidad.                                                                              | S7                       | inline   | `9092da1` |
+| T5  | Verificación independiente (riesgo item 3: `geometry_edit_impl` es un helper compartido por los comandos de geometría). | S4                       | verify   | `9092da1` |
 
 T1–T3 los ejecuta **un solo** writer: son una única unidad de comportamiento (el toggle) y su
 contrato no se puede partir sin dejar el comando a medias. Se commitea como una sola rebanada.
@@ -115,3 +115,18 @@ contrato no se puede partir sin dejar el comando a medias. Se commitea como una 
 - **L7 (línea de riesgo).** `Risk: item 3 (helpers compartidos)` — el cambio parte
   `geometry_edit_impl`, que usan todos los comandos de geometría que la tarea no menciona; su
   comportamiento queda fijado por un test y por la verificación independiente de T5.
+- **L8 (frontera de la rebanada, medido).** La unidad entera es un solo commit (`9092da1`): 826
+  líneas propias contando el documento de tarea y la documentación del contrato, por encima de las
+  ~400 de una rebanada cómoda. No se parte: el comando, su mapeo de error, el mutador y el control de
+  fila son un mismo comportamiento, y dejar el comando publicado sin su control (o el control sin su
+  comando) rompería la app en el punto intermedio. La forma de entrega —una PR o una cadena— se
+  decide al publicar.
+- **L9 (verificación independiente, observada).** `gentle-ai-verify` sobre el candidato y sobre el
+  baseline `250be5b` en un worktree aparte: pasó los seis puntos revisados (contrato de las
+  mutaciones de geometría intacto, `layer_unknown` confinado, IPC real y contadores coincidentes,
+  toggle que no miente, fila sin anidamiento interactivo, tests que fallarían ante la regresión). Sus
+  cuatro avisos quedaron cerrados: dos referencias de línea y el conteo de la doc de IPC (`Las
+  once`, `invoke_handler` en `:1788`, lista `:1790-1820`) y el invariante de bounds sin test, ahora
+  fijado en `src-tauri/src/board_geometry.rs:613`. Queda como observación no bloqueante y
+  preexistente que el encabezado de grupo es un `div` sin rol dentro del `list`, igual que en el
+  baseline bajo `listbox`.
