@@ -12,6 +12,8 @@ use cam_view::{Camera3d, build_stock_box, build_surface};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
+mod program;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandErrorDto {
@@ -799,6 +801,27 @@ fn cam_output(runtime: State<'_, AppRuntime>) -> Result<CamOutputDto, CommandErr
   cam_output_impl(&runtime)
 }
 
+/// Emit the open document as one G-code program and answer with its text.
+///
+/// Nothing is written: this is the command a preview or an in-memory check uses, and the text it
+/// answers with is exactly what [`cam_program_write`] puts on disk.
+#[tauri::command]
+fn cam_program(
+  runtime: State<'_, AppRuntime>,
+  request: program::ProgramRequest,
+) -> Result<program::ProgramDto, CommandErrorDto> {
+  program::program_impl(&runtime, request)
+}
+
+/// Emit the open document and write the program to the path the host's save dialog returned.
+#[tauri::command]
+fn cam_program_write(
+  runtime: State<'_, AppRuntime>,
+  request: program::ProgramWriteRequest,
+) -> Result<program::ProgramFileDto, CommandErrorDto> {
+  program::program_write_impl(&runtime, request)
+}
+
 /// The file the application's tool library lives in, inside its own data directory.
 ///
 /// A library belongs to the application and not to any document (the shell already keeps one
@@ -1381,6 +1404,8 @@ pub fn run() {
       cam_context,
       cam_operations,
       cam_output,
+      cam_program,
+      cam_program_write,
       tool_library_tree,
       tool_detail,
       tool_library_save,

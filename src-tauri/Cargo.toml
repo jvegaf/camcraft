@@ -29,6 +29,7 @@ tauri-plugin-log = "2"
 cam-app = { workspace = true }
 cam-import = { workspace = true }
 cam-model = { workspace = true }
+cam-post = { workspace = true }
 cam-store = { workspace = true }
 cam-units = { workspace = true }
 cam-view = { workspace = true }

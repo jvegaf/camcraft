@@ -1,0 +1,608 @@
+//! The open document as one G-code program: generation, assembly and emission.
+//!
+//! The chain is the product's own, not a copy of it: every toolpath goes through
+//! [`cam_app::generate`], the streams are assembled into one [`MoveStream`], and the text is written
+//! by the one emitter, [`cam_post::emit`] with [`cam_post::parse_post`] (`S9`). Nothing about the
+//! `.pp` dialect lives here.
+//!
+//! # Paths come from the caller
+//!
+//! Both the post-processor and the output file are paths the caller supplies — in the app, the ones
+//! the host's dialogs returned. No path is derived, imagined or defaulted here, and a refused emit
+//! writes no file because the write starts only after the program exists as text.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use cam_app::{generate, GenerateRequest};
+use cam_geom::Point2;
+use cam_move::MoveStream;
+use cam_post::{emit, parse_post, Emitted, ProgramMeta};
+use cam_units::Length;
+use serde::{Deserialize, Serialize};
+
+use crate::{AppRuntime, CommandErrorDto};
+
+/// What the program commands need: the post-processor the host's dialog returned.
+///
+/// `None` is "none is selected", refused with its own words rather than defaulted to a built-in
+/// dialect this command would have chosen for the operator.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProgramRequest {
+  /// Path of the `.pp` post-processor, as chosen in the host's open dialog.
+  pub post_path: Option<String>,
+}
+
+/// The emitted program, as text, for a caller that holds it rather than writes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramDto {
+  /// Payload schema tag.
+  pub schema: String,
+  /// The program itself.
+  pub text: String,
+  /// Number of output lines, as the emitter counted them.
+  pub lines: usize,
+  /// Number of blocks the emitter filled.
+  pub blocks: usize,
+}
+
+/// A program write: the post to emit through and the path the host's save dialog returned.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProgramWriteRequest {
+  /// Path of the `.pp` post-processor, as chosen in the host's open dialog.
+  pub post_path: Option<String>,
+  /// Destination of the program, as chosen in the host's save dialog.
+  pub out_path: String,
+}
+
+/// What a write produced.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgramFileDto {
+  /// Payload schema tag.
+  pub schema: String,
+  /// The file that now holds the program.
+  pub path: String,
+  /// Number of output lines, as the emitter counted them.
+  pub lines: usize,
+  /// Number of blocks the emitter filled.
+  pub blocks: usize,
+}
+
+/// Emit the open document as a program and answer with its text.
+pub fn program_impl(
+  runtime: &AppRuntime,
+  request: ProgramRequest,
+) -> Result<ProgramDto, CommandErrorDto> {
+  let emitted = render(runtime, request.post_path.as_deref())?;
+  Ok(ProgramDto {
+    schema: "cam-program@1".to_owned(),
+    text: emitted.text,
+    lines: emitted.lines,
+    blocks: emitted.blocks,
+  })
+}
+
+/// Emit the open document and write the program to `out_path`.
+///
+/// The program is emitted as text first, so every refusal — no toolpath, no post, a toolpath that
+/// cannot generate, a dialect that cannot express the motion — happens before the destination is
+/// touched. The write itself is whole or not at all, the way `cam-cli` writes a program: a truncated
+/// `.nc` beside a live job would read as a program and run short.
+pub fn program_write_impl(
+  runtime: &AppRuntime,
+  request: ProgramWriteRequest,
+) -> Result<ProgramFileDto, CommandErrorDto> {
+  let emitted = render(runtime, request.post_path.as_deref())?;
+  let destination = Path::new(&request.out_path);
+  write_whole(destination, &emitted.text).map_err(|error| {
+    CommandErrorDto::new(
+      "program_write_failed",
+      format!("{}: {error}", destination.display()),
+    )
+  })?;
+  Ok(ProgramFileDto {
+    schema: "cam-program-file@1".to_owned(),
+    path: request.out_path,
+    lines: emitted.lines,
+    blocks: emitted.blocks,
+  })
+}
+
+/// Generate every toolpath of the open document and emit the assembled stream.
+///
+/// The post is read and parsed **before** the generation loop, so a dialect that cannot be used is
+/// refused without computing motion for it, and the program exists as text before any destination is
+/// touched.
+fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, CommandErrorDto> {
+  // The library is read through the same read-only path every other command uses, so the tool a
+  // toolpath resolves to is the one the tool screen would show.
+  let tools = crate::read_tool_library(runtime)?;
+  let state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  let document = state.app.document();
+  if document.toolpaths.is_empty() {
+    return Err(CommandErrorDto::new(
+      "no_toolpaths",
+      "the document holds no toolpath, so there is no program to emit",
+    ));
+  }
+  let post_path = post_path.ok_or_else(|| {
+    CommandErrorDto::new(
+      "post_not_selected",
+      "no post-processor is selected, so there is no dialect to emit the program in \u{2014} choose \
+       a .pp file first",
+    )
+  })?;
+  let post_text = fs::read_to_string(post_path)
+    .map_err(|error| CommandErrorDto::new("post_unreadable", format!("{post_path}: {error}")))?;
+  let post = parse_post(&post_text)
+    .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
+
+  let mut stream = MoveStream::new(
+    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+    Point2::new(0.0, 0.0),
+  );
+  for toolpath in &document.toolpaths {
+    let generated = generate(GenerateRequest {
+      document,
+      toolpath_id: &toolpath.id,
+      tools: Some(&tools),
+    })
+    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?;
+    stream.segments.extend(generated.segments);
+  }
+
+  emit(&post, &stream, &program_meta(state.path.as_deref()))
+    .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
+}
+
+/// The header metadata a program carries: the document it came from.
+///
+/// A document that has not been saved yet is named `untitled`, which is what the window calls it, and
+/// its path is never derived from the output path: that one belongs to the host's save dialog.
+fn program_meta(document_path: Option<&Path>) -> ProgramMeta {
+  match document_path {
+    Some(path) => ProgramMeta {
+      file_name: path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string()),
+      file_path: path.display().to_string(),
+    },
+    None => ProgramMeta {
+      file_name: "untitled".to_owned(),
+      file_path: "untitled".to_owned(),
+    },
+  }
+}
+
+/// Write `text` to `destination` through a temporary sibling, then rename it into place.
+fn write_whole(destination: &Path, text: &str) -> std::io::Result<()> {
+  let mut temporary = destination.as_os_str().to_owned();
+  temporary.push(".tmp");
+  let temporary = PathBuf::from(temporary);
+  fs::write(&temporary, text.as_bytes())?;
+  fs::rename(&temporary, destination).inspect_err(|_| {
+    let _ = fs::remove_file(&temporary);
+  })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::{RuntimeState, SettingsDto};
+  use cam_app::AppState;
+  use cam_geom::Contour;
+  use cam_model::{
+    Board, BoardSideUp, Document, Entity, EntityKind, IsolationKind, IsolationParams, Layer,
+    LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
+  };
+  use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind, ToolLibrary};
+  use cam_units::UnitSystem;
+  use std::sync::Mutex;
+
+  fn scratch(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!(
+      "camcraft-program-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("mkdir");
+    directory
+  }
+
+  fn board() -> Board {
+    Board {
+      width: Length::from_mm(100.0),
+      height: Length::from_mm(80.0),
+      thickness: Length::from_mm(1.6),
+      origin: OriginCorner::BottomLeft,
+      side_up: BoardSideUp::Top,
+    }
+  }
+
+  fn square() -> Contour {
+    Contour::from_points(
+      &[
+        Point2::new(10.0, 10.0),
+        Point2::new(30.0, 10.0),
+        Point2::new(30.0, 20.0),
+        Point2::new(10.0, 20.0),
+      ],
+      true,
+    )
+    .expect("a closed square")
+  }
+
+  fn document_with_isolation() -> Document {
+    let mut document = Document::new(board());
+    document.layers.push(Layer {
+      id: "L1".into(),
+      name: "top".into(),
+      role: LayerRole::CopperTop,
+      side: Side::Top,
+      color: "#cc0000".into(),
+      visible: true,
+      source: Provenance::default(),
+      entities: vec![Entity {
+        id: "E1".into(),
+        kind: EntityKind::Contour { contour: square() },
+        source: Provenance::default(),
+      }],
+    });
+    document.toolpaths.push(Toolpath {
+      id: "TP1".into(),
+      name: "Top isolation".into(),
+      entity_ids: vec!["E1".into()],
+      tool_id: Some("G1".into()),
+      tool_number: 7,
+      operation: Operation::Isolation(IsolationParams {
+        passes: 1,
+        overlap: 0.0,
+        direction: MillingDirection::Climb,
+        kind: IsolationKind::Full,
+        cut_depth: Length::from_mm(0.1),
+        keep_pours: false,
+      }),
+    });
+    document
+  }
+
+  fn tool() -> StoredTool {
+    StoredTool {
+      geometry: ToolGeometry {
+        id: "G1".into(),
+        name_format: "{Diameter}".into(),
+        tool_type: ToolKind::IsolationMill.raw(),
+        units: UnitSystem::Mm,
+        diameter: Some(Length::from_mm(0.2)),
+        included_angle: None,
+        flat_diameter: None,
+        num_flutes: Some(1),
+        flute_length: Some(Length::from_mm(5.0)),
+        tip_radius: None,
+        shank_diameter: Some(Length::from_mm(3.175)),
+        overall_length: Some(Length::from_mm(20.0)),
+        custom_attributes: None,
+      },
+      cutting: CuttingData {
+        id: "C1".into(),
+        rate_units: UnitSystem::Mm,
+        feed_rate: Some(100.0),
+        plunge_rate: Some(30.0),
+        spindle_speed: Some(18_000),
+        stepdown: Some(Length::from_mm(0.05)),
+        stepover: Some(Length::from_mm(0.1)),
+        clear_stepover: Some(Length::from_mm(0.1)),
+        tool_number: Some(7),
+        notes: None,
+      },
+    }
+  }
+
+  /// Write a real library through the store's own writer.
+  fn seed_library(directory: &Path, tools: &[StoredTool]) {
+    let library = ToolLibrary::open(directory.join("tools.sqlite")).expect("open the library");
+    for (position, tool) in tools.iter().enumerate() {
+      library.put_geometry(&tool.geometry).expect("geometry");
+      library.put_cutting_data(&tool.cutting).expect("cutting");
+      library
+        .link(
+          &format!("link-{position}"),
+          &tool.geometry.id,
+          &tool.cutting.id,
+          None,
+          None,
+        )
+        .expect("link");
+    }
+  }
+
+  fn runtime_with(directory: &Path, document: Document) -> AppRuntime {
+    AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(document),
+      path: None,
+      data_dir: Some(directory.to_path_buf()),
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }))
+  }
+
+  /// A resolvable document: the isolation toolpath and a library tool with every measured feed.
+  fn resolvable(directory: &Path) -> AppRuntime {
+    seed_library(directory, &[tool()]);
+    runtime_with(directory, document_with_isolation())
+  }
+
+  fn write_post(directory: &Path) -> PathBuf {
+    let path = directory.join("grbl.pp");
+    fs::write(&path, cam_post::GRBL_POST).expect("the post writes");
+    path
+  }
+
+  #[test]
+  fn a_resolvable_document_emits_the_same_non_empty_program_twice() {
+    let directory = scratch("determinism");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+    let request = || ProgramRequest {
+      post_path: Some(post.to_string_lossy().into_owned()),
+    };
+
+    let first = program_impl(&runtime, request()).expect("the program emits");
+    let second = program_impl(&runtime, request()).expect("the program emits again");
+
+    assert_eq!(first.schema, "cam-program@1");
+    assert!(!first.text.is_empty(), "the program has text");
+    assert!(first.text.contains("G1"), "the cut is in the program:\n{}", first.text);
+    assert!(first.lines > 0, "the emitter counted output lines");
+    assert_eq!(first, second, "emitting the same document twice is identical");
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn writing_a_program_creates_the_file_with_the_emitted_text() {
+    let directory = scratch("write");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+    let post_path = post.to_string_lossy().into_owned();
+
+    let emitted = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post_path.clone()),
+      },
+    )
+    .expect("the program emits");
+
+    let out = directory.join("board.nc");
+    let out_path = out.to_string_lossy().into_owned();
+    let written = program_write_impl(
+      &runtime,
+      ProgramWriteRequest {
+        post_path: Some(post_path),
+        out_path: out_path.clone(),
+      },
+    )
+    .expect("the program writes");
+
+    assert_eq!(written.schema, "cam-program-file@1");
+    assert_eq!(written.path, out_path);
+    assert_eq!(written.lines, emitted.lines);
+    assert_eq!(written.blocks, emitted.blocks);
+    assert_eq!(
+      fs::read_to_string(&out).expect("the program file"),
+      emitted.text,
+      "the file holds exactly the text the emit command returned"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// Every refusal must leave the destination absent, so a refusal is never reported as a write.
+  fn assert_write_refused(
+    runtime: &AppRuntime,
+    directory: &Path,
+    post_path: Option<String>,
+    code: &str,
+    message: &str,
+  ) {
+    let out = directory.join("refused.nc");
+    let error = program_write_impl(
+      runtime,
+      ProgramWriteRequest {
+        post_path,
+        out_path: out.to_string_lossy().into_owned(),
+      },
+    )
+    .expect_err("the write is refused");
+    assert_eq!(error.code, code);
+    assert_eq!(error.message, message);
+    assert!(fs::metadata(&out).is_err(), "a refusal writes no file");
+  }
+
+  #[test]
+  fn a_document_without_toolpaths_is_refused() {
+    let directory = scratch("no-toolpaths");
+    seed_library(&directory, &[tool()]);
+    let runtime = runtime_with(&directory, Document::new(board()));
+    let post = write_post(&directory);
+
+    let error = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect_err("there is nothing to emit");
+    assert_eq!(error.code, "no_toolpaths");
+    assert_eq!(
+      error.message,
+      "the document holds no toolpath, so there is no program to emit"
+    );
+
+    assert_write_refused(
+      &runtime,
+      &directory,
+      Some(post.to_string_lossy().into_owned()),
+      "no_toolpaths",
+      "the document holds no toolpath, so there is no program to emit",
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn a_program_without_a_selected_post_processor_is_refused() {
+    let directory = scratch("no-post");
+    let runtime = resolvable(&directory);
+
+    let error = program_impl(
+      &runtime,
+      ProgramRequest { post_path: None },
+    )
+    .expect_err("there is no dialect to emit in");
+    assert_eq!(error.code, "post_not_selected");
+    assert_eq!(
+      error.message,
+      "no post-processor is selected, so there is no dialect to emit the program in — choose a \
+       .pp file first"
+    );
+
+    assert_write_refused(
+      &runtime,
+      &directory,
+      None,
+      "post_not_selected",
+      "no post-processor is selected, so there is no dialect to emit the program in — choose a \
+       .pp file first",
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn a_toolpath_that_cannot_generate_propagates_the_generators_refusal() {
+    let directory = scratch("generate");
+    // The library tool has no feed rate: `cam-ops` requires one and `cam-app` refuses rather than
+    // inventing it. The command must repeat that sentence, not replace it.
+    let mut incomplete = tool();
+    incomplete.cutting.feed_rate = None;
+    seed_library(&directory, &[incomplete.clone()]);
+    let document = document_with_isolation();
+    // The sentence under test is the one the generator writes for the incomplete tool, so ask it.
+    let tools = [incomplete.clone()];
+    let expected = generate(GenerateRequest {
+      document: &document,
+      toolpath_id: "TP1",
+      tools: Some(&tools),
+    })
+    .expect_err("the incomplete tool is refused");
+    let expected = expected.to_string();
+    assert!(
+      expected.contains("TP1") && expected.contains("feed rate"),
+      "the generator's own sentence names the toolpath and the field: {expected}"
+    );
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let error = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect_err("the toolpath cannot generate");
+    assert_eq!(error.code, "toolpath_generate_failed");
+    assert_eq!(error.message, expected);
+
+    assert_write_refused(
+      &runtime,
+      &directory,
+      Some(post.to_string_lossy().into_owned()),
+      "toolpath_generate_failed",
+      &expected,
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn an_unreadable_post_is_refused_without_writing() {
+    let directory = scratch("post-missing");
+    let runtime = resolvable(&directory);
+    let missing = directory.join("absent.pp");
+    let message = format!(
+      "{}: {}",
+      missing.display(),
+      fs::read_to_string(&missing)
+        .expect_err("the post is absent")
+    );
+
+    let error = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(missing.to_string_lossy().into_owned()),
+      },
+    )
+    .expect_err("there is no post to parse");
+    assert_eq!(error.code, "post_unreadable");
+    assert_eq!(error.message, message);
+
+    assert_write_refused(
+      &runtime,
+      &directory,
+      Some(missing.to_string_lossy().into_owned()),
+      "post_unreadable",
+      &message,
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn an_unreachable_document_is_refused_without_writing() {
+    let directory = scratch("poisoned");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+
+    // The app always owns a document (`AppRuntime` is built with one), so "there is no document" is
+    // only reachable as a state that cannot be read: poison the runtime lock the way a panicking
+    // command would and the emit must refuse rather than emit from nothing.
+    let poisoned = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+      let _guard = runtime.0.lock().expect("the runtime lock is fresh");
+      panic!("poison the runtime state");
+    }));
+    assert!(poisoned.is_err(), "the runtime state is poisoned");
+
+    let error = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect_err("the state cannot be read");
+    assert_eq!(error.code, "state_poisoned");
+
+    assert_write_refused(
+      &runtime,
+      &directory,
+      Some(post.to_string_lossy().into_owned()),
+      "state_poisoned",
+      "runtime state poisoned",
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+}
