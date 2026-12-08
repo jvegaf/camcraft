@@ -961,21 +961,34 @@ impl ToolLibrary {
   }
 }
 
+/// Every tool carrying `number`, read from a snapshot of the library, in library order.
+///
+/// This is the one place a number becomes tools: [`stored_tool_for_number`] is its first result, so
+/// the single lookup and any ambiguity check over the same number cannot disagree about which tools
+/// carry it. A number no tool carries yields nothing rather than a neighbour.
+pub fn stored_tools_for_number<'a>(
+  tools: &'a [StoredTool],
+  number: u32,
+) -> impl Iterator<Item = &'a StoredTool> {
+  tools
+    .iter()
+    .filter(move |tool| tool.cutting.tool_number == Some(number))
+}
+
 /// The tool a program number names, read from a snapshot of the library.
 ///
 /// `tools` is the library in its own order — the order [`ToolLibrary::tools`] returns, which is
 /// `tool_entity.id` ascending, the order the library itself resolves a number in. A number more than
 /// one tool carries resolves to the first of them in that order, and a number no tool carries resolves
-/// to `None` rather than to a neighbour.
+/// to `None` rather than to a neighbour. It is the first tool [`stored_tools_for_number`] lists, so a
+/// caller that must refuse an ambiguous number asks the same predicate this resolves with.
 ///
 /// This is the one place a number becomes a tool. [`ToolLibrary::tool_for_number`] calls it, and so
 /// does the shell's tool card, which is what keeps the two from disagreeing: a card that said "T7 is
 /// not in the library" beside a program that cuts with T7 would be a second opinion about a library
 /// that has only one answer (camui-toolpath S3, T1).
 pub fn stored_tool_for_number(tools: &[StoredTool], number: u32) -> Option<&StoredTool> {
-  tools
-    .iter()
-    .find(|tool| tool.cutting.tool_number == Some(number))
+  stored_tools_for_number(tools, number).next()
 }
 
 /// The tool a stable library identity names, read from a snapshot of the library.
@@ -1134,7 +1147,10 @@ fn decode_units(value: i64) -> UnitSystem {
 
 #[cfg(test)]
 mod tests {
-  use super::{stored_tool_for_number, CuttingData, StoredTool, ToolGeometry, ToolLibrary};
+  use super::{
+    stored_tool_for_number, stored_tools_for_number, CuttingData, StoredTool, ToolGeometry,
+    ToolLibrary,
+  };
   use cam_units::{Length, UnitSystem};
 
   /// One stored tool, geometry and cutting data, with `number` as its program number.
@@ -1168,6 +1184,48 @@ mod tests {
         notes: None,
       },
     }
+  }
+
+  /// One predicate answers both questions: a shared number has every carrier, and a unique one has
+  /// exactly one, and the single lookup is the first of them.
+  #[test]
+  fn every_tool_carrying_a_number_is_listed_in_library_order() {
+    let tools = vec![
+      stored("E1", Some(1)),
+      stored("E2", Some(7)),
+      stored("E3", Some(7)),
+      stored("E4", None),
+    ];
+
+    let shared: Vec<&str> = stored_tools_for_number(&tools, 7)
+      .map(|tool| tool.geometry.id.as_str())
+      .collect();
+    assert_eq!(
+      shared,
+      vec!["E2-geometry", "E3-geometry"],
+      "a number two tools carry lists both, in library order"
+    );
+
+    let unique: Vec<&str> = stored_tools_for_number(&tools, 1)
+      .map(|tool| tool.geometry.id.as_str())
+      .collect();
+    assert_eq!(
+      unique,
+      vec!["E1-geometry"],
+      "a number one tool carries lists exactly that one"
+    );
+    assert!(
+      stored_tools_for_number(&tools, 9).next().is_none(),
+      "a number no tool carries lists nothing rather than a neighbour"
+    );
+
+    assert_eq!(
+      stored_tool_for_number(&tools, 7).map(|tool| tool.geometry.id.as_str()),
+      stored_tools_for_number(&tools, 7)
+        .next()
+        .map(|tool| tool.geometry.id.as_str()),
+      "the single lookup is the first of what the shared one lists"
+    );
   }
 
   #[test]

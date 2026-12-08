@@ -23,23 +23,26 @@
 //!
 //! A drilling toolpath resolves its holes from `EntityKind::Drill` entities as before, and also from
 //! closed **circular** contours: the model still loads one as a legacy hole (`check_drill_geometry`),
-//! and the FlatCAM meaning is a hole at the circle's centre whose diameter is the circle's. A closed
-//! contour that is not a circle has no one centre to drill, so it is refused by name rather than
-//! drilled at a guessed point.
+//! and the FlatCAM meaning is a hole at the circle's centre whose diameter is the circle's. That
+//! diameter is not decoration: one plunge with one tool produces one diameter, so a circle the bound
+//! tool cannot cut is refused with both diameters named instead of being bored at the tool's
+//! diameter. A closed contour that is not a circle has no one centre to drill, so it is refused by
+//! name too rather than drilled at a guessed point. Both questions are answered by
+//! [`cam_geom::primitive::as_circle`], which is where circle detection lives.
 //!
 //! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
 //! records the copper a clearing toolpath protects, and turning that into the region to clear is a
 //! fill pipeline only `cam-cli` drives today. `Paint` has no `cam-ops` strategy at all, and
 //! `Panelize` is outside the workflow this generator serves (S8). None of the three is guessed at.
 
-use cam_geom::{Contour, GeomError, Point2, TolerancePolicy};
+use cam_geom::{primitive, Contour, GeomError, Point2, TolerancePolicy};
 use cam_model::{Document, EntityKind, Operation};
 use cam_move::{MoveStream, Segment, ToolShape};
 use cam_ops::{
   cutout, isolation_moves, unite_copper, DrillHole, DrillParams, DrillRequest, CutoutRequest,
   RetractMode, ToolSpec, ToolpathError,
 };
-use cam_store::tools::{stored_tool_for_toolpath, StoredTool};
+use cam_store::tools::{stored_tool_for_toolpath, stored_tools_for_number, StoredTool};
 use cam_units::Length;
 
 /// One request to generate a toolpath's motion.
@@ -129,6 +132,22 @@ pub enum GenerateError {
     /// The identifier that is a closed contour but not a circle.
     entity_id: String,
   },
+  /// A drilling toolpath cites a circle whose diameter the bound tool cannot cut.
+  #[error(
+    "toolpath {toolpath_id:?} cites entity {entity_id:?}, a circle of diameter {hole_diameter} mm, \
+     and the tool it is bound to cuts {tool_diameter} mm: one plunge with one tool produces one \
+     diameter, so the hole is refused rather than bored at the tool's diameter"
+  )]
+  DrillDiameterMismatch {
+    /// The toolpath that cites it.
+    toolpath_id: String,
+    /// The identifier that is a circle of another diameter.
+    entity_id: String,
+    /// The diameter the circle asks for, in millimetres.
+    hole_diameter: f64,
+    /// The diameter the bound tool cuts, in millimetres.
+    tool_diameter: f64,
+  },
   /// The library does not record a field a `ToolSpec` requires. Never defaulted.
   #[error(
     "tool {tool:?} has no {field} in the tool library, and toolpath {toolpath_id:?} cannot run \
@@ -203,7 +222,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   // even when the library is also incomplete.
   enum Geometry {
     Contours(Vec<Contour>),
-    Holes(Vec<DrillHole>),
+    Holes(Vec<ResolvedHole>),
     None,
   }
 
@@ -225,10 +244,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   // toolpath would resolve to a different physical tool in a library that listed them the other way
   // round, so the generator names the carrying tools and stops.
   if toolpath.tool_id.is_none() {
-    let carrying: Vec<&StoredTool> = tools
-      .iter()
-      .filter(|tool| tool.cutting.tool_number == Some(toolpath.tool_number))
-      .collect();
+    let carrying: Vec<&StoredTool> = stored_tools_for_number(tools, toolpath.tool_number).collect();
     if carrying.len() > 1 {
       return Err(GenerateError::AmbiguousToolNumber {
         toolpath_id: toolpath.id.clone(),
@@ -255,6 +271,25 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   let tool = tool_spec(stored, toolpath)?;
   let shape = tool_shape(stored, tool.diameter);
   let tolerance = TolerancePolicy::default();
+
+  // A legacy hole's diameter was read from its circle; here is where it decides something. One
+  // plunge with one tool produces one diameter, so a circle the bound tool cannot cut is refused
+  // with both diameters named instead of being bored at the tool's diameter.
+  if let Geometry::Holes(holes) = &geometry {
+    for hole in holes {
+      let Some(hole_diameter) = hole.circle_diameter else {
+        continue;
+      };
+      if (hole_diameter.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
+        return Err(GenerateError::DrillDiameterMismatch {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: hole.hole.entity.clone(),
+          hole_diameter: hole_diameter.mm(),
+          tool_diameter: tool.diameter.mm(),
+        });
+      }
+    }
+  }
 
   let moves = match (&toolpath.operation, geometry) {
     (Operation::Isolation(params), Geometry::Contours(contours)) => {
@@ -312,6 +347,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
           dwell: params.dwell,
         });
       }
+      let holes: Vec<DrillHole> = holes.into_iter().map(|hole| hole.hole).collect();
       let drill_params = DrillParams {
         peck_depth: params.peck_depth,
         retract: RetractMode::Full,
@@ -423,15 +459,30 @@ fn resolve_contours(
     .collect()
 }
 
+/// A resolved hole and, when it is a legacy circle, the diameter its contour asked for.
+///
+/// [`cam_ops::DrillHole`] carries the centre only — the strategy plunges where the hole is and the
+/// tool's own diameter is what the machine cuts — so the derived diameter travels here, where it is
+/// checked against the bound tool before a single move exists. Dropping it here would mean boring the
+/// tool's diameter through a hole the document drew larger.
+struct ResolvedHole {
+  /// The hole as `cam-ops` takes it.
+  hole: DrillHole,
+  /// The circle's diameter, for a legacy hole stored as a closed contour; `None` for a `Drill`
+  /// entity, whose diameter is not part of this service's input.
+  circle_diameter: Option<Length>,
+}
+
 /// Resolve a toolpath's cited entities as drill holes, in document order.
 ///
 /// A `Drill` entity carries its own centre. A closed circular contour is a legacy hole: the model
 /// still loads one as a drilling toolpath's geometry, so it resolves to the circle's centre, and its
-/// diameter is the circle's (see [`legacy_hole`]).
+/// diameter is the circle's, which [`GenerateError::DrillDiameterMismatch`] then holds the
+/// bound tool to.
 fn resolve_holes(
   document: &Document,
   toolpath: &cam_model::Toolpath,
-) -> Result<Vec<DrillHole>, GenerateError> {
+) -> Result<Vec<ResolvedHole>, GenerateError> {
   let tolerance = TolerancePolicy::default();
   toolpath
     .entity_ids
@@ -445,13 +496,14 @@ fn resolve_holes(
             entity_id: entity_id.clone(),
           })?;
       if let Some(contour) = entity.kind.as_contour() {
-        match legacy_hole(contour, tolerance) {
-          // `cam_ops::DrillHole` carries the centre only: the strategy plunges where the hole is and
-          // the tool's own diameter is what the machine cuts, so the derived diameter stays here.
-          Some((centre, _diameter)) => {
-            return Ok(DrillHole {
-              entity: entity_id.clone(),
-              centre,
+        match primitive::as_circle(contour, tolerance) {
+          Some((centre, radius)) => {
+            return Ok(ResolvedHole {
+              hole: DrillHole {
+                entity: entity_id.clone(),
+                centre,
+              },
+              circle_diameter: Some(Length::from_mm(2.0 * radius)),
             })
           }
           None if contour.is_closed() => {
@@ -474,50 +526,15 @@ fn resolve_holes(
             expected: "drill hole",
             found: kind_name(&entity.kind),
           })?;
-      Ok(DrillHole {
-        entity: entity_id.clone(),
-        centre,
+      Ok(ResolvedHole {
+        hole: DrillHole {
+          entity: entity_id.clone(),
+          centre,
+        },
+        circle_diameter: None,
       })
     })
     .collect()
-}
-
-/// The hole a closed circular contour describes, as the legacy drilling semantics read it: the
-/// circle's centre and its diameter.
-///
-/// `cam_model` still loads a drilling toolpath over a closed contour as a legacy hole
-/// (`check_drill_geometry`), and FlatCAM's meaning for one is a hole at the circle's centre whose
-/// diameter is the circle's. This is the one place that meaning is defined. `None` for anything that
-/// is not exactly one circle: an open contour, a straight-sided shape, or arcs that do not share one
-/// centre and one radius.
-///
-/// The comparison is [`TolerancePolicy::epsilon`], the kernel's canonical comparison tolerance: the
-/// distance at which two descriptions of one boundary are one edge (`0.01` mm, documented in
-/// `cam_geom` as 5–20× finer than the desktop routers these toolpaths are for). Applied to the arc
-/// centres and radii it answers exactly that question, so this is not a new tolerance and not a
-/// precision target. A full circle is two half-turn arcs, whose centres and radii are exact, so the
-/// value only decides drawings where arcs were recomputed.
-///
-/// Circle detection is geometry, not generation, and belongs in `cam-geom` beside `primitive::circle`
-/// once a shared helper exists; it lives here because this crate may not add one today.
-pub fn legacy_hole(contour: &Contour, tolerance: TolerancePolicy) -> Option<(Point2, Length)> {
-  if !contour.is_closed() {
-    return None;
-  }
-  let segments = contour.segments();
-  let first = segments.first()?.as_arc()?;
-  let centre = first.center();
-  let radius = first.radius();
-  if !radius.is_finite() || radius <= 0.0 {
-    return None;
-  }
-  let one_circle = segments.iter().all(|segment| {
-    segment.as_arc().is_some_and(|arc| {
-      arc.center().distance_to(centre) <= tolerance.epsilon
-        && (arc.radius() - radius).abs() <= tolerance.epsilon
-    })
-  });
-  one_circle.then(|| (centre, Length::from_mm(2.0 * radius)))
 }
 
 /// The `ToolSpec` the strategies take, built only from measured library data.

@@ -299,6 +299,13 @@ fn numbered_tool(id: &str, number: u32) -> StoredTool {
   tool
 }
 
+/// The same, with the diameter the tool cuts, so a hole's diameter can be matched or mismatched.
+fn numbered_tool_cutting(id: &str, number: u32, diameter: Length) -> StoredTool {
+  let mut tool = numbered_tool(id, number);
+  tool.geometry.diameter = Some(diameter);
+  tool
+}
+
 /// A drill layer holding one entity built from `contour`, and one drilling toolpath naming it.
 fn document_with_legacy_hole(contour: Contour) -> Document {
   let mut document = Document::new(board());
@@ -380,7 +387,8 @@ fn one_library_tool_carrying_the_number_still_resolves() {
 }
 
 /// A legacy hole stored as a closed circular contour drills the contour's centre, and the contour's
-/// diameter is the hole's: the FlatCAM semantics the model still loads.
+/// diameter is the hole's: the FlatCAM semantics the model still loads. One plunge with one tool
+/// produces one diameter, so this only generates for a tool the circle's diameter.
 #[test]
 fn a_drilling_toolpath_over_a_circle_drills_its_centre_with_its_diameter() {
   let centre = Point2::new(20.0, 15.0);
@@ -405,7 +413,8 @@ fn a_drilling_toolpath_over_a_circle_drills_its_centre_with_its_diameter() {
 
   for circle in circles {
     let document = document_with_legacy_hole(circle.clone());
-    let tools = vec![numbered_tool("G1", 7)];
+    // The one tool that can drill a 0.8 mm circle is a 0.8 mm tool.
+    let tools = vec![numbered_tool_cutting("G1", 7, Length::from_mm(0.8))];
 
     let stream = generate(GenerateRequest {
       document: &document,
@@ -422,18 +431,69 @@ fn a_drilling_toolpath_over_a_circle_drills_its_centre_with_its_diameter() {
       "the hole is drilled at the circle's centre: {landed:?}"
     );
 
-    let (derived_centre, derived_diameter) =
-      cam_app::generate::legacy_hole(&circle, tolerance).expect("the contour is one circle");
+    let (derived_centre, derived_radius) =
+      cam_geom::primitive::as_circle(&circle, tolerance).expect("the contour is one circle");
     assert!(
       derived_centre.is_near(centre, tolerance),
       "the derived centre is the circle's centre: {derived_centre:?}"
     );
     assert!(
-      (derived_diameter.mm() - 0.8).abs() < 1e-9,
+      (2.0 * derived_radius - 0.8).abs() < 1e-9,
       "the hole takes the circle's diameter: {}",
-      derived_diameter.mm()
+      2.0 * derived_radius
+    );
+    assert!(
+      matches!(
+        stream.segments[0].tool,
+        cam_move::ToolShape::Cylinder { diameter } if (diameter.mm() - 0.8).abs() < 1e-9
+      ),
+      "the tool that cut it is the circle's own diameter, not another: {:?}",
+      stream.segments[0].tool
     );
   }
+}
+
+/// A circle whose diameter is not the bound tool's cannot be drilled: one plunge with one tool
+/// produces one diameter, so the mismatch is refused naming both rather than silently cut at the
+/// tool's diameter.
+#[test]
+fn a_legacy_circle_wider_than_the_bound_tool_is_refused_naming_both_diameters() {
+  let document = document_with_legacy_hole(
+    cam_geom::primitive::circle(Point2::new(20.0, 15.0), 1.5).expect("a circle is a valid contour"),
+  );
+  // A Ø3.0 hole, and the Ø1.0 tool the toolpath is bound to.
+  let tools = vec![numbered_tool_cutting("G1", 7, Length::from_mm(1.0))];
+
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a Ø3.0 circle cannot be cut by a Ø1.0 tool");
+
+  assert_eq!(
+    error,
+    GenerateError::DrillDiameterMismatch {
+      toolpath_id: "TP1".into(),
+      entity_id: "H1".into(),
+      hole_diameter: 3.0,
+      tool_diameter: 1.0,
+    }
+  );
+  let message = error.to_string();
+  assert_eq!(
+    message,
+    "toolpath \"TP1\" cites entity \"H1\", a circle of diameter 3 mm, and the tool it is bound \
+     to cuts 1 mm: one plunge with one tool produces one diameter, so the hole is refused rather \
+     than bored at the tool's diameter"
+  );
+  for named in ["TP1", "H1", "3", "1"] {
+    assert!(message.contains(named), "message names {named}: {message}");
+  }
+  assert!(
+    message.contains("mm"),
+    "message gives the diameters a unit: {message}"
+  );
 }
 
 /// A closed contour that is not a circle cannot be drilled as a legacy hole, and the refusal names

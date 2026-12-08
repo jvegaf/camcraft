@@ -95,6 +95,42 @@ pub fn circle(center: Point2, radius: f64) -> Result<Contour, GeomError> {
   )
 }
 
+/// The one circle a closed contour is, as its centre and radius in millimetres.
+///
+/// The inverse of [`circle`]: a contour whose every segment is an arc sharing one centre and one
+/// radius describes one circle, and this answers where it is and how big. `None` for anything else —
+/// an open contour, a straight-sided shape, or arcs that do not share one centre and one radius.
+///
+/// This is detection, not measurement: it answers a yes/no question about a closed contour, and the
+/// caller decides what a circle means for its operation (a legacy drill hole is drilled at this
+/// centre, with this diameter).
+///
+/// The comparison is [`TolerancePolicy::epsilon`], the kernel's canonical comparison tolerance: the
+/// distance at which two descriptions of one boundary are one edge (`0.01` mm, 5–20× finer than the
+/// desktop routers these toolpaths are for). Applied to the arc centres and radii it answers exactly
+/// that question, so this is not a new tolerance and not a precision target. A full circle built by
+/// [`circle`] is two half-turn arcs, whose centres and radii are exact, so the value only decides
+/// drawings where arcs were recomputed.
+pub fn as_circle(contour: &Contour, tolerance: TolerancePolicy) -> Option<(Point2, f64)> {
+  if !contour.is_closed() {
+    return None;
+  }
+  let segments = contour.segments();
+  let first = segments.first()?.as_arc()?;
+  let centre = first.center();
+  let radius = first.radius();
+  if !radius.is_finite() || radius <= 0.0 {
+    return None;
+  }
+  let one_circle = segments.iter().all(|segment| {
+    segment.as_arc().is_some_and(|arc| {
+      arc.center().distance_to(centre) <= tolerance.epsilon
+        && (arc.radius() - radius).abs() <= tolerance.epsilon
+    })
+  });
+  one_circle.then_some((centre, radius))
+}
+
 /// A counter-clockwise regular polygon with `sides` straight segments.
 ///
 /// `rotation` is the angle of the first vertex, in radians from the positive X axis.
