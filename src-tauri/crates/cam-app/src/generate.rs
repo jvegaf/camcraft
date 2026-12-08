@@ -18,8 +18,8 @@
 //!
 //! * `Isolation` → [`cam_ops::unite_copper`] then [`cam_ops::isolation_moves`].
 //! * `Cutout` → [`cam_ops::cutout`], plus [`cam_ops::mouse_bite_drills`] for mouse-bite tabs.
-//! * `Drilling` → [`cam_ops::drill`]. The document's `dwell` has no counterpart in
-//!   [`cam_ops::DrillParams`], so a non-zero dwell is not applied: there is no dwell step to call.
+//! * `Drilling` → [`cam_ops::drill`]. A non-zero `dwell` is refused: [`cam_ops::DrillParams`] has
+//!   no dwell field, so the value could only be dropped.
 //!
 //! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
 //! records the copper a clearing toolpath protects, and turning that into the region to clear is a
@@ -108,6 +108,17 @@ pub enum GenerateError {
     tool: String,
     /// The missing field, as the message names it.
     field: &'static str,
+  },
+  /// A drilling toolpath declares a dwell the motion engine cannot express.
+  #[error(
+    "toolpath {toolpath_id:?} declares a dwell of {dwell} s at the bottom of each hole, and the \
+     motion engine cannot express a dwell: the value would be dropped, so the toolpath is refused"
+  )]
+  DwellUnsupported {
+    /// The toolpath that declares it.
+    toolpath_id: String,
+    /// The dwell, in seconds.
+    dwell: f64,
   },
   /// The operation has no strategy this service can reach.
   #[error("toolpath {toolpath_id:?} uses {operation}, which this generator does not compute: {reason}")]
@@ -239,6 +250,14 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
       moves
     }
     (Operation::Drilling(params), Geometry::Holes(holes)) => {
+      // A dwell the motion engine cannot express is refused rather than dropped: silently omitting
+      // it would report success for a pause that never happens.
+      if params.dwell != 0.0 {
+        return Err(GenerateError::DwellUnsupported {
+          toolpath_id: toolpath.id.clone(),
+          dwell: params.dwell,
+        });
+      }
       let drill_params = DrillParams {
         peck_depth: params.peck_depth,
         retract: RetractMode::Full,

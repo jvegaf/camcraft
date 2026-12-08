@@ -3,8 +3,8 @@
 use cam_app::generate::{generate, GenerateError, GenerateRequest};
 use cam_geom::{Contour, Point2};
 use cam_model::{
-  Board, BoardSideUp, Document, Entity, EntityKind, IsolationKind, IsolationParams, Layer,
-  LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
+  Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind, IsolationParams,
+  Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
 };
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
 use cam_units::{Length, UnitSystem};
@@ -61,6 +61,40 @@ fn document_with_isolation() -> Document {
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
       keep_pours: false,
+    }),
+  });
+  document
+}
+
+fn document_with_drilling(dwell: f64) -> Document {
+  let mut document = Document::new(board());
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "drill".into(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".into(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "D1".into(),
+      kind: EntityKind::Drill {
+        center: Point2::new(20.0, 15.0),
+        diameter: Length::from_mm(0.8),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Holes".into(),
+    entity_ids: vec!["D1".into()],
+    tool_id: Some("G1".into()),
+    tool_number: 7,
+    operation: Operation::Drilling(DrillingParams {
+      cut_depth: Length::from_mm(1.6),
+      peck_depth: Length::from_mm(0.0),
+      dwell,
     }),
   });
   document
@@ -168,6 +202,32 @@ fn an_unknown_toolpath_id_is_refused_by_id() {
     }
   );
   assert!(error.to_string().contains("TP404"));
+}
+
+#[test]
+fn a_drilling_toolpath_with_a_non_zero_dwell_is_refused() {
+  let document = document_with_drilling(0.5);
+  let tools = vec![tool()];
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a dwell the motion engine cannot express is a refusal, not a silent drop");
+  assert_eq!(
+    error,
+    GenerateError::DwellUnsupported {
+      toolpath_id: "TP1".into(),
+      dwell: 0.5,
+    }
+  );
+  let message = error.to_string();
+  assert!(message.contains("TP1"), "message names the toolpath: {message}");
+  assert!(message.contains("0.5"), "message names the dwell: {message}");
+  assert!(
+    message.contains("dwell"),
+    "message says the dwell cannot be expressed: {message}"
+  );
 }
 
 #[test]
