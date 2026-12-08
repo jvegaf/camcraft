@@ -58,6 +58,8 @@ let pixelRatio = 1;
 let dragging = false;
 let lastPointer = { x: 0, y: 0 };
 let lastDocumentKey: string | null = null;
+// Only the newest in-flight `board_geometry` request may land: document changes can overlap.
+let loadRequest = 0;
 
 const wrap = css({
   position: 'absolute',
@@ -266,8 +268,10 @@ function resizeToViewport() {
 }
 
 async function loadGeometry() {
+  const request = ++loadRequest;
   try {
     const payload = await invoke<BoardGeometry>('board_geometry');
+    if (request !== loadRequest) return;
     geometry = payload;
     errorText = '';
     layerPaths = payload.layers.map(buildLayerPaths);
@@ -277,6 +281,7 @@ async function loadGeometry() {
     }
     draw();
   } catch (e) {
+    if (request !== loadRequest) return;
     geometry = null;
     layerPaths = [];
     view = null;

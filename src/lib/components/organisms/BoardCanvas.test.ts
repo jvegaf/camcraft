@@ -7,6 +7,7 @@ import {
   workbenchState
 } from '../workbench/workbench.svelte';
 import BoardCanvas from './BoardCanvas.svelte';
+import { fitToBounds } from './boardView';
 
 // Organism contract (131 T3, S3 + S8 + S9 + S10). The canvas draws `board_geometry`, the open
 // document's layers and primitives: the view belongs to the document the operator opened. jsdom
@@ -326,6 +327,48 @@ describe('BoardCanvas', () => {
         invoke.mock.calls.filter(([command]) => command === 'board_geometry')
           .length
       ).toBe(callsAfterMount + 1)
+    );
+  });
+
+  // R3-002: a slower older response must never overwrite the geometry and fit of a newer one.
+  it('keeps the newest load when an older request resolves last', async () => {
+    const olderBounds = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
+    const newerBounds = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
+    const older = {
+      ...geometry([layer({ color: '#111111', bounds: olderBounds })]),
+      bounds: olderBounds
+    };
+    const newer = {
+      ...geometry([layer({ color: '#222222', bounds: newerBounds })]),
+      bounds: newerBounds
+    };
+
+    let resolveOlder!: (value: unknown) => void;
+    let resolveNewer!: (value: unknown) => void;
+    invoke
+      .mockImplementationOnce(
+        () => new Promise(resolve => (resolveOlder = resolve))
+      )
+      .mockImplementationOnce(
+        () => new Promise(resolve => (resolveNewer = resolve))
+      );
+
+    render(BoardCanvas, {});
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    setDocument({ ...documentStatus, path: '/tmp/newer-board.cmc' });
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+
+    resolveNewer(newer);
+    await waitFor(() => expect(ctx.styles).toContain('#222222'));
+
+    resolveOlder(older);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    // The stale payload never reaches the renderer nor re-fits the view.
+    expect(ctx.styles).not.toContain('#111111');
+    expect(zoomOrThrow()).toBeCloseTo(
+      fitToBounds(newerBounds, 800, 600).scale,
+      9
     );
   });
 
