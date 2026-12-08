@@ -1,7 +1,7 @@
 # 131 — Flujo import-first y vista 2D de capas
 
 Saca la start screen del camino, hace que «New project» pida la carpeta de Gerber/Excellon, y dibuja la placa importada en 2D por capa en el viewport, donde hoy se dibuja un job canónico hardcodeado que no tiene nada que ver con el documento abierto.
-Estado: implementado y **aprobado** por revisión nativa en dos rebanadas encadenadas (L17, L18); queda un follow-up no bloqueante (R3-002) y la entrega, que es decisión del owner.
+Estado: **entregado** — implementado y **aprobado** por revisión nativa en dos rebanadas encadenadas (L17, L18), publicado en dos PRs encadenadas (#40 y #41, merge commits `75c0b6c` y `0eaca7f`) y con el follow-up no bloqueante R3-002 ya corregido después de la aprobación (`9224a62`, L19).
 
 ## Surfaces
 

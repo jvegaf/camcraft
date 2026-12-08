@@ -76,8 +76,8 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 071 | [e6-1-board-layer-identity](071-e6-1-board-layer-identity.md)                       | delivered                                                                     | 2026-11-22 | `b030045`     |
 | 072 | [e6-2-project-tree](072-e6-2-project-tree.md)                                       | delivered                                                                     | 2026-11-22 | `82387b1`     |
 | 073 | [e6-3-operation-forms](073-e6-3-operation-forms.md)                                 | delivered                                                                     | 2026-11-23 | `016d361`     |
-| 077 | [spike-tauri-webview](077-spike-tauri-webview.md)                                   | delivered                                                                     | 2026-05-24 | `1b41dec`     |
-| 078 | [spike-gpui-native](078-spike-gpui-native.md)                                       | delivered                                                                     | 2026-05-24 | `7cf44b8`     |
+| 077 | [spike-tauri-webview](077-spike-tauri-webview.md)                                   | delivered                                                                     | 2026-05-24 | `—`           |
+| 078 | [spike-gpui-native](078-spike-gpui-native.md)                                       | delivered                                                                     | 2026-05-24 | `—`           |
 | 079 | [tauri-migration-plan](079-tauri-migration-plan.md)                                 | delivered                                                                     | 2026-05-24 | `b707a04`     |
 | 080 | [tauri-fase0-gates](080-tauri-fase0-gates.md)                                       | delivered                                                                     | 2026-11-24 | `0fbad73`     |
 | 081 | [tauri-fase1-host-shell](081-tauri-fase1-host-shell.md)                             | delivered                                                                     | 2026-11-24 | `2ab41cf`     |
@@ -106,7 +106,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 104 | [corpus-path-repair](104-corpus-path-repair.md)                                     | delivered                                                                     | 2026-11-27 | `ba56188`     |
 | 107 | [settings-tool-library-ui](107-settings-tool-library-ui.md)                         | delivered                                                                     | 2026-11-27 | `8148b99`     |
 | 108 | [cam-command-surface](108-cam-command-surface.md)                                   | delivered                                                                     | 2026-11-27 | `b14594b`     |
-| 109 | [english-only-ui](109-english-only-ui.md)                                           | delivered                                                                     | 2026-11-27 | `3a7483d`     |
+| 109 | [english-only-ui](109-english-only-ui.md)                                           | delivered                                                                     | 2026-11-27 | `cd246dc`     |
 | 110 | [gaps-resurvey](110-gaps-resurvey.md)                                               | delivered                                                                     | 2026-11-28 | `72f87be`     |
 | 111 | [gaps-states-gate](111-gaps-states-gate.md)                                         | delivered                                                                     | 2026-11-28 | `e35a4f8`     |
 | 112 | [ncc-performance-regression](112-ncc-performance-regression.md)                     | delivered                                                                     | 2026-11-28 | `b428ea3`     |
@@ -126,6 +126,6 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 126 | [ci-gate-latency](126-ci-gate-latency.md)                                           | delivered                                                                     | 2026-12-06 | `a8ba029`     |
 | 127 | [cam-geom-bench-blind](127-cam-geom-bench-blind.md)                                 | delivered                                                                     | 2026-12-06 | `16ef3d4`     |
 | 128 | [bench-gate-invariants](128-bench-gate-invariants.md)                               | delivered                                                                     | 2026-12-06 | `b145592`     |
-| 129 | [pcb-workflow-spine](129-pcb-workflow-spine.md)                                     | en curso                                                                      | 2026-12-08 | `194af6e`     |
-| 130 | [architecture-docs](130-architecture-docs.md)                                       | en curso                                                                      | 2026-12-08 | —             |
-| 131 | [board-2d-view](131-board-2d-view.md)                                               | en curso                                                                      | 2026-12-08 | —             |
+| 129 | [pcb-workflow-spine](129-pcb-workflow-spine.md)                                     | en curso (T1/T2a/T2b/T4/T5/T8 entregados en PR #39; T3/T6/T7 abiertos)        | 2026-12-08 | `8e69721`     |
+| 130 | [architecture-docs](130-architecture-docs.md)                                       | delivered                                                                     | 2026-12-08 | `a8e271c`     |
+| 131 | [board-2d-view](131-board-2d-view.md)                                               | delivered (PR #40 y #41 mergeadas; R3-002 corregido)                          | 2026-12-08 | `0eaca7f`     |

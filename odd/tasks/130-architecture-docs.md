@@ -1,7 +1,7 @@
 # 130 — Documentación de arquitectura: árbol `docs/`, mudanza a `docs/planning/` y verificación
 
 Construir el árbol de documentación que define la skill `architecture-docs` sobre el repositorio real de camcraft, mudando los cinco documentos de planificación a `docs/planning/` y verificando el resultado con el gate de la skill. Todo el contenido se escribe en español y cada afirmación nombra su fuente.
-Estado: entregado — árbol completo (T1-T8); `docs-check.mjs` cierra con 13 hallazgos, todos `stale` y ninguno de tipo `front-matter`, `link` o `unverified`: los 13 son la marca deliberada de `docs/old/`, y `docs/README.md` ya no aparece porque declara `sources: []` —un índice de enlaces no describe código—; nada commiteado: todo vive sin commitear en `master`, porque commitear es decisión del owner.
+Estado: entregado — árbol completo (T1-T8); `docs-check.mjs` cierra con 13 hallazgos, todos `stale` y ninguno de tipo `front-matter`, `link` o `unverified`: los 13 son la marca deliberada de `docs/old/`, y `docs/README.md` ya no aparece porque declara `sources: []` —un índice de enlaces no describe código—. El árbol sí está commiteado, en un solo commit: `a8e271c` («docs: build the architecture documentation tree»), el que devuelve `git log -- docs/`, con la carpeta `docs/` en `master` (54 archivos). L9 y L10 quedan como registro del estado previo al commit y de la revisión nativa que no se creó; el SHA `2a50ebd` que nombra L10 no existe en este repositorio, y el commit real del árbol es `a8e271c`.
 
 ## Surfaces
 
