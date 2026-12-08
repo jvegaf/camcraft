@@ -12,6 +12,7 @@
 //! writes no file because the write starts only after the program exists as text.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use cam_app::{generate, GenerateRequest};
@@ -182,15 +183,65 @@ fn program_meta(document_path: Option<&Path>) -> ProgramMeta {
   }
 }
 
+/// The write's attempt counter, so two writes in the same process and the same nanosecond still pick
+/// different temporary names.
+static TEMPORARY_ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Write `text` to `destination` through a temporary sibling, then rename it into place.
+///
+/// The temporary is unique per attempt and **created**, never opened: `create_new` fails rather than
+/// truncating an existing file, so a stale temporary from an earlier failed save, or any other file
+/// that happens to sit beside the destination, is never written to and never consumed by the rename.
+/// Only the destination the caller chose is overlaid, and only once the whole program is in the
+/// temporary; every failure removes the temporary it created.
 fn write_whole(destination: &Path, text: &str) -> std::io::Result<()> {
-  let mut temporary = destination.as_os_str().to_owned();
-  temporary.push(".tmp");
-  let temporary = PathBuf::from(temporary);
-  fs::write(&temporary, text.as_bytes())?;
+  let (temporary, mut file) = create_temporary(destination)?;
+  let written = file
+    .write_all(text.as_bytes())
+    .and_then(|()| file.flush());
+  drop(file);
+  if let Err(error) = written {
+    let _ = fs::remove_file(&temporary);
+    return Err(error);
+  }
   fs::rename(&temporary, destination).inspect_err(|_| {
     let _ = fs::remove_file(&temporary);
   })
+}
+
+/// Create a fresh, exclusive temporary beside `destination` and answer with its path and handle.
+///
+/// The name is not a function of the destination: it carries the process, the nanosecond and the
+/// attempt, so it is unique per attempt. A name that is already taken is left exactly as it is — the
+/// next candidate is tried instead of failing or reusing it.
+fn create_temporary(destination: &Path) -> std::io::Result<(PathBuf, fs::File)> {
+  let file_name = destination.file_name().ok_or_else(|| {
+    std::io::Error::new(
+      std::io::ErrorKind::InvalidInput,
+      "destination has no file name",
+    )
+  })?;
+  let directory = destination.parent().unwrap_or_else(|| Path::new("."));
+  loop {
+    let attempt = TEMPORARY_ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .map(|elapsed| elapsed.as_nanos())
+      .unwrap_or_default();
+    let mut name = std::ffi::OsString::from(".");
+    name.push(file_name);
+    name.push(format!(".{}-{nanos}-{attempt}.tmp", std::process::id()));
+    let candidate = directory.join(name);
+    match fs::OpenOptions::new()
+      .write(true)
+      .create_new(true)
+      .open(&candidate)
+    {
+      Ok(file) => return Ok((candidate, file)),
+      Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+      Err(error) => return Err(error),
+    }
+  }
 }
 
 #[cfg(test)]
@@ -405,6 +456,97 @@ mod tests {
       fs::read_to_string(&out).expect("the program file"),
       emitted.text,
       "the file holds exactly the text the emit command returned"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// The names present in `directory`, so a test can say what a save added or left behind.
+  fn names_in(directory: &Path) -> std::collections::BTreeSet<String> {
+    fs::read_dir(directory)
+      .expect("the directory reads")
+      .map(|entry| {
+        entry
+          .expect("an entry")
+          .file_name()
+          .to_string_lossy()
+          .into_owned()
+      })
+      .collect()
+  }
+
+  /// A save must not touch a file the operator never pointed at, so a sibling that happens to carry
+  /// the name the temporary used to be given is left as it is.
+  #[test]
+  fn a_pre_existing_sibling_temporary_survives_a_successful_write_unchanged() {
+    let directory = scratch("sibling-temp");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+    let post_path = post.to_string_lossy().into_owned();
+    let out = directory.join("board.nc");
+
+    let mut sibling = out.as_os_str().to_owned();
+    sibling.push(".tmp");
+    let sibling = PathBuf::from(sibling);
+    fs::write(&sibling, b"a sibling file the save never selected").expect("the sibling writes");
+    let before = fs::read(&sibling).expect("the sibling before the save");
+
+    let emitted = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post_path.clone()),
+      },
+    )
+    .expect("the program emits");
+    program_write_impl(
+      &runtime,
+      ProgramWriteRequest {
+        post_path: Some(post_path),
+        out_path: out.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("the program writes");
+
+    assert_eq!(
+      fs::read(&sibling).expect("the sibling after the save"),
+      before,
+      "the sibling file is untouched by a save that never selected it"
+    );
+    assert_eq!(
+      fs::read_to_string(&out).expect("the program file"),
+      emitted.text,
+      "the destination the caller chose holds the program"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// The temporary the write goes through is not left in the operator's directory on success.
+  #[test]
+  fn a_successful_write_leaves_no_temporary_file_behind() {
+    let directory = scratch("no-temp-left");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+    let out = directory.join("board.nc");
+    let before = names_in(&directory);
+
+    program_write_impl(
+      &runtime,
+      ProgramWriteRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+        out_path: out.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("the program writes");
+
+    let added: Vec<String> = names_in(&directory)
+      .difference(&before)
+      .cloned()
+      .collect();
+    assert_eq!(
+      added,
+      vec!["board.nc".to_owned()],
+      "the save adds the destination and leaves no temporary beside it"
     );
 
     let _ = fs::remove_dir_all(&directory);
