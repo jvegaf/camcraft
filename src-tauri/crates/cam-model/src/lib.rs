@@ -266,10 +266,20 @@ impl Provenance {
 }
 
 /// A named, independently switchable group of geometry.
+///
+/// `name` is the user-visible object name. It is the identity a person reads in the project
+/// browser, so two layers may share a role only when their names differ. Documents written before
+/// this field existed carry no `name`; on read those layers default to an empty string and
+/// [`Layer::effective_name`] falls back to `id`, so a pre-change `.cmc` still loads and keeps a
+/// stable, unique name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
   /// Stable identifier, referenced by toolpaths.
   pub id: String,
+  /// User-visible name. Empty or whitespace-only on layers loaded from pre-name documents; see
+  /// [`Layer::effective_name`].
+  #[serde(default)]
+  pub name: String,
   /// What the layer represents in the board.
   pub role: LayerRole,
   /// Which side of the board the layer belongs to.
@@ -282,6 +292,23 @@ pub struct Layer {
   pub entities: Vec<Entity>,
   /// Where the layer's data came from.
   pub source: Provenance,
+}
+
+impl Layer {
+  /// The name a person sees for this layer.
+  ///
+  /// Pre-name documents deserialize `name` as the empty string; for those layers the `id` is the
+  /// stable fallback so every loaded layer still has a non-empty identity. A name made only of
+  /// whitespace is treated the same way, because it cannot be seen or told apart. The name is
+  /// compared after trimming, so `"top "` and `"top"` are the same effective name and collide.
+  pub fn effective_name(&self) -> &str {
+    let trimmed = self.name.trim();
+    if trimmed.is_empty() {
+      &self.id
+    } else {
+      trimmed
+    }
+  }
 }
 
 /// One piece of geometry.
@@ -708,11 +735,11 @@ pub enum ModelError {
     /// Tag this build supports.
     supported: String,
   },
-  /// Two layers claim the same board role.
-  #[error("two layers claim the role {role}; a board has one layer with that role")]
-  DuplicateLayerRole {
-    /// The role both claim.
-    role: String,
+  /// Two layers carry the same user-visible name.
+  #[error("two layers share the name {name:?}; layer names must be unique")]
+  DuplicateLayerName {
+    /// The duplicated name.
+    name: String,
   },
   /// A drill layer contains area geometry.
   #[error(
@@ -1455,16 +1482,13 @@ fn check_exc_areas(document: &Document) -> Result<(), ModelError> {
 /// one reading of a placement, so this check and a nester certifying its own output agree by
 /// construction (invariant 2).
 fn check_layers(document: &Document) -> Result<(), ModelError> {
-  // Keepout may repeat; other (role, side) combinations must be unique.
-  let mut seen = std::collections::BTreeSet::new();
+  let mut seen_names = std::collections::BTreeSet::new();
   for layer in &document.layers {
-    if !matches!(layer.role, LayerRole::Keepout) {
-      let key = (layer.role, layer.side);
-      if !seen.insert(key) {
-        return Err(ModelError::DuplicateLayerRole {
-          role: format!("{:?}/{:?}", layer.role, layer.side),
-        });
-      }
+    let name = layer.effective_name();
+    if !seen_names.insert(name.to_owned()) {
+      return Err(ModelError::DuplicateLayerName {
+        name: name.to_owned(),
+      });
     }
     // Drill layers normally hold drill/slot entities. Legacy documents may still contain
     // contour geometry in drill layers (e.g. imported holes represented as circles), so no

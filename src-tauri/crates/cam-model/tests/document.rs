@@ -45,6 +45,7 @@ fn document_with_operation(operation: Operation) -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -617,6 +618,7 @@ fn nesting_document() -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -908,6 +910,7 @@ fn the_pruned_overlap_check_names_the_same_pair_a_naive_scan_would() {
     let mut document = Document::new(Board::default_board());
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::Outline,
       side: Side::Top,
       color: "#000000".to_owned(),
@@ -1012,6 +1015,7 @@ fn the_pruned_overlap_check_agrees_with_an_unpruned_scan_at_the_tolerance_scale(
     let mut document = Document::new(Board::default_board());
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::Outline,
       side: Side::Top,
       color: "#000000".to_owned(),
@@ -2089,6 +2093,7 @@ fn five_parts_on_one_sheet() -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -2435,25 +2440,205 @@ fn a_nesting_that_cannot_say_what_it_used_loads_only_a_record_that_used_nothing(
 }
 
 #[test]
-fn two_layers_cannot_claim_the_same_board_role() {
+fn layers_with_the_same_role_but_different_names_are_valid() {
   let mut document = document_with_operation(Operation::Isolation(isolation_params()));
-  for id in ["L2", "L3"] {
-    document.layers.push(cam_model::Layer {
-      id: id.to_owned(),
-      role: cam_model::LayerRole::CopperTop,
-      side: Side::Top,
-      color: "#000000".to_owned(),
-      visible: true,
-      source: cam_model::Provenance::default(),
-      entities: Vec::new(),
-    });
-  }
+  document.layers.push(cam_model::Layer {
+    id: "L2".to_owned(),
+    name: "top-a".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document.layers.push(cam_model::Layer {
+    id: "L3".to_owned(),
+    name: "top-b".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document
+    .validate()
+    .expect("same role is allowed when layer names differ");
+}
+
+#[test]
+fn two_layers_with_the_same_name_are_refused() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  document.layers.push(cam_model::Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document.layers.push(cam_model::Layer {
+    id: "L3".to_owned(),
+    name: "top".to_owned(),
+    role: cam_model::LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
   let error = refusal(&document);
   assert!(
-    matches!(error, cam_model::ModelError::DuplicateLayerRole { .. }),
+    matches!(error, cam_model::ModelError::DuplicateLayerName { ref name } if name == "top"),
     "{error:?}"
   );
-  assert!(error.to_string().contains("CopperTop"), "{error}");
+  assert!(error.to_string().contains("top"), "{error}");
+}
+
+#[test]
+fn whitespace_only_layer_name_falls_back_to_id() {
+  let mut document = Document::new(Board::default_board());
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "   ".to_owned(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  assert_eq!(document.layers[0].effective_name(), "L1");
+  document
+    .validate()
+    .expect("whitespace-only name falls back to id");
+}
+
+#[test]
+fn padded_layer_name_collides_with_unpadded_name() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  document.layers.push(Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  document.layers.push(Layer {
+    id: "L3".to_owned(),
+    name: " top ".to_owned(),
+    role: LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  let error = refusal(&document);
+  assert!(
+    matches!(error, ModelError::DuplicateLayerName { ref name } if name == "top"),
+    "{error:?}"
+  );
+}
+
+#[test]
+fn pre_name_layer_id_collides_with_explicit_name_of_same_effective_value() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  // Pre-name layer: empty name, so effective name falls back to id.
+  document.layers.push(Layer {
+    id: "copper_top".to_owned(),
+    name: String::new(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  document.layers.push(Layer {
+    id: "L3".to_owned(),
+    name: "copper_top".to_owned(),
+    role: LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  let error = refusal(&document);
+  assert!(
+    matches!(error, ModelError::DuplicateLayerName { ref name } if name == "copper_top"),
+    "{error:?}"
+  );
+}
+
+#[test]
+fn pre_name_document_json_loads_and_validates() {
+  // A pre-change camcraft/document@1 payload: layers have no `name` field.
+  // The fallback is Layer::effective_name() -> id when name is empty/missing.
+  let json = r##"{
+    "schema": "camcraft/document@1",
+    "board": {
+      "width": 100.0,
+      "height": 80.0,
+      "thickness": 1.6,
+      "origin": "bottom_left",
+      "side_up": "top"
+    },
+    "layers": [
+      {
+        "id": "copper_top",
+        "role": "copper_top",
+        "side": "top",
+        "color": "#c87533",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "top.gbr", "format": "gerber"}
+      },
+      {
+        "id": "outline",
+        "role": "outline",
+        "side": "both",
+        "color": "#ffff00",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "outline.gbr", "format": "gerber"}
+      },
+      {
+        "id": "keepout-a",
+        "role": "keepout",
+        "side": "top",
+        "color": "#ff00ff",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "keepout-b",
+        "role": "keepout",
+        "side": "bottom",
+        "color": "#ff00ff",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      }
+    ],
+    "toolpaths": []
+  }"##;
+  let document: Document = serde_json::from_str(json).expect("pre-name document deserializes");
+  document
+    .validate()
+    .expect("pre-name document validates; name falls back to id");
+  assert_eq!(document.layers[0].name, "");
+  assert_eq!(document.layers[0].effective_name(), "copper_top");
+  assert_eq!(document.layers[2].effective_name(), "keepout-a");
+  assert_eq!(document.layers[3].effective_name(), "keepout-b");
 }
 
 #[test]
@@ -2462,6 +2647,7 @@ fn keepouts_may_repeat() {
   for (id, side) in [("L2", Side::Top), ("L3", Side::Bottom)] {
     document.layers.push(cam_model::Layer {
       id: id.to_owned(),
+      name: id.to_owned(),
       role: cam_model::LayerRole::Keepout,
       side,
       color: "#000000".to_owned(),
@@ -2478,6 +2664,7 @@ fn drill_and_slot_entity_kinds_round_trip_with_source_metadata() {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),
@@ -2542,6 +2729,7 @@ fn document_with_drill_entities(entities: Vec<Entity>) -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),
@@ -2711,6 +2899,7 @@ fn a_drill_layer_accepts_legacy_contour_entities() {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),

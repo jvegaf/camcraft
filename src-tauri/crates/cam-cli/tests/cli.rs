@@ -50,6 +50,7 @@ fn write_document(directory: &Path, contour: Contour, tools_ref: Option<&str>) -
   });
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
@@ -583,6 +584,7 @@ fn write_vectors(directory: &Path, name: &str, contours: Vec<Contour>) -> PathBu
   });
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),

@@ -75,6 +75,7 @@ fn isolation_document(contours: Vec<Contour>, params: IsolationParams) -> Docume
   let entity_ids: Vec<String> = entities.iter().map(|e| e.id.clone()).collect();
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::CopperTop,
     side: cam_model::Side::Top,
     color: "#cc0000".to_owned(),

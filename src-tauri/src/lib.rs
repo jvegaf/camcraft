@@ -1358,6 +1358,7 @@ mod tests {
   fn layer(id: &str, role: cam_model::LayerRole) -> cam_model::Layer {
     cam_model::Layer {
       id: id.to_string(),
+      name: id.to_string(),
       role,
       side: cam_model::Side::Top,
       color: "#dc5a5a".to_string(),

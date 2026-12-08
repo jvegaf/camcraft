@@ -40,6 +40,7 @@ fn sheet() -> Document {
   .expect("rectangle");
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),

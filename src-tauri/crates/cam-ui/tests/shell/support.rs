@@ -13,6 +13,7 @@ pub(crate) fn document_with_rectangle() -> Document {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
@@ -382,6 +383,7 @@ pub(crate) fn document_with_squares(count: usize) -> Document {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),

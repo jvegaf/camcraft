@@ -68,6 +68,12 @@ pub fn into_document_with(
   let mut document = Document::new(board);
   let mut entity_number: usize = 1;
 
+  let source_stem = imported
+    .source_name
+    .as_deref()
+    .map(file_stem_name)
+    .filter(|name| !name.is_empty());
+
   let groups: Vec<(String, Vec<cam_geom::Contour>)> = match single_layer {
     Some(name) => vec![(
       name.to_string(),
@@ -102,6 +108,7 @@ pub fn into_document_with(
   }
 
   let mut used_ids: HashSet<String> = HashSet::new();
+  let mut used_names: HashSet<String> = HashSet::new();
   for (index, (name, contours)) in groups.into_iter().enumerate() {
     let assigned_role = role.unwrap_or(if index == 0 {
       LayerRole::Outline
@@ -111,8 +118,18 @@ pub fn into_document_with(
     let assigned_side = side.unwrap_or(Side::Both);
     let layer_id = safe_unique_layer_id(&name, index, &used_ids);
     used_ids.insert(layer_id.clone());
+    let base_name = if let Some(explicit) = single_layer {
+      explicit.to_string()
+    } else if let Some(stem) = &source_stem {
+      stem.clone()
+    } else {
+      name.clone()
+    };
+    let layer_name = unique_layer_name(&base_name, &used_names);
+    used_names.insert(layer_name.clone());
     let mut layer = Layer {
       id: layer_id,
+      name: layer_name,
       role: assigned_role,
       side: assigned_side,
       color: "#000000".to_owned(),
@@ -174,6 +191,36 @@ fn safe_unique_layer_id(
   let mut suffix = 2usize;
   loop {
     let candidate = format!("{fallback}_{suffix}");
+    if !used.contains(&candidate) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+}
+
+/// The user-visible layer name derived from a source file name: the file stem, or the whole name
+/// when there is no stem. A missing name falls back to `"layer"` so a layer always has a name.
+fn file_stem_name(file_name: &str) -> String {
+  let stem = std::path::Path::new(file_name)
+    .file_stem()
+    .and_then(|s| s.to_str())
+    .unwrap_or(file_name)
+    .trim();
+  if stem.is_empty() {
+    "layer".to_string()
+  } else {
+    stem.to_string()
+  }
+}
+
+/// A deterministic unique name: `base`, or `base (2)`, `base (3)`, ... when `base` is taken.
+fn unique_layer_name(base: &str, used: &HashSet<String>) -> String {
+  if !used.contains(base) {
+    return base.to_string();
+  }
+  let mut suffix = 2usize;
+  loop {
+    let candidate = format!("{base} ({suffix})");
     if !used.contains(&candidate) {
       return candidate;
     }

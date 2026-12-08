@@ -155,6 +155,7 @@ pub(crate) fn author_parts(target: &mut Document, args: &PartsArgs) -> Result<St
     } else {
       document.layers.push(Layer {
         id: name.clone(),
+        name: name.clone(),
         role: layer_role_for_new_parts(&document),
         side: cam_model::Side::Both,
         color: "#000000".to_owned(),
@@ -167,7 +168,8 @@ pub(crate) fn author_parts(target: &mut Document, args: &PartsArgs) -> Result<St
   } else {
     let layer_id = fresh_layer_id(&document);
     document.layers.push(Layer {
-      id: layer_id,
+      id: layer_id.clone(),
+      name: layer_id,
       role: layer_role_for_new_parts(&document),
       side: cam_model::Side::Both,
       color: "#000000".to_owned(),

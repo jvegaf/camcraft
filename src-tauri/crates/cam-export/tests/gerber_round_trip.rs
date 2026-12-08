@@ -11,6 +11,7 @@ fn document_with_contours(contours: Vec<Contour>) -> Document {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "copper".to_string(),
+    name: "copper".to_string(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000".to_string(),

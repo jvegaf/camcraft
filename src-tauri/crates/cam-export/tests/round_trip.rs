@@ -39,6 +39,7 @@ fn page(layers: &[(&str, Vec<Contour>)]) -> Document {
       .collect();
     document.layers.push(Layer {
       id: name.to_string(),
+      name: name.to_string(),
       role: LayerRole::Outline, /*was Geometry*/
       side: cam_model::Side::Top,
       color: "#000000".to_owned(),

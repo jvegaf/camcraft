@@ -234,6 +234,7 @@ fn e6_1_six_fabrication_layers_are_distinct_and_toggleable() {
     .expect("rectangle");
     document.layers.push(Layer {
       id: format!("L{}", index + 1),
+      name: format!("L{}", index + 1),
       role: *role,
       side: *side,
       color: "#000".to_owned(),

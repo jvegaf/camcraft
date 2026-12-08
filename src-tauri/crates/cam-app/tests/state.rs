@@ -157,6 +157,7 @@ fn selection_is_ordered_and_unknown_ids_are_dropped() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(cam_model::Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -231,6 +232,7 @@ fn entity_ids_continue_after_the_ids_already_in_the_document() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(cam_model::Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -266,6 +268,7 @@ fn replacing_the_document_also_ressets_the_id_counter() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(cam_model::Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -321,6 +324,7 @@ fn replacing_a_document_undoably_keeps_the_previous_one_and_reseeds_the_ids() {
   let mut imported = Document::new(Job::default_sheet());
   imported.layers.push(cam_model::Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),

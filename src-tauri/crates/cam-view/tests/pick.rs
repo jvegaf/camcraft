@@ -33,6 +33,7 @@ fn document(entities: Vec<(&str, Contour)>) -> Document {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),

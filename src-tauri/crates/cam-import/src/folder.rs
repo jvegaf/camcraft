@@ -740,7 +740,8 @@ fn assemble_document(
   let mut document = Document::new(board);
   let mut entity_counter: usize = 1;
 
-  for (_grouped, parsed) in layers {
+  let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+  for (grouped, parsed) in layers {
     let key = (parsed.role.role, parsed.role.side);
     let li = if let Some((idx, _)) = document
       .layers
@@ -751,8 +752,12 @@ fn assemble_document(
       idx
     } else {
       let id = default_layer_id(parsed.role.role, parsed.role.side);
+      let base_name = file_stem_name(&grouped.file_name);
+      let name = unique_layer_name(&base_name, &used_names);
+      used_names.insert(name.clone());
       let layer = Layer {
         id,
+        name,
         role: parsed.role.role,
         side: parsed.role.side,
         color: default_color(parsed.role.role, parsed.role.side),
@@ -856,5 +861,35 @@ fn default_color(role: LayerRole, side: Side) -> String {
     (LayerRole::Outline, _) => "#ffff00".to_string(),
     (LayerRole::Drill, _) => "#808080".to_string(),
     (LayerRole::Keepout, _) => "#ff00ff".to_string(),
+  }
+}
+
+/// The user-visible layer name derived from a source file name: the file stem, or the whole name
+/// when there is no stem. A missing name falls back to `"layer"` so a layer always has a name.
+fn file_stem_name(file_name: &str) -> String {
+  let stem = std::path::Path::new(file_name)
+    .file_stem()
+    .and_then(|s| s.to_str())
+    .unwrap_or(file_name)
+    .trim();
+  if stem.is_empty() {
+    "layer".to_string()
+  } else {
+    stem.to_string()
+  }
+}
+
+/// A deterministic unique name: `base`, or `base (2)`, `base (3)`, ... when `base` is taken.
+fn unique_layer_name(base: &str, used: &std::collections::HashSet<String>) -> String {
+  if !used.contains(base) {
+    return base.to_string();
+  }
+  let mut suffix = 2usize;
+  loop {
+    let candidate = format!("{base} ({suffix})");
+    if !used.contains(&candidate) {
+      return candidate;
+    }
+    suffix += 1;
   }
 }

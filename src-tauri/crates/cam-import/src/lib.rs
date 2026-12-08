@@ -114,6 +114,8 @@ pub struct Imported {
   pub layers: Vec<ImportedLayer>,
   /// What the import did, in a form a reviewer can check.
   pub report: ImportReport,
+  /// Source file name the import came from, when known. Used to name the created layers.
+  pub source_name: Option<String>,
 }
 
 /// Everything an import can refuse.
@@ -275,10 +277,15 @@ pub fn import_bytes(
     });
   }
 
+  let source_name = std::path::Path::new(source)
+    .file_name()
+    .and_then(|name| name.to_str())
+    .map(str::to_owned);
   Ok(Imported {
     format,
     layers,
     report,
+    source_name,
   })
 }
 

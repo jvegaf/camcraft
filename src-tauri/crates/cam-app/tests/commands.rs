@@ -18,6 +18,7 @@ fn state_with_layers(layer_ids: &[&str]) -> AppState {
     };
     document.layers.push(Layer {
       id: (*id).to_owned(),
+      name: (*id).to_owned(),
       role,
       side,
       color: "#000000".to_owned(),
@@ -1015,6 +1016,7 @@ fn state_with_entities(ids: &[&str]) -> AppState {
     .collect();
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -1778,6 +1780,7 @@ fn state_with_drill_and_slot() -> AppState {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: cam_model::Side::Both,
     color: "#0000ff".to_owned(),

@@ -64,6 +64,7 @@ fn write_document(
   let mut document = Document::new(job());
   document.layers.push(Layer {
     id: layer_id.to_owned(),
+    name: layer_id.to_owned(),
     role: LayerRole::Outline,
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),

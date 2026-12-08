@@ -353,6 +353,7 @@ mod tests {
     let entity_ids: Vec<String> = entities.iter().map(|entity| entity.id.clone()).collect();
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::CopperTop,
       side: Side::Top,
       color: "#cc0000".to_owned(),

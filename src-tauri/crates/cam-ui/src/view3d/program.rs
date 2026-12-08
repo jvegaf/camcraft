@@ -413,6 +413,7 @@ mod tests {
     .unwrap();
     doc.layers.push(Layer {
       id: "L1".into(),
+      name: "L1".into(),
       role: LayerRole::CopperTop,
       side: Side::Top,
       color: "#0f0".into(),

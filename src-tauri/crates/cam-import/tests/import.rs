@@ -122,6 +122,7 @@ fn assembly_places_the_geometry_with_its_margin_and_mints_ordered_ids() {
       },
     ],
     report: ImportReport::new("dxf", 0.01),
+    source_name: None,
   };
 
   let document = into_document(&imported, None).expect("document");
@@ -166,6 +167,7 @@ fn a_single_layer_import_keeps_every_contour_in_one_named_layer() {
       },
     ],
     report: ImportReport::new("svg", 0.01),
+    source_name: None,
   };
 
   let document = into_document(&imported, Some("Imported")).expect("document");
@@ -189,6 +191,58 @@ fn an_imported_contour_survives_its_document_round_trip() {
 }
 
 #[test]
+fn imported_layers_are_named_from_source_file_stem_and_collisions_are_deterministic() {
+  let imported = Imported {
+    format: Format::Dxf,
+    layers: vec![
+      ImportedLayer {
+        name: "OUTSIDE".into(),
+        contours: vec![primitive::rectangle(Point2::new(50.0, 40.0), 100.0, 50.0).expect("rect")],
+      },
+      ImportedLayer {
+        name: "HOLES".into(),
+        contours: vec![primitive::circle(Point2::new(120.0, 70.0), 2.0).expect("circle")],
+      },
+    ],
+    report: ImportReport::new("dxf", 0.01),
+    source_name: Some("top.gbr".to_owned()),
+  };
+
+  let document = into_document(&imported, None).expect("document");
+  assert_eq!(document.layers[0].name, "top");
+  assert_eq!(document.layers[1].name, "top (2)");
+  // ids keep their existing source-layer-based scheme
+  assert_eq!(document.layers[0].id, "OUTSIDE");
+  assert_eq!(document.layers[1].id, "HOLES");
+}
+
+#[test]
+fn import_bytes_carries_source_name_and_into_document_uses_file_stem() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported =
+    cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+  assert_eq!(imported.source_name.as_deref(), Some("top.svg"));
+  let document = into_document(&imported, None).expect("document");
+  assert_eq!(document.layers[0].name, "top");
+}
+
+#[test]
+fn single_layer_import_uses_the_explicit_name() {
+  let imported = Imported {
+    format: Format::Svg,
+    layers: vec![ImportedLayer {
+      name: "a".into(),
+      contours: vec![primitive::circle(Point2::ORIGIN, 1.0).expect("circle")],
+    }],
+    report: ImportReport::new("svg", 0.01),
+    source_name: Some("board.svg".to_owned()),
+  };
+
+  let document = into_document(&imported, Some("outline")).expect("document");
+  assert_eq!(document.layers[0].name, "outline");
+}
+
+#[test]
 fn dxf_svg_import_can_assign_role_and_side() {
   let imported = Imported {
     format: Format::Dxf,
@@ -206,6 +260,7 @@ fn dxf_svg_import_can_assign_role_and_side() {
       .expect("square")],
     }],
     report: ImportReport::new("dxf", 0.01),
+    source_name: None,
   };
   let document = into_document_with(
     &imported,

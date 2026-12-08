@@ -12,6 +12,7 @@ fn document_with(entities: Vec<(&str, cam_geom::Contour)>, visible: bool) -> Doc
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -134,6 +135,7 @@ fn drawn_geometry_through_a_command_appears_in_the_scene() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: cam_model::LayerRole::Outline,
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
@@ -245,6 +247,7 @@ fn scene_items_carry_their_layer_role() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "TOP".to_owned(),
+    name: "TOP".to_owned(),
     role: cam_model::LayerRole::CopperTop,
     side: cam_model::Side::Top,
     color: "#ff0000".to_owned(),
@@ -271,6 +274,7 @@ fn drill_entities_are_rendered_as_arcs_with_role() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "DRL".to_owned(),
+    name: "DRL".to_owned(),
     role: cam_model::LayerRole::Drill,
     side: cam_model::Side::Both,
     color: "#cccccc".to_owned(),

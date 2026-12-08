@@ -486,6 +486,35 @@ fn import_simplified_kicad_folder_as_complete_board_with_correct_roles() {
 }
 
 #[test]
+fn imported_folder_layers_are_named_from_file_stem_and_collisions_are_deterministic() {
+  let dir = temp_dir("stem-names");
+  std::fs::create_dir_all(&dir).expect("create dir");
+  // Same stem "panel", different extensions -> different roles (top/bottom copper).
+  write_file(&dir, "panel.gtl", &gerber_square(0, 0, 1000, 1000));
+  write_file(&dir, "panel.gbl", &gerber_square(0, 0, 1000, 1000));
+
+  let result = import_folder(&dir, &ImportOptions::default()).expect("import folder");
+  let mut names: Vec<(String, String)> = result
+    .document
+    .layers
+    .iter()
+    .map(|layer| (layer.name.clone(), layer.id.clone()))
+    .collect();
+  names.sort();
+  // Sorted by file name: panel.gbl before panel.gtl, so bottom copper is created first.
+  assert_eq!(
+    names,
+    vec![
+      ("panel".to_owned(), "copper_bottom".to_owned()),
+      ("panel (2)".to_owned(), "copper_top".to_owned()),
+    ],
+    "names come from file stem; collisions get a deterministic suffix: {names:?}"
+  );
+
+  let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_folder_import_records_one_elapsed_time_per_layer() {
   // Task 119 (S2): the import says where its time went, layer by layer, measured rather than
   // printed from inside the library. This asserts the shape of that measurement -- one entry per
