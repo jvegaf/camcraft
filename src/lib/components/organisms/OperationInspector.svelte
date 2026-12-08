@@ -34,6 +34,12 @@ import {
 //   variant and sends the same object back with the edited fields. Nothing is flattened and no
 //   field name is re-spelled.
 //
+// That shape is restated in `AUTHORABLE_OPERATIONS` below, because the frontend cannot import the
+// Rust model. The coupling is therefore checked at runtime instead of assumed: when the published
+// object carries a variant, a field or an enum value the table does not describe, the panel names
+// it and refuses to save (see `contractDrift`). A table that drifts silently would build an
+// operation object the backend never described, or hide one it can author.
+//
 // Creation is where "no invented values" bites (129 T4): a new toolpath has no parameters until the
 // operator supplies them, so every field starts unset and a submit with one missing is refused,
 // naming it. No depth, overlap or feed is prefilled and no enum is preselected.
@@ -451,6 +457,13 @@ let schema = $derived(
   AUTHORABLE_OPERATIONS.find(candidate => candidate.kind === kind) ?? null
 );
 
+/** How the published object disagrees with the field table, in the table's own terms. */
+let drift = $derived(
+  schema !== null && publishedOperation !== null
+    ? contractDrift(schema, publishedOperation)
+    : []
+);
+
 /** The model's published values, as the strings the form edits. */
 function publishedValues(
   operationSchema: OperationSchema,
@@ -585,6 +598,32 @@ function chooseTool(id: string) {
   form = next;
 }
 
+const INTEGER_LITERAL = /^-?\d+$/;
+const DECIMAL_LITERAL = /^-?\d+(?:\.\d+)?$/;
+
+/**
+ * The number a form value denotes, or `null` when this panel cannot send it as the text shows it.
+ *
+ * One function decides both "is it filled" and "what is submitted", so the two can never disagree:
+ * the old split (`Number` for the check, `parseInt` for the request) let `1e3` display a thousand
+ * and submit one. Only the plain decimal the field shows is accepted — `1e3` and `0x10` are JS
+ * number syntaxes the field never displayed, and they are refused by name instead of being
+ * coerced. An integer beyond the safe range parses to different digits, so it is refused too.
+ * Trailing zeros (`0.20`) are the same number and are accepted.
+ */
+function parseNumber(
+  kind: 'integer' | 'decimal' | 'length',
+  raw: string
+): number | null {
+  const text = raw.trim();
+  const literal = kind === 'integer' ? INTEGER_LITERAL : DECIMAL_LITERAL;
+  if (!literal.test(text)) return null;
+  const value = Number(text);
+  if (!Number.isFinite(value)) return null;
+  if (kind === 'integer' && !Number.isSafeInteger(value)) return null;
+  return value;
+}
+
 function isFilled(param: ParamField, raw: string | undefined): boolean {
   const value = raw ?? '';
   if (value === '') return false;
@@ -593,7 +632,7 @@ function isFilled(param: ParamField, raw: string | undefined): boolean {
     param.kind === 'decimal' ||
     param.kind === 'length'
   ) {
-    return Number.isFinite(Number(value));
+    return parseNumber(param.kind, value) !== null;
   }
   return true;
 }
@@ -614,10 +653,7 @@ function missingParameters(
       } else if (tabsMode === 'rows') {
         rows.forEach((row, position) => {
           for (const sub of param.rows ?? []) {
-            if (
-              (row[sub.key] ?? '') === '' ||
-              !Number.isFinite(Number(row[sub.key]))
-            ) {
+            if (parseNumber(sub.kind, row[sub.key] ?? '') === null) {
               missing.push(
                 `${param.label} ${position + 1} ${sub.label.toLowerCase()}`
               );
@@ -632,7 +668,16 @@ function missingParameters(
   return missing;
 }
 
-/** The operation object with the variant's own serde shape; `null` when the variant is not authorable. */
+/**
+ * The operation object with the variant's own serde shape.
+ *
+ * Authorability is decided before the call: both callers resolve `operationSchema` from
+ * `AUTHORABLE_OPERATIONS` first, and a variant that is not in that table is rendered as published
+ * and never reaches here. It therefore always returns the object and never `null`.
+ *
+ * The precondition is the form `missingParameters` accepted, so every numeric field parses; that is
+ * what keeps the submitted number equal to the one the field shows.
+ */
 function buildOperation(
   operationSchema: OperationSchema,
   current: FormValues,
@@ -644,11 +689,9 @@ function buildOperation(
     const raw = current[param.key] ?? '';
     switch (param.kind) {
       case 'integer':
-        built[param.key] = Number.parseInt(raw, 10);
-        break;
       case 'decimal':
       case 'length':
-        built[param.key] = Number(raw);
+        built[param.key] = parseNumber(param.kind, raw);
         break;
       case 'boolean':
         built[param.key] = raw === 'true';
@@ -660,15 +703,59 @@ function buildOperation(
         built[param.key] =
           tabsMode === 'none'
             ? []
-            : rows.map(row => ({
-                position: Number(row.position),
-                width: Number(row.width),
-                height: Number(row.height)
-              }));
+            : rows.map(row =>
+                Object.fromEntries(
+                  (param.rows ?? []).map(sub => [
+                    sub.key,
+                    parseNumber(sub.kind, row[sub.key] ?? '')
+                  ])
+                )
+              );
         break;
     }
   }
   return built;
+}
+
+/**
+ * What the published object carries that `AUTHORABLE_OPERATIONS` does not describe, if anything.
+ *
+ * This is the runtime half of the coupling the panel cannot express in types: the frontend cannot
+ * import the Rust model, so the same contract lives twice. When the two disagree — a renamed field,
+ * a new variant, a changed enum value — the published object names it here, and the panel says so
+ * and stops editing rather than rendering a partial editor or building an object the backend never
+ * described.
+ */
+function contractDrift(
+  operationSchema: OperationSchema,
+  published: Record<string, unknown>
+): string[] {
+  const drift: string[] = [];
+  const described = new Set(operationSchema.fields.map(param => param.key));
+  for (const key of Object.keys(published)) {
+    if (key === 'kind' || described.has(key)) continue;
+    drift.push(`field "${key}"`);
+  }
+  for (const param of operationSchema.fields) {
+    const value = published[param.key];
+    if (value === undefined) continue;
+    if (param.kind === 'enum' && value !== null) {
+      const choices = param.choices ?? [];
+      if (!choices.some(choice => choice.value === String(value))) {
+        drift.push(`value "${String(value)}" for field "${param.key}"`);
+      }
+    }
+    if (param.kind === 'tabs' && Array.isArray(value)) {
+      const rowKeys = new Set((param.rows ?? []).map(sub => sub.key as string));
+      for (const tab of value) {
+        if (!tab || typeof tab !== 'object') continue;
+        for (const key of Object.keys(tab)) {
+          if (!rowKeys.has(key)) drift.push(`field "${param.key}[].${key}"`);
+        }
+      }
+    }
+  }
+  return drift;
 }
 
 /**
@@ -848,6 +935,15 @@ function displayValue(value: unknown): string {
     {/each}
   {/snippet}
 
+  {#snippet publishedFields(published: Record<string, unknown>)}
+    {#each Object.entries(published) as [key, value] (key)}
+      <div class={entryLine}>
+        <span class={entryKey}>{key}</span>
+        <span class={entryValue}>{displayValue(value)}</span>
+      </div>
+    {/each}
+  {/snippet}
+
 <FloatCard
   title="Inspector"
   meta={operation?.name ?? undefined}
@@ -921,19 +1017,26 @@ function displayValue(value: unknown): string {
           editable: an edit would have to invent the values the backend never sent.
         </p>
       {:else if schema === null}
-        <!-- The model's own field names and the values it published, with no save: authoring
-             refuses this variant, so offering the edit would offer a request it answers with a
-             refusal. -->
-        <p class={note} data-unavailable="operation-parameters">
-          This operation's variant is refused by authoring (toolpath_operation_unsupported), so its
-          parameters are shown as published and cannot be saved here.
+        <!-- The panel's table restates the model's serde contract and cannot import it, so a
+             variant it does not describe is named and shown as published rather than offered as a
+             form the backend did not describe. -->
+        <p class={note} data-drift="operation-variant">
+          The backend published the operation variant “{kind || UNKNOWN}”, which this panel does not
+          author: its field table does not describe it. Its parameters are shown as published and
+          cannot be saved here, because a form built from this table would send a shape the backend
+          never described.
         </p>
-        {#each Object.entries(publishedOperation) as [key, value] (key)}
-          <div class={entryLine}>
-            <span class={entryKey}>{key}</span>
-            <span class={entryValue}>{displayValue(value)}</span>
-          </div>
-        {/each}
+        {@render publishedFields(publishedOperation)}
+      {:else if drift.length > 0}
+        <!-- Same coupling, the other direction: the table describes the variant but not everything
+             the published object carries, so an edit here would drop or change a field nobody
+             described. Named, shown as published, and not editable. -->
+        <p class={note} data-drift="operation-fields">
+          The published operation carries what this panel's field table does not know:
+          {drift.join(', ')}. Its parameters are shown as published and cannot be saved here,
+          because a save would build an operation object the backend did not describe.
+        </p>
+        {@render publishedFields(publishedOperation)}
       {/if}
     {:else if creating}
       <p class={empty} data-empty="operation">
@@ -1010,7 +1113,7 @@ function displayValue(value: unknown): string {
     </PanelSection>
   {/if}
 
-  {#if operation && schema !== null && publishedOperation !== null}
+  {#if operation && schema !== null && publishedOperation !== null && drift.length === 0}
     <PanelSection title="Parameters">
       {#if activeForm !== null && activeForm.missing.length > 0}
         <p class={missingNote} data-missing="parameters" role="alert">

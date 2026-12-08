@@ -742,4 +742,199 @@ describe('OperationInspector', () => {
       screen.queryByRole('button', { name: 'Save parameters' })
     ).toBeNull();
   });
+
+  // R2-002: the field and the request must carry one number. Integer fields were validated with
+  // Number but serialized with parseInt, so `1e3` showed a thousand and submitted one, and `0x10`
+  // showed sixteen and submitted zero: the operator's parameter became different machine motion.
+  // One parse decides both, and a value it cannot reproduce is refused by name, not coerced.
+  it('refuses a numeric value it cannot send unchanged and sends the integer it shows', async () => {
+    const user = userEvent.setup();
+    const stored = { ...isolationOperation };
+    setOperations([
+      {
+        ...known,
+        id: 'op-4',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-4');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'op-4',
+          name: 'Top isolation',
+          operationType: 'isolation',
+          operation: { ...stored, passes: 3 }
+        })
+      ])
+    );
+
+    render(OperationInspector);
+
+    const passes = screen.getByLabelText('Passes') as HTMLInputElement;
+    expect(passes.value).toBe('1');
+
+    // Each of these denotes a number the field shows and a different one it would submit.
+    for (const coercion of ['1e3', '0x10']) {
+      await user.clear(passes);
+      await user.type(passes, coercion);
+      await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+      const refusal = await screen.findByText(/^Missing: /);
+      expect(refusal.textContent).toContain('Passes');
+      expect(writesIn(calls)).toEqual([]);
+      expect(workbenchState.operations[0].operation).toEqual(stored);
+    }
+
+    // A value the parse reproduces is submitted as itself.
+    await user.clear(passes);
+    await user.type(passes, '3');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+    await waitFor(() =>
+      expect(writesIn(calls)).toEqual([
+        [
+          'toolpath_set_operation',
+          { toolpathId: 'op-4', operation: { ...stored, passes: 3 } }
+        ]
+      ])
+    );
+  });
+
+  // R2-002, the other half of the same rule: a decimal the field shows is sent as that number, so
+  // the fix refuses the syntaxes the field never displayed without refusing the operator's input.
+  it('sends a decimal as the number it shows', async () => {
+    const user = userEvent.setup();
+    const stored = { ...isolationOperation };
+    setOperations([
+      {
+        ...known,
+        id: 'op-5',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-5');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'op-5',
+          name: 'Top isolation',
+          operationType: 'isolation',
+          operation: { ...stored, cut_depth: 0.2 }
+        })
+      ])
+    );
+
+    render(OperationInspector);
+
+    const cutDepth = screen.getByLabelText('Cut depth') as HTMLInputElement;
+    await user.clear(cutDepth);
+    await user.type(cutDepth, '0.20');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    await waitFor(() =>
+      expect(writesIn(calls)).toEqual([
+        [
+          'toolpath_set_operation',
+          { toolpathId: 'op-5', operation: { ...stored, cut_depth: 0.2 } }
+        ]
+      ])
+    );
+  });
+
+  // R2-001: the field table restates the backend's serde contract and cannot import it, so the
+  // coupling is made visible: anything the published object carries that the table does not
+  // describe is named, the object is shown as published, and no save can build a partial one.
+  it('names a published field the panel does not know and refuses to save it', async () => {
+    setOperations([
+      {
+        ...known,
+        id: 'op-7',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: { ...isolationOperation, plunge_rate: 300 },
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-7');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+
+    const drift = await screen.findByText(/this panel's field table does not know/);
+    expect(drift.closest('[data-drift]')?.getAttribute('data-drift')).toBe(
+      'operation-fields'
+    );
+    expect(drift.textContent).toContain('plunge_rate');
+    // Still visible as published, and the editor that would drop or invent it is not offered.
+    expect(screen.getByText('plunge_rate')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Save parameters' })
+    ).toBeNull();
+  });
+
+  it("names a published enum value outside the panel's choices and refuses to save it", async () => {
+    setOperations([
+      {
+        ...known,
+        id: 'op-8',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: { ...isolationOperation, direction: 'zigzag' },
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-8');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+
+    const drift = await screen.findByText(/this panel's field table does not know/);
+    expect(drift.textContent).toContain('zigzag');
+    expect(drift.textContent).toContain('direction');
+    expect(
+      screen.queryByRole('button', { name: 'Save parameters' })
+    ).toBeNull();
+  });
+
+  it('names a published variant the panel does not author and refuses to save it', async () => {
+    setOperations([
+      {
+        ...known,
+        id: 'op-9',
+        name: 'Helical bore',
+        operationType: 'helical',
+        operation: { kind: 'helical', pitch: 0.5 },
+        zCutMm: null
+      }
+    ]);
+    selectOperation('op-9');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+
+    const drift = await screen.findByText(/does not author/);
+    expect(drift.closest('[data-drift]')?.getAttribute('data-drift')).toBe(
+      'operation-variant'
+    );
+    expect(drift.textContent).toContain('helical');
+    expect(screen.getByText('pitch')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Save parameters' })
+    ).toBeNull();
+  });
 });
