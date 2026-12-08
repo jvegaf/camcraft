@@ -24,7 +24,7 @@ mod report;
 
 pub use document::{
   import_into_document, import_into_document_with, into_document, into_document_with,
-  PLACEMENT_MARGIN,
+  merge_into_document, PLACEMENT_MARGIN,
 };
 pub use folder::{
   detect_role, import_folder, BoardRole, Detection, FolderImport, GroupedFile, LayerTiming,

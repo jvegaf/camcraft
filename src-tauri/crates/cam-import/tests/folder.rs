@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use cam_import::{detect_role, import_folder, Detection, ImportOptions};
+use cam_import::{detect_role, import_folder, merge_into_document, Detection, ImportOptions};
 use cam_model::{LayerRole, Side};
 
 static TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -961,4 +961,83 @@ fn layer_summary(doc: &cam_model::Document) -> Vec<(String, LayerRole, Side, usi
     .iter()
     .map(|l| (l.id.clone(), l.role, l.side, l.entities.len()))
     .collect()
+}
+
+/// R3-001: the same folder imported twice into one document must disambiguate everything at once.
+///
+/// This is the central case of the append feature and it was unproved: the app-layer append test
+/// imports two *different*, non-colliding sources, so no test ever merged a source into a document
+/// that already held that same source. Here every layer name collides (`top` vs `top`), every layer
+/// id collides (`copper_top` vs `copper_top`) and every entity id collides (`E1` vs `E1`).
+#[test]
+fn merging_the_same_source_twice_disambiguates_names_and_ids() {
+  let dir = temp_dir("merge-same-source");
+  write_file(
+    &dir,
+    "outline.gbr",
+    &gerber_square(0, 0, 20_000_000, 15_000_000),
+  );
+  write_file(
+    &dir,
+    "top.gbr",
+    &gerber_square(2_000_000, 2_000_000, 18_000_000, 13_000_000),
+  );
+
+  let first = import_folder(&dir, &ImportOptions::default())
+    .expect("first import")
+    .document;
+  let second = import_folder(&dir, &ImportOptions::default())
+    .expect("second import")
+    .document;
+
+  let mut merged = first.clone();
+  merge_into_document(&mut merged, second).expect("merging the same source twice is not an error");
+
+  merged
+    .validate()
+    .expect("the merged document validates: layer and entity ids are unique");
+
+  // Pre-existing material is untouched: the original layers keep their names, ids and order.
+  assert_eq!(
+    merged.layers[..first.layers.len()],
+    first.layers[..],
+    "the merge must not rename, re-id or reorder the layers already in the document"
+  );
+
+  let names: Vec<String> = merged
+    .layers
+    .iter()
+    .map(|layer| layer.effective_name().to_owned())
+    .collect();
+  assert!(
+    names.iter().any(|name| name == "top"),
+    "the first copy keeps its name: {names:?}"
+  );
+  assert!(
+    names.iter().any(|name| name == "top (2)"),
+    "the second copy gets the deterministic suffix: {names:?}"
+  );
+  assert_eq!(
+    names.len(),
+    first.layers.len() * 2,
+    "nothing was merged away: {names:?}"
+  );
+
+  let layer_ids: std::collections::HashSet<&str> =
+    merged.layers.iter().map(|layer| layer.id.as_str()).collect();
+  assert_eq!(
+    layer_ids.len(),
+    merged.layers.len(),
+    "layer ids are unique across the whole merged document: {:?}",
+    merged.layers.iter().map(|l| &l.id).collect::<Vec<_>>()
+  );
+  let entity_ids: Vec<&str> = merged.entities().map(|entity| entity.id.as_str()).collect();
+  let unique_entity_ids: std::collections::HashSet<&str> = entity_ids.iter().copied().collect();
+  assert_eq!(
+    unique_entity_ids.len(),
+    entity_ids.len(),
+    "entity ids are unique across the whole merged document: {entity_ids:?}"
+  );
+
+  let _ = fs::remove_dir_all(&dir);
 }

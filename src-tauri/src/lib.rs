@@ -495,95 +495,6 @@ fn is_pristine_default_document(state: &RuntimeState) -> bool {
     && state.app.document().nesting.is_none()
 }
 
-fn unique_layer_name(base: &str, used: &std::collections::HashSet<String>) -> String {
-  if !used.contains(base) {
-    return base.to_string();
-  }
-  let mut suffix = 2usize;
-  loop {
-    let candidate = format!("{base} ({suffix})");
-    if !used.contains(&candidate) {
-      return candidate;
-    }
-    suffix += 1;
-  }
-}
-
-fn unique_layer_id(
-  base: &str,
-  used: &std::collections::HashSet<String>,
-  fallback_prefix: &str,
-) -> String {
-  if !base.is_empty() && !used.contains(base) {
-    return base.to_string();
-  }
-  let mut n: usize = 1;
-  loop {
-    let candidate = format!("{fallback_prefix}{n}");
-    if !used.contains(&candidate) {
-      return candidate;
-    }
-    n += 1;
-  }
-}
-
-fn next_entity_id(counter: &mut usize, used: &std::collections::HashSet<String>) -> String {
-  loop {
-    let id = format!("E{counter}");
-    *counter += 1;
-    if !used.contains(&id) {
-      return id;
-    }
-  }
-}
-
-/// Merge folder-imported layers into an existing document without mutating the original.
-///
-/// The original is never touched: the merge works on a clone, and only a validated clone is
-/// returned. On validation failure the clone is dropped and the original remains exactly as it was
-/// (the same untouched-document outcome `cam_import::import_into_document` promises; no rollback is
-/// performed in this layer). Names and ids are disambiguated against the existing document's
-/// effective names/ids so the two can coexist.
-fn merge_folder_import_into_document(
-  existing: &cam_model::Document,
-  imported: cam_model::Document,
-) -> Result<cam_model::Document, CommandErrorDto> {
-  let mut merged = existing.clone();
-  let mut used_layer_ids: std::collections::HashSet<String> =
-    merged.layers.iter().map(|l| l.id.clone()).collect();
-  let mut used_names: std::collections::HashSet<String> = merged
-    .layers
-    .iter()
-    .map(|l| l.effective_name().to_owned())
-    .collect();
-  let mut used_entity_ids: std::collections::HashSet<String> =
-    merged.entities().map(|e| e.id.clone()).collect();
-  let mut entity_counter: usize = 1;
-
-  let mut new_layers = Vec::new();
-  for mut layer in imported.layers {
-    layer.id = unique_layer_id(&layer.id, &used_layer_ids, "L");
-    used_layer_ids.insert(layer.id.clone());
-
-    let base_name = layer.effective_name().to_owned();
-    let name = unique_layer_name(&base_name, &used_names);
-    used_names.insert(name.clone());
-    layer.name = name;
-
-    for entity in &mut layer.entities {
-      entity.id = next_entity_id(&mut entity_counter, &used_entity_ids);
-      used_entity_ids.insert(entity.id.clone());
-    }
-    new_layers.push(layer);
-  }
-
-  merged.layers.extend(new_layers);
-  merged
-    .validate()
-    .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-  Ok(merged)
-}
-
 /// Import a folder of fabrication files (Gerber and Excellon) as board sources.
 ///
 /// `cam_import::import_folder` is the only public entry that composes a board from a folder, so this
@@ -593,9 +504,10 @@ fn merge_folder_import_into_document(
 ///   replaces the default document, the document has no `.cmc` path, and the result is undoable.
 /// - A document is already open: the imported layers are appended into the open document (names and
 ///   ids disambiguated against it). The open document's path and board are kept; only its content
-///   grows. The merge is done on a clone and validated before it is swapped in, so a validation
-///   failure leaves the open document exactly as it was (the outcome `cam_import::import_into_document`
-///   promises). No rollback is re-implemented in this layer because the original is never mutated.
+///   grows. The merge itself is `cam_import::merge_into_document`'s, on a clone of the open document
+///   that is validated before it is swapped in, so a validation failure leaves the open document
+///   exactly as it was. The document-level naming and id rules live in `cam-import` only, so this
+///   layer cannot drift from the importer's.
 fn open_board_sources_impl(
   runtime: &AppRuntime,
   path: String,
@@ -615,7 +527,9 @@ fn open_board_sources_impl(
     state.app.replace_document_undoable(import.document);
     state.path = None;
   } else {
-    let merged = merge_folder_import_into_document(state.app.document(), import.document)?;
+    let mut merged = state.app.document().clone();
+    cam_import::merge_into_document(&mut merged, import.document)
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
     state.app.replace_document_undoable(merged);
     // path is kept: the import landed in the already-open project
   }

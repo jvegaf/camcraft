@@ -87,6 +87,53 @@ pub fn import_into_document_with(
   append_imported_layers(document, imported, single_layer, role, side, offset)
 }
 
+/// Merge a parsed document into an existing one, appending its layers and their entities.
+///
+/// The counterpart of [`import_into_document`] for a document some other importer already
+/// composed (for example [`crate::import_folder`]). The source layers and entities are appended
+/// after the target's, in the source's order; nothing already in the target is mutated, renamed or
+/// reordered, and the target's board is left alone — a merge grows a project, it does not move it.
+///
+/// Layer ids and entity ids are unique across the whole resulting document. Layer names are
+/// disambiguated against the names already in the document by comparing each existing layer's
+/// effective name (the name validation enforces), through the one naming rule in [`crate::naming`].
+/// Provenance travels with each layer and entity unchanged.
+///
+/// A validation failure leaves the target exactly as it was: the appended layers are dropped again
+/// before the error is returned.
+pub fn merge_into_document(target: &mut Document, source: Document) -> Result<(), ImportError> {
+  let mut used_ids: HashSet<String> = target.layers.iter().map(|l| l.id.clone()).collect();
+  let mut used_names: HashSet<String> = target
+    .layers
+    .iter()
+    .map(|l| l.effective_name().to_owned())
+    .collect();
+  let used_entity_ids: HashSet<String> = target.entities().map(|e| e.id.clone()).collect();
+  let mut entity_number: usize = 1;
+
+  let mut new_layers: Vec<Layer> = Vec::with_capacity(source.layers.len());
+  for (index, mut layer) in source.layers.into_iter().enumerate() {
+    layer.id = safe_unique_layer_id(&layer.id, index, &used_ids);
+    used_ids.insert(layer.id.clone());
+    let base_name = layer.effective_name().to_owned();
+    let name = naming::unique_layer_name(&base_name, &used_names);
+    used_names.insert(name.clone());
+    layer.name = name;
+    for entity in &mut layer.entities {
+      entity.id = next_entity_id(&mut entity_number, &used_entity_ids);
+    }
+    new_layers.push(layer);
+  }
+
+  let start = target.layers.len();
+  target.layers.extend(new_layers);
+  if let Err(error) = target.validate() {
+    target.layers.truncate(start);
+    return Err(ImportError::parse_plain("document", error.to_string()));
+  }
+  Ok(())
+}
+
 fn placement(imported: &Imported, format: &'static str) -> Result<(Bounds, Vec2), ImportError> {
   let mut bounds = Bounds::empty();
   for layer in &imported.layers {
