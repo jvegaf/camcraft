@@ -128,8 +128,15 @@ async function handleOpenRecent(path: string) {
 }
 
 async function handleSave() {
+  // 131 S12: `Back` closes the project by dropping the document. A save with no document open
+  // must not reach `save_document`: the backend falls back to its own path when `path` is `null`
+  // (`src-tauri/src/lib.rs:928-933`), which would re-attach and re-save the closed project.
+  if (!workbenchState.document) {
+    setStatus('No project open', 'info');
+    return;
+  }
   try {
-    const path = workbenchState.document?.path ?? null;
+    const path = workbenchState.document.path ?? null;
     const status = await invoke<typeof workbenchState.document>(
       'save_document',
       { path }
@@ -143,6 +150,11 @@ async function handleSave() {
 }
 
 async function handleSaveAs() {
+  // 131 S12: same refusal as `handleSave`; a closed project has nothing to save under a new name.
+  if (!workbenchState.document) {
+    setStatus('No project open', 'info');
+    return;
+  }
   try {
     const target = await save({
       filters: [{ name: 'Camcraft document', extensions: ['cmc'] }]

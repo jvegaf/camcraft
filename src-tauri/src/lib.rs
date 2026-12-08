@@ -2,13 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use cam_app::{AppState, Viewport};
-use cam_model::{Board, Document, Job, OriginCorner};
-use cam_sim::Heightfield;
+use cam_app::AppState;
+use cam_model::{Board, Document, OriginCorner};
 use cam_store::tool_edit::{WriteToolError, new_tool, next_tool_number, rendered_name};
 use cam_store::tools::{StoredTool, ToolKind, ToolLibrary, stored_tool_for_id};
 use cam_units::Length;
-use cam_view::{Camera3d, build_stock_box, build_surface};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
@@ -229,8 +227,7 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
     .map_err(|_| CommandErrorDto::state_poisoned())?;
   let doc = state.app.document();
   // The stock is the document's board (the model's `Job`), so its dimensions and its setup come from
-  // there; nothing here re-derives them. `canonical_job()` keeps its hardcoded `BottomLeft`/`Top`
-  // untouched and is not a second source.
+  // there; nothing here re-derives them.
   let board = &doc.board;
   Ok(CamContextDto {
     schema: "cam-context@2".into(),
@@ -771,9 +768,8 @@ pub enum CamStepStateDto {
 /// (`cam-model/src/lib.rs:560-582`) stores no simulation result and no export record — its `postp`
 /// is only the post-processor *filename* the store resolves, which says which post is configured,
 /// not that one ran. The desktop build does not even link `cam-export` or `cam-post`
-/// (`src-tauri/Cargo.toml`), and the one `Heightfield` in it cuts a hardcoded `canonical_job()`, not
-/// the open document (`scene_snapshot_impl`, `src-tauri/src/lib.rs:579-590`). So both steps report
-/// `NotAvailableInBuild` rather than a sample outcome.
+/// (`src-tauri/Cargo.toml`), and nothing in it cuts a heightfield for the open document either. So
+/// both steps report `NotAvailableInBuild` rather than a sample outcome.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamOutputDto {
@@ -1022,134 +1018,6 @@ fn update_settings(
   settings: SettingsDto,
 ) -> Result<SettingsDto, CommandErrorDto> {
   update_settings_impl(&runtime, settings)
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Point3Dto {
-  pub x: f64,
-  pub y: f64,
-  pub z: f64,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Line3Dto {
-  pub start: Point3Dto,
-  pub end: Point3Dto,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MeshVertexDto {
-  pub position: Point3Dto,
-  pub depth: f32,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SceneSnapshotDto {
-  pub stock_width: f64,
-  pub stock_height: f64,
-  pub stock_thickness: f64,
-  pub stock_box: Vec<Line3Dto>,
-  pub vertices: Vec<MeshVertexDto>,
-  pub triangles: Vec<[u32; 3]>,
-  pub camera_target: Point3Dto,
-  pub camera_yaw: f64,
-  pub camera_pitch: f64,
-  pub camera_distance: f64,
-}
-
-fn canonical_job() -> Job {
-  Job {
-    width: Length::from_mm(100.0),
-    height: Length::from_mm(100.0),
-    thickness: Length::from_mm(20.0),
-    origin: OriginCorner::BottomLeft,
-    side_up: cam_model::BoardSideUp::Top,
-  }
-}
-
-fn scene_snapshot_impl() -> Result<SceneSnapshotDto, CommandErrorDto> {
-  let job = canonical_job();
-  let mut field = Heightfield::new(&job, Length::from_mm(1.0))
-    .map_err(|e| CommandErrorDto::new("scene_build_failed", format!("{e}")))?;
-  let grid = field.grid();
-  for row in 0..grid.rows {
-    for column in 0..grid.columns {
-      let centre = grid.centre(column, row);
-      if centre.x >= 20.0 && centre.x <= 80.0 && centre.y >= 30.0 && centre.y <= 70.0 {
-        field.lower(column, row, -5.0);
-      }
-    }
-  }
-
-  let target = cam_move::Point3::new(50.0, 50.0, -2.5);
-  let camera = Camera3d {
-    yaw: 0.75,
-    pitch: 0.55,
-    distance: Length::from_mm(220.0),
-    target,
-    viewport: Viewport::new(1280.0, 720.0),
-  };
-
-  let stock_box = build_stock_box(&job)
-    .into_iter()
-    .map(|line| Line3Dto {
-      start: Point3Dto {
-        x: line.start.x.mm(),
-        y: line.start.y.mm(),
-        z: line.start.z.mm(),
-      },
-      end: Point3Dto {
-        x: line.end.x.mm(),
-        y: line.end.y.mm(),
-        z: line.end.z.mm(),
-      },
-    })
-    .collect();
-
-  let mesh = build_surface(&field, &camera, 2);
-  let vertices = mesh
-    .vertices
-    .iter()
-    .map(|v| MeshVertexDto {
-      position: Point3Dto {
-        x: v.position.x.mm(),
-        y: v.position.y.mm(),
-        z: v.position.z.mm(),
-      },
-      depth: v.depth,
-    })
-    .collect();
-  let triangles = mesh
-    .triangles
-    .iter()
-    .map(|t| [t[0] as u32, t[1] as u32, t[2] as u32])
-    .collect();
-
-  Ok(SceneSnapshotDto {
-    stock_width: job.width.mm(),
-    stock_height: job.height.mm(),
-    stock_thickness: job.thickness.mm(),
-    stock_box,
-    vertices,
-    triangles,
-    camera_target: Point3Dto {
-      x: target.x.mm(),
-      y: target.y.mm(),
-      z: target.z.mm(),
-    },
-    camera_yaw: camera.yaw,
-    camera_pitch: camera.pitch,
-    camera_distance: camera.distance.mm(),
-  })
-}
-
-#[tauri::command]
-fn scene_snapshot() -> Result<SceneSnapshotDto, CommandErrorDto> {
-  scene_snapshot_impl()
 }
 
 #[tauri::command]
@@ -1880,7 +1748,6 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     list_recents,
     get_settings,
     update_settings,
-    scene_snapshot,
     cam_context,
     board_geometry,
     cam_operations,
@@ -2275,18 +2142,16 @@ mod tests {
   }
 
   #[test]
-  fn cam_context_setup_matches_the_canonical_job_defaults() {
+  fn cam_context_publishes_the_default_documents_setup_and_stock() {
     let rt = runtime();
     let dto = cam_context_impl(&rt).expect("cam context");
-    let job = canonical_job();
-    // A default document's setup is exactly what `canonical_job()` hardcodes: publishing it does
-    // not fix a second source of truth nor change the job.
+    // A default document's setup is the model's default origin corner and side up: publishing it
+    // does not fix a second source of truth nor change the job.
     assert!(dto.layer_names.is_empty());
     assert!(dto.layers.is_empty());
-    assert_eq!(dto.setup_origin, job.origin);
-    assert_eq!(dto.setup_side_up, job.side_up);
-    // The stock is the open document's board, so the dimensions are the default board's, not the
-    // scene demo's 100x100x20.
+    assert_eq!(dto.setup_origin, OriginCorner::BottomLeft);
+    assert_eq!(dto.setup_side_up, cam_model::BoardSideUp::Top);
+    // The stock is the open document's board, so the dimensions are the default board's.
     assert_eq!(dto.stock_width_mm, 1219.0);
     assert_eq!(dto.stock_height_mm, 2438.0);
     assert_eq!(dto.stock_thickness_mm, 18.0);

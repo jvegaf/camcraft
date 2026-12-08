@@ -5,7 +5,8 @@
   "diff_output": "target/ui-review-diffs/<id>.actual.png y <id>.diff.png",
   "update_policy": "Las referencias en fixtures/ui son read-only para el tooling. Si una referencia cambia intencionalmente, reemplazá el PNG a mano y revisá el diff antes de commitear.",
   "notes": [
-    "svelte-workbench captura el ribbon expandido: colapsarlo necesita un click y todavía no hay capa de interacción, así que no se declara una escena de ribbon colapsado."
+    "svelte-workbench captura el ribbon expandido: colapsarlo necesita un click y todavía no hay capa de interacción, así que no se declara una escena de ribbon colapsado.",
+    "svelte-start-empty y svelte-start-recents conservan su id por contrato del harness, pero la ruta / ya no es una start screen: capturan el workbench con la placa vacía, sin y con recientes. Sus PNGs quedan pendientes de captura: no hay referencia en fixtures/ui, así que ambas escenas declaran reference vacío y lo dicen en reference_status, en vez de apuntar a un archivo que no existe."
   ],
   "scenes": [
     {
@@ -65,15 +66,19 @@
     {
       "id": "svelte-start-empty",
       "renderer": "tauri",
-      "reference": "svelte-start-empty.png",
+      "reference": "",
+      "reference_status": "pendiente de captura: se declarará como svelte-workbench-empty.png cuando el entorno permita capturar (ver notes)",
       "route": "/",
-      "seed": { "recents": [] },
-      "artboard": "design/start-screen/",
-      "artboard_section": "Start screen · lista de recientes vacía",
+      "seed": {
+        "recents": []
+      },
+      "artboard": "design/camcraft-workbench-v2/02-floating-studio.html",
+      "artboard_section": "Floating Studio main shell · viewport sin placa (sin recientes)",
       "covers": [
         "Ribbon toolbar con la franja de pestañas Home y los grupos File, Board y Job",
-        "Start screen con copy de bienvenida y acciones New PCB project / Open project",
-        "Panel Recent vacío desde un XDG_DATA_HOME nuevo y declarado",
+        "Workbench montado en la raíz con el viewport en su estado vacío de placa",
+        "Acciones Open board folder y Open project (.cmc)",
+        "Lista de recientes ausente desde un XDG_DATA_HOME nuevo y declarado",
         "Status bar"
       ],
       "roadmap_gaps": []
@@ -81,7 +86,8 @@
     {
       "id": "svelte-start-recents",
       "renderer": "tauri",
-      "reference": "svelte-start-recents.png",
+      "reference": "",
+      "reference_status": "pendiente de captura: se declarará como svelte-workbench-empty-recents.png cuando el entorno permita capturar (ver notes)",
       "route": "/",
       "seed": {
         "recents": [
@@ -97,12 +103,13 @@
           }
         ]
       },
-      "artboard": "design/start-screen/",
-      "artboard_section": "Start screen · lista de recientes declarada",
+      "artboard": "design/camcraft-workbench-v2/02-floating-studio.html",
+      "artboard_section": "Floating Studio main shell · viewport sin placa (con recientes)",
       "covers": [
         "Ribbon toolbar con la franja de pestañas Home y los grupos File, Board y Job",
-        "Start screen con copy de bienvenida y acciones New PCB project / Open project",
-        "Panel Recent con los dos documentos sembrados en recents.json",
+        "Workbench montado en la raíz con el viewport en su estado vacío de placa",
+        "Acciones Open board folder y Open project (.cmc)",
+        "Lista de recientes con los dos documentos sembrados en recents.json",
         "Status bar"
       ],
       "roadmap_gaps": []
@@ -112,14 +119,16 @@
       "renderer": "tauri",
       "reference": "svelte-workbench.png",
       "route": "/workbench",
-      "seed": { "recents": [] },
+      "seed": {
+        "recents": []
+      },
       "artboard": "design/ribbon-toolbar/02-tabbed-ribbon.html",
       "artboard_section": "Tabbed ribbon · banda Home expandida",
       "covers": [
         "Ribbon toolbar expandido: franja de pestañas Home y grupos File, Board y Job",
         "Object browser panel",
         "Operation inspector sobre el viewport",
-        "Board canvas 3D y su HUD de viewport, sin el readout de desarrollo (detrás de ?debug=1)",
+        "Board canvas 2D y su HUD de viewport, sin el readout de desarrollo (detrás de ?debug=1)",
         "Status bar"
       ],
       "roadmap_gaps": []

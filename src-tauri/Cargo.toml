@@ -32,8 +32,6 @@ cam-model = { workspace = true }
 cam-post = { workspace = true }
 cam-store = { workspace = true }
 cam-units = { workspace = true }
-cam-view = { workspace = true }
-cam-sim = { workspace = true }
 cam-geom = { workspace = true }
 cam-move = { workspace = true }
 
