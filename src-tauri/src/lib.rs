@@ -422,6 +422,8 @@ fn authoring_error(error: cam_app::AuthoringError) -> CommandErrorDto {
     cam_app::AuthoringError::EmptySelection { .. } => "toolpath_selection_empty",
     cam_app::AuthoringError::UnknownEntity { .. } => "toolpath_entity_unknown",
     cam_app::AuthoringError::WrongEntityKind { .. } => "toolpath_entity_kind_mismatch",
+    cam_app::AuthoringError::OpenContourNotCuttable { .. } => "toolpath_entity_open_contour",
+    cam_app::AuthoringError::UnmachinableLayer { .. } => "toolpath_layer_unmachinable",
     cam_app::AuthoringError::UnsupportedOperation { .. } => "toolpath_operation_unsupported",
     cam_app::AuthoringError::Command(_) => "toolpath_command_refused",
   };
@@ -1567,33 +1569,43 @@ pub fn run() {
     )
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
-    .invoke_handler(tauri::generate_handler![
-      document_status,
-      new_document,
-      open_document,
-      open_board_sources,
-      save_document,
-      list_recents,
-      get_settings,
-      update_settings,
-      scene_snapshot,
-      cam_context,
-      cam_operations,
-      toolpath_add,
-      toolpath_set_operation,
-      toolpath_set_name,
-      toolpath_set_tool,
-      toolpath_delete,
-      cam_output,
-      cam_program,
-      cam_program_write,
-      tool_library_tree,
-      tool_detail,
-      tool_library_save,
-      tool_library_create
-    ])
+    .invoke_handler(invoke_handler())
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
+}
+
+/// The IPC commands this app serves.
+///
+/// One list, read by [`run`] and by the tests that drive the commands over IPC: a command missing
+/// from here is a command the shell cannot call, so the tests invoke the same registration the app
+/// ships rather than a copy of it that could drift.
+fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
+  tauri::generate_handler![
+    document_status,
+    new_document,
+    open_document,
+    open_board_sources,
+    save_document,
+    list_recents,
+    get_settings,
+    update_settings,
+    scene_snapshot,
+    cam_context,
+    cam_operations,
+    toolpath_add,
+    toolpath_set_operation,
+    toolpath_set_name,
+    toolpath_set_tool,
+    toolpath_delete,
+    cam_output,
+    cam_program,
+    cam_program_write,
+    tool_library_tree,
+    tool_detail,
+    tool_library_save,
+    tool_library_create
+  ]
 }
 
 #[cfg(test)]
@@ -1615,8 +1627,12 @@ mod tests {
   }
 
   fn runtime() -> AppRuntime {
+    runtime_with(Document::new(Board::default_board()))
+  }
+
+  fn runtime_with(document: Document) -> AppRuntime {
     AppRuntime(Mutex::new(RuntimeState {
-      app: AppState::new(Document::new(Board::default_board())),
+      app: AppState::new(document),
       path: None,
       data_dir: None,
       recents: Vec::new(),
@@ -1648,6 +1664,124 @@ mod tests {
       entities: Vec::new(),
       source: cam_model::Provenance::default(),
     }
+  }
+
+  fn layer_with(
+    id: &str,
+    role: cam_model::LayerRole,
+    entities: Vec<cam_model::Entity>,
+  ) -> cam_model::Layer {
+    let mut layer = layer(id, role);
+    layer.entities = entities;
+    layer
+  }
+
+  fn contour_entity(id: &str, closed: bool) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(10.0, 10.0),
+            cam_geom::Point2::new(30.0, 10.0),
+            cam_geom::Point2::new(30.0, 20.0),
+            cam_geom::Point2::new(10.0, 20.0),
+          ],
+          closed,
+        )
+        .expect("the square is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  fn hole_entity(id: &str) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(20.0, 15.0),
+        diameter: cam_units::Length::from_mm(0.8),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  /// The `isolation` operation as a page sends it: the model's own `kind` tag and field names.
+  fn isolation_json() -> serde_json::Value {
+    serde_json::json!({
+      "kind": "isolation",
+      "passes": 1,
+      "overlap": 0.5,
+      "direction": "climb",
+      "isolation_kind": "full",
+      "cut_depth": 0.1,
+      "keep_pours": false,
+    })
+  }
+
+  /// The `cutout` operation as a page sends it.
+  fn cutout_json() -> serde_json::Value {
+    serde_json::json!({
+      "kind": "cutout",
+      "margin": 0.0,
+      "tabs": [],
+      "tab_kind": "straight",
+      "pass_depth": 0.0,
+      "cut_depth": 1.6,
+      "cut_interiors": false,
+    })
+  }
+
+  /// A document with one copper layer holding the closed contour `E1` and the open contour `E2`, a
+  /// drill layer holding the hole `E3`, and a keepout layer holding the closed contour `E4`.
+  fn authoring_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![
+      layer_with(
+        "top",
+        cam_model::LayerRole::CopperTop,
+        vec![contour_entity("E1", true), contour_entity("E2", false)],
+      ),
+      layer_with("drill", cam_model::LayerRole::Drill, vec![hole_entity("E3")]),
+      layer_with(
+        "keepout",
+        cam_model::LayerRole::Keepout,
+        vec![contour_entity("E4", true)],
+      ),
+    ];
+    doc
+  }
+
+  /// The requested add payload as a page sends it, with `operation` and `entity_ids` supplied.
+  fn add_payload(operation: serde_json::Value, entity_ids: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+      "toolpathId": "TP1",
+      "name": "Top isolation",
+      "entityIds": entity_ids,
+      "toolNumber": 1,
+      "operation": operation,
+    })
+  }
+
+  /// Deserialize a payload the way the command wrapper does, then run the command.
+  fn add_from_payload(
+    runtime: &AppRuntime,
+    payload: serde_json::Value,
+  ) -> Result<CamOperationsDto, CommandErrorDto> {
+    let request: AddToolpathRequestDto =
+      serde_json::from_value(payload).expect("the page payload deserializes into the request DTO");
+    toolpath_add_impl(runtime, request)
+  }
+
+  /// The operations payload as the page receives it.
+  fn operations_json(result: Result<CamOperationsDto, CommandErrorDto>) -> serde_json::Value {
+    serde_json::to_value(result.expect("the command answers with the toolpath list")).expect("json")
+  }
+
+  /// The refusal as the page receives it: the stable code and the refusal's own sentence.
+  fn refusal_json(result: Result<CamOperationsDto, CommandErrorDto>) -> serde_json::Value {
+    let err = result.expect_err("the command must refuse");
+    serde_json::to_value(&err).expect("json")
   }
 
   #[test]
@@ -3329,5 +3463,531 @@ mod tests {
         "message": "the tool library write lock is poisoned, so nothing was written"
       })
     );
+  }
+
+  #[test]
+  fn toolpath_add_command_deserializes_the_page_payload_and_answers_with_the_operations_list() {
+    // The payload a page sends over IPC: camelCase keys on the request DTO and the model's own
+    // `kind` tag inside the operation. Deserializing it here is the argument step the command
+    // wrapper performs, and the answer below is the payload the page receives.
+    let rt = runtime_with(authoring_document());
+    let operations = operations_json(add_from_payload(
+      &rt,
+      add_payload(isolation_json(), &["E1"]),
+    ));
+    assert_eq!(
+      operations,
+      serde_json::json!({
+        "schema": "cam-operations@1",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "isolation",
+          "tool": "T1",
+          "zCutMm": 0.1,
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // The change landed in the document the runtime holds, not only in the answer.
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths.len(), 1);
+    assert_eq!(state.app.document().toolpaths[0].entity_ids, vec!["E1".to_owned()]);
+  }
+
+  #[test]
+  fn toolpath_add_command_refusal_carries_its_code_and_message_and_writes_nothing() {
+    let rt = runtime_with(authoring_document());
+
+    // A cutting operation over a drill hole: the guard's own kind refusal, not the model's.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(cutout_json(), &["E3"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E3\", which is a drill hole, not a contour"
+      })
+    );
+
+    // A cutting operation over an open contour: the closedness refusal.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(isolation_json(), &["E2"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP1\" cannot cut entity \"E2\": it is an open contour, and cutting \
+                    needs a closed contour"
+      })
+    );
+
+    // A contour on the keepout layer: the role refusal.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(isolation_json(), &["E4"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_layer_unmachinable",
+        "message": "toolpath \"TP1\" cannot machine entity \"E4\": it is on layer \"keepout\", \
+                    whose role Keepout the tool must not enter"
+      })
+    );
+
+    // Three refusals, no toolpath and no unsaved change: nothing was written.
+    let state = rt.0.lock().expect("state");
+    assert!(state.app.document().toolpaths.is_empty());
+    assert!(!state.app.is_dirty());
+  }
+
+  #[test]
+  fn toolpath_set_operation_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    // The operation argument as the page sends it, deserialized through the model's own tags.
+    let operation: cam_model::Operation =
+      serde_json::from_value(cutout_json()).expect("the operation deserializes");
+    let operations = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(
+      operations,
+      serde_json::json!({
+        "schema": "cam-operations@1",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "cutout",
+          "tool": "T1",
+          "zCutMm": 1.6,
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // A refusal from the same command: the stored selection is a closed contour, and a drilling
+    // toolpath cannot be driven from it.
+    let drilling: cam_model::Operation = serde_json::from_value(serde_json::json!({
+      "kind": "drilling",
+      "cut_depth": 1.6,
+      "peck_depth": 0.0,
+      "dwell": 0.0,
+    }))
+    .expect("the drilling operation deserializes");
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), drilling.clone())),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E1\", which is a contour, not a drill hole"
+      })
+    );
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(&rt, "TP9".to_owned(), drilling)),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_operation_command_refuses_a_keepout_selection_by_code() {
+    // A toolpath the document already holds over keepout geometry: the guard reads the stored
+    // selection, so editing the operation is refused by the role's own name.
+    let mut doc = authoring_document();
+    doc.toolpaths = vec![cam_model::Toolpath {
+      id: "TP1".to_string(),
+      name: "Keepout".to_string(),
+      entity_ids: vec!["E4".to_string()],
+      tool_id: None,
+      tool_number: 1,
+      operation: isolation(0.1),
+    }];
+    let rt = runtime_with(doc);
+
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(
+        &rt,
+        "TP1".to_owned(),
+        isolation(0.2)
+      )),
+      serde_json::json!({
+        "code": "toolpath_layer_unmachinable",
+        "message": "toolpath \"TP1\" cannot machine entity \"E4\": it is on layer \"keepout\", \
+                    whose role Keepout the tool must not enter"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].operation, isolation(0.1));
+  }
+
+  #[test]
+  fn toolpath_set_name_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    let operations = operations_json(toolpath_set_name_impl(
+      &rt,
+      "TP1".to_owned(),
+      "Rough".to_owned(),
+    ));
+    assert_eq!(operations["operations"][0]["name"], serde_json::json!("Rough"));
+
+    assert_eq!(
+      refusal_json(toolpath_set_name_impl(&rt, "TP1".to_owned(), "  ".to_owned())),
+      serde_json::json!({
+        "code": "toolpath_command_refused",
+        "message": "a toolpath's name must not be empty"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].name, "Rough");
+  }
+
+  #[test]
+  fn toolpath_set_tool_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    let operations = operations_json(toolpath_set_tool_impl(
+      &rt,
+      "TP1".to_owned(),
+      Some("G7".to_owned()),
+      7,
+    ));
+    assert_eq!(operations["operations"][0]["tool"], serde_json::json!("G7"));
+
+    assert_eq!(
+      refusal_json(toolpath_set_tool_impl(&rt, "TP9".to_owned(), None, 3)),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].tool_number, 7);
+  }
+
+  #[test]
+  fn toolpath_delete_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    assert_eq!(
+      operations_json(toolpath_delete_impl(&rt, "TP1".to_owned())),
+      serde_json::json!({ "schema": "cam-operations@1", "operations": [] })
+    );
+
+    assert_eq!(
+      refusal_json(toolpath_delete_impl(&rt, "TP1".to_owned())),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP1\" is not in the document"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert!(state.app.document().toolpaths.is_empty());
+  }
+
+  /// The IPC body for a command whose single argument is the parameter named `request`: Tauri
+  /// deserializes the arguments by parameter name, so the request DTO crosses the boundary nested
+  /// under that name rather than flat.
+  fn request_body(payload: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "request": payload })
+  }
+
+  /// The app `run` serves, with `invoke_handler()`'s registration and nothing else: a mock runtime
+  /// instead of a windowed one, so the commands are reached the way the shell reaches them.
+  fn toolpath_app(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(invoke_handler())
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  /// An app that registers one command, so the harness can be shown refusing another.
+  fn app_with_one_command(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(tauri::generate_handler![cam_operations])
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  fn mock_webview(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+    tauri::WebviewWindowBuilder::new(app, "main", Default::default())
+      .build()
+      .expect("the mock webview builds")
+  }
+
+  /// Send one IPC message and answer with the payload the page would receive, or the rejection.
+  fn invoke(
+    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    cmd: &str,
+    body: serde_json::Value,
+  ) -> Result<serde_json::Value, serde_json::Value> {
+    tauri::test::get_ipc_response(
+      webview,
+      tauri::webview::InvokeRequest {
+        cmd: cmd.to_string(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        // The local origin the shell's webview runs on, so the request is not treated as remote
+        // content that has to pass the ACL gate.
+        url: "tauri://localhost".parse().expect("the origin is a url"),
+        body: tauri::ipc::InvokeBody::Json(body),
+        headers: Default::default(),
+        invoke_key: tauri::test::INVOKE_KEY.to_string(),
+      },
+    )
+    .map(|body| {
+      body
+        .deserialize::<serde_json::Value>()
+        .expect("the command answers JSON")
+    })
+  }
+
+  #[test]
+  fn toolpath_add_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_add",
+        request_body(add_payload(isolation_json(), &["E1"])),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({
+        "schema": "cam-operations@1",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "isolation",
+          "tool": "T1",
+          "zCutMm": 0.1,
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // The refusal crosses the boundary with its own code and sentence too.
+    assert_eq!(
+      invoke(&webview, "toolpath_add", request_body(add_payload(cutout_json(), &["E3"])))
+        .expect_err("a drill hole cannot carry a cutout"),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E3\", which is a drill hole, not a contour"
+      })
+    );
+
+    // A payload missing a required field is the wrapper's deserialization refusal, not a command's:
+    // proof that the arguments really cross the boundary as the page sends them.
+    let mut incomplete = add_payload(isolation_json(), &["E1"]);
+    incomplete
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("toolpathId");
+    let rejected = invoke(&webview, "toolpath_add", request_body(incomplete))
+      .expect_err("a payload without toolpathId is refused");
+    assert!(
+      rejected.to_string().contains("toolpathId"),
+      "the refusal names the missing argument, got {rejected}"
+    );
+  }
+
+  #[test]
+  fn toolpath_set_operation_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_operation",
+        serde_json::json!({ "toolpathId": "TP1", "operation": cutout_json() }),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({
+        "schema": "cam-operations@1",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "cutout",
+          "tool": "T1",
+          "zCutMm": 1.6,
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_operation",
+        serde_json::json!({ "toolpathId": "TP9", "operation": isolation_json() }),
+      )
+      .expect_err("an absent toolpath is refused"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_name_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    let renamed = invoke(
+      &webview,
+      "toolpath_set_name",
+      serde_json::json!({ "toolpathId": "TP1", "name": "Rough" }),
+    )
+    .expect("the registered command answers");
+    assert_eq!(renamed["operations"][0]["name"], serde_json::json!("Rough"));
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_name",
+        serde_json::json!({ "toolpathId": "TP1", "name": "  " }),
+      )
+      .expect_err("a blank name is refused"),
+      serde_json::json!({
+        "code": "toolpath_command_refused",
+        "message": "a toolpath's name must not be empty"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_tool_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    let retooled = invoke(
+      &webview,
+      "toolpath_set_tool",
+      serde_json::json!({ "toolpathId": "TP1", "toolId": "G7", "toolNumber": 7 }),
+    )
+    .expect("the registered command answers");
+    assert_eq!(retooled["operations"][0]["tool"], serde_json::json!("G7"));
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_tool",
+        serde_json::json!({ "toolpathId": "TP9", "toolNumber": 3 }),
+      )
+      .expect_err("an absent toolpath is refused"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_delete_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_delete",
+        serde_json::json!({ "toolpathId": "TP1" }),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({ "schema": "cam-operations@1", "operations": [] })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_delete",
+        serde_json::json!({ "toolpathId": "TP1" }),
+      )
+      .expect_err("the toolpath is gone"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP1\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn a_command_the_app_does_not_register_is_refused_by_the_ipc_harness() {
+    // The negative that gives the registrations above their teeth: the same request, the same
+    // payload, answered by an app whose handler does not list `toolpath_add`.
+    let app = app_with_one_command(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    let rejected = invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect_err("an unregistered command is refused");
+    assert_eq!(
+      rejected,
+      serde_json::json!("Command toolpath_add not found")
+    );
+
+    // The command the app does register still answers, so the refusal above is about registration
+    // and not a harness that refuses everything.
+    invoke(&webview, "cam_operations", serde_json::Value::Null)
+      .expect("the registered command answers");
   }
 }

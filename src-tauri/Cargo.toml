@@ -36,3 +36,9 @@ cam-view = { workspace = true }
 cam-sim = { workspace = true }
 cam-geom = { workspace = true }
 cam-move = { workspace = true }
+
+# The `test` feature provides `tauri::test` (a mock app and the IPC harness) to this crate's tests
+# only. It is declared here and not on the dependency above so a release build never enables it;
+# `cargo tree -e normal,build -i tauri -f "{p} {f}"` shows the feature set a release build resolves.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }

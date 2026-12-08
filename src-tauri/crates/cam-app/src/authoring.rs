@@ -20,13 +20,30 @@
 //! strategy — clearing, paint, panelize — is refused here rather than published as a toolpath
 //! generation could only fail on later.
 //!
+//! Drilling accepts a drill hole only, while the model still *loads* a legacy hole stored as a
+//! closed contour (`check_drill_geometry`): lenient loading, strict authoring and strict generation
+//! is deliberate, so the two layers disagree on purpose and neither is a bug in the other.
+//!
+//! # What a cutting operation needs
+//!
+//! Cutting needs a *closed* contour, not merely a contour: an open vector has no interior to offset
+//! and the model refuses it as `OpenContourNotCuttable`, so the guard refuses it first and says why.
+//!
+//! # A layer the tool may not enter
+//!
+//! The owning layer's role decides whether the geometry is a machining source at all.
+//! [`LayerRole`] describes one role as unmachinable — `Keepout`, "areas the tool must not enter" —
+//! and says nothing about the other five, so only that role is refused here, in the model's own
+//! word for it. A role the model does not mark stays accepted; a blanket rule would be this module's
+//! invention, not the model's statement.
+//!
 //! # Nothing is defaulted
 //!
 //! The id, the name, the tool number and the operation all come from the caller. There is no
 //! fallback name, no first-tool default and no operation chosen on the caller's behalf, for the
 //! reason [`Command::AddToolpath`] gives: a value the app invented is a value nobody chose.
 
-use cam_model::{Document, EntityKind, Operation, Toolpath};
+use cam_model::{Document, EntityKind, Layer, LayerRole, Operation, Toolpath};
 
 use crate::{AppState, Command, CommandError};
 
@@ -85,6 +102,32 @@ pub enum AuthoringError {
     expected: &'static str,
     /// What the entity actually is, as the message names it.
     found: &'static str,
+  },
+  /// A cutting operation was given a contour that is not closed.
+  #[error(
+    "toolpath {toolpath_id:?} cannot cut entity {entity_id:?}: it is an open contour, and cutting \
+     needs a closed contour"
+  )]
+  OpenContourNotCuttable {
+    /// The toolpath being authored.
+    toolpath_id: String,
+    /// The identifier that resolved to the open contour.
+    entity_id: String,
+  },
+  /// The entity sits on a layer whose role the model says the tool must not enter.
+  #[error(
+    "toolpath {toolpath_id:?} cannot machine entity {entity_id:?}: it is on layer {layer_id:?}, \
+     whose role {role} the tool must not enter"
+  )]
+  UnmachinableLayer {
+    /// The toolpath being authored.
+    toolpath_id: String,
+    /// The identifier that resolved to geometry on that layer.
+    entity_id: String,
+    /// The layer holding the entity.
+    layer_id: String,
+    /// The role, in the model's own word for it.
+    role: &'static str,
   },
   /// The operation has no strategy to author a toolpath for.
   #[error(
@@ -207,6 +250,7 @@ fn find_toolpath<'a>(
 }
 
 /// The entity kind an operation consumes.
+#[derive(Clone, Copy)]
 enum Consumes {
   Contour,
   DrillHole,
@@ -222,9 +266,18 @@ impl Consumes {
   }
 
   /// Whether an entity kind carries it.
+  ///
+  /// Cutting needs a closed contour: an open vector has no interior to offset, which is the rule
+  /// the model states in `OpenContourNotCuttable` and `generate` resolves through.
+  ///
+  /// Drilling takes a drill hole and nothing else, and the closed contour the model still *loads* as
+  /// a legacy hole (`check_drill_geometry`) is deliberately not authorable here: loading old data
+  /// stays lenient while authoring new data stays strict, so this asymmetry is not to be "fixed".
   fn matches(&self, kind: &EntityKind) -> bool {
     match self {
-      Self::Contour => kind.as_contour().is_some(),
+      Self::Contour => kind
+        .as_contour()
+        .is_some_and(cam_geom::Contour::is_closed),
       Self::DrillHole => kind.as_drill().is_some(),
     }
   }
@@ -233,8 +286,8 @@ impl Consumes {
 /// Refuse a selection this operation cannot be computed from.
 ///
 /// The order is fixed so the message is too: something to cut, then the first id the document does
-/// not hold, then the first entity of the wrong kind. Every refusal names the toolpath and the
-/// entity it is about.
+/// not hold, then the first entity of the wrong kind, then the first entity on a layer the model
+/// says the tool must not enter. Every refusal names the toolpath and the entity it is about.
 fn check_selection(
   document: &Document,
   toolpath_id: &str,
@@ -262,6 +315,16 @@ fn check_selection(
           entity_id: entity_id.clone(),
         })?;
     if !consumes.matches(&entity.kind) {
+      // An open contour is a contour, so the kind refusal alone would read "a contour, not a
+      // contour"; the operation's need is that it be closed, so the refusal says that.
+      let open_contour = matches!(consumes, Consumes::Contour)
+        && matches!(&entity.kind, EntityKind::Contour { .. });
+      if open_contour {
+        return Err(AuthoringError::OpenContourNotCuttable {
+          toolpath_id: toolpath_id.to_owned(),
+          entity_id: entity_id.clone(),
+        });
+      }
       return Err(AuthoringError::WrongEntityKind {
         toolpath_id: toolpath_id.to_owned(),
         entity_id: entity_id.clone(),
@@ -269,8 +332,49 @@ fn check_selection(
         found: kind_name(&entity.kind),
       });
     }
+    // A layer owns every entity the document holds, so a missing layer is the same refusal as a
+    // missing entity rather than a selection the guard would otherwise pass unchecked.
+    let Some(layer) = owning_layer(document, entity_id) else {
+      return Err(AuthoringError::UnknownEntity {
+        toolpath_id: toolpath_id.to_owned(),
+        entity_id: entity_id.clone(),
+      });
+    };
+    if let Some(role) = unmachinable_role(layer.role) {
+      return Err(AuthoringError::UnmachinableLayer {
+        toolpath_id: toolpath_id.to_owned(),
+        entity_id: entity_id.clone(),
+        layer_id: layer.id.clone(),
+        role,
+      });
+    }
   }
   Ok(())
+}
+
+/// The layer holding `entity_id`.
+fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer> {
+  document
+    .layers
+    .iter()
+    .find(|layer| layer.entities.iter().any(|entity| entity.id == entity_id))
+}
+
+/// The role's own word when the model marks it as a layer the tool must not enter.
+///
+/// [`LayerRole::Keepout`] is the one role the model describes that way ("areas the tool must not
+/// enter"); the other five describe fabrication roles without saying whether a toolpath may machine
+/// them, so none of them is refused here.
+fn unmachinable_role(role: LayerRole) -> Option<&'static str> {
+  match role {
+    LayerRole::Keepout => Some(role.label()),
+    LayerRole::CopperTop
+    | LayerRole::CopperBottom
+    | LayerRole::Mask
+    | LayerRole::Silk
+    | LayerRole::Outline
+    | LayerRole::Drill => None,
+  }
 }
 
 /// The entity kind an operation consumes, or the operation's name and the reason nothing authors it.

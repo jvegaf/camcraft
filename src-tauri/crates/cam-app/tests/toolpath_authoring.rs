@@ -73,8 +73,8 @@ fn layer(id: &str, role: LayerRole, side: Side, entities: Vec<Entity>) -> Layer 
 }
 
 /// A document with one copper layer holding a closed contour, one drill layer holding a hole, and a
-/// slot on the copper layer.
-fn state() -> AppState {
+/// slot on the copper layer, plus whatever layers a test needs on top of them.
+fn state_with(extra: Vec<Layer>) -> AppState {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(layer(
     "L1",
@@ -83,7 +83,32 @@ fn state() -> AppState {
     vec![square("E1"), slot("E3")],
   ));
   document.layers.push(layer("L2", LayerRole::Drill, Side::Top, vec![hole("E2")]));
+  document.layers.extend(extra);
   AppState::new(document)
+}
+
+fn state() -> AppState {
+  state_with(Vec::new())
+}
+
+/// The same square as [`square`], left open.
+fn open_square(id: &str) -> Entity {
+  Entity {
+    id: id.to_owned(),
+    kind: EntityKind::Contour {
+      contour: Contour::from_points(
+        &[
+          Point2::new(60.0, 10.0),
+          Point2::new(80.0, 10.0),
+          Point2::new(80.0, 20.0),
+          Point2::new(60.0, 20.0),
+        ],
+        false,
+      )
+      .expect("the open square is a valid contour"),
+    },
+    source: Provenance::default(),
+  }
 }
 
 fn document_text(app: &AppState) -> String {
@@ -354,6 +379,85 @@ fn deleting_a_toolpath_removes_it_and_undoes() {
   assert!(app.document().toolpaths.is_empty(), "the toolpath is gone");
   assert!(app.undo(), "the delete is undoable");
   assert_eq!(document_text(&app), before, "undo restores the toolpath");
+}
+
+#[test]
+fn a_cutting_toolpath_over_an_open_contour_is_refused_naming_the_entity() {
+  let mut app = state_with(vec![layer(
+    "L3",
+    LayerRole::CopperTop,
+    Side::Top,
+    vec![open_square("E4")],
+  )]);
+  for operation in [isolation(), cutout()] {
+    let error = refusal(&mut app, |app| {
+      add_toolpath(app, request("TP1", &["E4"], operation.clone()))
+    });
+    assert_eq!(
+      error.to_string(),
+      "toolpath \"TP1\" cannot cut entity \"E4\": it is an open contour, and cutting needs a \
+       closed contour"
+    );
+  }
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_cutting_toolpath_over_an_entity_on_a_keepout_layer_is_refused_naming_the_role() {
+  let mut app = state_with(vec![layer(
+    "K1",
+    LayerRole::Keepout,
+    Side::Top,
+    vec![square("E5")],
+  )]);
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E5"], isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot machine entity \"E5\": it is on layer \"K1\", whose role \
+     Keepout the tool must not enter"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_hole_on_a_keepout_layer_is_refused_naming_the_role() {
+  let mut app = state_with(vec![layer(
+    "K1",
+    LayerRole::Keepout,
+    Side::Top,
+    vec![hole("E6")],
+  )]);
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E6"], drilling()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot machine entity \"E6\": it is on layer \"K1\", whose role \
+     Keepout the tool must not enter"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_role_the_model_does_not_mark_is_still_machinable() {
+  // The model says which role the tool must not enter (keepout) and says nothing about the rest,
+  // so a selection on a silk, mask or outline layer stays authorable: the guard refuses only what
+  // the model marks as unmachinable.
+  let mut app = state_with(vec![layer(
+    "S1",
+    LayerRole::Silk,
+    Side::Top,
+    vec![square("E7")],
+  )]);
+  add_toolpath(&mut app, request("TP1", &["E7"], isolation()))
+    .expect("a contour on a silk layer is authorable");
+  app
+    .document()
+    .validate()
+    .expect("the document with the new toolpath validates");
+  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E7".to_owned()]);
 }
 
 #[test]
