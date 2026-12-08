@@ -173,11 +173,44 @@ pub struct BoardSourcesDto {
   pub warning_count: usize,
 }
 
+/// Provenance of a layer's source data, as the frontend receives it.
+///
+/// Publishes exactly what the layer already stores. No field is invented when the source did not
+/// record it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CamContextProvenanceDto {
+  pub file: Option<String>,
+  pub format: Option<String>,
+  pub date: Option<String>,
+  pub hash: Option<String>,
+}
+
+/// One layer of the open document, described as a project object.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CamContextLayerDto {
+  /// Stable identifier, referenced by toolpaths.
+  pub id: String,
+  /// User-visible name after the model's trim/id-fallback rule.
+  pub effective_name: String,
+  pub role: cam_model::LayerRole,
+  pub side: cam_model::Side,
+  pub visible: bool,
+  /// Number of geometry entities the layer carries.
+  pub entity_count: usize,
+  /// Where the layer's data came from; fields are absent from the source when `None`.
+  pub provenance: CamContextProvenanceDto,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamContextDto {
   pub schema: String,
+  /// Stable layer identifiers, kept for existing consumers. Prefer `layers[].id`.
   pub layer_names: Vec<String>,
+  /// Per-layer project-object descriptions, in document order.
+  pub layers: Vec<CamContextLayerDto>,
   pub material: Option<String>,
   pub stock_width_mm: f64,
   pub stock_height_mm: f64,
@@ -197,9 +230,28 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
   // untouched and is not a second source.
   let board = &doc.board;
   Ok(CamContextDto {
-    schema: "cam-context@1".into(),
-    // The layer model has no name field: its stable identifier is the name the app shows.
+    schema: "cam-context@2".into(),
+    // Stable identifiers, kept for existing consumers. The richer per-layer object below carries
+    // the effective name and the rest of the identity.
     layer_names: doc.layers.iter().map(|layer| layer.id.clone()).collect(),
+    layers: doc
+      .layers
+      .iter()
+      .map(|layer| CamContextLayerDto {
+        id: layer.id.clone(),
+        effective_name: layer.effective_name().to_owned(),
+        role: layer.role,
+        side: layer.side,
+        visible: layer.visible,
+        entity_count: layer.entities.len(),
+        provenance: CamContextProvenanceDto {
+          file: layer.source.file.clone(),
+          format: layer.source.format.clone(),
+          date: layer.source.date.clone(),
+          hash: layer.source.hash.clone(),
+        },
+      })
+      .collect(),
     // The document model stores no material, so none is reported rather than invented.
     material: None,
     stock_width_mm: board.width.mm(),
@@ -1389,7 +1441,7 @@ mod tests {
     }));
 
     let dto = cam_context_impl(&rt).expect("cam context");
-    assert_eq!(dto.schema, "cam-context@1");
+    assert_eq!(dto.schema, "cam-context@2");
     assert_eq!(
       dto.layer_names,
       vec!["top-copper".to_string(), "drill".to_string()]
@@ -1404,12 +1456,33 @@ mod tests {
     assert_eq!(dto.setup_side_up, cam_model::BoardSideUp::Top);
 
     // The payload as the frontend receives it: every key it reads, in serde's casing, and the enum
-    // encodings too, so a rename cannot silently break the consumer.
+    // encodings too, so a rename cannot silently break the consumer. `layerNames` stays for
+    // existing consumers; `layers` carries the per-object description.
     assert_eq!(
       serde_json::to_value(&dto).expect("json"),
       serde_json::json!({
-        "schema": "cam-context@1",
+        "schema": "cam-context@2",
         "layerNames": ["top-copper", "drill"],
+        "layers": [
+          {
+            "id": "top-copper",
+            "effectiveName": "top-copper",
+            "role": "copper_top",
+            "side": "top",
+            "visible": true,
+            "entityCount": 0,
+            "provenance": { "file": null, "format": null, "date": null, "hash": null }
+          },
+          {
+            "id": "drill",
+            "effectiveName": "drill",
+            "role": "drill",
+            "side": "top",
+            "visible": true,
+            "entityCount": 0,
+            "provenance": { "file": null, "format": null, "date": null, "hash": null }
+          }
+        ],
         "material": null,
         "stockWidthMm": 300.0,
         "stockHeightMm": 200.0,
@@ -1421,6 +1494,116 @@ mod tests {
   }
 
   #[test]
+  fn cam_context_layers_publish_identity_name_role_side_visibility_count_and_provenance() {
+    let board = Board::default_board();
+    let mut doc = Document::new(board);
+
+    let mut named = layer("layer-1", cam_model::LayerRole::CopperTop);
+    named.name = "  Top Copper  ".to_string();
+    named.side = cam_model::Side::Bottom;
+    named.visible = false;
+    named.entities = vec![cam_model::Entity {
+      id: "e1".to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(1.0, 2.0),
+        diameter: cam_units::Length::from_mm(0.8),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    named.source = cam_model::Provenance {
+      file: Some("board-F_Cu.gbr".to_string()),
+      format: Some("gerber".to_string()),
+      date: Some("2026-05-15".to_string()),
+      hash: Some("abc123".to_string()),
+    };
+
+    // Pre-name document shape: empty name falls back to the stable id.
+    let mut legacy = layer("legacy-drill", cam_model::LayerRole::Drill);
+    legacy.name = String::new();
+    legacy.source = cam_model::Provenance::default();
+
+    doc.layers = vec![named, legacy];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+
+    let dto = cam_context_impl(&rt).expect("cam context");
+    assert_eq!(dto.schema, "cam-context@2");
+    assert_eq!(
+      dto.layer_names,
+      vec!["layer-1".to_string(), "legacy-drill".to_string()]
+    );
+    let layers = serde_json::to_value(&dto.layers).expect("layers json");
+    assert_eq!(
+      layers,
+      serde_json::json!([
+        {
+          "id": "layer-1",
+          "effectiveName": "Top Copper",
+          "role": "copper_top",
+          "side": "bottom",
+          "visible": false,
+          "entityCount": 1,
+          "provenance": {
+            "file": "board-F_Cu.gbr",
+            "format": "gerber",
+            "date": "2026-05-15",
+            "hash": "abc123"
+          }
+        },
+        {
+          "id": "legacy-drill",
+          "effectiveName": "legacy-drill",
+          "role": "drill",
+          "side": "top",
+          "visible": true,
+          "entityCount": 0,
+          "provenance": { "file": null, "format": null, "date": null, "hash": null }
+        }
+      ])
+    );
+  }
+
+  #[test]
+  fn cam_context_layer_with_empty_provenance_publishes_null_fields() {
+    let mut doc = Document::new(Board::default_board());
+    let mut l = layer("outline", cam_model::LayerRole::Outline);
+    l.name = "Board outline".to_string();
+    l.source = cam_model::Provenance::default(); // nothing recorded
+    doc.layers = vec![l];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+
+    let dto = cam_context_impl(&rt).expect("cam context");
+    let layers = serde_json::to_value(&dto.layers).expect("layers json");
+    assert_eq!(
+      layers,
+      serde_json::json!([
+        {
+          "id": "outline",
+          "effectiveName": "Board outline",
+          "role": "outline",
+          "side": "top",
+          "visible": true,
+          "entityCount": 0,
+          "provenance": { "file": null, "format": null, "date": null, "hash": null }
+        }
+      ])
+    );
+  }
+
+  #[test]
   fn cam_context_setup_matches_the_canonical_job_defaults() {
     let rt = runtime();
     let dto = cam_context_impl(&rt).expect("cam context");
@@ -1428,6 +1611,7 @@ mod tests {
     // A default document's setup is exactly what `canonical_job()` hardcodes: publishing it does
     // not fix a second source of truth nor change the job.
     assert!(dto.layer_names.is_empty());
+    assert!(dto.layers.is_empty());
     assert_eq!(dto.setup_origin, job.origin);
     assert_eq!(dto.setup_side_up, job.side_up);
     // The stock is the open document's board, so the dimensions are the default board's, not the
