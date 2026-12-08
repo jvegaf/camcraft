@@ -23,12 +23,13 @@
 //!
 //! A drilling toolpath resolves its holes from `EntityKind::Drill` entities as before, and also from
 //! closed **circular** contours: the model still loads one as a legacy hole (`check_drill_geometry`),
-//! and the FlatCAM meaning is a hole at the circle's centre whose diameter is the circle's. That
-//! diameter is not decoration: one plunge with one tool produces one diameter, so a circle the bound
-//! tool cannot cut is refused with both diameters named instead of being bored at the tool's
-//! diameter. A closed contour that is not a circle has no one centre to drill, so it is refused by
-//! name too rather than drilled at a guessed point. Both questions are answered by
-//! [`cam_geom::primitive::as_circle`], which is where circle detection lives.
+//! and the FlatCAM meaning is a hole at the circle's centre whose diameter is the circle's. A `Drill`
+//! entity records its own finished diameter. Neither diameter is decoration: one plunge with one tool
+//! produces one diameter, so a hole the bound tool cannot cut is refused with both diameters named
+//! instead of being bored at the tool's diameter. A closed contour that is not a circle has no one
+//! centre to drill, so it is refused by name too rather than drilled at a guessed point. Both
+//! questions are answered by [`cam_geom::primitive::as_circle`], which is where circle detection
+//! lives.
 //!
 //! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
 //! records the copper a clearing toolpath protects, and turning that into the region to clear is a
@@ -132,18 +133,20 @@ pub enum GenerateError {
     /// The identifier that is a closed contour but not a circle.
     entity_id: String,
   },
-  /// A drilling toolpath cites a circle whose diameter the bound tool cannot cut.
+  /// A drilling toolpath cites a hole whose recorded diameter the bound tool cannot cut.
   #[error(
-    "toolpath {toolpath_id:?} cites entity {entity_id:?}, a circle of diameter {hole_diameter} mm, \
+    "toolpath {toolpath_id:?} cites entity {entity_id:?}, {found} of diameter {hole_diameter} mm, \
      and the tool it is bound to cuts {tool_diameter} mm: one plunge with one tool produces one \
      diameter, so the hole is refused rather than bored at the tool's diameter"
   )]
   DrillDiameterMismatch {
     /// The toolpath that cites it.
     toolpath_id: String,
-    /// The identifier that is a circle of another diameter.
+    /// The identifier that records another diameter.
     entity_id: String,
-    /// The diameter the circle asks for, in millimetres.
+    /// How the message names the hole's source: `a circle` or `a drill hole`.
+    found: &'static str,
+    /// The diameter the document records, in millimetres.
     hole_diameter: f64,
     /// The diameter the bound tool cuts, in millimetres.
     tool_diameter: f64,
@@ -272,19 +275,17 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   let shape = tool_shape(stored, tool.diameter);
   let tolerance = TolerancePolicy::default();
 
-  // A legacy hole's diameter was read from its circle; here is where it decides something. One
-  // plunge with one tool produces one diameter, so a circle the bound tool cannot cut is refused
-  // with both diameters named instead of being bored at the tool's diameter.
+  // A hole's recorded diameter — a legacy circle's, or a `Drill` entity's own — decides here. One
+  // plunge with one tool produces one diameter, so a hole the bound tool cannot cut is refused with
+  // both diameters named instead of being bored at the tool's diameter.
   if let Geometry::Holes(holes) = &geometry {
     for hole in holes {
-      let Some(hole_diameter) = hole.circle_diameter else {
-        continue;
-      };
-      if (hole_diameter.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
+      if (hole.diameter.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
         return Err(GenerateError::DrillDiameterMismatch {
           toolpath_id: toolpath.id.clone(),
           entity_id: hole.hole.entity.clone(),
-          hole_diameter: hole_diameter.mm(),
+          found: hole.found,
+          hole_diameter: hole.diameter.mm(),
           tool_diameter: tool.diameter.mm(),
         });
       }
@@ -459,26 +460,27 @@ fn resolve_contours(
     .collect()
 }
 
-/// A resolved hole and, when it is a legacy circle, the diameter its contour asked for.
+/// A resolved hole and the finished diameter the document records for it.
 ///
 /// [`cam_ops::DrillHole`] carries the centre only — the strategy plunges where the hole is and the
-/// tool's own diameter is what the machine cuts — so the derived diameter travels here, where it is
+/// tool's own diameter is what the machine cuts — so the recorded diameter travels here, where it is
 /// checked against the bound tool before a single move exists. Dropping it here would mean boring the
-/// tool's diameter through a hole the document drew larger.
+/// tool's diameter through a hole the document drew or recorded larger.
 struct ResolvedHole {
   /// The hole as `cam-ops` takes it.
   hole: DrillHole,
-  /// The circle's diameter, for a legacy hole stored as a closed contour; `None` for a `Drill`
-  /// entity, whose diameter is not part of this service's input.
-  circle_diameter: Option<Length>,
+  /// The diameter the document records: a legacy circle's, or a `Drill` entity's own.
+  diameter: Length,
+  /// How [`GenerateError::DrillDiameterMismatch`] names what recorded the diameter.
+  found: &'static str,
 }
 
 /// Resolve a toolpath's cited entities as drill holes, in document order.
 ///
-/// A `Drill` entity carries its own centre. A closed circular contour is a legacy hole: the model
-/// still loads one as a drilling toolpath's geometry, so it resolves to the circle's centre, and its
-/// diameter is the circle's, which [`GenerateError::DrillDiameterMismatch`] then holds the
-/// bound tool to.
+/// A `Drill` entity carries its own centre and finished diameter. A closed circular contour is a
+/// legacy hole: the model still loads one as a drilling toolpath's geometry, so it resolves to the
+/// circle's centre, and its diameter is the circle's. Both diameters are then held to the bound tool
+/// by [`GenerateError::DrillDiameterMismatch`].
 fn resolve_holes(
   document: &Document,
   toolpath: &cam_model::Toolpath,
@@ -503,7 +505,8 @@ fn resolve_holes(
                 entity: entity_id.clone(),
                 centre,
               },
-              circle_diameter: Some(Length::from_mm(2.0 * radius)),
+              diameter: Length::from_mm(2.0 * radius),
+              found: "a circle",
             })
           }
           None if contour.is_closed() => {
@@ -516,7 +519,7 @@ fn resolve_holes(
           None => {}
         }
       }
-      let (centre, _) =
+      let (centre, diameter) =
         entity
           .kind
           .as_drill()
@@ -531,7 +534,8 @@ fn resolve_holes(
           entity: entity_id.clone(),
           centre,
         },
-        circle_diameter: None,
+        diameter,
+        found: "a drill hole",
       })
     })
     .collect()

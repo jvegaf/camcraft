@@ -70,6 +70,11 @@ fn document_with_isolation() -> Document {
 }
 
 fn document_with_drilling(dwell: f64) -> Document {
+  document_with_drilling_hole(0.2, dwell)
+}
+
+/// A drill layer holding one `Drill` entity of `diameter`, and one drilling toolpath naming it.
+fn document_with_drilling_hole(diameter: f64, dwell: f64) -> Document {
   let mut document = Document::new(board());
   document.layers.push(Layer {
     id: "L1".into(),
@@ -83,7 +88,7 @@ fn document_with_drilling(dwell: f64) -> Document {
       id: "D1".into(),
       kind: EntityKind::Drill {
         center: Point2::new(20.0, 15.0),
-        diameter: Length::from_mm(0.8),
+        diameter: Length::from_mm(diameter),
       },
       source: Provenance::default(),
     }],
@@ -476,6 +481,7 @@ fn a_legacy_circle_wider_than_the_bound_tool_is_refused_naming_both_diameters() 
     GenerateError::DrillDiameterMismatch {
       toolpath_id: "TP1".into(),
       entity_id: "H1".into(),
+      found: "a circle",
       hole_diameter: 3.0,
       tool_diameter: 1.0,
     }
@@ -493,6 +499,100 @@ fn a_legacy_circle_wider_than_the_bound_tool_is_refused_naming_both_diameters() 
   assert!(
     message.contains("mm"),
     "message gives the diameters a unit: {message}"
+  );
+}
+
+/// A `Drill` entity records the finished diameter of its hole, so the same rule that holds a legacy
+/// circle to the bound tool holds the entity: a tool of that diameter drills it, at its centre.
+#[test]
+fn a_drilling_toolpath_over_a_matching_drill_entity_generates_motion() {
+  let document = document_with_drilling_hole(0.8, 0.0);
+  let tools = vec![numbered_tool_cutting("G1", 7, Length::from_mm(0.8))];
+
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a drill entity the bound tool can cut generates motion");
+
+  let landed = coordinates(&stream);
+  assert!(
+    landed
+      .iter()
+      .any(|(x, y, _)| (*x - 20.0).abs() < 1e-9 && (*y - 15.0).abs() < 1e-9),
+    "the hole is drilled at the entity's centre: {landed:?}"
+  );
+  assert!(
+    matches!(
+      stream.segments[0].tool,
+      cam_move::ToolShape::Cylinder { diameter } if (diameter.mm() - 0.8).abs() < 1e-9
+    ),
+    "the tool that cut it is the entity's own diameter: {:?}",
+    stream.segments[0].tool
+  );
+}
+
+/// A `Drill` entity whose recorded diameter is not the bound tool's cannot be drilled either: one
+/// plunge with one tool produces one diameter, so the mismatch is refused naming both rather than
+/// silently cut at the tool's diameter.
+#[test]
+fn a_drill_entity_wider_than_the_bound_tool_is_refused_naming_both_diameters() {
+  let document = document_with_drilling_hole(0.8, 0.0);
+  // A Ø0.8 hole, and the Ø0.2 tool the toolpath is bound to.
+  let tools = vec![numbered_tool_cutting("G1", 7, Length::from_mm(0.2))];
+
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a Ø0.8 drill entity cannot be cut by a Ø0.2 tool");
+
+  let message = error.to_string();
+  assert_eq!(
+    message,
+    "toolpath \"TP1\" cites entity \"D1\", a drill hole of diameter 0.8 mm, and the tool it is \
+     bound to cuts 0.2 mm: one plunge with one tool produces one diameter, so the hole is refused \
+     rather than bored at the tool's diameter"
+  );
+  for named in ["TP1", "D1", "0.8", "0.2"] {
+    assert!(message.contains(named), "message names {named}: {message}");
+  }
+  assert!(
+    message.contains("mm"),
+    "message gives the diameters a unit: {message}"
+  );
+}
+
+/// A difference no larger than the comparison tolerance is the same diameter, and still generates;
+/// one beyond it is a different hole and is refused.
+#[test]
+fn a_drill_entity_within_tolerance_of_the_bound_tool_still_generates() {
+  let tools = vec![numbered_tool_cutting("G1", 7, Length::from_mm(0.8))];
+  let within = document_with_drilling_hole(0.805, 0.0);
+
+  let stream = generate(GenerateRequest {
+    document: &within,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a difference within epsilon is the tool's own diameter");
+  assert!(
+    !coordinates(&stream).is_empty(),
+    "the tolerated hole still reaches the motion"
+  );
+
+  let beyond = document_with_drilling_hole(0.82, 0.0);
+  let error = generate(GenerateRequest {
+    document: &beyond,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a difference beyond epsilon is a different diameter, not a tolerance");
+  assert!(
+    matches!(error, GenerateError::DrillDiameterMismatch { .. }),
+    "the refusal is the diameter mismatch: {error:?}"
   );
 }
 
@@ -930,7 +1030,7 @@ fn document_with_holes(holes: &[(&str, f64, f64)]) -> Document {
         id: (*id).into(),
         kind: EntityKind::Drill {
           center: Point2::new(*x, *y),
-          diameter: Length::from_mm(0.8),
+          diameter: Length::from_mm(0.2),
         },
         source: Provenance::default(),
       })
