@@ -2,7 +2,7 @@
 
 use cam_app::generate::{generate, GenerateError, GenerateRequest};
 use cam_app::{set_toolpath_selection, AppState};
-use cam_geom::{Contour, Point2};
+use cam_geom::{Contour, Point2, Vertex};
 use cam_model::{
   Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
   IsolationKind, IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams,
@@ -285,6 +285,183 @@ fn an_unopened_library_and_an_unresolvable_tool_are_each_refused() {
       toolpath_id: "TP1".into(),
       tool_id: "G404".into(),
     }
+  );
+}
+
+// --- Two tools carrying one number, and legacy holes stored as circular contours ---
+
+/// A library tool under its own stable id, carrying `number` as its program number.
+fn numbered_tool(id: &str, number: u32) -> StoredTool {
+  let mut tool = tool();
+  tool.geometry.id = id.into();
+  tool.cutting.id = format!("C-{id}");
+  tool.cutting.tool_number = Some(number);
+  tool
+}
+
+/// A drill layer holding one entity built from `contour`, and one drilling toolpath naming it.
+fn document_with_legacy_hole(contour: Contour) -> Document {
+  let mut document = Document::new(board());
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "drill".into(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".into(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "H1".into(),
+      kind: EntityKind::Contour { contour },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Legacy holes".into(),
+    entity_ids: vec!["H1".into()],
+    tool_id: None,
+    tool_number: 7,
+    operation: Operation::Drilling(DrillingParams {
+      cut_depth: Length::from_mm(1.6),
+      peck_depth: Length::from_mm(0.0),
+      dwell: 0.0,
+    }),
+  });
+  document
+}
+
+/// A number that more than one library tool carries is not resolved by library order: the document
+/// does not state that tie-break, so the toolpath is refused and both tools are named.
+#[test]
+fn two_library_tools_carrying_one_number_are_refused_naming_both() {
+  let mut document = document_with_isolation();
+  document.toolpaths[0].tool_id = None;
+  assert_eq!(document.toolpaths[0].tool_number, 7);
+  let tools = vec![numbered_tool("G1", 7), numbered_tool("G2", 7)];
+
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a number two tools carry is refused, not resolved to the first in library order");
+  assert_eq!(
+    error,
+    GenerateError::AmbiguousToolNumber {
+      toolpath_id: "TP1".into(),
+      tool_number: 7,
+      tools: "G1, G2".into(),
+    }
+  );
+  let message = error.to_string();
+  for named in ["TP1", "tool number 7", "G1", "G2"] {
+    assert!(message.contains(named), "message names {named}: {message}");
+  }
+}
+
+/// Exactly one tool carrying the number keeps resolving: the refusal is about a tie, not about the
+/// number path.
+#[test]
+fn one_library_tool_carrying_the_number_still_resolves() {
+  let mut document = document_with_isolation();
+  document.toolpaths[0].tool_id = None;
+  let tools = vec![numbered_tool("G9", 7)];
+
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("exactly one tool carries the number, so the toolpath resolves");
+
+  assert!(stream.move_count() > 0, "the stream holds cutting moves");
+  assert_eq!(stream.segments[0].tool_number, 7);
+}
+
+/// A legacy hole stored as a closed circular contour drills the contour's centre, and the contour's
+/// diameter is the hole's: the FlatCAM semantics the model still loads.
+#[test]
+fn a_drilling_toolpath_over_a_circle_drills_its_centre_with_its_diameter() {
+  let centre = Point2::new(20.0, 15.0);
+  // The two spellings a circle reaches a document in: the builder's two half-turn arcs, and the four
+  // quarter arcs a DXF exporter writes. Both are one circle and neither may be a special case.
+  let quarter = std::f64::consts::FRAC_PI_8.tan();
+  let quartered = Contour::new(
+    vec![
+      Vertex::new(Point2::new(20.4, 15.0), quarter),
+      Vertex::new(Point2::new(20.0, 15.4), quarter),
+      Vertex::new(Point2::new(19.6, 15.0), quarter),
+      Vertex::new(Point2::new(20.0, 14.6), quarter),
+    ],
+    true,
+  )
+  .expect("four quarter arcs are a circle");
+  let circles = [
+    cam_geom::primitive::circle(centre, 0.4).expect("a circle is a valid contour"),
+    quartered,
+  ];
+  let tolerance = cam_geom::TolerancePolicy::default();
+
+  for circle in circles {
+    let document = document_with_legacy_hole(circle.clone());
+    let tools = vec![numbered_tool("G1", 7)];
+
+    let stream = generate(GenerateRequest {
+      document: &document,
+      toolpath_id: "TP1",
+      tools: Some(&tools),
+    })
+    .expect("a legacy hole stored as a circle generates instead of loading and failing");
+
+    let landed = coordinates(&stream);
+    assert!(
+      landed
+        .iter()
+        .any(|(x, y, _)| (*x - 20.0).abs() < 1e-9 && (*y - 15.0).abs() < 1e-9),
+      "the hole is drilled at the circle's centre: {landed:?}"
+    );
+
+    let (derived_centre, derived_diameter) =
+      cam_app::generate::legacy_hole(&circle, tolerance).expect("the contour is one circle");
+    assert!(
+      derived_centre.is_near(centre, tolerance),
+      "the derived centre is the circle's centre: {derived_centre:?}"
+    );
+    assert!(
+      (derived_diameter.mm() - 0.8).abs() < 1e-9,
+      "the hole takes the circle's diameter: {}",
+      derived_diameter.mm()
+    );
+  }
+}
+
+/// A closed contour that is not a circle cannot be drilled as a legacy hole, and the refusal names
+/// the entity instead of drilling a guessed centre.
+#[test]
+fn a_drilling_toolpath_over_a_closed_non_circular_contour_is_refused_naming_the_entity() {
+  let document = document_with_legacy_hole(square());
+  let tools = vec![numbered_tool("G1", 7)];
+
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a square contour is not a hole");
+
+  assert_eq!(
+    error,
+    GenerateError::DrillContourNotCircular {
+      toolpath_id: "TP1".into(),
+      entity_id: "H1".into(),
+    }
+  );
+  let message = error.to_string();
+  assert!(message.contains("H1"), "message names the entity: {message}");
+  assert!(
+    message.contains("circle"),
+    "message says what the contour would have to be: {message}"
   );
 }
 
@@ -596,16 +773,20 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
 fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
   let tools = vec![tool()];
 
-  // A drilling toolpath citing a contour.
+  // A drilling toolpath citing an open contour: it has no centre to drill, so the kind is wrong.
   let mut drilling = document_with_drilling(0.0);
-  add_contour_entity(&mut drilling, "C1", square());
+  add_contour_entity(
+    &mut drilling,
+    "C1",
+    Contour::from_points(&[Point2::new(10.0, 10.0), Point2::new(30.0, 10.0)], false).unwrap(),
+  );
   drilling.toolpaths[0].entity_ids = vec!["C1".into()];
   let error = generate(GenerateRequest {
     document: &drilling,
     toolpath_id: "TP1",
     tools: Some(&tools),
   })
-  .expect_err("a drilling toolpath cannot drill a contour");
+  .expect_err("a drilling toolpath cannot drill an open contour");
   assert_eq!(
     error,
     GenerateError::WrongEntityKind {

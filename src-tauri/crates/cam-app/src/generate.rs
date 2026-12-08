@@ -21,6 +21,12 @@
 //! * `Drilling` → [`cam_ops::drill`]. A non-zero `dwell` is refused: [`cam_ops::DrillParams`] has
 //!   no dwell field, so the value could only be dropped.
 //!
+//! A drilling toolpath resolves its holes from `EntityKind::Drill` entities as before, and also from
+//! closed **circular** contours: the model still loads one as a legacy hole (`check_drill_geometry`),
+//! and the FlatCAM meaning is a hole at the circle's centre whose diameter is the circle's. A closed
+//! contour that is not a circle has no one centre to drill, so it is refused by name rather than
+//! drilled at a guessed point.
+//!
 //! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
 //! records the copper a clearing toolpath protects, and turning that into the region to clear is a
 //! fill pipeline only `cam-cli` drives today. `Paint` has no `cam-ops` strategy at all, and
@@ -97,6 +103,31 @@ pub enum GenerateError {
     toolpath_id: String,
     /// The number that did not resolve.
     tool_number: u32,
+  },
+  /// More than one tool in the library carries the toolpath's tool number.
+  #[error(
+    "toolpath {toolpath_id:?} names tool number {tool_number}, and more than one tool in the \
+     library carries it ({tools}): the document does not say which of them is the tool, so the \
+     toolpath is refused rather than resolved to whichever the library lists first"
+  )]
+  AmbiguousToolNumber {
+    /// The toolpath whose tool could not be resolved.
+    toolpath_id: String,
+    /// The number more than one tool carries.
+    tool_number: u32,
+    /// The carrying tools, by stable library identity, in library order.
+    tools: String,
+  },
+  /// A drilling toolpath cites a closed contour that is not a circle.
+  #[error(
+    "toolpath {toolpath_id:?} cites entity {entity_id:?}, a closed contour that is not a circle: \
+     a legacy hole is drilled at a circle's centre, and this contour has no one centre to drill"
+  )]
+  DrillContourNotCircular {
+    /// The toolpath that cites it.
+    toolpath_id: String,
+    /// The identifier that is a closed contour but not a circle.
+    entity_id: String,
   },
   /// The library does not record a field a `ToolSpec` requires. Never defaulted.
   #[error(
@@ -189,6 +220,27 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   let tools = request.tools.ok_or_else(|| GenerateError::NoToolLibrary {
     toolpath_id: toolpath.id.clone(),
   })?;
+  // A number more than one tool carries is refused, not tie-broken. `stored_tool_for_toolpath` answers
+  // with the first tool in library order, and the document does not state that order: the same
+  // toolpath would resolve to a different physical tool in a library that listed them the other way
+  // round, so the generator names the carrying tools and stops.
+  if toolpath.tool_id.is_none() {
+    let carrying: Vec<&StoredTool> = tools
+      .iter()
+      .filter(|tool| tool.cutting.tool_number == Some(toolpath.tool_number))
+      .collect();
+    if carrying.len() > 1 {
+      return Err(GenerateError::AmbiguousToolNumber {
+        toolpath_id: toolpath.id.clone(),
+        tool_number: toolpath.tool_number,
+        tools: carrying
+          .iter()
+          .map(|tool| tool.geometry.id.clone())
+          .collect::<Vec<_>>()
+          .join(", "),
+      });
+    }
+  }
   let stored = stored_tool_for_toolpath(tools, toolpath.tool_id.as_deref(), toolpath.tool_number)
     .ok_or_else(|| match toolpath.tool_id.as_deref() {
       Some(tool_id) => GenerateError::UnknownTool {
@@ -372,10 +424,15 @@ fn resolve_contours(
 }
 
 /// Resolve a toolpath's cited entities as drill holes, in document order.
+///
+/// A `Drill` entity carries its own centre. A closed circular contour is a legacy hole: the model
+/// still loads one as a drilling toolpath's geometry, so it resolves to the circle's centre, and its
+/// diameter is the circle's (see [`legacy_hole`]).
 fn resolve_holes(
   document: &Document,
   toolpath: &cam_model::Toolpath,
 ) -> Result<Vec<DrillHole>, GenerateError> {
+  let tolerance = TolerancePolicy::default();
   toolpath
     .entity_ids
     .iter()
@@ -387,6 +444,26 @@ fn resolve_holes(
             toolpath_id: toolpath.id.clone(),
             entity_id: entity_id.clone(),
           })?;
+      if let Some(contour) = entity.kind.as_contour() {
+        match legacy_hole(contour, tolerance) {
+          // `cam_ops::DrillHole` carries the centre only: the strategy plunges where the hole is and
+          // the tool's own diameter is what the machine cuts, so the derived diameter stays here.
+          Some((centre, _diameter)) => {
+            return Ok(DrillHole {
+              entity: entity_id.clone(),
+              centre,
+            })
+          }
+          None if contour.is_closed() => {
+            return Err(GenerateError::DrillContourNotCircular {
+              toolpath_id: toolpath.id.clone(),
+              entity_id: entity_id.clone(),
+            })
+          }
+          // An open contour has no centre to drill, so it is the wrong kind below.
+          None => {}
+        }
+      }
       let (centre, _) =
         entity
           .kind
@@ -403,6 +480,44 @@ fn resolve_holes(
       })
     })
     .collect()
+}
+
+/// The hole a closed circular contour describes, as the legacy drilling semantics read it: the
+/// circle's centre and its diameter.
+///
+/// `cam_model` still loads a drilling toolpath over a closed contour as a legacy hole
+/// (`check_drill_geometry`), and FlatCAM's meaning for one is a hole at the circle's centre whose
+/// diameter is the circle's. This is the one place that meaning is defined. `None` for anything that
+/// is not exactly one circle: an open contour, a straight-sided shape, or arcs that do not share one
+/// centre and one radius.
+///
+/// The comparison is [`TolerancePolicy::epsilon`], the kernel's canonical comparison tolerance: the
+/// distance at which two descriptions of one boundary are one edge (`0.01` mm, documented in
+/// `cam_geom` as 5–20× finer than the desktop routers these toolpaths are for). Applied to the arc
+/// centres and radii it answers exactly that question, so this is not a new tolerance and not a
+/// precision target. A full circle is two half-turn arcs, whose centres and radii are exact, so the
+/// value only decides drawings where arcs were recomputed.
+///
+/// Circle detection is geometry, not generation, and belongs in `cam-geom` beside `primitive::circle`
+/// once a shared helper exists; it lives here because this crate may not add one today.
+pub fn legacy_hole(contour: &Contour, tolerance: TolerancePolicy) -> Option<(Point2, Length)> {
+  if !contour.is_closed() {
+    return None;
+  }
+  let segments = contour.segments();
+  let first = segments.first()?.as_arc()?;
+  let centre = first.center();
+  let radius = first.radius();
+  if !radius.is_finite() || radius <= 0.0 {
+    return None;
+  }
+  let one_circle = segments.iter().all(|segment| {
+    segment.as_arc().is_some_and(|arc| {
+      arc.center().distance_to(centre) <= tolerance.epsilon
+        && (arc.radius() - radius).abs() <= tolerance.epsilon
+    })
+  });
+  one_circle.then(|| (centre, Length::from_mm(2.0 * radius)))
 }
 
 /// The `ToolSpec` the strategies take, built only from measured library data.
