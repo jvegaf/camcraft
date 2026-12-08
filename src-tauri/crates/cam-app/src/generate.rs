@@ -20,6 +20,10 @@
 //! * `Cutout` → [`cam_ops::cutout`], plus [`cam_ops::mouse_bite_drills`] for mouse-bite tabs.
 //! * `Drilling` → [`cam_ops::drill`]. A non-zero `dwell` is refused: [`cam_ops::DrillParams`] has
 //!   no dwell field, so the value could only be dropped.
+//! * `NonCopperClear` → [`crate::ncc::clear_non_copper`], the derivation that turns the copper a
+//!   clearing toolpath protects into the region to clear, then [`cam_ops::ncc_moves`]. The tool
+//!   diameter comes from the tool the toolpath is bound to; the rest of the derivation is described
+//!   where it lives.
 //!
 //! A drilling toolpath resolves its holes from `EntityKind::Drill` entities as before, and also from
 //! closed **circular** contours: the model still loads one as a legacy hole (`check_drill_geometry`),
@@ -31,10 +35,10 @@
 //! questions are answered by [`cam_geom::primitive::as_circle`], which is where circle detection
 //! lives.
 //!
-//! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
-//! records the copper a clearing toolpath protects, and turning that into the region to clear is a
-//! fill pipeline only `cam-cli` drives today. `Paint` has no `cam-ops` strategy at all, and
-//! `Panelize` is outside the workflow this generator serves (S8). None of the three is guessed at.
+//! `Paint` and `Panelize` are refused. `Paint` has no `cam-ops` strategy at all, and `Panelize` is
+//! outside the workflow this generator serves (S8). Neither is guessed at. `NonCopperClear` used to
+//! be refused here because the derivation lived in `cam-cli`; it now lives in [`crate::ncc`], so the
+//! generator reaches the same entry point the CLI does.
 
 use cam_geom::{primitive, Contour, GeomError, Point2, TolerancePolicy};
 use cam_model::{Document, EntityKind, Operation};
@@ -193,6 +197,15 @@ pub enum GenerateError {
     /// The strategy's own error.
     #[source]
     source: ToolpathError,
+  },
+  /// The toolpath's geometry could not be prepared for the strategy.
+  #[error("toolpath {toolpath_id:?} cannot be cleared: {source}")]
+  Clearing {
+    /// The toolpath whose clearing was refused.
+    toolpath_id: String,
+    /// The clearing derivation's own error.
+    #[source]
+    source: crate::ncc::NccError,
   },
   /// The toolpath's geometry could not be prepared for the strategy.
   #[error("toolpath {toolpath_id:?} has unusable geometry: {source}")]
@@ -368,6 +381,17 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
       })?
       .moves
     }
+    (Operation::NonCopperClear(params), Geometry::None) => {
+      // The cleared region is not resolved here: a clearing toolpath cites both the copper it
+      // protects and the outline that bounds the board, and the layer each contour sits on is what
+      // separates them. That derivation is `cam_app::ncc`, shared with `cam-cli ncc`.
+      crate::ncc::clear_non_copper(document, toolpath, params, tool.diameter, tolerance)
+        .map_err(|source| GenerateError::Clearing {
+          toolpath_id: toolpath.id.clone(),
+          source,
+        })?
+        .moves
+    }
     (operation, _) => {
       return Err(unsupported(toolpath, operation));
     }
@@ -396,11 +420,6 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
 
 fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> GenerateError {
   let (name, reason) = match operation {
-    Operation::NonCopperClear(_) => (
-      "NonCopperClear",
-      "cam-ops exposes clearing as a fill pipeline, and the document records the copper to protect, \
-       not the region to clear",
-    ),
     Operation::Paint(_) => (
       "Paint",
       "cam-ops has no solder-mask paint strategy to call",
@@ -409,7 +428,10 @@ fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> Generat
       "Panelize",
       "panelizing is outside the workflow this generator serves",
     ),
-    Operation::Isolation(_) | Operation::Cutout(_) | Operation::Drilling(_) => (
+    Operation::Isolation(_)
+    | Operation::Cutout(_)
+    | Operation::Drilling(_)
+    | Operation::NonCopperClear(_) => (
       "a supported operation",
       "its geometry did not resolve to the kind the strategy needs",
     ),

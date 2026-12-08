@@ -462,17 +462,16 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
 
 /// The entity kind an operation consumes, or the operation's name and the reason nothing authors it.
 ///
-/// The pairing is the one [`crate::generate`] resolves geometry through; the reasons for the three it
-/// has no strategy for are that module's own, so the two refusals agree.
+/// The pairing is the one [`crate::generate`] resolves geometry through; the reasons for the two it
+/// has no strategy for are that module's own, so the two refusals agree. Clearing consumes contours
+/// like isolation does: a clearing toolpath cites the copper contours it protects and the outline
+/// that bounds the board, and [`crate::ncc`] separates them by layer role.
 fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
   match operation {
-    Operation::Isolation(_) | Operation::Cutout(_) => Ok(Consumes::Contour),
+    Operation::Isolation(_) | Operation::Cutout(_) | Operation::NonCopperClear(_) => {
+      Ok(Consumes::Contour)
+    }
     Operation::Drilling(_) => Ok(Consumes::DrillHole),
-    Operation::NonCopperClear(_) => Err((
-      "NonCopperClear",
-      "cam-ops exposes clearing as a fill pipeline, and the document records the copper to \
-       protect, not the region to clear",
-    )),
     Operation::Paint(_) => Err(("Paint", "cam-ops has no solder-mask paint strategy to call")),
     Operation::Panelize(_) => Err((
       "Panelize",

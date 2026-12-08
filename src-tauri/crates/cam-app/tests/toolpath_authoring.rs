@@ -11,8 +11,9 @@ use cam_app::authoring::{
 use cam_app::AppState;
 use cam_geom::{Contour, Point2};
 use cam_model::{
-  CutoutParams, Document, DrillingParams, Entity, EntityKind, IsolationKind, IsolationParams, Job,
-  Layer, LayerRole, MillingDirection, Operation, Provenance, Side, TabKind,
+  CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod, IsolationKind,
+  IsolationParams, Job, Layer, LayerRole, MillingDirection, NonCopperClearParams, Operation,
+  Provenance, Side, TabKind,
 };
 use cam_units::Length;
 
@@ -319,6 +320,40 @@ fn an_operation_the_generator_cannot_compute_is_refused() {
     error.to_string(),
     "toolpath \"TP1\" uses Panelize, which cannot be authored here: panelizing is outside the \
      workflow this app serves"
+  );
+}
+
+/// The reversal of one clause of R3-003: clearing used to be unauthorable because the generator had
+/// no strategy for it. It has one now — the derivation `cam-app` owns — so a clearing operation over
+/// closed copper contours is accepted like every other operation it can compute.
+#[test]
+fn a_clearing_operation_can_be_authored_over_copper_contours() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.operation = Operation::NonCopperClear(NonCopperClearParams {
+    overlap: 0.2,
+    margin: Length::from_mm(0.5),
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: Some(Length::from_mm(0.1)),
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+  });
+
+  add_toolpath(&mut app, request).expect("a clearing operation the generator computes is authorable");
+  assert_eq!(
+    app.document().toolpaths[0].operation,
+    Operation::NonCopperClear(NonCopperClearParams {
+      overlap: 0.2,
+      margin: Length::from_mm(0.5),
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset: Some(Length::from_mm(0.1)),
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+    })
   );
 }
 

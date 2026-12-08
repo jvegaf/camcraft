@@ -19,6 +19,7 @@ pub mod authoring;
 pub mod camera;
 pub mod command;
 pub mod generate;
+pub mod ncc;
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -29,6 +30,7 @@ pub use authoring::{
 pub use camera::{Camera, ScreenPoint, Viewport, MAX_PIXELS_PER_MM, MIN_PIXELS_PER_MM};
 pub use command::{AlignMode, Command, CommandError, CommandOutcome, Transform, VertexEdit};
 pub use generate::{generate, GenerateError, GenerateRequest};
+pub use ncc::{clear_non_copper, ClearedNonCopper, NccError};
 
 use cam_model::Document;
 use serde_json::Value;

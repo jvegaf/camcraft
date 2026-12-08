@@ -869,6 +869,7 @@ dependencies = [
 name = "cam-cli"
 version = "0.0.1"
 dependencies = [
+ "cam-app",
  "cam-excellon",
  "cam-export",
  "cam-geom",

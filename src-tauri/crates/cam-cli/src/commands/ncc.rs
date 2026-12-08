@@ -1,13 +1,15 @@
 //! Non-copper clearing: generate NCC G-code from a document's NonCopperClear toolpaths (F4).
 //!
-//! Finds every `Operation::NonCopperClear` toolpath, builds the non-copper envelope from the
-//! referenced copper contours and the board outline, fills it with the selected method, and emits
-//! G-code through the post-processor.
+//! Finds every `Operation::NonCopperClear` toolpath and emits the motion clearing it produces
+//! through the post-processor. The derivation — the board envelope, the outline-versus-copper split,
+//! the margin and the copper offset — is `cam_app::ncc`'s, the same function `cam_app::generate`
+//! calls for the app's own clearing toolpaths. This command contributes the flags, the report and the
+//! program around it, and no second reading of what "clear the non-copper" means.
 
 use std::path::PathBuf;
 
 use cam_geom::Point2;
-use cam_model::{Document, FillMethod, Operation};
+use cam_model::{Document, Operation};
 use cam_move::{MoveStream, Segment, ToolShape};
 use cam_post::{emit, parse_post, ProgramMeta};
 use cam_units::Length;
@@ -176,135 +178,20 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
       continue;
     };
 
-    let mut copper_contours = Vec::new();
-    let mut outline_contours = Vec::new();
-    for entity_id in &toolpath.entity_ids {
-      let Some(entity) = document.entity(entity_id.as_str()) else {
-        return Err(Failure::input(format!(
-          "ncc toolpath {:?} references unknown entity {:?}",
-          toolpath.name, entity_id
-        )));
-      };
-      let Some(contour) = entity.kind.as_contour() else {
-        return Err(Failure::input(format!(
-          "ncc toolpath {:?} entity {:?} is not a contour",
-          toolpath.name, entity_id
-        )));
-      };
-      let role = document.layers.iter().find_map(|layer| {
-        if layer.entities.iter().any(|e| e.id == *entity_id) {
-          Some(layer.role)
-        } else {
-          None
-        }
-      });
-      match role {
-        Some(cam_model::LayerRole::Outline) => outline_contours.push(contour.clone()),
-        _ => copper_contours.push(contour.clone()),
-      }
-    }
+    let cleared = cam_app::ncc::clear_non_copper(
+      document,
+      toolpath,
+      params,
+      Length::from_mm(diameter),
+      tolerance,
+    )
+    .map_err(|error| Failure::input(format!("ncc {error}")))?;
 
-    let boundary = if outline_contours.is_empty() {
-      // Fallback: use board rectangle as boundary.
-      let w = document.board.width.mm();
-      let h = document.board.height.mm();
-      let rect = cam_geom::Contour::from_points(
-        &[
-          Point2::new(0.0, 0.0),
-          Point2::new(w, 0.0),
-          Point2::new(w, h),
-          Point2::new(0.0, h),
-        ],
-        true,
-      )
-      .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-      cam_geom::region::Region::new(vec![rect])
-        .and_then(|r| r.normalize(tolerance).map(|n| n.region))
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-    } else {
-      let outline_region = cam_geom::region::Region::new(outline_contours)
-        .and_then(|r| r.normalize(tolerance).map(|n| n.region))
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-      outline_region_to_board(&outline_region, tolerance)
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-    };
-
-    let margin = params.margin.mm();
-    let copper_offset = params.copper_offset.map(|l| l.mm()).unwrap_or(0.0);
-    let clearing_limit = if margin == 0.0 {
-      boundary.clone()
-    } else {
-      boundary
-        .offset(margin, tolerance)
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-        .region
-    };
-    let united_copper = cam_ops::unite_copper(&copper_contours, tolerance)
-      .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-    let keep_out = if copper_offset == 0.0 {
-      united_copper
-    } else {
-      united_copper
-        .offset(-copper_offset, tolerance)
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-        .region
-    };
-
-    let raw_fill = match params.method {
-      FillMethod::Standard => {
-        cam_ops::ncc_fill_rings(&clearing_limit, diameter, params.overlap, tolerance)
-      }
-      FillMethod::Seed => {
-        cam_ops::ncc_fill_seed(&clearing_limit, diameter, params.overlap, tolerance)
-      }
-      FillMethod::Lines => {
-        cam_ops::ncc_fill_lines(&clearing_limit, diameter, params.overlap, tolerance)
-      }
-    }
-    .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-
-    let fill_region = cam_geom::region::Region::new(raw_fill.contours.clone())
-      .and_then(|r| r.normalize(tolerance).map(|n| n.region))
-      .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-    let clip_keepout = if keep_out.boundaries.is_empty() {
-      keep_out.clone()
-    } else {
-      let tool_radius = diameter / 2.0;
-      keep_out
-        .offset(-tool_radius, tolerance)
-        .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-        .region
-    };
-    let clipped_region = if clip_keepout.boundaries.is_empty() {
-      fill_region
-    } else {
-      match cam_geom::boolean::combine(
-        &fill_region,
-        &clip_keepout,
-        cam_geom::boolean::BooleanOp::Difference,
-        tolerance,
-      )
-      .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?
-      {
-        cam_geom::boolean::Combined::Empty => cam_geom::region::Region::new(Vec::new())
-          .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?,
-        cam_geom::boolean::Combined::Region { region, .. } => region,
-      }
-    };
-    let fill = cam_ops::NccFill {
-      contours: clipped_region.boundaries,
-      flattened: raw_fill.flattened,
-    };
-
-    let moves = cam_ops::ncc_moves(&fill.contours, params.cut_depth.mm(), &document.board)
-      .map_err(|err| Failure::input(format!("ncc {:?}: {err}", toolpath.name)))?;
-
-    let contour_count = fill.contours.len();
-    total += moves.len();
+    total += cleared.moves.len();
     runs.push(NccRun {
       name: toolpath.name.clone(),
-      contours: contour_count,
-      moves,
+      contours: cleared.contours.len(),
+      moves: cleared.moves,
     });
   }
 
@@ -379,48 +266,3 @@ fn emit_program(
   }
 }
 
-/// Convert a stroked outline region into the filled board interior.
-///
-/// Gerber outline layers are often drawn as strokes (thin ring). For NCC we need the board
-/// interior, not the stroke band. If the outline has inner holes, return the holes filled;
-/// otherwise return the outline region unchanged.
-fn outline_region_to_board(
-  outline: &cam_geom::region::Region,
-  tolerance: cam_geom::TolerancePolicy,
-) -> Result<cam_geom::region::Region, cam_geom::GeomError> {
-  if outline.boundaries.len() < 2 {
-    return Ok(outline.clone());
-  }
-  // Outermost boundary = largest absolute area.
-  let mut outer_idx = 0usize;
-  let mut outer_area = 0.0f64;
-  for (i, b) in outline.boundaries.iter().enumerate() {
-    let a = b.signed_area().abs();
-    if a > outer_area {
-      outer_area = a;
-      outer_idx = i;
-    }
-  }
-  let outer_filled = cam_geom::region::Region::new(vec![outline.boundaries[outer_idx].clone()])?
-    .normalize(tolerance)?
-    .region;
-  let stroke_area: f64 = outline
-    .boundaries
-    .iter()
-    .map(|b| b.signed_area().abs())
-    .sum::<f64>();
-  // If stroke material is much smaller than the outer filled area, it's a stroked outline.
-  let filled_area = outline.boundaries[outer_idx].signed_area().abs();
-  if stroke_area >= filled_area * 0.8 {
-    return Ok(outline.clone());
-  }
-  match cam_geom::boolean::combine(
-    &outer_filled,
-    outline,
-    cam_geom::boolean::BooleanOp::Difference,
-    tolerance,
-  )? {
-    cam_geom::boolean::Combined::Empty => Ok(outline.clone()),
-    cam_geom::boolean::Combined::Region { region, .. } => Ok(region),
-  }
-}

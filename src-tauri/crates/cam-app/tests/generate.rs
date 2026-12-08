@@ -823,24 +823,12 @@ fn a_cutout_appends_its_mouse_bite_drills_to_the_contour_motion() {
   }
 }
 
-/// R3-003: each unsupported operation is refused in its own words.
+/// R3-003, as revised: the two operations this generator still has no strategy for are each
+/// refused in their own words. `NonCopperClear` used to be the third; the clearing tests below
+/// hold it to generating instead.
 #[test]
 fn each_unsupported_operation_is_refused_with_its_own_message() {
-  let unsupported: [(&str, &str, Operation); 3] = [
-    (
-      "NonCopperClear",
-      "fill pipeline",
-      Operation::NonCopperClear(NonCopperClearParams {
-        overlap: 0.0,
-        margin: Length::from_mm(0.0),
-        method: FillMethod::Standard,
-        connect: false,
-        contour: false,
-        copper_offset: None,
-        direction: MillingDirection::Climb,
-        cut_depth: Length::from_mm(0.1),
-      }),
-    ),
+  let unsupported: [(&str, &str, Operation); 2] = [
     (
       "Paint",
       "paint strategy",
@@ -917,7 +905,7 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
     messages.push(message);
   }
 
-  assert_eq!(messages.len(), 3);
+  assert_eq!(messages.len(), 2);
   for left in 0..messages.len() {
     for right in (left + 1)..messages.len() {
       assert_ne!(
@@ -926,6 +914,158 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
       );
     }
   }
+}
+
+// --- Non-copper clearing: the derivation the CLI applies, reached from the generator ---
+
+/// A rectangle contour, closed, from `(x0, y0)` to `(x1, y1)`.
+fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Contour {
+  Contour::from_points(
+    &[
+      Point2::new(x0, y0),
+      Point2::new(x1, y0),
+      Point2::new(x1, y1),
+      Point2::new(x0, y1),
+    ],
+    true,
+  )
+  .unwrap()
+}
+
+/// A 10 x 8 mm board whose outline layer holds the board rectangle and whose copper layer holds a
+/// 3 x 2 mm square, with one non-copper clearing toolpath citing both.
+///
+/// The outline contour is what the cleared region is derived from; the copper square is what the
+/// clearing protects. Both are cited by the toolpath because both are its geometry.
+fn document_with_non_copper_clear(margin: Length, copper_offset: Option<Length>) -> Document {
+  let mut document = Document::new(Board {
+    width: Length::from_mm(10.0),
+    height: Length::from_mm(8.0),
+    ..board()
+  });
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "outline".into(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#00ff00".into(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 10.0, 8.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.layers.push(Layer {
+    id: "L2".into(),
+    name: "top".into(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#cc0000".into(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E2".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(3.0, 3.0, 6.0, 5.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Non-copper clear".into(),
+    entity_ids: vec!["E1".into(), "E2".into()],
+    tool_id: Some("G1".into()),
+    tool_number: 7,
+    operation: Operation::NonCopperClear(NonCopperClearParams {
+      overlap: 0.2,
+      margin,
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset,
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+    }),
+  });
+  document
+}
+
+/// A 0.8 mm tool under the id the clearing document binds.
+fn clearing_tool() -> StoredTool {
+  numbered_tool_cutting("G1", 7, Length::from_mm(0.8))
+}
+
+/// Generate the clearing document's toolpath and return every point it moves to.
+fn clearing_points(margin: Length, copper_offset: Option<Length>) -> Vec<(f64, f64, f64)> {
+  let document = document_with_non_copper_clear(margin, copper_offset);
+  let tools = vec![clearing_tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a non-copper clearing toolpath generates its motion");
+  assert_eq!(stream.segments.len(), 1, "one toolpath, one segment");
+  coordinates(&stream)
+}
+
+/// The debt this test pays: `NonCopperClear` was refused because the derivation lived in `cam-cli`.
+/// It generates now, through the same `cam-ops` entry point the CLI calls, and its motion stays
+/// inside the board its outline layer describes.
+#[test]
+fn a_non_copper_clear_toolpath_generates_motion_inside_the_board() {
+  let points = clearing_points(Length::ZERO, None);
+
+  assert!(
+    points.len() > 1,
+    "clearing a board with copper on it is more than one move: {points:?}"
+  );
+  let epsilon = 1.0e-6;
+  for (x, y, _) in &points {
+    assert!(
+      *x >= -epsilon && *x <= 10.0 + epsilon && *y >= -epsilon && *y <= 8.0 + epsilon,
+      "every clearing move stays inside the 10 x 8 mm board, got ({x}, {y})"
+    );
+  }
+}
+
+/// The margin is the CLI's rule, kept: it insets the region the clearing may enter. A margin of
+/// 2 mm confines every move to `2..8` by `2..6`; with no margin the clearing reaches past that box,
+/// so the inset is the margin's doing and not the copper's.
+///
+/// `copper_offset: None` and `copper_offset: Some(0)` are the same distance from the copper, so they
+/// must produce the same motion.
+#[test]
+fn a_non_copper_clear_margin_insets_the_cleared_region() {
+  let epsilon = 1.0e-6;
+  let inset = clearing_points(Length::from_mm(2.0), None);
+  assert!(inset.len() > 1, "the inset region is still cleared: {inset:?}");
+  for (x, y, _) in &inset {
+    assert!(
+      *x >= 2.0 - epsilon && *x <= 8.0 + epsilon && *y >= 2.0 - epsilon && *y <= 6.0 + epsilon,
+      "a 2 mm margin confines clearing to the inset board, got ({x}, {y})"
+    );
+  }
+
+  let uninset = clearing_points(Length::ZERO, None);
+  assert!(
+    uninset
+      .iter()
+      .any(|(x, y, _)| *x < 2.0 - epsilon || *x > 8.0 + epsilon || *y < 2.0 - epsilon || *y > 6.0 + epsilon),
+    "without a margin the clearing reaches outside the inset box, so the margin is what narrowed it: \
+     {uninset:?}"
+  );
+
+  assert_eq!(
+    clearing_points(Length::ZERO, Some(Length::ZERO)),
+    uninset,
+    "a copper offset of zero is no offset at all, so the motion is the same"
+  );
 }
 
 /// R3-003: a toolpath citing an entity of the wrong kind is refused, naming what it found.
