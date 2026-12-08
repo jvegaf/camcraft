@@ -6,7 +6,7 @@
   "update_policy": "Las referencias en fixtures/ui son read-only para el tooling. Si una referencia cambia intencionalmente, reemplazá el PNG a mano y revisá el diff antes de commitear.",
   "notes": [
     "svelte-workbench captura el ribbon expandido: colapsarlo necesita un click y todavía no hay capa de interacción, así que no se declara una escena de ribbon colapsado.",
-    "svelte-start-empty y svelte-start-recents conservan su id por contrato del harness, pero la ruta / ya no es una start screen: capturan el workbench con la placa vacía, sin y con recientes. Sus PNGs quedan pendientes de captura."
+    "svelte-start-empty y svelte-start-recents conservan su id por contrato del harness, pero la ruta / ya no es una start screen: capturan el workbench con la placa vacía, sin y con recientes. Sus PNGs quedan pendientes de captura: no hay referencia en fixtures/ui, así que ambas escenas declaran reference vacío y lo dicen en reference_status, en vez de apuntar a un archivo que no existe."
   ],
   "scenes": [
     {
@@ -66,7 +66,8 @@
     {
       "id": "svelte-start-empty",
       "renderer": "tauri",
-      "reference": "svelte-workbench-empty.png",
+      "reference": "",
+      "reference_status": "pendiente de captura: se declarará como svelte-workbench-empty.png cuando el entorno permita capturar (ver notes)",
       "route": "/",
       "seed": {
         "recents": []
@@ -85,7 +86,8 @@
     {
       "id": "svelte-start-recents",
       "renderer": "tauri",
-      "reference": "svelte-workbench-empty-recents.png",
+      "reference": "",
+      "reference_status": "pendiente de captura: se declarará como svelte-workbench-empty-recents.png cuando el entorno permita capturar (ver notes)",
       "route": "/",
       "seed": {
         "recents": [
