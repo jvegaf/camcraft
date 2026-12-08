@@ -159,28 +159,12 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
     stream.segments.extend(generated.segments);
   }
 
-  emit(&post, &stream, &program_meta(state.path.as_deref()))
+  // The header names nothing: a document carries no name of its own in the model, and the runtime's
+  // file path is host state, not document content. Naming the path here would make the same document
+  // emit different text before and after its first save; leaving both fields empty keeps the program
+  // a function of the document alone. `ProgramMeta::default()` is exactly that empty metadata.
+  emit(&post, &stream, &ProgramMeta::default())
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
-}
-
-/// The header metadata a program carries: the document it came from.
-///
-/// A document that has not been saved yet is named `untitled`, which is what the window calls it, and
-/// its path is never derived from the output path: that one belongs to the host's save dialog.
-fn program_meta(document_path: Option<&Path>) -> ProgramMeta {
-  match document_path {
-    Some(path) => ProgramMeta {
-      file_name: path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string()),
-      file_path: path.display().to_string(),
-    },
-    None => ProgramMeta {
-      file_name: "untitled".to_owned(),
-      file_path: "untitled".to_owned(),
-    },
-  }
 }
 
 /// The write's attempt counter, so two writes in the same process and the same nanosecond still pick
@@ -497,6 +481,36 @@ begin FOOTER
     path
   }
 
+  /// A post whose header prints the document metadata the emitter is given.
+  ///
+  /// No shipped post references these fields, so the save boundary cannot show through their text.
+  /// This post makes the header report exactly what `program_impl` handed the emitter, which is how a
+  /// document that has never been saved and the same document after its first save can be compared.
+  const META_POST: &str = "\
++ A test post that prints the document metadata in its header.
+POST_NAME = \"Meta (mm) (*.nc)\"
+FILE_EXTENSION = \"nc\"
+UNITS = \"MM\"
+LINE_ENDING = \"[10]\"
+VAR X_POSITION = [X|C|X|1.3]
+VAR Y_POSITION = [Y|C|Y|1.3]
+VAR Z_POSITION = [Z|C|Z|1.3]
+VAR FEED_RATE = [F|C|F|1.1]
+begin HEADER
+\"FILE_NAME=[FILE_NAME]\"
+\"FILE_PATHNAME=[FILE_PATHNAME]\"
+begin FEED_MOVE
+\"G1[X][Y][Z][F]\"
+begin FOOTER
+\"M30\"
+";
+
+  fn write_meta_post(directory: &Path) -> PathBuf {
+    let path = directory.join("meta.pp");
+    fs::write(&path, META_POST).expect("the post writes");
+    path
+  }
+
   /// Every motion line the named post emits, with the toolpath name it carries.
   fn named_motion_lines(text: &str) -> Vec<(String, String)> {
     text
@@ -570,6 +584,39 @@ begin FOOTER
         program.text
       );
     }
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn the_same_document_emits_identical_program_text_before_and_after_its_first_save() {
+    let directory = scratch("program-before-and-after-save");
+    let runtime = resolvable(&directory);
+    let post = write_meta_post(&directory);
+    let request = || ProgramRequest {
+      post_path: Some(post.to_string_lossy().into_owned()),
+    };
+
+    let before = program_impl(&runtime, request()).expect("the unsaved document emits");
+    assert!(
+      before.text.contains("FILE_NAME=") && before.text.contains("FILE_PATHNAME="),
+      "the post prints the metadata the emitter was given:\n{}",
+      before.text
+    );
+
+    let document_path = directory.join("board.cmc");
+    crate::save_document_impl(
+      &runtime,
+      Some(document_path.to_string_lossy().into_owned()),
+    )
+    .expect("the document saves");
+
+    let after = program_impl(&runtime, request()).expect("the saved document emits");
+
+    assert_eq!(
+      before, after,
+      "a save changes where the document lives, not the program its content emits"
+    );
 
     let _ = fs::remove_dir_all(&directory);
   }

@@ -3175,3 +3175,44 @@ fn every_layer_role_keeps_its_own_color_and_label() {
     "every role must have its own label"
   );
 }
+
+// R3-LAYERROLE-MACHINABLE: the question "may a machining toolpath consume this role?" belongs to the
+// model, not to whichever consumer happens to ask first. The match is exhaustive with no wildcard:
+// a new `LayerRole` stops this test compiling until someone states, here, whether a toolpath may
+// machine it. Keepout is refused because the model defines it as "areas the tool must not enter";
+// every other role is a fabrication role the model never forbids, so refusing one would be a
+// consumer's invention rather than the model's rule.
+#[test]
+fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
+  /// The answer a role must keep, written as one exhaustive match over `LayerRole`.
+  fn pinned(role: LayerRole) -> bool {
+    match role {
+      LayerRole::Keepout => false,
+      LayerRole::CopperTop
+      | LayerRole::CopperBottom
+      | LayerRole::Mask
+      | LayerRole::Silk
+      | LayerRole::Outline
+      | LayerRole::Drill => true,
+    }
+  }
+
+  let roles = [
+    LayerRole::CopperTop,
+    LayerRole::CopperBottom,
+    LayerRole::Mask,
+    LayerRole::Silk,
+    LayerRole::Outline,
+    LayerRole::Drill,
+    LayerRole::Keepout,
+  ];
+
+  for role in roles {
+    assert_eq!(
+      role.is_machinable(),
+      pinned(role),
+      "{role:?} must answer the machining question as the model states it: keepout is the one \
+       role the tool must not enter, and no other role carries that prohibition"
+    );
+  }
+}

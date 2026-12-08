@@ -31,11 +31,12 @@
 //!
 //! # A layer the tool may not enter
 //!
-//! The owning layer's role decides whether the geometry is a machining source at all.
-//! [`LayerRole`] describes one role as unmachinable — `Keepout`, "areas the tool must not enter" —
-//! and says nothing about the other five, so only that role is refused here, in the model's own
-//! word for it. A role the model does not mark stays accepted; a blanket rule would be this module's
-//! invention, not the model's statement.
+//! The owning layer's role decides whether the geometry is a machining source at all, and the model
+//! owns that answer: [`cam_model::LayerRole::is_machinable`] refuses `Keepout` — "areas the tool
+//! must not enter" — and accepts the fabrication roles, because the model states no prohibition for
+//! them.
+//! This module asks the model's method instead of deciding for itself which roles a toolpath may
+//! consume.
 //!
 //! # Nothing is defaulted
 //!
@@ -43,7 +44,7 @@
 //! fallback name, no first-tool default and no operation chosen on the caller's behalf, for the
 //! reason [`Command::AddToolpath`] gives: a value the app invented is a value nobody chose.
 
-use cam_model::{Document, EntityKind, Layer, LayerRole, Operation, Toolpath};
+use cam_model::{Document, EntityKind, Layer, Operation, Toolpath};
 
 use crate::{AppState, Command, CommandError};
 
@@ -439,12 +440,12 @@ fn check_selection(
         entity_id: entity_id.clone(),
       });
     };
-    if let Some(role) = unmachinable_role(layer.role) {
+    if !layer.role.is_machinable() {
       return Err(AuthoringError::UnmachinableLayer {
         toolpath_id: toolpath_id.to_owned(),
         entity_id: entity_id.clone(),
         layer_id: layer.id.clone(),
-        role,
+        role: layer.role.label(),
       });
     }
   }
@@ -457,23 +458,6 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
     .layers
     .iter()
     .find(|layer| layer.entities.iter().any(|entity| entity.id == entity_id))
-}
-
-/// The role's own word when the model marks it as a layer the tool must not enter.
-///
-/// [`LayerRole::Keepout`] is the one role the model describes that way ("areas the tool must not
-/// enter"); the other five describe fabrication roles without saying whether a toolpath may machine
-/// them, so none of them is refused here.
-fn unmachinable_role(role: LayerRole) -> Option<&'static str> {
-  match role {
-    LayerRole::Keepout => Some(role.label()),
-    LayerRole::CopperTop
-    | LayerRole::CopperBottom
-    | LayerRole::Mask
-    | LayerRole::Silk
-    | LayerRole::Outline
-    | LayerRole::Drill => None,
-  }
 }
 
 /// The entity kind an operation consumes, or the operation's name and the reason nothing authors it.
