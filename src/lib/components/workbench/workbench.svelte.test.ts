@@ -1,9 +1,15 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   applyCamContext,
+  deleteToolpath,
   normalizeCamContext,
+  normalizeCommandRefusal,
+  normalizeOperationsPayload,
   refreshCamContext,
+  refreshOperations,
+  renameToolpath,
+  retoolToolpath,
   selectBoardObject,
   selectBrowserObject,
   selectOperation,
@@ -56,16 +62,19 @@ describe('workbench pointer position', () => {
 // The Browser and the Inspector need presentation state that belongs to the workbench store (095
 // T4): which sections are collapsed, which board object and which operation are selected. Nothing
 // here duplicates document data; it is only what the operators picked in the panels.
+// The shape is `CamOperationDto` verbatim (`src-tauri/src/lib.rs:273-296`), which is the only
+// operation the app can know: `operationType`, one bound `tool`, and the parameters the document
+// carries. Everything the document does not carry is `null` and must render as absence.
 const operation: CamOperation = {
   id: 'op-1',
   index: 1,
   name: 'Profile outline',
-  type: null,
-  tool: null,
+  operationType: 'cutout',
+  tool: 'T1',
   zCutMm: null,
   plungeFeedMmPerMin: null,
-  hitCount: null,
-  tools: null,
+  spindleRpm: null,
+  hits: null,
   durationS: null
 };
 
@@ -402,5 +411,353 @@ describe('workbench browser cam_context adapter', () => {
         (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = prev;
       }
     }
+  });
+});
+
+// 129 T4 (S4, S6): the five toolpath commands are the only writers, and every one of them answers
+// the same `cam-operations@1` document. That answer is what the panels render: the store never
+// builds an operation out of what it hoped the command did. A refusal is `{ code, message }` and
+// leaves the list exactly as it was.
+
+/** One `CamOperationDto` as the command serializes it (`src-tauri/src/lib.rs:273-296`). */
+function operationRow(over: Record<string, unknown> = {}) {
+  return {
+    id: 'TP1',
+    index: 1,
+    name: 'Top isolation',
+    operationType: 'isolation',
+    tool: 'T1',
+    zCutMm: 0.1,
+    plungeFeedMmPerMin: null,
+    spindleRpm: null,
+    hits: null,
+    durationS: null,
+    ...over
+  };
+}
+
+const operationsPayload = (operations: unknown[]) => ({
+  schema: 'cam-operations@1',
+  operations
+});
+
+type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+/** The desktop bridge `@tauri-apps/api/core` talks to, so a test sees the exact request body. */
+function installBridge(invoke: Invoke): () => void {
+  const w = window as unknown as Record<string, unknown>;
+  const previous = w.__TAURI_INTERNALS__;
+  w.__TAURI_INTERNALS__ = { invoke };
+  return () => {
+    if (previous === undefined) {
+      delete w.__TAURI_INTERNALS__;
+    } else {
+      w.__TAURI_INTERNALS__ = previous;
+    }
+  };
+}
+
+describe('workbench operations document (129 T4)', () => {
+  let restore: (() => void) | null = null;
+
+  beforeEach(() => {
+    workbenchState.operations = [];
+    workbenchState.selectedOperationId = null;
+    workbenchState.browserToolpaths = [];
+    workbenchState.browserSelectedId = null;
+    workbenchState.operationsLoad = { status: 'idle' };
+    workbenchState.operationsRefusal = null;
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('normalizes the cam-operations payload verbatim, keeping every null as absence', () => {
+    const result = normalizeOperationsPayload(
+      operationsPayload([
+        operationRow(),
+        operationRow({
+          id: 'TP2',
+          index: 2,
+          name: 'Drill 0.8',
+          operationType: 'drilling',
+          tool: 'T2',
+          zCutMm: -1.8,
+          plungeFeedMmPerMin: 120,
+          spindleRpm: 12000,
+          hits: 6,
+          durationS: 42
+        })
+      ])
+    );
+    expect('error' in result).toBe(false);
+    if ('error' in result) return;
+
+    expect(result.operations[0]).toEqual({
+      id: 'TP1',
+      index: 1,
+      name: 'Top isolation',
+      operationType: 'isolation',
+      tool: 'T1',
+      zCutMm: 0.1,
+      plungeFeedMmPerMin: null,
+      spindleRpm: null,
+      hits: null,
+      durationS: null
+    });
+    expect(result.operations[1]).toMatchObject({
+      spindleRpm: 12000,
+      hits: 6,
+      durationS: 42
+    });
+  });
+
+  it('refuses a payload that is not the operations document instead of inventing one', () => {
+    expect('error' in normalizeOperationsPayload({})).toBe(true);
+    expect('error' in normalizeOperationsPayload(null)).toBe(true);
+    expect(
+      'error' in normalizeOperationsPayload({ schema: 'cam-operations@1' })
+    ).toBe(true);
+    // A row without a stable id is not a row the panels can render or address.
+    const noId = normalizeOperationsPayload({ operations: [{ name: 'x' }] });
+    expect('error' in noId).toBe(false);
+    if ('error' in noId) return;
+    expect(noId.operations).toEqual([]);
+  });
+
+  it('reads the refusal the command crossed the boundary with, words and code', () => {
+    expect(
+      normalizeCommandRefusal({
+        code: 'toolpath_command_refused',
+        message: "a toolpath's name must not be empty"
+      })
+    ).toEqual({
+      code: 'toolpath_command_refused',
+      message: "a toolpath's name must not be empty"
+    });
+
+    // Anything that is not the refusal contract still yields the real cause, not a fabricated code.
+    expect(normalizeCommandRefusal(new Error('backend exploded'))).toEqual({
+      code: 'command_failed',
+      message: 'Error: backend exploded'
+    });
+  });
+
+  it('refreshOperations reads cam_operations and renders that list in the Browser too', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      return operationsPayload([
+        operationRow(),
+        operationRow({
+          id: 'TP2',
+          index: 2,
+          name: 'Drill 0.8',
+          operationType: 'drilling'
+        })
+      ]);
+    });
+
+    await refreshOperations();
+
+    expect(calls).toEqual(['cam_operations']);
+    expect(workbenchState.operations.map(o => o.id)).toEqual(['TP1', 'TP2']);
+    expect(workbenchState.operationsLoad).toEqual({ status: 'ready' });
+    // The Browser's toolpath rows come from the published list, not from a placeholder.
+    expect(workbenchState.browserToolpaths).toEqual([
+      {
+        kind: 'toolpath',
+        id: 'TP1',
+        name: 'Top isolation',
+        operation: 'isolation',
+        tool: 'T1',
+        provenance: null
+      },
+      {
+        kind: 'toolpath',
+        id: 'TP2',
+        name: 'Drill 0.8',
+        operation: 'drilling',
+        tool: 'T1',
+        provenance: null
+      }
+    ]);
+  });
+
+  it('refreshOperations says why the list is unavailable outside the desktop app', async () => {
+    const w = window as unknown as Record<string, unknown>;
+    const prev = w.__TAURI_INTERNALS__;
+    delete w.__TAURI_INTERNALS__;
+    try {
+      await refreshOperations();
+      expect(workbenchState.operationsLoad).toEqual({
+        status: 'error',
+        message: 'Toolpaths are available only in the desktop app.'
+      });
+      expect(workbenchState.operations).toEqual([]);
+    } finally {
+      if (prev !== undefined) w.__TAURI_INTERNALS__ = prev;
+    }
+  });
+
+  it('renameToolpath sends the flat body and renders the document the command returned', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      // The answer is the whole list: TP1 keeps what the rename stored, and the panel must render
+      // this document (index and cut depth included), never a local guess built from the request.
+      return operationsPayload([
+        operationRow({ name: 'Spindle side', index: 1, zCutMm: 0.1 }),
+        operationRow({
+          id: 'TP2',
+          index: 2,
+          name: 'Drill 0.8',
+          operationType: 'drilling'
+        })
+      ]);
+    });
+
+    await renameToolpath('TP1', 'Spindle side');
+
+    expect(calls).toEqual([
+      ['toolpath_set_name', { toolpathId: 'TP1', name: 'Spindle side' }]
+    ]);
+    expect(workbenchState.operations.map(o => o.name)).toEqual([
+      'Spindle side',
+      'Drill 0.8'
+    ]);
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('retoolToolpath sends { toolpathId, toolId, toolNumber } and renders the answer', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      return operationsPayload([operationRow({ tool: 'tool-2' })]);
+    });
+
+    await retoolToolpath('TP1', 'tool-2', 2);
+
+    expect(calls).toEqual([
+      [
+        'toolpath_set_tool',
+        { toolpathId: 'TP1', toolId: 'tool-2', toolNumber: 2 }
+      ]
+    ]);
+    expect(workbenchState.operations[0].tool).toBe('tool-2');
+  });
+
+  it('deleteToolpath sends { toolpathId } and drops the selection it removed', async () => {
+    workbenchState.operations = [
+      {
+        id: 'TP1',
+        index: 1,
+        name: 'Top isolation',
+        operationType: 'isolation',
+        tool: 'T1',
+        zCutMm: 0.1,
+        plungeFeedMmPerMin: null,
+        spindleRpm: null,
+        hits: null,
+        durationS: null
+      }
+    ];
+    workbenchState.browserToolpaths = [
+      {
+        kind: 'toolpath',
+        id: 'TP1',
+        name: 'Top isolation',
+        operation: 'isolation',
+        tool: 'T1',
+        provenance: null
+      }
+    ];
+    selectBrowserObject('TP1');
+    expect(workbenchState.selectedOperationId).toBe('TP1');
+
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      return operationsPayload([]);
+    });
+
+    await deleteToolpath('TP1');
+
+    expect(calls).toEqual([['toolpath_delete', { toolpathId: 'TP1' }]]);
+    expect(workbenchState.operations).toEqual([]);
+    expect(workbenchState.browserToolpaths).toEqual([]);
+    expect(workbenchState.selectedOperationId).toBeNull();
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  it('a refused mutation leaves the list untouched and keeps the sentence as written', async () => {
+    const before = normalizeOperationsPayload(
+      operationsPayload([operationRow()])
+    );
+    if ('error' in before) throw new Error('fixture is valid');
+    workbenchState.operations = before.operations;
+
+    restore = installBridge(async () => {
+      throw {
+        code: 'toolpath_command_refused',
+        message: "a toolpath's name must not be empty"
+      };
+    });
+
+    await renameToolpath('TP1', '   ');
+
+    expect(workbenchState.operationsRefusal).toEqual({
+      code: 'toolpath_command_refused',
+      message: "a toolpath's name must not be empty"
+    });
+    // Unchanged: not cleared, not renamed, not re-derived.
+    expect(workbenchState.operations).toEqual(before.operations);
+  });
+
+  it('selecting a toolpath in the Browser selects it for the Inspector, sources select none', () => {
+    workbenchState.operations = [
+      {
+        id: 'TP1',
+        index: 1,
+        name: 'Top isolation',
+        operationType: 'isolation',
+        tool: 'T1',
+        zCutMm: 0.1,
+        plungeFeedMmPerMin: null,
+        spindleRpm: null,
+        hits: null,
+        durationS: null
+      }
+    ];
+
+    selectBrowserObject('TP1');
+    expect(workbenchState.selectedOperationId).toBe('TP1');
+
+    selectBrowserObject('layer-1');
+    expect(workbenchState.browserSelectedId).toBe('layer-1');
+    expect(workbenchState.selectedOperationId).toBeNull();
+  });
+
+  it('keeps the toolpaths cam_operations published when cam_context carries none', () => {
+    workbenchState.browserToolpaths = [
+      {
+        kind: 'toolpath',
+        id: 'TP1',
+        name: 'Top isolation',
+        operation: 'isolation',
+        tool: 'T1',
+        provenance: null
+      }
+    ];
+
+    // cam_context publishes layers, not toolpaths: absence is not an empty list.
+    applyCamContext({ layers: [{ id: 'l1', effectiveName: 'top.gtl' }] });
+    expect(workbenchState.browserToolpaths.map(r => r.id)).toEqual(['TP1']);
+
+    // When it does carry the array, it is the answer and replaces the rows.
+    applyCamContext({ layers: [{ id: 'l1' }], toolpaths: [] });
+    expect(workbenchState.browserToolpaths).toEqual([]);
   });
 });

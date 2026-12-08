@@ -16,6 +16,7 @@ import {
   openSettings,
   refreshCamContext,
   refreshDocumentStatus,
+  refreshOperations,
   setDocument,
   setStatus,
   workbenchState
@@ -55,6 +56,9 @@ let collapsed = $state(false);
 onMount(() => {
   void refreshDocumentStatus();
   void refreshCamContext();
+  // The toolpaths the Browser lists and the Inspector edits are the ones `cam_operations` publishes:
+  // `cam_context` carries layers, not toolpaths (`src-tauri/src/lib.rs:208-232`).
+  void refreshOperations();
 });
 
 async function handleOpen() {
@@ -71,6 +75,7 @@ async function handleOpen() {
     setDocument(status);
     setStatus('Document opened', 'ok');
     void refreshCamContext();
+    void refreshOperations();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -86,6 +91,7 @@ async function handleOpenBoardSources() {
     setDocument(result.document);
     setStatus(boardSourcesSummary(result), 'ok');
     void refreshCamContext();
+    void refreshOperations();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -132,6 +138,7 @@ async function handleNew() {
     setDocument(status);
     setStatus('New document', 'ok');
     void refreshCamContext();
+    void refreshOperations();
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
