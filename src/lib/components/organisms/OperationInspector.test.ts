@@ -850,6 +850,91 @@ describe('OperationInspector', () => {
     );
   });
 
+  // R2-002 advisory: the notation is narrower than what a value needs. `.5` and `+3` are plain
+  // decimals an operator types, and they denote exactly what they show, so the panel accepts them
+  // and sends that number. The syntax the field never displays stays refused, by field name.
+  it('accepts a leading-dot decimal and a leading plus as the numbers they show', async () => {
+    const user = userEvent.setup();
+    const stored = { ...isolationOperation };
+    setOperations([
+      {
+        ...known,
+        id: 'op-10',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-10');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'op-10',
+          name: 'Top isolation',
+          operationType: 'isolation',
+          operation: { ...stored, cut_depth: 0.5, passes: 3 }
+        })
+      ])
+    );
+
+    render(OperationInspector);
+
+    const cutDepth = screen.getByLabelText('Cut depth') as HTMLInputElement;
+    await user.clear(cutDepth);
+    await user.type(cutDepth, '.5');
+    const passes = screen.getByLabelText('Passes') as HTMLInputElement;
+    await user.clear(passes);
+    await user.type(passes, '+3');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    await waitFor(() =>
+      expect(writesIn(calls)).toEqual([
+        [
+          'toolpath_set_operation',
+          {
+            toolpathId: 'op-10',
+            operation: { ...stored, cut_depth: 0.5, passes: 3 }
+          }
+        ]
+      ])
+    );
+  });
+
+  it('refuses exponent and hex notation by the field name', async () => {
+    const user = userEvent.setup();
+    const stored = { ...isolationOperation };
+    setOperations([
+      {
+        ...known,
+        id: 'op-11',
+        name: 'Top isolation',
+        operationType: 'isolation',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-11');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+
+    const passes = screen.getByLabelText('Passes') as HTMLInputElement;
+    for (const coercion of ['1e3', '0x10']) {
+      await user.clear(passes);
+      await user.type(passes, coercion);
+      await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+      const refusal = await screen.findByText(/^Missing: /);
+      expect(refusal.textContent).toContain('Passes');
+      expect(writesIn(calls)).toEqual([]);
+      expect(workbenchState.operations[0].operation).toEqual(stored);
+    }
+  });
+
   // R2-001: the field table restates the backend's serde contract and cannot import it, so the
   // coupling is made visible: anything the published object carries that the table does not
   // describe is named, the object is shown as published, and no save can build a partial one.

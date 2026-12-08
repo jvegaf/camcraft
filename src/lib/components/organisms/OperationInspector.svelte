@@ -598,18 +598,19 @@ function chooseTool(id: string) {
   form = next;
 }
 
-const INTEGER_LITERAL = /^-?\d+$/;
-const DECIMAL_LITERAL = /^-?\d+(?:\.\d+)?$/;
+const INTEGER_LITERAL = /^[+-]?\d+$/;
+const DECIMAL_LITERAL = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/;
 
 /**
  * The number a form value denotes, or `null` when this panel cannot send it as the text shows it.
  *
  * One function decides both "is it filled" and "what is submitted", so the two can never disagree:
  * the old split (`Number` for the check, `parseInt` for the request) let `1e3` display a thousand
- * and submit one. Only the plain decimal the field shows is accepted — `1e3` and `0x10` are JS
- * number syntaxes the field never displayed, and they are refused by name instead of being
- * coerced. An integer beyond the safe range parses to different digits, so it is refused too.
- * Trailing zeros (`0.20`) are the same number and are accepted.
+ * and submit one. Only the plain decimal the field shows is accepted, in the notation an operator
+ * types: an optional leading sign (`+3`) and a leading-dot decimal (`.5`) are fine. `1e3` and
+ * `0x10` are JS number syntaxes the field never displayed, and they are refused by name instead
+ * of being coerced. An integer beyond the safe range parses to different digits, so it is refused
+ * too. Trailing zeros (`0.20`) are the same number and are accepted.
  */
 function parseNumber(
   kind: 'integer' | 'decimal' | 'length',
