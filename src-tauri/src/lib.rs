@@ -487,13 +487,115 @@ fn open_document_impl(
   Ok(snapshot(&state))
 }
 
-/// Import a folder of fabrication files (Gerber and Excellon) as the open board.
+fn is_pristine_default_document(state: &RuntimeState) -> bool {
+  state.path.is_none()
+    && !state.app.is_dirty()
+    && state.app.document().layers.is_empty()
+    && state.app.document().toolpaths.is_empty()
+    && state.app.document().nesting.is_none()
+}
+
+fn unique_layer_name(base: &str, used: &std::collections::HashSet<String>) -> String {
+  if !used.contains(base) {
+    return base.to_string();
+  }
+  let mut suffix = 2usize;
+  loop {
+    let candidate = format!("{base} ({suffix})");
+    if !used.contains(&candidate) {
+      return candidate;
+    }
+    suffix += 1;
+  }
+}
+
+fn unique_layer_id(
+  base: &str,
+  used: &std::collections::HashSet<String>,
+  fallback_prefix: &str,
+) -> String {
+  if !base.is_empty() && !used.contains(base) {
+    return base.to_string();
+  }
+  let mut n: usize = 1;
+  loop {
+    let candidate = format!("{fallback_prefix}{n}");
+    if !used.contains(&candidate) {
+      return candidate;
+    }
+    n += 1;
+  }
+}
+
+fn next_entity_id(counter: &mut usize, used: &std::collections::HashSet<String>) -> String {
+  loop {
+    let id = format!("E{counter}");
+    *counter += 1;
+    if !used.contains(&id) {
+      return id;
+    }
+  }
+}
+
+/// Merge folder-imported layers into an existing document without mutating the original.
+///
+/// The original is never touched: the merge works on a clone, and only a validated clone is
+/// returned. On validation failure the clone is dropped and the original remains exactly as it was
+/// (the same untouched-document outcome `cam_import::import_into_document` promises; no rollback is
+/// performed in this layer). Names and ids are disambiguated against the existing document's
+/// effective names/ids so the two can coexist.
+fn merge_folder_import_into_document(
+  existing: &cam_model::Document,
+  imported: cam_model::Document,
+) -> Result<cam_model::Document, CommandErrorDto> {
+  let mut merged = existing.clone();
+  let mut used_layer_ids: std::collections::HashSet<String> =
+    merged.layers.iter().map(|l| l.id.clone()).collect();
+  let mut used_names: std::collections::HashSet<String> = merged
+    .layers
+    .iter()
+    .map(|l| l.effective_name().to_owned())
+    .collect();
+  let mut used_entity_ids: std::collections::HashSet<String> =
+    merged.entities().map(|e| e.id.clone()).collect();
+  let mut entity_counter: usize = 1;
+
+  let mut new_layers = Vec::new();
+  for mut layer in imported.layers {
+    layer.id = unique_layer_id(&layer.id, &used_layer_ids, "L");
+    used_layer_ids.insert(layer.id.clone());
+
+    let base_name = layer.effective_name().to_owned();
+    let name = unique_layer_name(&base_name, &used_names);
+    used_names.insert(name.clone());
+    layer.name = name;
+
+    for entity in &mut layer.entities {
+      entity.id = next_entity_id(&mut entity_counter, &used_entity_ids);
+      used_entity_ids.insert(entity.id.clone());
+    }
+    new_layers.push(layer);
+  }
+
+  merged.layers.extend(new_layers);
+  merged
+    .validate()
+    .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
+  Ok(merged)
+}
+
+/// Import a folder of fabrication files (Gerber and Excellon) as board sources.
 ///
 /// `cam_import::import_folder` is the only public entry that composes a board from a folder, so this
-/// command is a thin adapter around it: parse before taking the lock, then replace the document
-/// undoably, exactly as the import path (`AppState::replace_document_undoable`) is meant to. A board
-/// that came from a folder has no `.cmc` path, so the document path is cleared rather than left
-/// pointing at whatever was open before.
+/// command is a thin adapter around it: parse before taking the lock, then apply the result.
+///
+/// - No document open yet (pristine default): preserves the previous behaviour — the imported board
+///   replaces the default document, the document has no `.cmc` path, and the result is undoable.
+/// - A document is already open: the imported layers are appended into the open document (names and
+///   ids disambiguated against it). The open document's path and board are kept; only its content
+///   grows. The merge is done on a clone and validated before it is swapped in, so a validation
+///   failure leaves the open document exactly as it was (the outcome `cam_import::import_into_document`
+///   promises). No rollback is re-implemented in this layer because the original is never mutated.
 fn open_board_sources_impl(
   runtime: &AppRuntime,
   path: String,
@@ -508,8 +610,16 @@ fn open_board_sources_impl(
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  state.app.replace_document_undoable(import.document);
-  state.path = None;
+
+  if is_pristine_default_document(&state) {
+    state.app.replace_document_undoable(import.document);
+    state.path = None;
+  } else {
+    let merged = merge_folder_import_into_document(state.app.document(), import.document)?;
+    state.app.replace_document_undoable(merged);
+    // path is kept: the import landed in the already-open project
+  }
+
   Ok(BoardSourcesDto {
     schema: "cam-board-sources@1".into(),
     document: snapshot(&state),
@@ -1917,7 +2027,150 @@ mod tests {
   }
 
   #[test]
-  fn open_board_sources_imports_the_smallest_corpus_board_and_clears_the_path() {
+  fn open_board_sources_appends_into_an_already_open_document() {
+    let fixture =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(
+      fixture.is_file(),
+      "gerber fixture missing: {}",
+      fixture.display()
+    );
+
+    let tmp = std::env::temp_dir().join(format!(
+      "camcraft-tauri-import-append-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let dir_top = tmp.join("top");
+    let dir_bottom = tmp.join("bottom");
+    fs::create_dir_all(&dir_top).expect("mkdir top");
+    fs::create_dir_all(&dir_bottom).expect("mkdir bottom");
+    fs::copy(&fixture, dir_top.join("top.gtl")).expect("copy top");
+    fs::copy(&fixture, dir_bottom.join("bottom.gbl")).expect("copy bottom");
+
+    let rt = runtime();
+    // A saved .cmc means a document is already open (not the pristine default).
+    let cmc_path = tmp.join("project.cmc");
+    save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
+
+    let first = open_board_sources_impl(&rt, dir_top.to_string_lossy().into_owned())
+      .expect("first import");
+    assert_eq!(first.imported_count, 1);
+    assert_eq!(first.document.layer_count, 1);
+    // Lands in the open project: the path is kept.
+    assert_eq!(
+      first.document.path,
+      Some(cmc_path.to_string_lossy().into_owned())
+    );
+    assert!(first.document.dirty);
+
+    let before_entities: usize = {
+      let state = rt.0.lock().expect("lock");
+      state.app.document().entities().count()
+    };
+    assert!(before_entities > 0, "fixture must produce entities");
+
+    let second = open_board_sources_impl(&rt, dir_bottom.to_string_lossy().into_owned())
+      .expect("second import");
+    assert_eq!(second.imported_count, 1);
+    assert_eq!(
+      second.document.layer_count, 2,
+      "second import must append, not replace"
+    );
+    assert_eq!(
+      second.document.path,
+      Some(cmc_path.to_string_lossy().into_owned())
+    );
+    assert!(second.document.dirty);
+
+    let state = rt.0.lock().expect("lock");
+    let doc = state.app.document();
+    assert_eq!(doc.layers.len(), 2);
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperTop && l.side == cam_model::Side::Top
+    ));
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperBottom && l.side == cam_model::Side::Bottom
+    ));
+    assert!(doc.entities().count() > before_entities);
+    doc.validate().expect("merged document validates");
+
+    let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn open_board_sources_failed_import_leaves_open_document_untouched() {
+    let fixture =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(
+      fixture.is_file(),
+      "gerber fixture missing: {}",
+      fixture.display()
+    );
+
+    let tmp = std::env::temp_dir().join(format!(
+      "camcraft-tauri-import-fail-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let dir_good = tmp.join("good");
+    let dir_empty = tmp.join("empty");
+    fs::create_dir_all(&dir_good).expect("mkdir good");
+    fs::create_dir_all(&dir_empty).expect("mkdir empty");
+    fs::copy(&fixture, dir_good.join("top.gtl")).expect("copy top");
+    fs::write(dir_empty.join("notes.txt"), "not a gerber").expect("write");
+
+    let rt = runtime();
+    // A saved .cmc means a document is already open.
+    let cmc_path = tmp.join("project.cmc");
+    save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
+    open_board_sources_impl(&rt, dir_good.to_string_lossy().into_owned()).expect("initial import");
+
+    let (before_layers, before_entities, before_dirty, before_path) = {
+      let state = rt.0.lock().expect("lock");
+      let doc = state.app.document();
+      (
+        doc.layers.len(),
+        doc.entities().count(),
+        state.app.is_dirty(),
+        state.path.clone(),
+      )
+    };
+    assert_eq!(before_layers, 1);
+    assert_eq!(before_path, Some(cmc_path.clone()));
+
+    let err = open_board_sources_impl(&rt, dir_empty.to_string_lossy().into_owned())
+      .expect_err("empty folder must fail");
+    assert_eq!(err.code, "board_sources_import_failed");
+
+    let state = rt.0.lock().expect("lock");
+    let doc = state.app.document();
+    assert_eq!(doc.layers.len(), before_layers, "layer count unchanged");
+    assert_eq!(
+      doc.entities().count(),
+      before_entities,
+      "entities unchanged"
+    );
+    assert_eq!(state.app.is_dirty(), before_dirty, "dirty flag unchanged");
+    assert_eq!(state.path, before_path, "path unchanged");
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperTop && l.side == cam_model::Side::Top
+    ));
+    doc.validate().expect("document still validates");
+
+    let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn open_board_sources_on_pristine_default_replaces_and_clears_path() {
     // `kicad-2l-simple` is the smallest board in `fixtures/corpus` (456 KB), so it is the one this
     // debug build can import without turning a functional test into a benchmark.
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
@@ -1927,13 +2180,8 @@ mod tests {
       dir.display()
     );
 
+    // Pristine default: no document open yet, so the existing replace behaviour is preserved.
     let rt = runtime();
-    {
-      // The document was opened from a `.cmc` before the import, so the cleared path is a change
-      // and not the initial `None` state.
-      let mut state = rt.0.lock().expect("lock");
-      state.path = Some(PathBuf::from("/tmp/previous.cmc"));
-    }
 
     let started = std::time::Instant::now();
     let dto = open_board_sources_impl(&rt, dir.to_string_lossy().into_owned())
@@ -1952,7 +2200,8 @@ mod tests {
     assert_eq!(dto.document.layer_count, 8);
     assert!(dto.document.board_width_mm > 0.0);
     assert!(dto.document.board_height_mm > 0.0);
-    // The board came from a folder, not a `.cmc`, so it has no document path and is undoably dirty.
+    // No document was open before this import, so the folder import keeps the old behaviour: it
+    // becomes the document and there is no `.cmc` path.
     assert_eq!(dto.document.path, None);
     assert!(dto.document.dirty);
 
