@@ -245,6 +245,34 @@ fn resolve_selection(
   }
 }
 
+/// Re-point an existing toolpath at a different selection, keeping everything else it carries.
+///
+/// The two addressing modes are the ones [`add_toolpath`] accepts — explicit entities or a layer
+/// whose entities are resolved here — so a re-point is addressed exactly the way the toolpath was
+/// authored in the first place. Only `entity_ids` changes: the id, the name, the tool and the
+/// operation are the toolpath's own and a geometry edit cannot rename the object or renumber its tool.
+///
+/// The new selection runs the same [`check_selection`] authoring runs, against the operation the
+/// toolpath already carries, so a re-point the guard refuses leaves the toolpath exactly as it was —
+/// the command never runs and no undo step is recorded.
+pub fn set_toolpath_selection(
+  app: &mut AppState,
+  toolpath_id: &str,
+  entity_ids: Option<&[String]>,
+  layer_id: Option<&str>,
+) -> Result<(), AuthoringError> {
+  // The toolpath is resolved first, the way every other toolpath step resolves its target, so an id
+  // the document does not hold is refused by name rather than by a complaint about the selection.
+  let operation = find_toolpath(app.document(), toolpath_id)?.operation.clone();
+  let selection = resolve_selection(app.document(), toolpath_id, entity_ids, layer_id)?;
+  check_selection(app.document(), toolpath_id, &selection, &operation)?;
+  app.execute(Command::SetToolpathSelection {
+    toolpath_id: toolpath_id.to_owned(),
+    entity_ids: selection,
+  })?;
+  Ok(())
+}
+
 /// Replace one toolpath's operation, refusing one its own selection cannot carry.
 ///
 /// The selection is the one already stored on the toolpath: the caller renames the operation, never

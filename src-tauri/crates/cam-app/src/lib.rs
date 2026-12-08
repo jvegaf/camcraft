@@ -23,8 +23,8 @@ pub mod generate;
 use std::collections::{BTreeSet, VecDeque};
 
 pub use authoring::{
-  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_tool,
-  AddToolpathRequest, AuthoringError,
+  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_selection,
+  set_toolpath_tool, AddToolpathRequest, AuthoringError,
 };
 pub use camera::{Camera, ScreenPoint, Viewport, MAX_PIXELS_PER_MM, MIN_PIXELS_PER_MM};
 pub use command::{AlignMode, Command, CommandError, CommandOutcome, Transform, VertexEdit};

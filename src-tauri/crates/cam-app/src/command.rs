@@ -387,6 +387,21 @@ pub enum Command {
     /// The new tool number.
     tool_number: u32,
   },
+  /// Re-point one toolpath at a different selection, leaving its id, name, tool and operation alone.
+  ///
+  /// A toolpath's geometry is the selection it was authored from, and until this variant existed that
+  /// selection could not be changed: re-pointing a toolpath at another layer or another set of
+  /// entities meant deleting it and authoring a new one under a new name, which is the drift this
+  /// command removes. The selection is resolved by [`crate::authoring::set_toolpath_selection`], which
+  /// runs the same guard authoring runs over the toolpath's current operation; this variant only
+  /// assigns, so a selection the document cannot validate is refused by validation and the document
+  /// is left exactly as it was.
+  SetToolpathSelection {
+    /// Identifier of the toolpath whose geometry changes.
+    toolpath_id: String,
+    /// The resolved entities the toolpath is computed from; at least one.
+    entity_ids: Vec<String>,
+  },
   /// Replace one toolpath's operation, with its parameters, and leave the rest of it alone.
   ///
   /// An operation that cannot cut the toolpath's own selection — a pocket over an open vector, say —
@@ -457,6 +472,7 @@ impl Command {
       },
       Self::AddToolpath { .. } => "add toolpath",
       Self::SetToolpathToolNumber { .. } => "set toolpath tool",
+      Self::SetToolpathSelection { .. } => "set toolpath selection",
       Self::SetToolpathOperation { .. } => "set toolpath operation",
       Self::SetToolpathName { .. } => "set toolpath name",
       Self::DeleteToolpath { .. } => "delete toolpath",
@@ -690,6 +706,15 @@ impl Command {
         let index = toolpath_index(document, toolpath_id)?;
         document.toolpaths[index].tool_id = tool_id.clone();
         document.toolpaths[index].tool_number = *tool_number;
+        Ok(CommandOutcome::default())
+      }
+      Self::SetToolpathSelection {
+        toolpath_id,
+        entity_ids,
+      } => {
+        let index = toolpath_index(document, toolpath_id)?;
+        require_selection(entity_ids)?;
+        document.toolpaths[index].entity_ids = entity_ids.clone();
         Ok(CommandOutcome::default())
       }
       Self::SetToolpathOperation {

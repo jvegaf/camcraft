@@ -5,8 +5,8 @@
 //! toolpath form or its inspector) can do is exactly what is proven here.
 
 use cam_app::authoring::{
-  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_tool,
-  AddToolpathRequest, AuthoringError,
+  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_selection,
+  set_toolpath_tool, AddToolpathRequest, AuthoringError,
 };
 use cam_app::AppState;
 use cam_geom::{Contour, Point2};
@@ -578,4 +578,191 @@ fn a_request_naming_an_absent_layer_is_refused_naming_it() {
     error.to_string(),
     "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
   );
+}
+
+/// A second closed contour on its own copper layer, so a toolpath can be re-pointed at geometry the
+/// document did not hold when it was authored.
+fn state_with_a_second_square() -> AppState {
+  state_with(vec![layer(
+    "L3",
+    LayerRole::CopperTop,
+    Side::Top,
+    vec![square("E4")],
+  )])
+}
+
+#[test]
+fn repointing_a_toolpath_changes_its_geometry_and_keeps_its_name_and_id() {
+  let mut app = state_with_a_second_square();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let authored = app.document().toolpaths[0].clone();
+
+  set_toolpath_selection(&mut app, "TP1", Some(&["E4".to_owned()]), None)
+    .expect("the toolpath is re-pointed at the other contour");
+
+  let stored = &app.document().toolpaths[0];
+  assert_eq!(stored.entity_ids, vec!["E4".to_owned()], "the geometry followed the selection");
+  assert_eq!(stored.id, authored.id, "re-pointing does not mint a new id");
+  assert_eq!(stored.name, authored.name, "re-pointing does not rename the object");
+  assert_eq!(stored.operation, authored.operation, "the operation is untouched");
+  assert_eq!(stored.tool_number, authored.tool_number, "the tool is untouched");
+  app
+    .document()
+    .validate()
+    .expect("the document with the re-pointed toolpath validates");
+}
+
+#[test]
+fn repointing_a_toolpath_by_layer_resolves_the_layer_entities_in_order() {
+  let mut app = state_with_a_second_square();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+
+  set_toolpath_selection(&mut app, "TP1", None, Some("L3"))
+    .expect("a layer whose entities carry the operation is a legal selection");
+
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E4".to_owned()],
+    "the layer resolves to its entities on the server, exactly as authoring resolves them"
+  );
+}
+
+#[test]
+fn repointing_a_toolpath_is_one_undo_step() {
+  let mut app = state_with_a_second_square();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let before = document_text(&app);
+  let depth = app.history_depth();
+
+  set_toolpath_selection(&mut app, "TP1", Some(&["E4".to_owned()]), None)
+    .expect("the toolpath is re-pointed");
+
+  assert_eq!(app.history_depth(), depth + 1, "the re-point is one undo step");
+  assert!(app.undo(), "the re-point is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the previous selection");
+  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E1".to_owned()]);
+}
+
+#[test]
+fn a_repointing_the_guard_refuses_leaves_the_toolpath_untouched() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, vec![square("E4")]),
+    layer("L4", LayerRole::CopperTop, Side::Top, vec![open_square("E5")]),
+    layer("K1", LayerRole::Keepout, Side::Top, vec![square("E6")]),
+    layer("L5", LayerRole::CopperTop, Side::Top, Vec::new()),
+  ]);
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E5".to_owned()]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot cut entity \"E5\": it is an open contour, and cutting needs a \
+     closed contour"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E2".to_owned()]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E2\", which is a drill hole, not a contour"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E6".to_owned()]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot machine entity \"E6\": it is on layer \"K1\", whose role \
+     Keepout the tool must not enter"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E99".to_owned()]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E99\", which is not in the document"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&[]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", None, Some("L5"))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", None, Some("L99"))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+  );
+
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E1".to_owned()],
+    "every refused re-point left the selection it was authored with"
+  );
+  assert_eq!(app.document().toolpaths[0].name, "TP1 name");
+}
+
+#[test]
+fn a_repointing_with_both_or_neither_addressing_mode_is_refused() {
+  let mut app = state_with_a_second_square();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E4".to_owned()]), Some("L3"))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given both a layer and explicit entities: name one, not both"
+  );
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", None, None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given no selection: name a layer or explicit entities"
+  );
+}
+
+#[test]
+fn repointing_an_absent_toolpath_is_refused_naming_it() {
+  let mut app = state_with_a_second_square();
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP9", Some(&["E4".to_owned()]), None)
+  });
+  assert_eq!(error.to_string(), "toolpath \"TP9\" is not in the document");
+}
+
+#[test]
+fn a_repointing_is_refused_when_the_toolpaths_own_operation_cannot_cut_the_new_selection() {
+  // The operation stays as authored, so the guard runs the *current* operation over the new
+  // geometry: a drilling toolpath re-pointed at a contour is refused, not silently kept.
+  let mut app = state_with_a_second_square();
+  add_toolpath(&mut app, request("TP1", &["E2"], drilling())).expect("the drilling toolpath is added");
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", Some(&["E4".to_owned()]), None)
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E4\", which is a contour, not a drill hole"
+  );
+  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E2".to_owned()]);
 }

@@ -1,6 +1,7 @@
 //! Behaviour of the toolpath generator: a `Toolpath` becomes motion, or a refusal that says why.
 
 use cam_app::generate::{generate, GenerateError, GenerateRequest};
+use cam_app::{set_toolpath_selection, AppState};
 use cam_geom::{Contour, Point2};
 use cam_model::{
   Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
@@ -653,5 +654,176 @@ fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
   assert!(
     message.contains("drill hole"),
     "message says the kind it found, so the operator need not look D1 up: {message}"
+  );
+}
+
+/// A scratch directory for one test's round trip, removed by the test that made it.
+fn scratch(name: &str) -> std::path::PathBuf {
+  let directory = std::env::temp_dir().join(format!(
+    "camcraft-generate-{name}-{}-{}",
+    std::process::id(),
+    std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .expect("time")
+      .as_nanos()
+  ));
+  let _ = std::fs::remove_dir_all(&directory);
+  std::fs::create_dir_all(&directory).expect("mkdir");
+  directory
+}
+
+/// A drill layer holding one hole at each of `holes`, and one drilling toolpath per hole.
+fn document_with_holes(holes: &[(&str, f64, f64)]) -> Document {
+  let mut document = Document::new(board());
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "drill".into(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".into(),
+    visible: true,
+    source: Provenance::default(),
+    entities: holes
+      .iter()
+      .map(|(id, x, y)| Entity {
+        id: (*id).into(),
+        kind: EntityKind::Drill {
+          center: Point2::new(*x, *y),
+          diameter: Length::from_mm(0.8),
+        },
+        source: Provenance::default(),
+      })
+      .collect(),
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Holes".into(),
+    entity_ids: vec![holes[0].0.into()],
+    tool_id: Some("G1".into()),
+    tool_number: 7,
+    operation: Operation::Drilling(DrillingParams {
+      cut_depth: Length::from_mm(1.6),
+      peck_depth: Length::from_mm(0.0),
+      dwell: 0.0,
+    }),
+  });
+  document
+}
+
+/// Every coordinate the stream moves to, in order, so two streams can be compared as text too.
+fn coordinates(stream: &cam_move::MoveStream) -> Vec<(f64, f64, f64)> {
+  stream
+    .segments
+    .iter()
+    .flat_map(|segment| segment.moves.iter())
+    .map(|motion| {
+      let to = motion.destination();
+      (to.x.mm(), to.y.mm(), to.z.mm())
+    })
+    .collect()
+}
+
+/// The same document and toolpath must produce the same motion every time it is generated: the app
+/// re-generates on every edit and the CLI generates the same document, so a stream that depended on
+/// iteration order or on a value the input does not state would make two runs disagree.
+#[test]
+fn generating_the_same_document_twice_yields_an_identical_move_stream() {
+  let document = document_with_isolation();
+  let tools = vec![tool()];
+  let generate_once = || {
+    generate(GenerateRequest {
+      document: &document,
+      toolpath_id: "TP1",
+      tools: Some(&tools),
+    })
+    .expect("a fully specified tool generates motion")
+  };
+
+  let first = generate_once();
+  let second = generate_once();
+
+  assert!(!coordinates(&first).is_empty(), "the stream holds motion");
+  assert_eq!(
+    coordinates(&first),
+    coordinates(&second),
+    "two generations of one document reach the same coordinates, in the same order"
+  );
+  assert_eq!(
+    first, second,
+    "two generations of one document are the same stream, move for move"
+  );
+}
+
+/// Saving and loading the document is a round trip through the `.cmc` file the app writes, and the
+/// motion it generates afterwards must be the one the in-memory document generates: a field the
+/// writer drops or reorders would surface here as motion that differs.
+#[test]
+fn a_save_load_round_trip_yields_an_identical_move_stream() {
+  let directory = scratch("round-trip");
+  let document = document_with_isolation();
+  let tools = vec![tool()];
+  let path = directory.join("board.cmc");
+
+  cam_store::document::save_document(&path, &document).expect("the document saves");
+  let reloaded = cam_store::document::load_document(&path).expect("the document loads");
+
+  let before = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the saved document generates motion");
+  let after = generate(GenerateRequest {
+    document: &reloaded,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the loaded document generates motion");
+
+  assert!(
+    !coordinates(&before).is_empty(),
+    "the stream holds motion, so the comparison is not vacuous"
+  );
+  assert_eq!(
+    before, after,
+    "the loaded document generates the same stream as the one that was saved"
+  );
+
+  let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// Re-pointing a toolpath must change the motion, and must change it to the *new* selection: the
+/// stream a re-pointed toolpath generates is the new geometry's, not a cache of the old one, and the
+/// segment still carries the toolpath's own name.
+#[test]
+fn a_repointed_toolpath_generates_the_new_selection_not_the_old_one() {
+  let mut app = AppState::new(document_with_holes(&[("E1", 10.0, 10.0), ("E2", 40.0, 40.0)]));
+  set_toolpath_selection(&mut app, "TP1", Some(&["E2".to_owned()]), None)
+    .expect("the toolpath is re-pointed at the other hole");
+  let tools = vec![tool()];
+
+  let stream = generate(GenerateRequest {
+    document: app.document(),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the re-pointed toolpath generates motion");
+
+  let landed = coordinates(&stream);
+  assert!(
+    landed
+      .iter()
+      .any(|(x, y, _)| (*x - 40.0).abs() < 1e-9 && (*y - 40.0).abs() < 1e-9),
+    "the motion reaches the hole the toolpath now names: {landed:?}"
+  );
+  assert!(
+    !landed
+      .iter()
+      .any(|(x, y, _)| (*x - 10.0).abs() < 1e-9 && (*y - 10.0).abs() < 1e-9),
+    "the hole it named before is not cut: {landed:?}"
+  );
+  assert_eq!(
+    stream.segments[0].name, "Holes",
+    "the geometry moved, the name did not"
   );
 }

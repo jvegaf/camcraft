@@ -430,6 +430,26 @@ pub struct AddToolpathRequestDto {
   pub operation: cam_model::Operation,
 }
 
+/// One request to re-point an existing toolpath at a different selection.
+///
+/// The addressing modes are the ones [`AddToolpathRequestDto`] accepts, for the same reason: a PCB
+/// toolpath addresses a layer, and a selection is either that layer or an explicit set of entities.
+/// Everything the toolpath already carries — its id, its name, its tool and its operation — is not
+/// part of this payload, so a re-point cannot rename the object or renumber its tool, and the
+/// resolution and the guard are `cam_app`'s, not this layer's.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetToolpathSelectionRequestDto {
+  /// Identifier of the toolpath whose geometry changes.
+  pub toolpath_id: String,
+  /// Entities the toolpath is computed from, as an alternative to `layerId`.
+  #[serde(default)]
+  pub entity_ids: Option<Vec<String>>,
+  /// Layer whose whole geometry the toolpath is computed from, as an alternative to `entityIds`.
+  #[serde(default)]
+  pub layer_id: Option<String>,
+}
+
 /// Why an authoring command was refused, as a page receives it.
 ///
 /// The message is always the refusal's own words — the same sentence the crate would print — so a
@@ -470,6 +490,24 @@ fn toolpath_add_impl(
       tool_number: request.tool_number,
       operation: request.operation,
     },
+  )
+  .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_selection_impl(
+  runtime: &AppRuntime,
+  request: SetToolpathSelectionRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_selection(
+    &mut state.app,
+    &request.toolpath_id,
+    request.entity_ids.as_deref(),
+    request.layer_id.as_deref(),
   )
   .map_err(authoring_error)?;
   operations(state.app.document())
@@ -954,6 +992,19 @@ fn toolpath_add(
   request: AddToolpathRequestDto,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
   toolpath_add_impl(&runtime, request)
+}
+
+/// Re-point one toolpath at a different selection, refusing one its current operation cannot cut.
+///
+/// The answer is the whole toolpath list after the change, the same payload `cam_operations`
+/// publishes. Only the geometry changes: the toolpath keeps its id and its name, so re-pointing an
+/// object never renames it.
+#[tauri::command]
+fn toolpath_set_selection(
+  runtime: State<'_, AppRuntime>,
+  request: SetToolpathSelectionRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_selection_impl(&runtime, request)
 }
 
 /// Replace one toolpath's operation, refusing one its own selection cannot carry.
@@ -1616,6 +1667,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_context,
     cam_operations,
     toolpath_add,
+    toolpath_set_selection,
     toolpath_set_operation,
     toolpath_set_name,
     toolpath_set_tool,
@@ -4160,5 +4212,341 @@ mod tests {
     // and not a harness that refuses everything.
     invoke(&webview, "cam_operations", serde_json::Value::Null)
       .expect("the registered command answers");
+  }
+
+  /// The document `authoring_document` plus a second copper layer, so a toolpath has somewhere else
+  /// to be re-pointed: a re-point needs geometry the document did not hold when it was authored.
+  fn document_with_a_second_copper_layer() -> Document {
+    let mut doc = authoring_document();
+    doc.layers.push(layer_with(
+      "top2",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E5", true)],
+    ));
+    doc
+  }
+
+  /// The re-point payload as a page sends it, naming entities.
+  fn repoint_payload(entity_ids: &[&str]) -> serde_json::Value {
+    serde_json::json!({ "toolpathId": "TP1", "entityIds": entity_ids })
+  }
+
+  /// The same request addressing a layer instead.
+  fn repoint_layer_payload(layer_id: &str) -> serde_json::Value {
+    serde_json::json!({ "toolpathId": "TP1", "layerId": layer_id })
+  }
+
+  /// Deserialize a payload the way the command wrapper does, then run the command.
+  fn repoint_from_payload(
+    runtime: &AppRuntime,
+    payload: serde_json::Value,
+  ) -> Result<CamOperationsDto, CommandErrorDto> {
+    let request: SetToolpathSelectionRequestDto = serde_json::from_value(payload)
+      .expect("the page payload deserializes into the request DTO");
+    toolpath_set_selection_impl(runtime, request)
+  }
+
+  /// Re-pointing is an addressed selection change like authoring: both modes, neither mode, an
+  /// unknown layer and a selection the guard refuses all cross the boundary with their own code, and
+  /// the toolpath keeps the name and id it was authored under.
+  #[test]
+  fn toolpath_set_selection_is_registered_and_answers_over_ipc() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime_with(document_with_a_second_copper_layer()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    // The answer is the same list `cam_operations` publishes, and the name the object was authored
+    // under is still there: a re-point is not a rename.
+    let answered = invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_payload(&["E5"])),
+    )
+    .expect("the registered command answers");
+    assert_eq!(answered["schema"], serde_json::json!("cam-operations@2"));
+    assert_eq!(answered["operations"][0]["id"], serde_json::json!("TP1"));
+    assert_eq!(
+      answered["operations"][0]["name"],
+      serde_json::json!("Top isolation")
+    );
+    {
+      let runtime = app.state::<AppRuntime>();
+      let state = runtime.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E5".to_owned()],
+        "the geometry followed the new selection"
+      );
+    }
+
+    // The other addressing mode: a layer, resolved by `cam_app` rather than by the page.
+    invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_layer_payload("top2")),
+    )
+    .expect("a layer whose entities carry the operation is a legal selection");
+    {
+      let runtime = app.state::<AppRuntime>();
+      let state = runtime.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E5".to_owned()],
+        "the layer resolves to all of its entities"
+      );
+    }
+
+    // Back to explicit entities: the two modes address the same selection the same way.
+    invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_payload(&["E1"])),
+    )
+    .expect("an explicit entity is the other addressing mode");
+
+    // A re-point the guard refuses is the same refusal authoring gives, with the same code, and it
+    // leaves the toolpath on the selection it already had.
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_selection",
+        request_body(repoint_payload(&["E2"])),
+      )
+      .expect_err("an open contour cannot be cut"),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP1\" cannot cut entity \"E2\": it is an open contour, and \
+                    cutting needs a closed contour"
+      })
+    );
+
+    let mut both = repoint_layer_payload("top2");
+    both["entityIds"] = serde_json::json!(["E5"]);
+    assert_eq!(
+      invoke(&webview, "toolpath_set_selection", request_body(both))
+        .expect_err("both addressing modes name the selection twice"),
+      serde_json::json!({
+        "code": "toolpath_selection_ambiguous",
+        "message": "toolpath \"TP1\" was given both a layer and explicit entities: name one, not both"
+      })
+    );
+
+    let mut neither = repoint_payload(&["E5"]);
+    neither
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("entityIds");
+    assert_eq!(
+      invoke(&webview, "toolpath_set_selection", request_body(neither))
+        .expect_err("neither addressing mode names nothing"),
+      serde_json::json!({
+        "code": "toolpath_selection_missing",
+        "message": "toolpath \"TP1\" was given no selection: name a layer or explicit entities"
+      })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_selection",
+        request_body(repoint_layer_payload("L99")),
+      )
+      .expect_err("a layer the document does not hold is refused"),
+      serde_json::json!({
+        "code": "toolpath_layer_unknown",
+        "message": "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+      })
+    );
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("state");
+    let stored = &state.app.document().toolpaths[0];
+    assert_eq!(
+      stored.entity_ids,
+      vec!["E1".to_owned()],
+      "every refused re-point left the selection it held"
+    );
+    assert_eq!(stored.name, "Top isolation", "and never renamed the object");
+  }
+
+  /// The closed square of [`contour_entity`], translated by `dx` millimetres, so two contours in one
+  /// document are genuinely different geometry rather than the same square under two ids.
+  fn translated_contour_entity(id: &str, dx: f64) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(10.0 + dx, 10.0),
+            cam_geom::Point2::new(30.0 + dx, 10.0),
+            cam_geom::Point2::new(30.0 + dx, 20.0),
+            cam_geom::Point2::new(10.0 + dx, 20.0),
+          ],
+          true,
+        )
+        .expect("the square is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  /// A library tool with every measured cutting field, so a toolpath resolves and its program is
+  /// motion rather than a refusal.
+  fn measured_tool() -> cam_store::tools::StoredTool {
+    let mut tool = library_tool(
+      "G1",
+      "{Diameter}",
+      cam_store::tools::ToolKind::IsolationMill,
+      Some(7),
+    );
+    tool.geometry.diameter = Some(Length::from_mm(0.2));
+    tool.cutting.feed_rate = Some(100.0);
+    tool.cutting.plunge_rate = Some(30.0);
+    tool.cutting.spindle_speed = Some(18_000);
+    tool
+  }
+
+  /// One resolvable document: a closed contour on top copper and the isolation toolpath that cuts it.
+  fn program_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E1", true)],
+    )];
+    let mut path = toolpath("TP1", "Top isolation", Some("G1"), 7, isolation(0.1));
+    path.entity_ids = vec!["E1".to_owned()];
+    doc.toolpaths = vec![path];
+    doc
+  }
+
+  fn program_runtime(dir: &Path, document: Document) -> AppRuntime {
+    AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(document),
+      path: None,
+      data_dir: Some(dir.to_path_buf()),
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }))
+  }
+
+  /// A real post-processor on disk, the file the host's dialog would have returned.
+  fn write_post(dir: &Path) -> PathBuf {
+    let path = dir.join("grbl.pp");
+    fs::write(&path, cam_post::GRBL_POST).expect("the post writes");
+    path
+  }
+
+  /// The program the app emits for the runtime's open document, as text.
+  fn program_text(runtime: &AppRuntime, post: &Path) -> String {
+    program::program_impl(
+      runtime,
+      program::ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits")
+    .text
+  }
+
+  /// Determinism through the path the app actually emits by: generation (`cam_app::generate`) and
+  /// emission (`cam_post::emit`), with the real post. The same document must produce byte-identical
+  /// program text every time, because everything downstream — a preview, a file, a report — is
+  /// compared to the program a previous run emitted.
+  #[test]
+  fn the_same_document_emits_byte_identical_program_text_twice() {
+    let dir = library_dir("program-determinism");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let post = write_post(&dir);
+
+    let first = program_text(&rt, &post);
+    let second = program_text(&rt, &post);
+
+    assert!(!first.is_empty(), "the program has text");
+    assert!(first.contains("G1"), "the cut is in the program:\n{first}");
+    assert_eq!(
+      first.as_bytes(),
+      second.as_bytes(),
+      "two emissions of one document are byte-identical"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// A save/load round trip is the same document: the program the reopened runtime emits must be the
+  /// program the saved runtime emits, so a field the `.cmc` writer drops or reorders would surface
+  /// here as different motion rather than as a silent change on the next run.
+  #[test]
+  fn a_save_load_round_trip_emits_the_same_program() {
+    let dir = library_dir("program-round-trip");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let post = write_post(&dir);
+    let document_path = dir.join("board.cmc");
+
+    // The save is the app's own path, and it is what gives the program its header metadata: both
+    // runtimes below therefore name the same document file.
+    save_document_impl(&rt, Some(document_path.to_string_lossy().into_owned()))
+      .expect("the document saves");
+    let before = program_text(&rt, &post);
+
+    let reopened = program_runtime(&dir, Document::new(Board::default_board()));
+    open_document_impl(&reopened, document_path.to_string_lossy().into_owned())
+      .expect("the document loads");
+    let after = program_text(&reopened, &post);
+
+    assert!(before.contains("G1"), "the cut is in the program:\n{before}");
+    assert_eq!(
+      before, after,
+      "the reopened document emits the program the saved one emitted"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// Re-pointing and re-generating must not rename the object, and re-running generation must not
+  /// change the text: the name is the toolpath's own, and the program is a function of the document.
+  #[test]
+  fn repointing_and_regenerating_keep_the_name_and_the_program_text() {
+    let dir = library_dir("program-repoint");
+    seed_library(&dir, &[measured_tool()]);
+    let mut document = program_document();
+    document.layers.push(layer_with(
+      "top2",
+      cam_model::LayerRole::CopperTop,
+      vec![translated_contour_entity("E2", 40.0)],
+    ));
+    let rt = program_runtime(&dir, document);
+    let post = write_post(&dir);
+    let before = program_text(&rt, &post);
+
+    repoint_from_payload(&rt, repoint_payload(&["E2"])).expect("the toolpath is re-pointed");
+    let after = program_text(&rt, &post);
+
+    assert_eq!(
+      after.as_bytes(),
+      program_text(&rt, &post).as_bytes(),
+      "re-generating the re-pointed toolpath produces the same text"
+    );
+    assert_ne!(
+      before.as_bytes(),
+      after.as_bytes(),
+      "the program moved with the geometry, so the re-point is in the emitted text"
+    );
+    let state = rt.0.lock().expect("state");
+    let stored = &state.app.document().toolpaths[0];
+    assert_eq!(stored.name, "Top isolation", "the re-point did not rename it");
+    assert_eq!(stored.id, "TP1");
+    assert_eq!(stored.entity_ids, vec!["E2".to_owned()]);
+
+    let _ = fs::remove_dir_all(&dir);
   }
 }
