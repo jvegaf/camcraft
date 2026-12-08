@@ -3,9 +3,11 @@
 use cam_app::generate::{generate, GenerateError, GenerateRequest};
 use cam_geom::{Contour, Point2};
 use cam_model::{
-  Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind, IsolationParams,
-  Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
+  Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
+  IsolationKind, IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams,
+  Operation, OriginCorner, PaintParams, PanelizeParams, Provenance, Side, Tab, TabKind, Toolpath,
 };
+use cam_move::Move;
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
 use cam_units::{Length, UnitSystem};
 
@@ -282,5 +284,364 @@ fn an_unopened_library_and_an_unresolvable_tool_are_each_refused() {
       toolpath_id: "TP1".into(),
       tool_id: "G404".into(),
     }
+  );
+}
+
+// --- Coverage tests added for review debts R3-002 and R3-003 ---
+
+fn add_contour_entity(document: &mut Document, id: &str, contour: Contour) {
+  document.layers[0].entities.push(Entity {
+    id: id.into(),
+    kind: EntityKind::Contour { contour },
+    source: Provenance::default(),
+  });
+}
+
+fn add_drill_entity(document: &mut Document, id: &str, centre: Point2, diameter: f64) {
+  document.layers[0].entities.push(Entity {
+    id: id.into(),
+    kind: EntityKind::Drill {
+      center: centre,
+      diameter: Length::from_mm(diameter),
+    },
+    source: Provenance::default(),
+  });
+}
+
+fn cutout_params(tabs: Vec<Tab>) -> CutoutParams {
+  CutoutParams {
+    margin: Length::from_mm(0.0),
+    tabs,
+    tab_kind: TabKind::MouseBites,
+    pass_depth: Length::from_mm(0.0),
+    cut_depth: Length::from_mm(1.6),
+    cut_interiors: false,
+  }
+}
+
+fn document_with_cutout(tabs: Vec<Tab>) -> Document {
+  let mut document = document_with_isolation();
+  document.toolpaths[0].operation = Operation::Cutout(cutout_params(tabs));
+  document
+}
+
+fn mouse_bite_tab(position: f64) -> Tab {
+  Tab {
+    position,
+    width: Length::from_mm(2.0),
+    height: Length::from_mm(0.0),
+  }
+}
+
+/// R3-002: the toolpath owns the program's `T` word, not the library record.
+#[test]
+fn the_toolpath_tool_number_is_what_the_emitted_segment_carries() {
+  let mut document = document_with_isolation();
+  // The library says 7 and the toolpath says 12. They must not coincide: if they did, a swapped
+  // reading of the two numbers would pass this test.
+  document.toolpaths[0].tool_number = 12;
+  let library = tool();
+  assert_eq!(
+    library.cutting.tool_number,
+    Some(7),
+    "the library carries its own tool number, distinct from the toolpath's"
+  );
+  let tools = vec![library];
+
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a fully specified tool generates motion");
+
+  assert!(stream.move_count() > 0, "the stream holds cutting moves");
+  assert_eq!(stream.segments.len(), 1);
+  assert_eq!(
+    stream.segments[0].tool_number, 12,
+    "the toolpath's tool number is authoritative, not the library's 7"
+  );
+}
+
+/// The drilling refusal is not the only drilling behaviour that needs a test: zero dwell works.
+#[test]
+fn a_drilling_toolpath_with_zero_dwell_generates_motion() {
+  let document = document_with_drilling(0.0);
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a zero dwell is expressible, so the toolpath generates");
+
+  assert_eq!(stream.segments.len(), 1);
+  let moves = &stream.segments[0].moves;
+  assert!(!moves.is_empty(), "the hole is drilled, not silently skipped");
+  assert!(
+    moves.iter().any(|m| matches!(
+      m,
+      Move::Feed { to } if (to.z.mm() + 1.6).abs() < 1.0e-9
+    )),
+    "some move cuts to the requested 1.6 mm depth: {moves:?}"
+  );
+  assert!(
+    moves.iter().any(|m| matches!(m, Move::Retract { .. })),
+    "the tool leaves the hole: {moves:?}"
+  );
+}
+
+/// R3-003: a cutout generates, and its mouse-bite drills are appended to that motion.
+#[test]
+fn a_cutout_appends_its_mouse_bite_drills_to_the_contour_motion() {
+  let tools = vec![tool()];
+  // Same document and same cut parameters; only the mouse-bite tabs differ. With mouse bites the
+  // profile gets no routing tabs either, so the contour motion is the un-tabbed one.
+  let plain = document_with_cutout(Vec::new());
+  let bitten = document_with_cutout(vec![mouse_bite_tab(0.25), mouse_bite_tab(0.75)]);
+  assert_eq!(
+    plain.toolpaths[0].operation,
+    Operation::Cutout(cutout_params(Vec::new())),
+    "the baseline is the same cutout with no tabs"
+  );
+
+  let contour_only = generate(GenerateRequest {
+    document: &plain,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a cutout with no tabs generates its contour motion");
+  let with_bites = generate(GenerateRequest {
+    document: &bitten,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a cutout with mouse-bite tabs generates both contour and bites");
+
+  assert_eq!(contour_only.segments.len(), 1);
+  assert_eq!(with_bites.segments.len(), 1);
+  let contour_moves = &contour_only.segments[0].moves;
+  let moves = &with_bites.segments[0].moves;
+  assert!(!contour_moves.is_empty(), "the contour itself cuts");
+  assert!(
+    moves.len() > contour_moves.len(),
+    "mouse bites add motion to the contour: {} contour-only moves, {} with bites",
+    contour_moves.len(),
+    moves.len()
+  );
+  assert_eq!(
+    &moves[..contour_moves.len()],
+    contour_moves.as_slice(),
+    "the contour motion is untouched and the bites follow it"
+  );
+
+  let extras = &moves[contour_moves.len()..];
+  assert_eq!(
+    extras.len() % 3,
+    0,
+    "each bite is rapid-to-centre, plunge, retract: {extras:?}"
+  );
+  let mut centres = Vec::new();
+  for bite in extras.chunks(3) {
+    let (Move::Rapid { to: rapid }, Move::Feed { to: plunge }, Move::Retract { to: retract }) =
+      (bite[0], bite[1], bite[2])
+    else {
+      panic!("a bite is a rapid, a plunge and a retract, saw {bite:?}");
+    };
+    assert!(
+      (rapid.z.mm() - with_bites.safe_z.mm()).abs() < 1.0e-9,
+      "the bite approaches at clearance: {rapid:?}"
+    );
+    assert_eq!(
+      (rapid.x.mm(), rapid.y.mm()),
+      (plunge.x.mm(), plunge.y.mm()),
+      "the bite plunges where it was positioned, so it is a drill and not a contour move"
+    );
+    assert!(
+      (plunge.z.mm() + 1.6).abs() < 1.0e-9,
+      "the bite is drilled to the cutout depth: {plunge:?}"
+    );
+    assert_eq!(
+      (retract.x.mm(), retract.y.mm()),
+      (plunge.x.mm(), plunge.y.mm()),
+      "the bite retracts up its own hole"
+    );
+    assert!(
+      (retract.z.mm() - with_bites.safe_z.mm()).abs() < 1.0e-9,
+      "the bite retracts to clearance: {retract:?}"
+    );
+    centres.push((plunge.x.mm(), plunge.y.mm()));
+  }
+
+  assert!(
+    centres.len() >= 2,
+    "both mouse-bite tabs get perforations: {centres:?}"
+  );
+  for (index, centre) in centres.iter().enumerate() {
+    assert!(
+      !centres[..index].contains(centre),
+      "every perforation is its own hole: {centres:?}"
+    );
+  }
+}
+
+/// R3-003: each unsupported operation is refused in its own words.
+#[test]
+fn each_unsupported_operation_is_refused_with_its_own_message() {
+  let unsupported: [(&str, &str, Operation); 3] = [
+    (
+      "NonCopperClear",
+      "fill pipeline",
+      Operation::NonCopperClear(NonCopperClearParams {
+        overlap: 0.0,
+        margin: Length::from_mm(0.0),
+        method: FillMethod::Standard,
+        connect: false,
+        contour: false,
+        copper_offset: None,
+        direction: MillingDirection::Climb,
+        cut_depth: Length::from_mm(0.1),
+      }),
+    ),
+    (
+      "Paint",
+      "paint strategy",
+      Operation::Paint(PaintParams {
+        overlap: 0.0,
+        offset: Length::from_mm(0.0),
+        method: FillMethod::Standard,
+        connect: false,
+        contour: false,
+        cut_depth: Length::from_mm(0.1),
+      }),
+    ),
+    (
+      "Panelize",
+      "panelizing",
+      Operation::Panelize(PanelizeParams {
+        rows: 2,
+        columns: 2,
+        spacing_x: Length::from_mm(0.0),
+        spacing_y: Length::from_mm(0.0),
+        constrain_x: None,
+        constrain_y: None,
+      }),
+    ),
+  ];
+
+  let tools = vec![tool()];
+  let mut messages = Vec::new();
+  for (name, reason_fragment, operation) in &unsupported {
+    let (name, reason_fragment) = (*name, *reason_fragment);
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = operation.clone();
+    let error = generate(GenerateRequest {
+      document: &document,
+      toolpath_id: "TP1",
+      tools: Some(&tools),
+    })
+    .expect_err("an operation this generator cannot compute is a refusal");
+
+    match &error {
+      GenerateError::UnsupportedOperation {
+        toolpath_id,
+        operation,
+        reason,
+      } => {
+        assert_eq!(toolpath_id, "TP1", "the refusal names the toolpath");
+        assert_eq!(operation, &name, "the refusal names its own operation");
+        assert!(
+          reason.contains(reason_fragment),
+          "{name} is refused for its own reason: {reason}"
+        );
+      }
+      other => panic!("{name} must be refused as unsupported, got {other:?}"),
+    }
+
+    let message = error.to_string();
+    assert!(message.contains("TP1"), "message names the toolpath: {message}");
+    assert!(
+      message.contains(name),
+      "message names its own operation: {message}"
+    );
+    assert!(
+      message.contains(reason_fragment),
+      "message carries its own reason: {message}"
+    );
+    for (other_name, _, _) in &unsupported {
+      if *other_name != name {
+        assert!(
+          !message.contains(other_name),
+          "{name}'s message must not be the generic one naming {other_name}: {message}"
+        );
+      }
+    }
+    messages.push(message);
+  }
+
+  assert_eq!(messages.len(), 3);
+  for left in 0..messages.len() {
+    for right in (left + 1)..messages.len() {
+      assert_ne!(
+        messages[left], messages[right],
+        "each unsupported operation has its own message, not one shared refusal"
+      );
+    }
+  }
+}
+
+/// R3-003: a toolpath citing an entity of the wrong kind is refused, naming what it found.
+#[test]
+fn a_toolpath_citing_the_wrong_entity_kind_is_refused_naming_what_it_found() {
+  let tools = vec![tool()];
+
+  // A drilling toolpath citing a contour.
+  let mut drilling = document_with_drilling(0.0);
+  add_contour_entity(&mut drilling, "C1", square());
+  drilling.toolpaths[0].entity_ids = vec!["C1".into()];
+  let error = generate(GenerateRequest {
+    document: &drilling,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a drilling toolpath cannot drill a contour");
+  assert_eq!(
+    error,
+    GenerateError::WrongEntityKind {
+      toolpath_id: "TP1".into(),
+      entity_id: "C1".into(),
+      expected: "drill hole",
+    }
+  );
+  let message = error.to_string();
+  assert!(message.contains("C1"), "message names the entity it found: {message}");
+  assert!(
+    message.contains("drill hole"),
+    "message says what the operation needed: {message}"
+  );
+
+  // A cutting toolpath citing a drill hole.
+  let mut isolation = document_with_isolation();
+  add_drill_entity(&mut isolation, "D1", Point2::new(20.0, 15.0), 0.8);
+  isolation.toolpaths[0].entity_ids = vec!["D1".into()];
+  let error = generate(GenerateRequest {
+    document: &isolation,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a cutting toolpath cannot cut a drill hole");
+  assert_eq!(
+    error,
+    GenerateError::WrongEntityKind {
+      toolpath_id: "TP1".into(),
+      entity_id: "D1".into(),
+      expected: "contour",
+    }
+  );
+  let message = error.to_string();
+  assert!(message.contains("D1"), "message names the entity it found: {message}");
+  assert!(
+    message.contains("contour"),
+    "message says what the operation needed: {message}"
   );
 }
