@@ -17,11 +17,13 @@
 
 pub mod camera;
 pub mod command;
+pub mod generate;
 
 use std::collections::{BTreeSet, VecDeque};
 
 pub use camera::{Camera, ScreenPoint, Viewport, MAX_PIXELS_PER_MM, MIN_PIXELS_PER_MM};
 pub use command::{AlignMode, Command, CommandError, CommandOutcome, Transform, VertexEdit};
+pub use generate::{generate, GenerateError, GenerateRequest};
 
 use cam_model::Document;
 use serde_json::Value;

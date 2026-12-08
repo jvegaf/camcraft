@@ -856,6 +856,9 @@ version = "0.0.1"
 dependencies = [
  "cam-geom",
  "cam-model",
+ "cam-move",
+ "cam-ops",
+ "cam-store",
  "cam-units",
  "proptest",
  "serde_json",

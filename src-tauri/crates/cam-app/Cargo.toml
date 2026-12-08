@@ -10,6 +10,9 @@ publish.workspace = true
 cam-units.workspace = true
 cam-geom.workspace = true
 cam-model.workspace = true
+cam-move.workspace = true
+cam-ops.workspace = true
+cam-store.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

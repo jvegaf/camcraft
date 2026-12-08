@@ -1,0 +1,425 @@
+//! Generate one toolpath's motion from the document.
+//!
+//! A [`cam_model::Toolpath`] is declarative: it names geometry, a tool and an operation with its
+//! parameters. This module is the step that turns one into the [`MoveStream`] the machining
+//! operations compute, so the app and, later, the CLI share one path from a saved toolpath to
+//! motion.
+//!
+//! # Refusal instead of invention
+//!
+//! [`cam_store::tools::CuttingData`] keeps the feed rate, the plunge rate and the spindle speed as
+//! `Option` on purpose: a feed the library invented would be a number nobody measured. A
+//! [`cam_ops::ToolSpec`] requires all three. The gap is closed by refusing: a tool without one of
+//! them is named, with the field that is missing, instead of being run at a substitute. An
+//! unopened library, an unresolvable tool binding and an operation this service cannot compute are
+//! refusals with their own words too — never an empty stream.
+//!
+//! # Which `cam-ops` entry point each variant reaches
+//!
+//! * `Isolation` → [`cam_ops::unite_copper`] then [`cam_ops::isolation_moves`].
+//! * `Cutout` → [`cam_ops::cutout`], plus [`cam_ops::mouse_bite_drills`] for mouse-bite tabs.
+//! * `Drilling` → [`cam_ops::drill`]. The document's `dwell` has no counterpart in
+//!   [`cam_ops::DrillParams`], so a non-zero dwell is not applied: there is no dwell step to call.
+//!
+//! `NonCopperClear`, `Paint` and `Panelize` are refused. Clearing is not a single call: the document
+//! records the copper a clearing toolpath protects, and turning that into the region to clear is a
+//! fill pipeline only `cam-cli` drives today. `Paint` has no `cam-ops` strategy at all, and
+//! `Panelize` is outside the workflow this generator serves (S8). None of the three is guessed at.
+
+use cam_geom::{Contour, GeomError, Point2, TolerancePolicy};
+use cam_model::{Document, Operation};
+use cam_move::{MoveStream, Segment, ToolShape};
+use cam_ops::{
+  cutout, isolation_moves, unite_copper, DrillHole, DrillParams, DrillRequest, CutoutRequest,
+  RetractMode, ToolSpec, ToolpathError,
+};
+use cam_store::tools::{stored_tool_for_toolpath, StoredTool};
+use cam_units::Length;
+
+/// One request to generate a toolpath's motion.
+#[derive(Clone, Copy, Debug)]
+pub struct GenerateRequest<'a> {
+  /// The document holding the toolpath.
+  pub document: &'a Document,
+  /// Identifier of the toolpath to generate.
+  pub toolpath_id: &'a str,
+  /// A snapshot of the open tool library, or `None` when no library is open.
+  pub tools: Option<&'a [StoredTool]>,
+}
+
+/// Why a toolpath's motion could not be generated.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum GenerateError {
+  /// The document holds no toolpath with that identifier.
+  #[error("toolpath {toolpath_id:?} is not in the document")]
+  UnknownToolpath {
+    /// The identifier that was asked for.
+    toolpath_id: String,
+  },
+  /// A toolpath cites an entity the document does not hold.
+  #[error("toolpath {toolpath_id:?} cites entity {entity_id:?}, which is not in the document")]
+  UnknownEntity {
+    /// The toolpath that cites it.
+    toolpath_id: String,
+    /// The identifier that did not resolve.
+    entity_id: String,
+  },
+  /// A toolpath cites an entity of a kind its operation cannot cut.
+  #[error("toolpath {toolpath_id:?} cites entity {entity_id:?}, which is not a {expected}")]
+  WrongEntityKind {
+    /// The toolpath that cites it.
+    toolpath_id: String,
+    /// The identifier that resolved to the wrong kind.
+    entity_id: String,
+    /// What the operation needed: `contour` or `drill hole`.
+    expected: &'static str,
+  },
+  /// No tool library was open, so no tool could be resolved.
+  #[error("no tool library is open, so toolpath {toolpath_id:?} cannot resolve its tool")]
+  NoToolLibrary {
+    /// The toolpath whose tool could not be resolved.
+    toolpath_id: String,
+  },
+  /// A toolpath is bound to a stable tool id the library does not hold.
+  #[error("toolpath {toolpath_id:?} is bound to tool {tool_id:?}, which is not in the tool library")]
+  UnknownTool {
+    /// The toolpath whose tool could not be resolved.
+    toolpath_id: String,
+    /// The stable id that did not resolve.
+    tool_id: String,
+  },
+  /// A toolpath names a tool number no tool in the library carries.
+  #[error("toolpath {toolpath_id:?} names tool number {tool_number}, and no tool in the library carries it")]
+  UnknownToolNumber {
+    /// The toolpath whose tool could not be resolved.
+    toolpath_id: String,
+    /// The number that did not resolve.
+    tool_number: u32,
+  },
+  /// The library does not record a field a `ToolSpec` requires. Never defaulted.
+  #[error(
+    "tool {tool:?} has no {field} in the tool library, and toolpath {toolpath_id:?} cannot run \
+     without one: a substitute the generator invented would be a number nobody measured"
+  )]
+  MissingCuttingData {
+    /// The toolpath whose tool is incomplete.
+    toolpath_id: String,
+    /// The tool, by its stable library identity.
+    tool: String,
+    /// The missing field, as the message names it.
+    field: &'static str,
+  },
+  /// The operation has no strategy this service can reach.
+  #[error("toolpath {toolpath_id:?} uses {operation}, which this generator does not compute: {reason}")]
+  UnsupportedOperation {
+    /// The toolpath using it.
+    toolpath_id: String,
+    /// The operation variant, as the message names it.
+    operation: &'static str,
+    /// Why it cannot be computed here.
+    reason: &'static str,
+  },
+  /// A `cam-ops` strategy refused the toolpath's own parameters.
+  #[error("toolpath {toolpath_id:?} cannot be generated: {source}")]
+  Operation {
+    /// The toolpath that was refused.
+    toolpath_id: String,
+    /// The strategy's own error.
+    #[source]
+    source: ToolpathError,
+  },
+  /// The toolpath's geometry could not be prepared for the strategy.
+  #[error("toolpath {toolpath_id:?} has unusable geometry: {source}")]
+  Geometry {
+    /// The toolpath whose geometry failed.
+    toolpath_id: String,
+    /// The geometry kernel's error.
+    #[source]
+    source: GeomError,
+  },
+}
+
+/// Generate one toolpath's motion as a single-segment [`MoveStream`].
+///
+/// The toolpath is resolved first, then its geometry, then its tool, and only then is the
+/// operation's `cam-ops` entry point called. The stream's segment carries the toolpath's own name
+/// and tool number (S6: the toolpath is what names the program's `T` word) and the tool's measured
+/// feed, plunge and spindle speed.
+pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateError> {
+  let document = request.document;
+  let toolpath = document
+    .toolpaths
+    .iter()
+    .find(|toolpath| toolpath.id == request.toolpath_id)
+    .ok_or_else(|| GenerateError::UnknownToolpath {
+      toolpath_id: request.toolpath_id.to_owned(),
+    })?;
+
+  // The geometry each variant consumes, resolved before the tool so a broken selection is reported
+  // even when the library is also incomplete.
+  enum Geometry {
+    Contours(Vec<Contour>),
+    Holes(Vec<DrillHole>),
+    None,
+  }
+
+  let geometry = match &toolpath.operation {
+    Operation::Isolation(_) | Operation::Cutout(_) => {
+      Geometry::Contours(resolve_contours(document, toolpath)?)
+    }
+    Operation::Drilling(_) => Geometry::Holes(resolve_holes(document, toolpath)?),
+    Operation::NonCopperClear(_) | Operation::Paint(_) | Operation::Panelize(_) => {
+      Geometry::None
+    }
+  };
+
+  let tools = request.tools.ok_or_else(|| GenerateError::NoToolLibrary {
+    toolpath_id: toolpath.id.clone(),
+  })?;
+  let stored = stored_tool_for_toolpath(tools, toolpath.tool_id.as_deref(), toolpath.tool_number)
+    .ok_or_else(|| match toolpath.tool_id.as_deref() {
+      Some(tool_id) => GenerateError::UnknownTool {
+        toolpath_id: toolpath.id.clone(),
+        tool_id: tool_id.to_owned(),
+      },
+      None => GenerateError::UnknownToolNumber {
+        toolpath_id: toolpath.id.clone(),
+        tool_number: toolpath.tool_number,
+      },
+    })?;
+  let tool = tool_spec(stored, toolpath)?;
+  let shape = tool_shape(stored, tool.diameter);
+  let tolerance = TolerancePolicy::default();
+
+  let moves = match (&toolpath.operation, geometry) {
+    (Operation::Isolation(params), Geometry::Contours(contours)) => {
+      let toolpath_id = &toolpath.id;
+      let copper = unite_copper(&contours, tolerance).map_err(|source| GenerateError::Geometry {
+        toolpath_id: toolpath_id.clone(),
+        source,
+      })?;
+      isolation_moves(
+        &copper,
+        tool.diameter.mm(),
+        params.passes,
+        params.overlap,
+        params.direction,
+        params.kind,
+        params.keep_pours,
+        params.cut_depth.mm(),
+        tolerance,
+        &document.board,
+        &copper,
+      )
+      .map_err(|source| GenerateError::Operation {
+        toolpath_id: toolpath_id.clone(),
+        source,
+      })?
+    }
+    (Operation::Cutout(params), Geometry::Contours(contours)) => {
+      let request = CutoutRequest {
+        contours: &contours,
+        params,
+        tool: &tool,
+        job: &document.board,
+      };
+      let mut moves = cutout(&request).map_err(|source| GenerateError::Operation {
+        toolpath_id: toolpath.id.clone(),
+        source,
+      })?;
+      // Mouse-bite tabs hold the board by drilled perforations, and `cutout` leaves those to its
+      // sibling entry point. They belong to this toolpath's motion, so they are appended here
+      // rather than emitted as a second segment with a tool the document did not name.
+      let mut bites =
+        cam_ops::mouse_bite_drills(&request).map_err(|source| GenerateError::Operation {
+          toolpath_id: toolpath.id.clone(),
+          source,
+        })?;
+      moves.append(&mut bites);
+      moves
+    }
+    (Operation::Drilling(params), Geometry::Holes(holes)) => {
+      let drill_params = DrillParams {
+        peck_depth: params.peck_depth,
+        retract: RetractMode::Full,
+        start_depth: Length::from_mm(0.0),
+        cut_depth: params.cut_depth,
+        bank: None,
+      };
+      cam_ops::drill(&DrillRequest {
+        holes: &holes,
+        params: &drill_params,
+        tool: &tool,
+        job: &document.board,
+      })
+      .map_err(|source| GenerateError::Operation {
+        toolpath_id: toolpath.id.clone(),
+        source,
+      })?
+      .moves
+    }
+    (operation, _) => {
+      return Err(unsupported(toolpath, operation));
+    }
+  };
+
+  let mut stream = MoveStream::new(
+    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+    Point2::new(0.0, 0.0),
+  );
+  stream.segments.push(Segment {
+    name: toolpath.name.clone(),
+    tool_number: toolpath.tool_number,
+    tool: shape,
+    feed_rate: tool.feed_rate,
+    plunge_rate: tool.plunge_rate,
+    spindle_speed: tool.spindle_speed,
+    moves,
+  });
+  cam_ops::route_stream_around_exc_areas(&stream, &document.exc_areas, tolerance).map_err(
+    |source| GenerateError::Operation {
+      toolpath_id: toolpath.id.clone(),
+      source,
+    },
+  )
+}
+
+fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> GenerateError {
+  let (name, reason) = match operation {
+    Operation::NonCopperClear(_) => (
+      "NonCopperClear",
+      "cam-ops exposes clearing as a fill pipeline, and the document records the copper to protect, \
+       not the region to clear",
+    ),
+    Operation::Paint(_) => (
+      "Paint",
+      "cam-ops has no solder-mask paint strategy to call",
+    ),
+    Operation::Panelize(_) => (
+      "Panelize",
+      "panelizing is outside the workflow this generator serves",
+    ),
+    Operation::Isolation(_) | Operation::Cutout(_) | Operation::Drilling(_) => (
+      "a supported operation",
+      "its geometry did not resolve to the kind the strategy needs",
+    ),
+  };
+  GenerateError::UnsupportedOperation {
+    toolpath_id: toolpath.id.clone(),
+    operation: name,
+    reason,
+  }
+}
+
+/// Resolve a toolpath's cited entities as closed contours, in document order.
+fn resolve_contours(
+  document: &Document,
+  toolpath: &cam_model::Toolpath,
+) -> Result<Vec<Contour>, GenerateError> {
+  toolpath
+    .entity_ids
+    .iter()
+    .map(|entity_id| {
+      let entity =
+        document
+          .entity(entity_id)
+          .ok_or_else(|| GenerateError::UnknownEntity {
+            toolpath_id: toolpath.id.clone(),
+            entity_id: entity_id.clone(),
+          })?;
+      let contour = entity
+        .kind
+        .as_contour()
+        .ok_or_else(|| GenerateError::WrongEntityKind {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: entity_id.clone(),
+          expected: "contour",
+        })?;
+      Ok(contour.clone())
+    })
+    .collect()
+}
+
+/// Resolve a toolpath's cited entities as drill holes, in document order.
+fn resolve_holes(
+  document: &Document,
+  toolpath: &cam_model::Toolpath,
+) -> Result<Vec<DrillHole>, GenerateError> {
+  toolpath
+    .entity_ids
+    .iter()
+    .map(|entity_id| {
+      let entity =
+        document
+          .entity(entity_id)
+          .ok_or_else(|| GenerateError::UnknownEntity {
+            toolpath_id: toolpath.id.clone(),
+            entity_id: entity_id.clone(),
+          })?;
+      let (centre, _) =
+        entity
+          .kind
+          .as_drill()
+          .ok_or_else(|| GenerateError::WrongEntityKind {
+            toolpath_id: toolpath.id.clone(),
+            entity_id: entity_id.clone(),
+            expected: "drill hole",
+          })?;
+      Ok(DrillHole {
+        entity: entity_id.clone(),
+        centre,
+      })
+    })
+    .collect()
+}
+
+/// The `ToolSpec` the strategies take, built only from measured library data.
+fn tool_spec(
+  stored: &StoredTool,
+  toolpath: &cam_model::Toolpath,
+) -> Result<ToolSpec, GenerateError> {
+  let toolpath_id = &toolpath.id;
+  let tool = &stored.geometry.id;
+  let missing = |field| GenerateError::MissingCuttingData {
+    toolpath_id: toolpath_id.clone(),
+    tool: tool.clone(),
+    field,
+  };
+
+  let diameter = match stored.geometry.diameter {
+    Some(diameter) if diameter.mm() > 0.0 => diameter,
+    _ => return Err(missing("usable diameter")),
+  };
+  let feed_rate = stored.cutting.feed_rate.ok_or_else(|| missing("feed rate"))?;
+  let plunge_rate = stored
+    .cutting
+    .plunge_rate
+    .ok_or_else(|| missing("plunge rate"))?;
+  let spindle_speed = stored
+    .cutting
+    .spindle_speed
+    .ok_or_else(|| missing("spindle speed"))?;
+
+  Ok(ToolSpec {
+    number: toolpath.tool_number,
+    diameter,
+    included_angle: stored.geometry.included_angle,
+    feed_rate,
+    plunge_rate,
+    spindle_speed,
+  })
+}
+
+/// The footprint a segment reports: a cone when the library records an angle, a cylinder otherwise.
+fn tool_shape(stored: &StoredTool, diameter: Length) -> ToolShape {
+  match stored.geometry.included_angle {
+    Some(angle) => ToolShape::v_bit(
+      angle,
+      stored
+        .geometry
+        .flat_diameter
+        .unwrap_or_else(|| Length::from_mm(0.0)),
+    ),
+    None => ToolShape::cylinder(diameter),
+  }
+}
