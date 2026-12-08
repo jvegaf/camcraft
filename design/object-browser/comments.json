@@ -12,6 +12,18 @@
       "sentAt": "2026-12-08T02:00:30.678Z",
       "resolvedAt": "2026-12-08T02:09:51.017Z",
       "resolution": "Split the browser into two tabs (Sources 7 / Toolpaths 3) with one project selection kept across both; the tab holding the selected object opens by default."
+    },
+    {
+      "id": "385gn3aq",
+      "file": "01-grouped-tree.html",
+      "selector": "body > div > div > aside:nth-of-type(1) > div:nth-of-type(1)",
+      "excerpt": "OBJECTS 10 objects",
+      "comment": "cambia OBJECTS por BROWSER y  quita lo de 10 objects",
+      "createdAt": "2026-12-08T02:11:09.359Z",
+      "status": "resolved",
+      "sentAt": "2026-12-08T02:11:09.366Z",
+      "resolvedAt": "2026-12-08T02:13:31.995Z",
+      "resolution": "Panel heading now reads Browser, and the redundant 10 objects total counter is gone; the per-tab counts still carry the totals."
     }
   ]
 }
