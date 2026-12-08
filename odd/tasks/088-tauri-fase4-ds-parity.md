@@ -13,7 +13,7 @@ Ajustar shell/workbench y start screen a paridad de estilos/componentes con `des
 - `src/lib/components/workbench/InspectorPanel.svelte`
 - `src/lib/components/workbench/FloatCard.svelte`
 - `src/lib/components/workbench/WorkbenchShell.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/088-tauri-fase4-ds-parity.md`
 - `odd/tasks/INDEX.md`
 

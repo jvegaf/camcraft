@@ -14,7 +14,7 @@
 ## Specs
 
 - **S1 (pedido original, verbatim).** «ahora completa la feature E6.2»
-- **S2 (docs/ROADMAP_CAMCRAFT.md §9 E6.2, verbatim).** «| E6.2 | Árbol de proyecto: placa → capas → operaciones | **M** | El árbol refleja el documento y navega a la operación |»
+- **S2 (docs/planning/ROADMAP_CAMCRAFT.md §9 E6.2, verbatim).** «| E6.2 | Árbol de proyecto: placa → capas → operaciones | **M** | El árbol refleja el documento y navega a la operación |»
 - **S3 (odd/roadmap/index.md F6, verbatim).** «| E6.2 Project tree | ⬜ | No board→layers→operations tree in `cam-ui` | The tree and its navigation |»
 
 ## Tasks

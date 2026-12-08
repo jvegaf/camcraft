@@ -16,7 +16,7 @@ esta tarea dice que el parser ya lee 13 de esos 15 archivos enteros y que la mur
 ## Specs
 
 - **S1 (pedido original, verbatim).** «lee @odd/roadmap/index.md y completa E1.4»
-- **S2 (E1.4 en `docs/ROADMAP_CAMCRAFT.md:93`, verbatim).** «| E1.4 | Parser Gerber RS-274X:
+- **S2 (E1.4 en `docs/planning/ROADMAP_CAMCRAFT.md:93`, verbatim).** «| E1.4 | Parser Gerber RS-274X:
   aperturas estándar (C, R, O, P), macros, `G36/G37`, interpolación circular `G74/G75`, unidades y
   formato de coordenadas, `M02` | **L** | Las 6 placas del corpus producen geometría que pasa E0.4
   contra FlatCAM |»

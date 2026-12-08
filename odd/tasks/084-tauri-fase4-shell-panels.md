@@ -9,7 +9,7 @@ Migrar paneles del shell a estado real compartido del workbench.
 - `src/lib/components/workbench/ViewportHud.svelte`
 - `src/lib/components/workbench/InspectorPanel.svelte`
 - `src/lib/components/workbench/StatusBar.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/084-tauri-fase4-shell-panels.md`
 - `odd/tasks/INDEX.md`
 
@@ -28,6 +28,6 @@ Migrar paneles del shell a estado real compartido del workbench.
 ## Log
 
 - **L1 (pedido original, verbatim).** «perfecto, continua»
-- **L2 (contexto).** Continúa Fase 4 de `docs/MIGRATION_TAURI.md`: floating shell, paneles con estado real, migración por slices.
+- **L2 (contexto).** Continúa Fase 4 de `docs/planning/MIGRATION_TAURI.md`: floating shell, paneles con estado real, migración por slices.
 - **L3 (ejecución, 2026-11-24).** Se agregó store `workbench.svelte.ts`; BoardCanvas escribe selección; ViewportHud/InspectorPanel/StatusBar leen estado real. Verificado `pnpm check`.
 - **L4 (cierre, 2026-11-24).** Commit `fae81d8`. RDD assess: not-due (under_budget, medium). ODD/Engram sincronizados; push a `origin/feat/tauri`.

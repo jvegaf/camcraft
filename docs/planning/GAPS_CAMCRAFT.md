@@ -1,12 +1,17 @@
 ---
-
-## page-id: 32
+page-id: 32
+title: "Análisis de gaps: campilot → camcraft"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: current
+---
 
 # Análisis de gaps: campilot → camcraft
 
 **Propósito.** Documentar la distancia real entre el código de campilot en este worktree y lo que
-exige el [Plan de camcraft](old/Plan%20de%20camcraft.md), usando la lógica extraída de FlatCAM Plus en
-[RUST_PORT_LOGIC.md](old/RUST_PORT_LOGIC.md) como especificación de referencia. Este documento es el
+exige el [Plan de camcraft](../old/Plan%20de%20camcraft.md), usando la lógica extraída de FlatCAM Plus en
+[RUST_PORT_LOGIC.md](../old/RUST_PORT_LOGIC.md) como especificación de referencia. Este documento es el
 **diagnóstico**: las decisiones de arquitectura que se derivan están asentadas en §6 y el plan
 ejecutable con roadmap vive en [ROADMAP_CAMCRAFT.md](ROADMAP_CAMCRAFT.md).
 
@@ -21,7 +26,7 @@ vigente es de **2026-11-28**, y cada número lleva su comando para que otro lo r
 
 - `find src-tauri/crates -maxdepth 1 -mindepth 1 -type d | wc -l` → **17** crates hoy (más el paquete
   Tauri `src-tauri/`), frente a los 16 del relevamiento viejo: salieron `cam-toolpath` y `cam-program`
-  (`fdb87cf`, [tarea 039](../odd/tasks/039-wood-out-sweep.md)) y entraron `cam-ops`, `cam-gerber` y
+  (`fdb87cf`, [tarea 039](../../odd/tasks/039-wood-out-sweep.md)) y entraron `cam-ops`, `cam-gerber` y
   `cam-excellon`.
 - `find src-tauri/crates/*/src -name '*.rs' -type f -exec cat {} + | wc -l` → **57.786** líneas en `src/`.
 - `find src-tauri/crates -name '*.rs' -type f -exec cat {} + | wc -l` → **107.014** líneas contando
@@ -61,7 +66,7 @@ y el rol se verificó leyendo el `lib.rs` del crate que lo declara. La cifra «1
 
 **Filas de 2026-05-09 que ya no aplican.** `cam-toolpath` (3.459 líneas entonces) y `cam-program`
 (652) no existen hoy en `src-tauri/crates/`: los retiró `fdb87cf`, el cuarto corte del borrado de la
-[tarea 039](../odd/tasks/039-wood-out-sweep.md) (L21), que dejó su parte útil a `cam-ops`. Por eso el
+[tarea 039](../../odd/tasks/039-wood-out-sweep.md) (L21), que dejó su parte útil a `cam-ops`. Por eso el
 conteo pasó de 16 a 17: −2 crates retirados, +3 creados (`cam-ops`, `cam-gerber`, `cam-excellon`).
 
 **Dependencias externas del workspace** (`Cargo.toml:31-58`): `serde`, `serde_json`, `thiserror` 2,
@@ -158,7 +163,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   hit-testing y el `nearest` de paint —el uso que FlatCAM le da a su STRtree, `camlib.py:8504`— no
   pasan por la grilla. Con placas grandes el costo pairwise **fuera de NCC** no escala. (El uso del
   STRtree de FlatCAM se cita desde `camlib.py:8504`, **fuente upstream de FlatCAM Plus que no está en
-  este árbol**; el resumen en árbol es [RUST_PORT_LOGIC.md](old/RUST_PORT_LOGIC.md).)
+  este árbol**; el resumen en árbol es [RUST_PORT_LOGIC.md](../old/RUST_PORT_LOGIC.md).)
 
 ### Fase 1 — Importadores
 
@@ -184,14 +189,14 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `fixtures/corpus/substitute-altium/silk-top.gbr`, con **116** trazos en arco entre las dos— **parsean**
   hoy al piso: el cobre de los contornos que se tiraba pasó de **35,354 a 16 790,592 mm²** en
   `kicad-4l-pours/outline` y de **37,718 a 13 410,712** en `substitute-eagle/outline`. El
-  alcance restante vive en [115](../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8) y se redujo: el
+  alcance restante vive en [115](../../odd/tasks/115-kernel-tangent-composition.md) (T6 y L8) y se redujo: el
   desvío de 47 nm en `fixtures/corpus/substitute-eagle/outline.gbr:175-178` deja una lasca de tapa de
   4,7e-6 mm, y **la reproducción ya no es un test ignorado**. `decide_indexed` tomó esa negativa como
   decisión y no como error (`af3de1e`), así que
   `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs` no lleva `#[ignore]`: afirma el área que la
   unión compone y la suite falla si el rechazo vuelve. Lo que queda abierto es la mitad de tolerancia: a
   ε=1e-6 esa capa todavía se rechaza y al piso de la app (ε=0,01) compone
-  ([114](../odd/tasks/114-gerber-arc-stroke.md), L-medición). Lo que el motor
+  ([114](../../odd/tasks/114-gerber-arc-stroke.md), L-medición). Lo que el motor
   sí ganó cambia lo que el corpus mide: `intersect::line_arc` ya no colapsa en un punto dos cruces de
   una recta y un círculo cuando el hueco radial queda bajo la tolerancia —tiraba la pieza de entre
   medio, defecto previo— y `drop_doubled_edges` hace contar una sola vez una frontera contribuida dos
@@ -200,9 +205,9 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   rechaza por nombre (`src-tauri/crates/cam-gerber/src/lib.rs:2005-2017`), y que esos arcos componen
   tubos exactos lo sostienen los goldens de paridad (`scripts/parity/run.sh` falla si dejan de componer),
   no un test aparte. Ninguna forma se aproxima a otra. Detalle
-  de [odd/tasks/036-gerber-geometry.md](../odd/tasks/036-gerber-geometry.md),
-  [114](../odd/tasks/114-gerber-arc-stroke.md) y
-  [115](../odd/tasks/115-kernel-tangent-composition.md).
+  de [odd/tasks/036-gerber-geometry.md](../../odd/tasks/036-gerber-geometry.md),
+  [114](../../odd/tasks/114-gerber-arc-stroke.md) y
+  [115](../../odd/tasks/115-kernel-tangent-composition.md).
 - **G1.2 — Parser Excellon. Estado: «ya no aplica».** El crate `cam-excellon` existe y lee el archivo
   que KiCad escribe (`a6e4d21`, 2026-11-11): tabla de herramientas (`Tool`,
   `src-tauri/crates/cam-excellon/src/lib.rs:36`), coordenadas —incluidas las relativas, `d26427b`—,
@@ -253,7 +258,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `cam_ops::ncc::ncc_moves`, `src-tauri/crates/cam-ops/src/ncc.rs:561`; alcanzables como `cam-cli
   isolate` y `cam-cli ncc`, `src-tauri/crates/cam-cli/src/lib.rs:239`, `:240`), mientras `Paint` y
   `Panelize` siguen siendo structs de parámetros sin ejecutor. Esa ausencia está registrada como
-  E7.1–E7.4 y F4 en [odd/roadmap/index.md](../odd/roadmap/index.md), no acá.
+  E7.1–E7.4 y F4 en [odd/roadmap/index.md](../../odd/roadmap/index.md), no acá.
 - **G2.2 — `Operation` es exclusivamente de mecanizado general: Estado: «ya no aplica».** El relevamiento leyó
   el enum con `Profile, Pocket, Drilling, Chamfer, VCarve, Engrave, Fluting, Texture, Inlay, Thread,
   Moulding` y sin ninguna operación PCB. Hoy `Operation` es `Isolation(IsolationParams)` |
@@ -261,13 +266,13 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `Drilling(DrillingParams)` | `Panelize(PanelizeParams)`
   (`src-tauri/crates/cam-model/src/lib.rs:523`), con los structs de parámetros en `:421`, `:439`,
   `:460`, `:477`, `:494` y `:505`. Las variantes de mecanizado general se fueron en dos pasos: la
-  [tarea 039](../odd/tasks/039-wood-out-sweep.md) retiró el crate `cam-toolpath` con `fdb87cf` y
+  [tarea 039](../../odd/tasks/039-wood-out-sweep.md) retiró el crate `cam-toolpath` con `fdb87cf` y
   `68b9841` reemplazó el enum el mismo día («five PCB operations replace the eleven machining ones»);
   la generación de G-code con selección de preprocesador existe en `cam-post` (`cam-cli postp`).
   Lo que resta del hallazgo no es el modelo sino el ejecutor: isolation y
   NCC lo tienen; `Paint` y `Panelize` siguen siendo parámetros sin ejecutor, y el tramo parcial de NCC
   es E4.1–E4.6 (F4). Esa ausencia está registrada como E7.1–E7.4 en
-  [odd/roadmap/index.md](../odd/roadmap/index.md), no acá.
+  [odd/roadmap/index.md](../../odd/roadmap/index.md), no acá.
 - **G2.3 — Capa de placa. Estado: «cambió de forma».** El modelo ya no es un `Job` de ancho/alto/espesor
   y nada más: `Board` (`src-tauri/crates/cam-model/src/lib.rs:117`) lleva espesor (`:123`), el origen
   de la placa con tres esquinas (`OriginCorner`, `:32`; `pub origin`, `:125`) y qué cara mira arriba
@@ -356,10 +361,10 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   ninguno de operación; sólo utilidades de pintado de la UI) ni comando propio en `cam-cli`: lo único
   que las nombra es el mapa de nombres (`src-tauri/crates/cam-cli/src/lib.rs:201`, `:203`) y el
   printsheet (`src-tauri/crates/cam-cli/src/printsheet.rs:296`, `:309`). Y el nesting de piezas no
-  vuelve: el barrido de [odd/tasks/039-wood-out-sweep.md](../odd/tasks/039-wood-out-sweep.md) se lo
+  vuelve: el barrido de [odd/tasks/039-wood-out-sweep.md](../../odd/tasks/039-wood-out-sweep.md) se lo
   llevó con `moulding` y el texto, así que no hay `nest`/`nest_profile` que reutilizar. Panelizar
   placas (matriz rows×cols con spacing, `ToolPanelize.py:309` — **fuente upstream de FlatCAM Plus
-  que no está en este árbol**, citada desde [RUST_PORT_LOGIC.md](old/RUST_PORT_LOGIC.md)) es **otro
+  que no está en este árbol**, citada desde [RUST_PORT_LOGIC.md](../old/RUST_PORT_LOGIC.md)) es **otro
   problema** que el nesting de piezas.
 
 ### Fase 4 — Post-procesadores y G-code
@@ -406,10 +411,10 @@ picking en `cam-view`.
   identidad de placa en `5a95d49` (2026-11-22, E6.1). Lo que la UI haga con ese rol es de E6, no un
   hallazgo de modelo.
 - **G5.2 — Formularios por operación PCB. Estado: «ya no aplica» (los formularios ya existían; el hueco
-  era «generar G-code» y lo cerró la [tarea 113](../odd/tasks/113-gaps-g52-generate-gcode.md) con
+  era «generar G-code» y lo cerró la [tarea 113](../../odd/tasks/113-gaps-g52-generate-gcode.md) con
   `600d5dd`, `c0f41be` y `3eccded`).** `src-tauri/crates/cam-ui/src/shell/panels.rs` edita las seis
   variantes de `Operation` —`OperationKind::ALL` (`:522`), con su bloque por variante desde `:534`—,
-  según E6.3 y la [tarea 073](../odd/tasks/073-e6-3-operation-forms.md). El hueco que quedaba era
+  según E6.3 y la [tarea 073](../../odd/tasks/073-e6-3-operation-forms.md). El hueco que quedaba era
   «generar G-code»: el botón se dibujaba y sólo se registraba como hit-target de test, y «Post…» se
   dibujaba con `post: Option<String> = None` sin comando tampoco, porque la emisión con selección de
   preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). Hoy el botón empuja
@@ -424,7 +429,7 @@ picking en `cam-view`.
 - **G5.3 — Atajos y Ctrl+S. Estado: «ya no aplica».** El mapa de atajos existe y es explícito:
   `src-tauri/crates/cam-ui/src/shell/input.rs:308-321` lee undo/redo, `Ctrl+S`, `Ctrl+Shift+S`, delete
   y fit, con el comentario que separa Save de Save As. Entró con la
-  [tarea 075](../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5); el plumbing de diálogos nativos que el
+  [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5); el plumbing de diálogos nativos que el
   hallazgo marcaba **INFERIDO** también está (`src-tauri/crates/cam-desktop/src/main.rs:296-320`).
 
 ### Fase 6 — Endurecimiento y publicación
@@ -472,7 +477,7 @@ relleno NCC sobre una placa de 100×100 mm con tres islas de cobre, más la cons
 contra la que usa la grilla. **No** mide un Gerber real de una placa, ni isolation sobre cobre
 denso, ni la simulación por heightfield, ni el undo por snapshot del §5. Y el único número de este
 documento contra FlatCAM no sale de estos benches sino de
-[odd/reports/f4-ncc-benchmark.md](../odd/reports/f4-ncc-benchmark.md), que sí tiene un comando
+[odd/reports/f4-ncc-benchmark.md](../../odd/reports/f4-ncc-benchmark.md), que sí tiene un comando
 repetible: `cargo test -p cam-ops --release --test ncc measure_ncc_large_plate_kicad_large_pours --
 --ignored --nocapture`.
 
@@ -614,7 +619,7 @@ se re-litiga por sus méritos.
   **Estado:** «sigue siendo cierto».
 - **D2. Criterio de aceptación — híbrido por capa, no un criterio único.** Sigue siendo la decisión
   que el árbol implementa, y las dos citas de FlatCAM que la sostienen son **fuente upstream que no
-  está en este árbol**, citada desde [RUST_PORT_LOGIC.md](old/RUST_PORT_LOGIC.md). Hecho decisivo:
+  está en este árbol**, citada desde [RUST_PORT_LOGIC.md](../old/RUST_PORT_LOGIC.md). Hecho decisivo:
   FlatCAM ordena taladros y paint con OR-Tools y presupuesto de tiempo (`camlib.py:3040,3104`), así que
   dos corridas suyas no emiten el mismo G-code, y la paridad byte a byte de esas operaciones es
   imposible por diseño. Lo que el árbol hace, capa por capa: importación con paridad geométrica y ε
@@ -644,7 +649,7 @@ se re-litiga por sus méritos.
   `cam-program` salieron enteros (`fdb87cf`, 2026-11-11) y el editor de estrategias de la UI se fue
   con ellos en la misma tarea (039); lo único que se conservó son los tres algoritmos rescatados como
   copias dentro de `cam-ops` —anillos de pocket, peck y follow (`src-tauri/crates/cam-ops/src/rings.rs`,
-  `peck.rs`, `follow.rs`; tarea [039](../odd/tasks/039-wood-out-sweep.md))—. `medial`, el «activo compartido» de
+  `peck.rs`, `follow.rs`; tarea [039](../../odd/tasks/039-wood-out-sweep.md))—. `medial`, el «activo compartido» de
   1.038 líneas que la decisión decía no tocar, **se borró** en `3dc3cf8` (2026-11-11) porque la V-carve
   que lo recorría se fue con las estrategias; el rechazo `MedialAxis` que lo nombraba sigue declarado
   sin productor (`src-tauri/crates/cam-ops/src/shared.rs:254`). Lo que la decisión sí sigue
@@ -749,7 +754,7 @@ la que el §3 sigue llamando «lo que sigue abierto del bloqueante».
 | G4.1 | Autolevelling: sin mapa de alturas en el stream ni código que lo intente                                              | **ALTO**       | La fase 4: `Segment` y `MoveStream` no tienen dónde guardarlo; el retrofit que falta es de segmentación                                                                                    |
 | G0.2 | Primitivas de conjunto: sin clipeo general contra ventana, y las coincidencias siguen siendo caso del arrangement     | **MEDIO**      | Paint y panelize (G3.7); no bloquea isolation ni NCC                                                                                                                                       |
 | G0.3 | Índice espacial: hay grilla propia por operación, no hay índice compartido                                            | **MEDIO**      | Performance fuera de NCC: el hit-testing y el `nearest` de paint no pasan por la grilla                                                                                                    |
-| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el barrido de un `D01` en arco entregado, y el corpus medido al piso | **MEDIO**      | Las capas con un `D01` en arco parsean al piso; lo que queda es de tolerancia —a ε=1e-6 la de eagle se rechaza— y su alcance está en [115](../odd/tasks/115-kernel-tangent-composition.md) |
+| G1.1 | Lector Gerber: lector e imagen de capa cerrados; el barrido de un `D01` en arco entregado, y el corpus medido al piso | **MEDIO**      | Las capas con un `D01` en arco parsean al piso; lo que queda es de tolerancia —a ε=1e-6 la de eagle se rechaza— y su alcance está en [115](../../odd/tasks/115-kernel-tangent-composition.md) |
 | G3.7 | Sin ejecutor de paint ni de panelize, y sin nester                                                                    | **MEDIO**      | La fase 3 tardía: `Paint` y `Panelize` son parámetros sin ejecutor y no hay colocador                                                                                                      |
 | G6.4 | Empaquetado: andamiaje puesto, ningún release                                                                         | **MEDIO**      | La fase 6: no hay release ni artefacto publicado (`git tag` vacío, ningún job de release)                                                                                                  |
 | G2.5 | Tools DB: ángulo y punta de V-bit medidos y en uso; falta la relación diámetro/profundidad del drill                  | **BAJO**       | Mapear la Tools DB de FlatCAM, que necesita esa decisión de modelo; no bloquea la fase 2                                                                                                   |
@@ -763,8 +768,8 @@ palancas, `8d0ad9d`), G3.4 (drilling desde la tabla Excellon, `b324e3c`), G3.5 (
 cercanía, `3f1a524` y `b324e3c`), G3.6 (tabs y mouse-bites, `487a020` y `dc3196e`), G4.2 (ruteo de exclusiones, `3d4c012` y
 `39c6fb3`), G4.3 (escritores Gerber/Excellon, `a949ebe`), G4.4 (los tres `.pp`, `2be97e3` y
 `bb7a342`), G5.1 (identidad de placa en `Layer`, `7add080` y `5a95d49`), G5.2 (el camino de la UI a la
-emisión, [tarea 113](../odd/tasks/113-gaps-g52-generate-gcode.md), `600d5dd`, `c0f41be` y `3eccded`),
-G5.3 (atajos y `Ctrl+S`, [tarea 075](../odd/tasks/075-e6-5-shortcuts-save.md)), G6.1 (CI, `65d1499`) y
+emisión, [tarea 113](../../odd/tasks/113-gaps-g52-generate-gcode.md), `600d5dd`, `c0f41be` y `3eccded`),
+G5.3 (atajos y `Ctrl+S`, [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md)), G6.1 (CI, `65d1499`) y
 G6.2 (benches con baseline, `cfb7feb` y `8d0ad9d`). Las otras tres las cerró una decisión o un barrido,
 no una cifra:
 G2.1 (`EntityKind` llegó a `Contour`/`Drill`/`Slot` con `2c29e36`, el tope de D3 —alcanzado, no

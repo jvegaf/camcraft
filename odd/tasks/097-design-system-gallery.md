@@ -14,7 +14,7 @@ Reemplaza la pregunta por Storybook: no se agrega un segundo pipeline de build n
 - `src/routes/ds/[slug]/+page.svelte`
 - `package.json`
 - `vitest.config.ts`
-- `docs/SYSTEM_DESIGN_CAMCRAFT.md`
+- `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`
 - `odd/tasks/097-design-system-gallery.md`
 - `odd/tasks/INDEX.md`
 
@@ -32,7 +32,7 @@ Reemplaza la pregunta por Storybook: no se agrega un segundo pipeline de build n
 | T1  | Inventario derivado del filesystem: `scripts/ds-inventory.mjs` + `src/lib/ds/inventory.ts` (función pura que clasifica capa, detecta test hermano y consumidores) y `src/lib/ds/inventory.generated.ts`; script `pnpm ds:inventory`; tests sobre un fixture de directorio | S1, S2, S4 | worker | `7da61d2` |
 | T2  | Manifest del catálogo (`src/lib/ds/catalog.ts`) y ficha por componente (`src/routes/ds/[slug]/+page.svelte`): matriz de variantes/tamaños/estados renderizada con los componentes reales y switch de tema sobre la condición `data-theme` de Panda                        | S2, S4     | worker | `aa5dd1f` |
 | T3  | Índice por capa atómica y tablero de progreso (`src/routes/ds/+page.svelte`, `src/routes/ds/+layout.ts`), con la guarda dev-only y su test                                                                                                                                | S1, S2, S3 | worker | `714a440` |
-| T4  | Este documento, su fila en `odd/tasks/INDEX.md` y la nota de uso del catálogo en `docs/SYSTEM_DESIGN_CAMCRAFT.md`                                                                                                                                                         | S2, S4     | worker | `9ba882a` |
+| T4  | Este documento, su fila en `odd/tasks/INDEX.md` y la nota de uso del catálogo en `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`                                                                                                                                                         | S2, S4     | worker | `9ba882a` |
 
 ## Log
 

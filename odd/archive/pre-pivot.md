@@ -1,4 +1,4 @@
-These sections describe the pre-pivot general-machining product and its crate architecture. `docs/SYSTEM_DESIGN_CAMCRAFT.md` supersedes them, and they are kept only as history.
+These sections describe the pre-pivot general-machining product and its crate architecture. `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` supersedes them, and they are kept only as history.
 
 ## 1. Product definition
 

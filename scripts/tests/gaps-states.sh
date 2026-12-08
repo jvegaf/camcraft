@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Behaviour tests for `scripts/check-gaps-states.sh`, the gate over the findings of
-# `docs/GAPS_CAMCRAFT.md` §3.
+# `docs/planning/GAPS_CAMCRAFT.md` §3.
 #
 # The gate exists to fail when a finding loses its id, its state or its resolvable citation, so every
 # rule gets a case that proves it *fails*: the exact defect line, the exact summary and the exit code,
 # not merely "the command was not happy". The document under test is a throwaway fixture built here
-# (the real `docs/GAPS_CAMCRAFT.md` changes with every re-survey, and a test that reads it would go red
+# (the real `docs/planning/GAPS_CAMCRAFT.md` changes with every re-survey, and a test that reads it would go red
 # for a reason that is not this gate).
 #
 # It follows the convention of `scripts/tests/*.sh`: `common.sh` supplies the assertions and the
@@ -16,7 +16,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
 MAIN="$WORK/gaps"
-DOC="$MAIN/docs/GAPS_CAMCRAFT.md"
+DOC="$MAIN/docs/planning/GAPS_CAMCRAFT.md"
 
 # The expected set of 110 S2, restated on purpose: the gate hard-codes it (deriving it from the
 # document would let a deleted finding pass), and a test that read it from the gate would not notice
@@ -74,7 +74,7 @@ gate() {
 # findings in their canonical shape. §3 ends at `## 4.` on purpose: the gate must stop there.
 build_fixture() {
   rm -rf "$MAIN"
-  mkdir -p "$MAIN/scripts" "$MAIN/docs" "$MAIN/src"
+  mkdir -p "$MAIN/scripts" "$MAIN/docs/planning" "$MAIN/src"
   cp "$REPO_ROOT/scripts/check-gaps-states.sh" "$MAIN/scripts/"
   chmod +x "$MAIN/scripts/check-gaps-states.sh"
   printf 'one\ntwo\nthree\n' >"$MAIN/src/lib.rs"
@@ -109,7 +109,7 @@ expect_exit "a missing expected id fails" 1 gate
 expect_contains "a missing id is reported as missing" "$WORK/err" \
   "missing  G2.2  no finding starts with «- **G2.2 — » in §3"
 expect_contains "the missing summary counts one defect" "$WORK/err" \
-  "1 defect(s) in docs/GAPS_CAMCRAFT.md §3"
+  "1 defect(s) in docs/planning/GAPS_CAMCRAFT.md §3"
 expect_err_lines "a missing id is the only defect" 2
 
 build_fixture
@@ -118,7 +118,7 @@ expect_exit "a duplicated id fails" 1 gate
 expect_contains "a duplicated id is reported as duplicate" "$WORK/err" \
   "duplicate  G2.2  2 findings start with «- **G2.2 — » in §3 (expected 1)"
 expect_contains "the duplicate summary counts one defect" "$WORK/err" \
-  "1 defect(s) in docs/GAPS_CAMCRAFT.md §3"
+  "1 defect(s) in docs/planning/GAPS_CAMCRAFT.md §3"
 expect_err_lines "a duplicated id is the only defect" 2
 
 build_fixture
@@ -127,7 +127,7 @@ expect_exit "an id outside the expected set fails" 1 gate
 expect_contains "an unexpected id is reported as unknown" "$WORK/err" \
   "unknown  G7.1  not in the expected set of 30 ids"
 expect_contains "the unknown summary counts one defect" "$WORK/err" \
-  "1 defect(s) in docs/GAPS_CAMCRAFT.md §3"
+  "1 defect(s) in docs/planning/GAPS_CAMCRAFT.md §3"
 expect_err_lines "an unknown id is the only defect" 2
 
 # A mention of an id inside another finding's prose is not a finding and is not a duplicate: only the
@@ -155,7 +155,7 @@ expect_exit "a finding with zero states fails" 1 gate
 expect_contains "zero states are reported as state-count" "$WORK/err" \
   "state-count  G0.1  expected exactly one «Estado:» marker in the bold header, found 0"
 expect_contains "the state-count summary counts one defect" "$WORK/err" \
-  "1 defect(s) in docs/GAPS_CAMCRAFT.md §3"
+  "1 defect(s) in docs/planning/GAPS_CAMCRAFT.md §3"
 expect_err_lines "a missing state is the only defect" 2
 
 build_fixture
@@ -302,9 +302,9 @@ build_fixture
 rm -f "$DOC"
 expect_exit "a missing document fails" 1 gate
 expect_contains "a missing document is reported as missing" "$WORK/err" \
-  "missing  §3  docs/GAPS_CAMCRAFT.md does not exist"
+  "missing  §3  docs/planning/GAPS_CAMCRAFT.md does not exist"
 expect_contains "a missing document counts one defect" "$WORK/err" \
-  "1 defect(s) in docs/GAPS_CAMCRAFT.md §3"
+  "1 defect(s) in docs/planning/GAPS_CAMCRAFT.md §3"
 expect_err_lines "a missing document is the only defect" 2
 
 # A file mode would not do it: the suite may run as root, where chmod 000 is still readable. A
@@ -314,14 +314,14 @@ rm -f "$DOC"
 mkdir -p "$DOC"
 expect_exit "an unreadable document fails" 1 gate
 expect_contains "an unreadable document is reported as unreadable" "$WORK/err" \
-  "missing  §3  docs/GAPS_CAMCRAFT.md is unreadable (IsADirectoryError)"
+  "missing  §3  docs/planning/GAPS_CAMCRAFT.md is unreadable (IsADirectoryError)"
 expect_err_lines "an unreadable document is the only defect" 2
 
 build_fixture
 sed -i 's|^## 3\. Gaps por fase del plan$|## 3 Gaps por fase del plan|' "$DOC"
 expect_exit "a document without §3 fails" 1 gate
 expect_contains "a missing §3 heading is reported as missing" "$WORK/err" \
-  "missing  §3  docs/GAPS_CAMCRAFT.md has no «## 3.» section"
+  "missing  §3  docs/planning/GAPS_CAMCRAFT.md has no «## 3.» section"
 expect_err_lines "a missing §3 heading is the only defect" 2
 
 # ---------------------------------------------------------------- S5: not a prose linter

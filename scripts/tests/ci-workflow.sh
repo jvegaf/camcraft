@@ -792,7 +792,7 @@ job_block() { # job
 }
 
 # El job `gate` corre los chequeos baratos del repositorio, entre ellos el gate de estados de los
-# hallazgos de `docs/GAPS_CAMCRAFT.md` §3: tiene que estar y tiene que bloquear. Igual que `bench`, se
+# hallazgos de `docs/planning/GAPS_CAMCRAFT.md` §3: tiene que estar y tiene que bloquear. Igual que `bench`, se
 # lee el bloque por indentación: desde `  gate:` hasta el próximo job.
 echo "== el job gate corre el gate de estados de los hallazgos y no lo silencia =="
 job_block gate >"$WORK/gate-job.txt"

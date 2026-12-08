@@ -1,3 +1,11 @@
+---
+title: "Moulding (M8)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Moulding (M8)
 
 Moulding is the eleventh and last strategy in the scope the roadmap fixed at M0: a **rail** in XY, a

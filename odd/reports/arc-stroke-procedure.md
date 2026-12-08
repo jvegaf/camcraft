@@ -22,7 +22,7 @@ afirmación, la afirmación no se escribe: va a §7. El lado camcraft sí está 
 
 Dos correcciones de cita, verificadas en este árbol:
 
-- **La versión etiquetada no está donde la cita S2 del pedido.** `docs/GAPS_CAMCRAFT.md:488` es una línea
+- **La versión etiquetada no está donde la cita S2 del pedido.** `docs/planning/GAPS_CAMCRAFT.md:488` es una línea
   sobre la regresión de NCC y el bench de `cam-ops`, no sobre FlatCAM; `grep -n "1\.3\.6" docs/` no
   devuelve nada en todo `docs/`. La versión 1.3.6 consta en los tres lugares de la tabla de arriba, y el
   pareo entre esa versión y el commit `fd75f8a` no está registrado (§7.5).
@@ -328,7 +328,7 @@ tocarse.
   decisión del lector y no del consumidor, que es justo lo que `ArcPolicy` existe para evitar
   (`tolerance.rs:8-18`: quien opera elige si aplana y con qué cuerda).
 - **Qué toca del repo.** `cam-gerber/src/lib.rs` (el `D01` en arco y el barrido), `fixtures/corpus/*/parity.json`,
-  `cam-geom/tests/parity.rs`, `docs/GAPS_CAMCRAFT.md`.
+  `cam-geom/tests/parity.rs`, `docs/planning/GAPS_CAMCRAFT.md`.
 
 ### (d) Variante de (c): conservar el arco en el modelo y aplanar sólo dentro de `boolean::combine`
 
@@ -361,7 +361,7 @@ Lo que L2 no permite afirmar. Cada punto dice qué falta y qué lo respondería.
    en silencio donde nosotros rechazamos» es de L3, lectura del padre todavía sin verificador.
 5. **El pareo entre `fd75f8a` y la versión 1.3.6.** L2 fija el commit; la versión consta en
    `scripts/baseline/README.md:22`, `odd/roadmap/index.md:30` y `odd/reports/flatcam-baseline.md:10`; la
-   cita de S2 (`docs/GAPS_CAMCRAFT.md:488`) no la contiene. Que `fd75f8a` sea exactamente el tag 1.3.6 no
+   cita de S2 (`docs/planning/GAPS_CAMCRAFT.md:488`) no la contiene. Que `fd75f8a` sea exactamente el tag 1.3.6 no
    está registrado.
 6. **El valor por defecto de `gerber_simp_tolerance`.** L2 registra la bandera apagada (`defaults.py:252`)
    y la conversión por pulgadas (`ParseGerber.py:468, 608, 630`), no el número.

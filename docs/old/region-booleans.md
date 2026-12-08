@@ -1,3 +1,11 @@
+---
+title: "Region booleans and pocket islands"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Region booleans and pocket islands
 
 M4 shipped a pocket as one region per selected contour and recorded the gap: islands were out of

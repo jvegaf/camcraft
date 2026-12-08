@@ -1,3 +1,11 @@
+---
+title: "Importing geometry (M3)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Importing geometry (M3)
 
 Users bring drawings. This is what `cam-cli import` reads, what survives the trip, and what it tells

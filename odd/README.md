@@ -6,8 +6,8 @@
 
 Cada feature del proyecto vive en un documento propio bajo `odd/tasks/`: qué se pidió, con qué specs, qué
 tareas lo entregan y qué pasó. Esta carpeta no es un diario ni un plan de producto; el plan de product está
-en [`../docs/ROADMAP_CAMCRAFT.md`](../docs/ROADMAP_CAMCRAFT.md) y la arquitectura en
-[`../docs/SYSTEM_DESIGN_CAMCRAFT.md`](../docs/SYSTEM_DESIGN_CAMCRAFT.md).
+en [`../docs/planning/ROADMAP_CAMCRAFT.md`](../docs/planning/ROADMAP_CAMCRAFT.md) y la arquitectura en
+[`../docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`](../docs/planning/SYSTEM_DESIGN_CAMCRAFT.md).
 
 ## Por dónde se entra
 

@@ -1,0 +1,115 @@
+---
+title: Feature — flujos de autoría
+owner: TBD
+sources:
+  - src-tauri/src/lib.rs
+  - src-tauri/crates/cam-app/src/authoring.rs
+  - src-tauri/crates/cam-app/src/command.rs
+  - src-tauri/crates/cam-app/src/lib.rs
+  - src/lib/components/organisms/OperationInspector.svelte
+verified: 4b193bf
+status: current
+---
+
+# Flujos
+
+Dos flujos, los dos con una negativa posible en dos niveles distintos: la guarda de autoría (que dice
+qué entidad y qué hacía falta) y la validación del documento (que dice qué invariante se rompió). En
+los dos casos la negativa deja el documento **y** el historial intactos.
+
+## Añadir un toolpath
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Persona
+    participant Insp as OperationInspector
+    participant Host as "toolpath_add"
+    participant Guard as "authoring::add_toolpath"
+    participant Cmd as "Command::AddToolpath"
+    participant App as "AppState::execute"
+
+    P->>Insp: elige operación, herramienta, nombre y origen
+    Insp->>Host: invoke toolpath_add { toolpathId, name, entityIds o layerId, toolId, toolNumber, operation }
+    Host->>Guard: add_toolpath(request)
+    Guard->>Guard: resolve_selection: una sola forma, la capa existe
+    Guard->>Guard: check_selection: no vacía, cada entidad existe, encaja, cerrada, capa mecanizable
+    alt la guarda se niega
+        Guard-->>Host: AuthoringError (p. ej. WrongEntityKind)
+        Host-->>Insp: toolpath_entity_kind_mismatch con el id de la entidad
+        Note over App: no se llamó a execute: ni documento ni paso de historial
+    else la guarda pasa
+        Guard->>Guard: nombre no vacío
+        alt el nombre está en blanco
+            Guard-->>Host: EmptyToolpathName
+            Host-->>Insp: toolpath_command_refused
+        else hay nombre
+            Guard->>Cmd: execute(AddToolpath)
+            Cmd->>App: aplica sobre una copia del documento
+            App->>App: validate()
+            alt la copia no valida
+                App-->>Host: CommandError::Invalid
+                Host-->>Insp: toolpath_command_refused, nada cambió
+            else valida
+                App->>App: sustituye el documento y apunta la instantánea
+                App-->>Host: CommandOutcome
+                Host-->>Insp: CamOperationsDto con la lista ya actualizada
+            end
+        end
+    end
+```
+
+Los pasos de la guarda y sus códigos de error están en la tabla de [README](README.md).
+La respuesta no es un booleano: es la lista de toolpaths que la página vuelve a pintar, porque el
+inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1140`).
+
+## Editar geometría
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor P as Persona
+    participant Page as "página /workbench"
+    participant Host as "geometry_move, delete, combine, subtract"
+    participant Cmd as "Command"
+    participant App as "AppState::execute_with_outcome"
+
+    P->>Page: mover, borrar, combinar o restar la selección
+    Page->>Host: invoke geometry_* { request }
+    Host->>Cmd: TransformEntities, DeleteEntities, CombineEntities o SubtractEntities
+    Cmd->>App: aplica sobre una copia
+    App->>App: validate()
+    alt la copia no valida
+        alt una entidad citada por un toolpath
+            App-->>Host: EntityCitedByToolpath
+            Host-->>Page: geometry_entity_cited, nada cambió
+        else un contorno abierto donde hace falta cerrado
+            App-->>Host: OpenContour
+            Host-->>Page: geometry_entity_open_contour, nada cambió
+        else otra negativa
+            App-->>Host: el error de la kernel o del modelo
+            Host-->>Page: geometry_edit_refused
+        end
+    else valida
+        App->>App: sustituye el documento y apunta una sola instantánea
+        App-->>Host: CommandOutcome con created_entities
+        Host-->>Page: GeometryEditDto (documento, historyDepth, canUndo, canRedo, ids creados y consumidos)
+    end
+```
+
+Cada edición es **un** paso de deshacer, aunque consuma varias entidades: el `removed_entities` que la
+respuesta publica lo calcula el adaptador del payload —combinar consume todas menos la primera, restar
+consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/lib.rs:581-614`).
+
+## Qué no ocurre
+
+- **No hay reintento ni fusión de ediciones**: una negativa se informa y la persona vuelve a
+  seleccionar.
+- **Los cuatro comandos `geometry_*` no tienen hoy ningún consumidor en la interfaz**: están
+  registrados (`src-tauri/src/lib.rs:1871-1874`) y probados por el host, pero ninguna página los
+  invoca (`grep geometry_move|geometry_delete|geometry_combine|geometry_subtract` sobre `src/` no
+  devuelve llamadas). El camino de la persona para editar geometría hoy es el dibujo y el borrado por
+  comando interno, no estos payloads.
+- **La herramienta se escoge, no se valida**: `toolpath_add` y `toolpath_set_tool` aceptan cualquier
+  número; el rechazo por número inexistente ocurre al generar el programa
+  ([tool-library](../tool-library/README.md)).

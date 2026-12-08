@@ -1,13 +1,13 @@
 # offset-exact
 
 Make the offset keep its arcs when a contour self-intersects. Feature G3.2 of
-`docs/GAPS_CAMCRAFT.md` — the second hard blocker after G0.1, on the critical path to
+`docs/planning/GAPS_CAMCRAFT.md` — the second hard blocker after G0.1, on the critical path to
 isolation and NCC. Without it, every operation that offsets copper near a tight
 clearance either loses exactness or refuses.
 
 ## Specs
 
-**S1 — El offset actual no soporta isolation confiable.** De `docs/GAPS_CAMCRAFT.md:160-167`,
+**S1 — El offset actual no soporta isolation confiable.** De `docs/planning/GAPS_CAMCRAFT.md:160-167`,
 verbatim:
 
 "- **G3.2 — El offset actual no soporta isolation confiable.**
@@ -37,7 +37,7 @@ camino por otro, no inventar geometría.
 | T1  | Mapear el pipeline del offset y decidir si el arrangement reemplaza al tessellated cleanup | S1, S3 | explorer | L3     |
 | T2  | El cleanup de auto-interseccion preserva arcos                                             | S1, S3 | inline   | L4     |
 | T3  | Tests con arcos que **fuerzan** la auto-interseccion                                       | S2     | inline   | L4     |
-| T4  | G3.2 corregida en `docs/GAPS_CAMCRAFT.md`                                                  | S1     | inline   | L4     |
+| T4  | G3.2 corregida en `docs/planning/GAPS_CAMCRAFT.md`                                                  | S1     | inline   | L4     |
 
 **Fuera de alcance, declarado:** `Region::offset` rechazando el resultado cuando el offset atraviesa la
 forma (`region_offset.rs`) es el otro extremo del mismo bloqueante y merece su propia tarea cuando T2

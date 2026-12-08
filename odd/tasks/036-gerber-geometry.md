@@ -2,7 +2,7 @@
 
 Turn the Gerber reader's parsed command stream into cam-geom geometry: polarity as
 semantics, `G36`/`G37` regions, aperture flashes, and the accumulator that applies
-dark and clear. Feature C3 E3c of `docs/SYSTEM_DESIGN_CAMCRAFT.md`.
+dark and clear. Feature C3 E3c of `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`.
 
 ## Specs
 
@@ -19,7 +19,7 @@ termina: no hay geometria. Un contorno de region es una `Contour` cerrada cuyos
 segmentos salen de `Command::Line` y `Command::Arc`.
 
 **S3 — La geometria es del kernel, no del importador.** De
-`docs/SYSTEM_DESIGN_CAMCRAFT.md:683-687`, verbatim: "la semantica PCB ... vive en
+`docs/planning/SYSTEM_DESIGN_CAMCRAFT.md:683-687`, verbatim: "la semantica PCB ... vive en
 **metadata** ... `EntityKind` crece como mucho con `Drill` y `Slot`. Todo lo demas
 sigue siendo `Region`/`Contour`". Un importador no inventa entidades: produce
 `Region` y `Contour`.
@@ -30,7 +30,7 @@ sigue siendo `Region`/`Contour`". Un importador no inventa entidades: produce
 `flattened` como reporte y no como estrategia (`crates/cam-geom/src/boolean.rs:3-15`).
 Un arco de Gerber entra a la region como arco.
 
-**S5 — G1.1 hoy dice algo falso.** De `docs/GAPS_CAMCRAFT.md:98-101`, verbatim:
+**S5 — G1.1 hoy dice algo falso.** De `docs/planning/GAPS_CAMCRAFT.md:98-101`, verbatim:
 "- **G1.1 — No hay parser Gerber.** Cero coincidencias de `gerber|excellon|rs-274x|aperture`
 en `crates/` (`grep -rniE` sobre `--include=*.rs`: vacio). El `Format` de importacion y
 su deteccion cubren solo DXF/SVG/PDF/EPS/PNG (`crates/cam-import/src/lib.rs:46-55,72-80`)."
@@ -62,7 +62,7 @@ demas se rechaza nombrando el caracter.
 | T1  | `Command::Polarity` en el flujo de comandos; `LPD`/`LPC` dejan `attributes`; cualquier otro `LP` se rechaza por nombre                                                  | S1             | delegated | —         |
 | T2  | Un bloque `G36`/`G37` se convierte en un `Region` (lineas y arcos, cerrado) y el acumulador aplica `dark`/`clear` via `combine`; `Flash` y trazo se rechazan por nombre | S1, S2, S3, S4 | delegated | —         |
 | T3  | `Flash` de apertura `C` (circulo) y `R` (rectangulo) entra al mismo acumulador                                                                                          | S3             | delegated | —         |
-| T4  | G1.1 corregida en `docs/GAPS_CAMCRAFT.md`                                                                                                                               | S5             | inline    | —         |
+| T4  | G1.1 corregida en `docs/planning/GAPS_CAMCRAFT.md`                                                                                                                               | S5             | inline    | —         |
 | T5  | Un `D01` con apertura `C` fuera de region se vuelve una capsula y entra al acumulador                                                                                   | S6             | inline    | `71f7883` |
 | T6  | Un `D01` con apertura `R` fuera de region se vuelve su suma de Minkowski con el segmento                                                                                | S6             | inline    | L9        |
 | T7  | Un `D02` dentro de una region cierra el contorno actual y empieza otro                                                                                                  | S7             | inline    | L10       |

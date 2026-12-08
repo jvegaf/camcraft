@@ -22,7 +22,7 @@ Formularios de isolation, NCC, drilling, cutout y paint sobre el editor de estra
 ## Specs
 
 - **S1 (pedido original, verbatim).** «ahora completa la feature E6.3»
-- **S2 (docs/ROADMAP_CAMCRAFT.md §9 E6.3, verbatim).** «| E6.3 | Formularios de isolation, NCC, drilling, cutout y paint sobre el editor de estrategia existente | **L** | Cada operación se configura sin CLI |»
+- **S2 (docs/planning/ROADMAP_CAMCRAFT.md §9 E6.3, verbatim).** «| E6.3 | Formularios de isolation, NCC, drilling, cutout y paint sobre el editor de estrategia existente | **L** | Cada operación se configura sin CLI |»
 - **S3 (odd/roadmap/index.md F6, verbatim).** «| E6.3 Operation forms | ⬜ | `grep -rn "IsolationParams\|NonCopperClearParams\|CutoutParams\|PaintParams" crates/cam-ui/src` → 0 | One form per PCB operation |»
 
 ## Tasks

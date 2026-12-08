@@ -1,7 +1,7 @@
 # c1-booleans
 
 Motor de conjuntos sobre el arrangement que ya existe. Es C1 del
-`docs/SYSTEM_DESIGN_CAMCRAFT.md` §14, la fundación que bloquea la geometría Gerber (la polaridad
+`docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` §14, la fundación que bloquea la geometría Gerber (la polaridad
 dark/clear es una resta), isolation, NCC y el predicado de penetración del oráculo.
 
 ## Specs

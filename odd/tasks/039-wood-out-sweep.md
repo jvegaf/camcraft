@@ -1,7 +1,7 @@
 # wood-out-sweep
 
 Borrar el dominio de mecanizado general ("madera") del workspace y rescatar las tres capacidades que el
-producto PCB necesita. Es la primera tarea de `docs/SYSTEM_DESIGN_CAMCRAFT.md` (§2.4, decisión A5/A8) y no
+producto PCB necesita. Es la primera tarea de `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` (§2.4, decisión A5/A8) y no
 depende de ningún otro hito.
 
 ## Specs
@@ -109,7 +109,7 @@ con el slice sin rebanar. **Los PRs no se crearon: es decisión del dueño.**
 **L2** (usuario, autoriza la ejecución): "arranca el barrido"
 
 **L3** (recon previo, evidencia): `git branch --show-current` = `camcraft`. El barrido se ejecuta sobre
-esta rama, no sobre una nueva. `docs/SYSTEM_DESIGN_CAMCRAFT.md` está sin commitear al arrancar.
+esta rama, no sobre una nueva. `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` está sin commitear al arrancar.
 
 **L4** (recon previo, evidencia): `grep -rl "cam_toolpath\|cam-toolpath" crates --include=*.rs --include=*.toml`
 devuelve 40 archivos en 9 crates, incluidos `cam-geom/src/moulding.rs`, `cam-move/src/lib.rs`,

@@ -1,3 +1,11 @@
+---
+title: "Plan de camcraft"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Plan de camcraft
 
 Plan por fases para construir camcraft, un CAM de PCB open source en Rust, sobre el motor de campilot y con la lógica heredada de FlatCAM-plus.

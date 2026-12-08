@@ -1,7 +1,7 @@
 # The FlatCAM baseline (E0.6)
 
 FlatCAM-Plus is the reference implementation this port is measured against, and E0.6 asks for its
-numbers **before** any PCB operation is judged: `docs/ROADMAP_CAMCRAFT.md` does not write phase 4 until
+numbers **before** any PCB operation is judged: `docs/planning/ROADMAP_CAMCRAFT.md` does not write phase 4 until
 E0.6 and E0.7 are green, "porque sin baseline la promesa no es medible". The parity harness of E0.4 says
 in its own README that it is _not_ parity against FlatCAM; this is the other instrument, the one that
 runs FlatCAM over the same corpus and records what it costs.
@@ -86,7 +86,7 @@ Never checked, on purpose:
   reviewer should see them move — but they belong to the machine and its load, exactly like the `bench`
   comparison of E0.7. `compare.py` prints them next to their goldens with a ratio and never fails on it.
 - **FlatCAM's `vertices` against camcraft's `points`.** FlatCAM flattens every arc through Shapely while
-  the workspace preserves arcs, so the two count different things. `docs/ROADMAP_CAMCRAFT.md` states the
+  the workspace preserves arcs, so the two count different things. `docs/planning/ROADMAP_CAMCRAFT.md` states the
   rule: "La comparación es de área y cobertura, nunca de conteo de vértices con FlatCAM." The _area_ is
   the comparable number, and it is comparable only loosely across the two implementations (an arc drawn
   at 64 segments is not the circle it approximates); the baseline compares FlatCAM with FlatCAM.
@@ -102,7 +102,7 @@ call it. What CI does guarantee is that the goldens stay committed and that noth
 It is not a parity check on camcraft. It records what the reference implementation does with the corpus
 and what it costs; the day a camcraft operation is judged against it, the numbers are already here, and
 the comparison is area and coverage rather than move-for-move — FlatCAM orders drills with OR-Tools under
-a time budget, so two of its own runs do not emit the same G-code (`docs/GAPS_CAMCRAFT.md`, D2).
+a time budget, so two of its own runs do not emit the same G-code (`docs/planning/GAPS_CAMCRAFT.md`, D2).
 
 It also does not measure non-copper clear. That is phase 4's operation and its cost on the pour boards is
 not yet bounded; when F4 exists, its own baseline row is what proves the product's thesis, and it is

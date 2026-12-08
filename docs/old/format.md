@@ -1,3 +1,11 @@
+---
+title: "Formats and contracts"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Formats and contracts
 
 Three artefacts carry the data this application owns. All three are versioned and all three refuse

@@ -7,7 +7,7 @@ Integrar recientes en el workbench y ejecutar smoke checks no-GUI de la migraci√
 - `src/lib/components/workbench/workbench.svelte.ts`
 - `src/lib/components/workbench/WorkbenchShell.svelte`
 - `src/lib/components/workbench/BrowserPanel.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/087-tauri-fase4-recents-smoke.md`
 - `odd/tasks/INDEX.md`
 

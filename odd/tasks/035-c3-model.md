@@ -1,7 +1,7 @@
 # c3-model
 
 Definir `camcraft/document@1`: el modelo de placa. Absorbe lo que el barrido no podía llevarse (L23 de
-`wood-out-sweep`) y es el primer hito de C3 del `docs/SYSTEM_DESIGN_CAMCRAFT.md`.
+`wood-out-sweep`) y es el primer hito de C3 del `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`.
 
 ## Specs
 

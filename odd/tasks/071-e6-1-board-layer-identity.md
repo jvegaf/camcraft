@@ -14,11 +14,11 @@ Capas con identidad de placa en la UI: color por rol, visibilidad y modo cobre, 
 - `crates/cam-ui/src/lib.rs`
 - `crates/cam-ui/tests/shell/panels.rs`
 - `odd/roadmap/index.md`
-- `docs/ROADMAP_CAMCRAFT.md`
+- `docs/planning/ROADMAP_CAMCRAFT.md`
 
 ## Specs
 
-- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa E6.1»
+- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa E6.1»
 - **S2 (ROADMAP_CAMCRAFT.md §9 E6.1, verbatim).** «| E6.1 | Capas con identidad de placa: color por rol, visibilidad, modo cobre | **M** | Las 6 capas se distinguen visualmente y se alternan |»
 - **S3 (odd/roadmap/index.md F6, verbatim).** «| E6.1 Board layer identity | ⬜ | `Layer.role` exists in the model (`cam-model/src/lib.rs:237`), the UI still draws generic layers (`cam-view/tests/scene.rs:17` uses `LayerRole::Geometry`) | Colour by role, copper mode |»
 
@@ -34,6 +34,6 @@ Capas con identidad de placa en la UI: color por rol, visibilidad y modo cobre, 
 
 ## Log
 
-- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa E6.1»
+- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa E6.1»
 - **L2 (implementación).** Se agregó identidad de rol PCB en `cam-model` (`LayerRole::{color_rgb,label,is_copper}`), se propagó `role` en `SceneItem`/`build_scene` de `cam-view` (incluyendo drill/slot como arcos/líneas), se pintaron capas por color de rol en `cam-ui` y se agregó toggle `Copper mode` con relleno de contornos de cobre. El dock de capas muestra swatch de rol, etiqueta, lado y visibilidad alternable.
 - **L3 (verificación).** Pasaron `cargo test -p cam-view` (23 tests), `cargo test -p cam-model` (72 en document.rs + 4 en frame.rs), `cargo test -p cam-ui --lib` (34), `--test shell` (138), `--test input` (23), `--test palette` (4), `--test tool_library` (55), `--test tool_card` (5), `--test toolpath_list` (6), `--test script_panel` (8). `ui_snapshot` y `ui_review` ignorados por diseño. `cargo clippy -p cam-model -p cam-view -p cam-ui --all-targets` reportó solo warnings/deprecaciones preexistentes fuera de los cambios E6.1. Se actualizó `odd/roadmap/index.md` para marcar E6.1 ✅.

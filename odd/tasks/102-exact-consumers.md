@@ -11,7 +11,7 @@ El inventario acredita como consumidor de un componente a cualquier archivo que 
 - `src/lib/ds/catalog.test.ts`
 - `src/routes/ds/index.test.ts`
 - `src/routes/ds/[slug]/sheet.test.ts`
-- `docs/SYSTEM_DESIGN_CAMCRAFT.md`
+- `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`
 - `odd/tasks/102-exact-consumers.md`
 - `odd/tasks/INDEX.md`
 
@@ -28,7 +28,7 @@ El inventario acredita como consumidor de un componente a cualquier archivo que 
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ------ | ----------------------------------------------------------------- |
 | T1  | `inventory.ts`: el modelo de import pasa de `string[]` de specifiers a entradas con `bindings: string[] \| null` (null = módulo entero), y un `BarrelFile` que mapea nombre exportado → specifier. La resolución acredita sólo los componentes nombrados; `import * as`, side-effect, default de un `.svelte` y `export * from` conservan la semántica actual. Los módulos de tipos (`export type ... from`) no acreditan nada | S1, S2, S4 | worker | `0703163`                                                         |
 | T2  | `scripts/ds-inventory.mjs` extrae el binding de cada import y export, incluidos `export { default as X } from`, `export * from`, `import type` y alias (`import { Button as B }`), y pasa la estructura nueva. Inventario regenerado; determinismo verificado                                                                                                                                                                  | S1, S4     | worker | `0703163`                                                         |
-| T3  | Tests: casos sintéticos de binding nombrado, alias, namespace, side-effect, `export *`, tipo y default, más los conteos derivados del repo real. Actualizar lo que pinneen `catalog.test.ts`, `ds/index.test.ts` y `sheet.test.ts`, y la regla en `docs/SYSTEM_DESIGN_CAMCRAFT.md` §18                                                                                                                                         | S1, S2, S3 | worker | `4e792ed`                                                         |
+| T3  | Tests: casos sintéticos de binding nombrado, alias, namespace, side-effect, `export *`, tipo y default, más los conteos derivados del repo real. Actualizar lo que pinneen `catalog.test.ts`, `ds/index.test.ts` y `sheet.test.ts`, y la regla en `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` §18                                                                                                                                         | S1, S2, S3 | worker | `4e792ed`                                                         |
 | T4  | Este documento, su fila en el índice, y el reporte de qué componentes quedaron con cero consumidores para el owner                                                                                                                                                                                                                                                                                                             | S1, S3     | worker | —, este documento (`git log -- odd/tasks/102-exact-consumers.md`) |
 
 ## Log

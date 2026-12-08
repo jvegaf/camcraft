@@ -1,3 +1,11 @@
+---
+title: "Depth-variant strategies (M6)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Depth-variant strategies (M6)
 
 M4 shipped three strategies whose proof was a golden program and a green suite. M5 added the stock, so a

@@ -1,3 +1,11 @@
+---
+title: "Simulation and the 3D preview (M5)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Simulation and the 3D preview (M5)
 
 M4 shipped three strategies whose proof was a green suite and a byte-for-byte golden program. That says

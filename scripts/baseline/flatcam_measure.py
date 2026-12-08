@@ -152,7 +152,7 @@ def geometry_metrics(geometry):
     not the material area; `vertices` is how many vertices FlatCAM's own flattening produced. That last
     one is recorded and deliberately never compared with our `points` — FlatCAM flattens arcs in
     Shapely and the workspace preserves them, so the two count different things (see
-    `docs/ROADMAP_CAMCRAFT.md`, "Nota de tolerancia de arcos").
+    `docs/planning/ROADMAP_CAMCRAFT.md`, "Nota de tolerancia de arcos").
     """
     rings = rings_of(geometry)
     return {

@@ -67,7 +67,7 @@ summary() {
 }
 
 # A repository that looks enough like this one: the scripts, a task index, task documents with and
-# without a `## Surfaces` block, and the `docs/GAPS_CAMCRAFT.md` §3 the gaps gate reads. Sets MAIN,
+# without a `## Surfaces` block, and the `docs/planning/GAPS_CAMCRAFT.md` §3 the gaps gate reads. Sets MAIN,
 # builds worktrees wt100…wt107 and a `cargo` stub, because
 # running the real workspace suite is not what these tests judge.
 #
@@ -295,7 +295,7 @@ MD
 
   printf '# fixture justfile\n' >"$MAIN/justfile"
 
-  # `check.sh`'s `== gaps ==` step reads §3 of `docs/GAPS_CAMCRAFT.md` and the file its citations name,
+  # `check.sh`'s `== gaps ==` step reads §3 of `docs/planning/GAPS_CAMCRAFT.md` and the file its citations name,
   # so the fixture carries both. Without them the fixture's `check.sh` cannot pass the real gate, and
   # the tooling test would be measuring a fixture that no real repository resembles.
   #
@@ -304,10 +304,10 @@ MD
   # hard-codes the 30 ids on purpose (deriving them would let a deleted finding pass), so a change to
   # that set has to change this fixture and the gate's own test together — the fixture does not learn
   # the set from anywhere.
-  mkdir -p "$MAIN/docs" "$MAIN/src"
+  mkdir -p "$MAIN/docs/planning" "$MAIN/src"
   {
     printf '# GAPS (fixture del arnés)\n\n'
-    printf 'Este documento **no es** `docs/GAPS_CAMCRAFT.md`: es el fixture que escribe\n'
+    printf 'Este documento **no es** `docs/planning/GAPS_CAMCRAFT.md`: es el fixture que escribe\n'
     printf '`scripts/tests/lib/common.sh` para que el `check.sh` de los repositorios de prueba pueda\n'
     printf 'pasar el gate real. No lo actualices a partir del documento de verdad, y no lo tomes por\n'
     printf 'la diagnosis: sus hallazgos son de relleno y sólo importa su forma.\n\n'
@@ -319,7 +319,7 @@ MD
       printf -- '- **%s — Hallazgo de relleno. Estado: «ya no aplica».** Cita `src/lib.rs:1`.\n' "$gid"
     done
     printf '\n## 4. El gap transversal\n\nFuera del §3, para que el gate tenga dónde parar.\n'
-  } >"$MAIN/docs/GAPS_CAMCRAFT.md"
+  } >"$MAIN/docs/planning/GAPS_CAMCRAFT.md"
   printf 'one\ntwo\nthree\n' >"$MAIN/src/lib.rs"
 
   # The real repository ignores the claims directory; without this the fixture's own claims make the

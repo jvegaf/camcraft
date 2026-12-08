@@ -1,7 +1,7 @@
 # 111 — GAPS states gate: fail when the diagnosis loses a state or a citation
 
 Construir el gate que hoy sólo sostiene la atención humana: un checker barato que falla cuando un
-hallazgo de [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md) §3 pierde su identificador, su estado
+hallazgo de [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md) §3 pierde su identificador, su estado
 o su cita resoluble, con sus tests y cableado en el gate del repositorio.
 Estado: `delivered` — T1–T4 entregados y registrados en `## Tasks`; el gate corre ocho reglas con
 sus casos negativos (89 assertions), `./scripts/check.sh` termina en `all gates green` con `== gaps ==`
@@ -40,7 +40,7 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
   entregable es el gate; el documento que vigila no se reescribe acá.
 
 - **S2 (qué lee y qué falla por identificador).** El gate lee **sólo** el §3 de
-  [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md): desde la línea que abre `## 3.` hasta la
+  [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md): desde la línea que abre `## 3.` hasta la
   siguiente cabecera `## ` de ese mismo nivel (los `###` de fase no cierran la sección). Un hallazgo
   empieza en una línea `- **G<fase>.<n> — `; el resto de las menciones de un id dentro del texto no
   crea un hallazgo ni cuenta como duplicado.
@@ -89,7 +89,7 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
 
   **Estado real al abrir esta tarea (no se repara acá).** En `a2591c3` el §3 conserva al menos una
   cita con línea que no resuelve desde la raíz: `tests/boolean_properties.rs:108`
-  ([docs/GAPS_CAMCRAFT.md:136](../../docs/GAPS_CAMCRAFT.md)). Con esta regla la primera corrida sobre
+  ([docs/planning/GAPS_CAMCRAFT.md:136](../../docs/planning/GAPS_CAMCRAFT.md)). Con esta regla la primera corrida sobre
   el documento commiteado es **roja por una cita**. Es un defecto del entregable de 110, se reporta en
   el `## Log` de esta tarea (S9) y no se corrige desde acá; el gate no se debilita para que pase.
 
@@ -104,7 +104,7 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
   [scripts/check-docs.sh](../../scripts/check-docs.sh): un defecto por línea y un resumen final.
   - Con defectos: escribe una línea por defecto en **stderr** con la forma `<regla>  <id>  <detalle>`
     (`missing`, `duplicate`, `unknown`, `state-count`, `state-value`, `citation`, `line`), ordenadas
-    por id y luego por regla, más el resumen `N defect(s) in docs/GAPS_CAMCRAFT.md §3` en stderr, y
+    por id y luego por regla, más el resumen `N defect(s) in docs/planning/GAPS_CAMCRAFT.md §3` en stderr, y
     termina en **1**.
   - Sin defectos: imprime `gaps states ok: 30 findings` en **stdout** y termina en **0**.
   - No hay un tercer veredicto: un archivo o una sección ilegible son un defecto (`citation` o
@@ -127,7 +127,7 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
   de EOF y rango invertido. Además: un caso que cambia la prosa de un hallazgo conservando id, estado
   y cita y exige **exit 0**; y en todos los casos el test afirma el exit code, la línea de defecto
   exacta y el resumen, no sólo que el comando falló. Los casos usan un fixture mínimo propio, no el
-  `docs/GAPS_CAMCRAFT.md` real, para que el test no se ponga rojo cuando 110 cambie el documento.
+  `docs/planning/GAPS_CAMCRAFT.md` real, para que el test no se ponga rojo cuando 110 cambie el documento.
 
 - **S8 (cableado en el gate del repositorio).** El gate entra donde ya corre `check-docs`: receta
   `check-gaps-states` en el [justfile](../../justfile) junto a `check-docs`; paso `== gaps ==` en
@@ -141,9 +141,9 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
   El gate no puede requerir red, `cargo`, `pnpm` ni un build: usa `python3` de la biblioteca estándar,
   como `check-docs.sh`, para que el paso de CI no dependa del toolchain.
 
-- **S9 (frontera: lee, reporta, no reescribe).** El gate **sólo lee** `docs/GAPS_CAMCRAFT.md`; nunca lo
+- **S9 (frontera: lee, reporta, no reescribe).** El gate **sólo lee** `docs/planning/GAPS_CAMCRAFT.md`; nunca lo
   edita, ni lo normaliza, ni corrige el defecto que encuentra. Esta tarea no toca
-  `docs/GAPS_CAMCRAFT.md`, `docs/ROADMAP_CAMCRAFT.md` ni `src-tauri/`: si el gate descubre una cita
+  `docs/planning/GAPS_CAMCRAFT.md`, `docs/planning/ROADMAP_CAMCRAFT.md` ni `src-tauri/`: si el gate descubre una cita
   rota o un hallazgo mal formado, lo reporta en el `## Log` y el padre decide qué tarea lo repara. El
   único cambio fuera de `scripts/` es el cableado de S8 y este documento. Tampoco se permite una
   lista de excepciones, un `docs-check: ignore` ni un umbral que haga pasar el documento real: un
@@ -168,10 +168,10 @@ bajo la política ordinaria del repositorio y eso no es una aprobación.
   ```
 
   «Hacerlo» es el gate que un verificador propuso durante la verificación independiente del T2 de 110:
-  el §3 de [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md) declara su propia disciplina —tres
+  el §3 de [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md) declara su propia disciplina —tres
   estados por hallazgo, cada uno con evidencia resoluble— y nada falla cuando esa disciplina se pierde.
   El verificador dejó un esbozo de `scripts/check-gaps-states.py` y se rechazó dentro de 110 porque su
-  S7 y su S9 prohíben tocar código y limitan la superficie a `docs/GAPS_CAMCRAFT.md`. Esta tarea existe
+  S7 y su S9 prohíben tocar código y limitan la superficie a `docs/planning/GAPS_CAMCRAFT.md`. Esta tarea existe
   para que el gate se construya con tests y se cablee en el gate del repositorio.
 
 - **L2 (evidencia de 110, 2026-11-28).** El documento que el gate debe vigilar quedó en su forma actual

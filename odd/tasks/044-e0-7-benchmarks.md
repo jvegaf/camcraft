@@ -17,7 +17,7 @@ Criterion en `cam-geom` y `cam-ops`, baseline guardado y mecanismo de regresión
 
 > | W1c | **E0.7 benchmarks** | `criterion` en `cam-geom` y `cam-ops`, baseline guardado, job de regresión | `crates/cam-geom/benches/`, `crates/cam-ops/benches/`, `Cargo.toml` | — |
 
-**S2 — Criterio E0.7 del roadmap.** (verbatim de `docs/ROADMAP_CAMCRAFT.md`)
+**S2 — Criterio E0.7 del roadmap.** (verbatim de `docs/planning/ROADMAP_CAMCRAFT.md`)
 
 > | E0.7 | Benchmarks propios con `criterion` + job de CI que falla ante regresión | **S** | `just bench` corre y CI compara contra el baseline |
 

@@ -17,7 +17,7 @@ The comparison is deliberately narrow, and what it leaves out is the interesting
 
 Also never compared, and for a reason worth writing down: FlatCAM's `vertices` against camcraft's `points`.
 FlatCAM flattens every arc in Shapely while the workspace preserves arcs, so the two count different
-things (`docs/ROADMAP_CAMCRAFT.md`, "Nota de tolerancia de arcos"). The area is the comparable number.
+things (`docs/planning/ROADMAP_CAMCRAFT.md`, "Nota de tolerancia de arcos"). The area is the comparable number.
 """
 
 import json

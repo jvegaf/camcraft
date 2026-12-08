@@ -148,7 +148,7 @@ desde este documento.
   `src-tauri/crates/cam-ops/src/ncc.rs` y `src-tauri/crates/cam-geom/src/` **sólo** para el arreglo
   que S6 autoriza, y este documento. `./scripts/check-docs.sh` termina en `0` y todos los enlaces de
   este documento resuelven. Corregir lo que la investigación encuentre en
-  [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md) —que hoy registra el 3,4× y el gate roto sin
+  [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md) —que hoy registra el 3,4× y el gate roto sin
   corregirlos, por el S7 de la tarea 110— es de esa tarea o de otra, no de ésta.
 
 ## Tasks
@@ -171,7 +171,7 @@ desde este documento.
   ```
 
   El contexto en que apareció: al re-medir la tabla de rendimiento del §4 de
-  [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md) como T3 de la [tarea 110](110-gaps-resurvey.md),
+  [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md) como T3 de la [tarea 110](110-gaps-resurvey.md),
   la placa grande del corpus midió ~3,4× por encima de su propia cifra del 2026-11-16, y los dos
   mecanismos que debían haberlo visto —el job `bench` de CI y `check_regression.sh`— resultaron
   inertes. El §4 de 110 registra el hallazgo y no lo corrige porque su S7 se lo prohíbe; esta tarea
@@ -333,7 +333,7 @@ desde este documento.
   3. **El baseline no es portable entre hosts**: el job documenta la identidad del host y la política
      de corrimiento uniforme, y el gate está calibrado contra esta clase de CPU. En un runner
      compartido más lento la lectura correcta es «baseline no comparable», no ensanchar el umbral.
-  4. **`docs/GAPS_CAMCRAFT.md` §4 sigue registrando el 3,4× y el gate roto**: corregirlo es de la tarea
+  4. **`docs/planning/GAPS_CAMCRAFT.md` §4 sigue registrando el 3,4× y el gate roto**: corregirlo es de la tarea
      111 o de otra; el S8 de esta tarea se lo prohíbe explícitamente.
   5. **El lado FlatCAM no se re-midió** (L4), así que el ~23,9× queda como historia fechada, no como
      comparación vigente en las dos puntas.

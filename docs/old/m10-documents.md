@@ -1,3 +1,11 @@
+---
+title: "Documents & scripting (M10)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Documents & scripting (M10)
 
 M10 is the milestone that adds no machining. It answers a different question — how a person _drives_

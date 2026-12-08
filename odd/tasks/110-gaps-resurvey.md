@@ -1,12 +1,12 @@
 # 110 — GAPS re-survey: measure the tree, not the plan
 
-Re-medir el árbol actual y reescribir con evidencia de hoy los hallazgos de [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md), que sigue siendo el diagnóstico del workspace **anterior al giro a PCB** y afirma cosas que ya no son ciertas; el resultado esperado es un diagnóstico otra vez válido, no un plan nuevo ni un arreglo de lo que el barrido encuentre.
+Re-medir el árbol actual y reescribir con evidencia de hoy los hallazgos de [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md), que sigue siendo el diagnóstico del workspace **anterior al giro a PCB** y afirma cosas que ya no son ciertas; el resultado esperado es un diagnóstico otra vez válido, no un plan nuevo ni un arreglo de lo que el barrido encuentre.
 Estado: `delivered` — T1–T7 entregados y registrados en `## Tasks`; el barrido re-midió §1-§9 contra
 el árbol del 2026-11-28 y los gates de S8 y de records quedan en verde.
 
 ## Surfaces
 
-- `docs/GAPS_CAMCRAFT.md` (§Método y §1-§9 re-medidos y re-escritos con evidencia de hoy)
+- `docs/planning/GAPS_CAMCRAFT.md` (§Método y §1-§9 re-medidos y re-escritos con evidencia de hoy)
 - `odd/tasks/110-gaps-resurvey.md`
 
 La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se escribe desde acá
@@ -21,9 +21,9 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
   Abrir una tarea que re-mida el árbol y reescriba los hallazgos con evidencia actual; el doc vuelve a ser diagnóstico válido.
   ```
 
-  Consecuencia: el entregable de esta tarea es [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md)
+  Consecuencia: el entregable de esta tarea es [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md)
   re-medido y re-escrito contra el árbol de hoy, y nada más. El «por qué» es el que el documento
-  declara de sí mismo en su §Método (`docs/GAPS_CAMCRAFT.md:13`): se relevó «read-only sobre el
+  declara de sí mismo en su §Método (`docs/planning/GAPS_CAMCRAFT.md:13`): se relevó «read-only sobre el
   workspace (16 crates, ≈58k líneas en `src/`, ≈124k con tests)» con fecha «2026-05-09»
   (`:18`), y desde entonces el árbol cambió sin que el documento vuelva a medirse.
 - **S2 (qué se re-mide, bloque por bloque).** Cada hallazgo de los nueve bloques del documento se
@@ -88,31 +88,31 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
   caso entra como hallazgo, no como decisión nueva. Un gap que el barrido descubra y el documento
   todavía no nombre se registra **como hallazgo** con identificador, estado y evidencia; no se
   arregla en el lugar. No hay cambios de código, ni reescritura de
-  [docs/ROADMAP_CAMCRAFT.md](../../docs/ROADMAP_CAMCRAFT.md), ni corrección de lo que el barrido
+  [docs/planning/ROADMAP_CAMCRAFT.md](../../docs/planning/ROADMAP_CAMCRAFT.md), ni corrección de lo que el barrido
   encuentre, ni prioridades nuevas.
 - **S8 (el gate de documentación, verde).** `./scripts/check-docs.sh` termina en `0`, y todos los
   enlaces internos del documento reescrito resuelven: los `../odd/tasks/NNN-*.md` que cita, el
   `../odd/roadmap/index.md` que hoy cita, con ese texto literal, en G2.1
-  (`docs/GAPS_CAMCRAFT.md:160`), convertido en [`../roadmap/index.md`](../roadmap/index.md),
+  (`docs/planning/GAPS_CAMCRAFT.md:160`), convertido en [`../roadmap/index.md`](../roadmap/index.md),
   `ROADMAP_CAMCRAFT.md`,
   los documentos de `docs/old/` del encabezado (`:9`), y este mismo documento de tarea.
 - **S9 (superficie de esta tarea).** Los únicos archivos que esta tarea escribe son
-  [docs/GAPS_CAMCRAFT.md](../../docs/GAPS_CAMCRAFT.md) y este documento. La fila de
+  [docs/planning/GAPS_CAMCRAFT.md](../../docs/planning/GAPS_CAMCRAFT.md) y este documento. La fila de
   [INDEX.md](INDEX.md) la agrega otro writer en el mismo cambio y no se toca desde acá. Quedan fuera
-  de alcance `docs/ROADMAP_CAMCRAFT.md`, `odd/roadmap/index.md`, `docs/old/`, `src-tauri/` y `src/`:
+  de alcance `docs/planning/ROADMAP_CAMCRAFT.md`, `odd/roadmap/index.md`, `docs/old/`, `src-tauri/` y `src/`:
   si el barrido encuentra que uno de ellos también miente, se reporta, no se corrige.
 
 ## Tasks
 
 | ID  | Tarea                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Specs          | Ruta   | Commit                                                        |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------------------------------------------------------------- |
-| T1  | Re-medir y reescribir el §1 inventario y el encuadre del documento: tabla de crates y LOC de `src/` (medida hoy, con el comando que la produce), lista de dependencias externas del workspace, conteo de `#[test]`, las ausencias que el inventario afirma (`benches/`, `.github/workflows/`, corpus de paridad) y la nota que ya advierte que la tabla mide antes del giro. El §Método y la «Fecha del relevamiento» dejan de prometer un estado que ya no es el de hoy: o se re-miden o quedan marcados como historia de 2026-05-09. Área: `docs/GAPS_CAMCRAFT.md`, §Método y §1. | S1, S2, S3, S5 | worker | `e50aa7c`                                                     |
-| T2  | Re-medir el §2 veredicto corto y el §3 completo, hallazgo por hallazgo: G0.1–G0.3, G1.1–G1.4, G2.1–G2.5, G3.1–G3.7, G4.1–G4.4, G5.1–G5.3, G6.1–G6.4. Cada uno termina en «sigue siendo cierto», «ya no aplica» (con el commit o la tarea que lo cambió) o «cambió de forma» (con la redacción actual y su evidencia), y toda cita pasa a resolver desde la raíz del repositorio. Área: `docs/GAPS_CAMCRAFT.md`, §2 y §3.                                                                                                                                                            | S2, S3, S4     | worker | `a2591c3`                                                     |
-| T3  | Re-medir la tabla de rendimiento del §4 —paralelismo, índice espacial, algoritmos preparados para rest/offsets incrementales, medición— y el párrafo que la interpreta, con la evidencia de cada palanca sobre el árbol de hoy. Área: `docs/GAPS_CAMCRAFT.md`, §4.                                                                                                                                                                                                                                                                                                                  | S2, S3, S4, S5 | worker | `d3e9ed2`                                                     |
-| T4  | Re-medir los seis riesgos arquitectónicos del §5 y sus citas (`cam-model`, `cam-move`, `cam-app`, `cam-geom`), asignando a cada uno uno de los tres estados. Área: `docs/GAPS_CAMCRAFT.md`, §5.                                                                                                                                                                                                                                                                                                                                                                                     | S2, S3, S4     | worker | `72f87be`                                                     |
-| T5  | Re-medir el §6 decisiones (D1–D6, con el hecho decisivo de cada una) y el §7 activos reutilizables (los seis), sin agregar decisiones nuevas y sin retirar un activo porque hoy no se use: sólo se corrige lo que la medición contradice, y una contradicción entra como hallazgo. Área: `docs/GAPS_CAMCRAFT.md`, §6 y §7.                                                                                                                                                                                                                                                          | S2, S3, S4, S7 | worker | `72f87be`                                                     |
-| T6  | Re-derivar el §8 resumen de severidad desde los hallazgos corregidos por T2–T5, no parchearlo fila por fila: cada fila se explica por su estado, los hallazgos que dejaron de aplicar salen y los que cambiaron de forma cambian de severidad o de «Bloquea» con el motivo escrito. Cierra además el §9: su «El diagnóstico está cerrado y las decisiones D1–D6 están tomadas» es la conclusión que el §8 y el §6 sostienen, así que sólo puede re-medirse después de T5 y T6, y no es un cierre de comprobaciones y registro como T7. Área: `docs/GAPS_CAMCRAFT.md`, §8 y §9.      | S2, S6         | worker | `72f87be`                                                     |
-| T7  | Cierre: correr `./scripts/check-docs.sh` (debe salir en `0`), comprobar que todos los enlaces internos del documento reescrito resuelven, y registrar en el `## Log` del documento la fecha del barrido, el comando de cada medición y las citas normalizadas. No se toca nada más allá de lo que T1–T6 dejaron. Área: `docs/GAPS_CAMCRAFT.md`, `## Log`.                                                                                                                                                                                                                           | S8, S9         | worker | —, este documento; la evidencia viaja en el commit de entrega |
+| T1  | Re-medir y reescribir el §1 inventario y el encuadre del documento: tabla de crates y LOC de `src/` (medida hoy, con el comando que la produce), lista de dependencias externas del workspace, conteo de `#[test]`, las ausencias que el inventario afirma (`benches/`, `.github/workflows/`, corpus de paridad) y la nota que ya advierte que la tabla mide antes del giro. El §Método y la «Fecha del relevamiento» dejan de prometer un estado que ya no es el de hoy: o se re-miden o quedan marcados como historia de 2026-05-09. Área: `docs/planning/GAPS_CAMCRAFT.md`, §Método y §1. | S1, S2, S3, S5 | worker | `e50aa7c`                                                     |
+| T2  | Re-medir el §2 veredicto corto y el §3 completo, hallazgo por hallazgo: G0.1–G0.3, G1.1–G1.4, G2.1–G2.5, G3.1–G3.7, G4.1–G4.4, G5.1–G5.3, G6.1–G6.4. Cada uno termina en «sigue siendo cierto», «ya no aplica» (con el commit o la tarea que lo cambió) o «cambió de forma» (con la redacción actual y su evidencia), y toda cita pasa a resolver desde la raíz del repositorio. Área: `docs/planning/GAPS_CAMCRAFT.md`, §2 y §3.                                                                                                                                                            | S2, S3, S4     | worker | `a2591c3`                                                     |
+| T3  | Re-medir la tabla de rendimiento del §4 —paralelismo, índice espacial, algoritmos preparados para rest/offsets incrementales, medición— y el párrafo que la interpreta, con la evidencia de cada palanca sobre el árbol de hoy. Área: `docs/planning/GAPS_CAMCRAFT.md`, §4.                                                                                                                                                                                                                                                                                                                  | S2, S3, S4, S5 | worker | `d3e9ed2`                                                     |
+| T4  | Re-medir los seis riesgos arquitectónicos del §5 y sus citas (`cam-model`, `cam-move`, `cam-app`, `cam-geom`), asignando a cada uno uno de los tres estados. Área: `docs/planning/GAPS_CAMCRAFT.md`, §5.                                                                                                                                                                                                                                                                                                                                                                                     | S2, S3, S4     | worker | `72f87be`                                                     |
+| T5  | Re-medir el §6 decisiones (D1–D6, con el hecho decisivo de cada una) y el §7 activos reutilizables (los seis), sin agregar decisiones nuevas y sin retirar un activo porque hoy no se use: sólo se corrige lo que la medición contradice, y una contradicción entra como hallazgo. Área: `docs/planning/GAPS_CAMCRAFT.md`, §6 y §7.                                                                                                                                                                                                                                                          | S2, S3, S4, S7 | worker | `72f87be`                                                     |
+| T6  | Re-derivar el §8 resumen de severidad desde los hallazgos corregidos por T2–T5, no parchearlo fila por fila: cada fila se explica por su estado, los hallazgos que dejaron de aplicar salen y los que cambiaron de forma cambian de severidad o de «Bloquea» con el motivo escrito. Cierra además el §9: su «El diagnóstico está cerrado y las decisiones D1–D6 están tomadas» es la conclusión que el §8 y el §6 sostienen, así que sólo puede re-medirse después de T5 y T6, y no es un cierre de comprobaciones y registro como T7. Área: `docs/planning/GAPS_CAMCRAFT.md`, §8 y §9.      | S2, S6         | worker | `72f87be`                                                     |
+| T7  | Cierre: correr `./scripts/check-docs.sh` (debe salir en `0`), comprobar que todos los enlaces internos del documento reescrito resuelven, y registrar en el `## Log` del documento la fecha del barrido, el comando de cada medición y las citas normalizadas. No se toca nada más allá de lo que T1–T6 dejaron. Área: `docs/planning/GAPS_CAMCRAFT.md`, `## Log`.                                                                                                                                                                                                                           | S8, S9         | worker | —, este documento; la evidencia viaja en el commit de entrega |
 
 ## Log
 
@@ -128,7 +128,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
 - **L2 (evidencia verificada por el padre, 2026-11-28 — muestra, no inventario).** El padre verificó
   en este árbol un primer barrido de hallazgos que ya no son ciertos:
   - `src-tauri/crates/cam-gerber/` y `src-tauri/crates/cam-excellon/` existen, mientras el §8 sigue
-    listando «Sin parser Gerber» (`docs/GAPS_CAMCRAFT.md:428`) y «Sin parser Excellon» (`:429`) como
+    listando «Sin parser Gerber» (`docs/planning/GAPS_CAMCRAFT.md:428`) y «Sin parser Excellon» (`:429`) como
     **BLOQUEANTE**.
   - `.github/workflows/ci.yml` existe, mientras G6.1 afirma «No hay CI. No existe
     `.github/workflows/`» (`:277`).
@@ -140,7 +140,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
     ncc` y `cam-cli isolate` (`src-tauri/crates/cam-cli/src/lib.rs:72`, `:83`, `:239`, `:240`),
     mientras G3.1 afirma «No existe isolation. No hay operación, ni comando CLI, ni tipo» (`:192`).
   - G5.1 afirma que las capas son genéricas —«id/nombre/visible/entidades, `cam-model/src/lib.rs:208-218`»,
-    «no capas tipadas con color por capa y modo cobre» (`docs/GAPS_CAMCRAFT.md:259-260`)—, mientras
+    «no capas tipadas con color por capa y modo cobre» (`docs/planning/GAPS_CAMCRAFT.md:259-260`)—, mientras
     `src-tauri/crates/cam-model/src/lib.rs:270-285` declara `Layer` con `role: LayerRole` (`:274`),
     `side: Side` (`:276`) y `color: String` (`:278`): el rol de cobre y el color por capa ya están en
     el modelo, y el rango `:208-218` que el hallazgo cita ya no es donde vive `Layer`.
@@ -154,7 +154,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
   desmintiendo ya el encuadre del documento.
 - **L3 (T1 entregado, 2026-11-28, `e50aa7c`).** El §Método y el §1 quedaron re-medidos con dos fechas
   explícitas: la de 2026-05-09 como historia y la de hoy como medición vigente, cada número con su
-  comando. Lo medido, tal como quedó en `docs/GAPS_CAMCRAFT.md`:
+  comando. Lo medido, tal como quedó en `docs/planning/GAPS_CAMCRAFT.md`:
   - `find src-tauri/crates -maxdepth 1 -mindepth 1 -type d | wc -l` → **17** crates (más el paquete
     Tauri), frente a los 16 del relevamiento viejo: salieron `cam-toolpath` y `cam-program` (`fdb87cf`,
     [tarea 039](039-wood-out-sweep.md) L21) y entraron `cam-ops`, `cam-gerber` y `cam-excellon`.
@@ -179,7 +179,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
 - **L4 (T2 entregado, 2026-11-28, `a2591c3`).** Se re-midieron el §2 y los **30** hallazgos del §3,
   uno por uno, contra el árbol de hoy; cada uno cerró en uno de los tres estados de S3 con su
   evidencia, y ninguna cita quedó fuera de la raíz del repositorio. La distribución, tal como quedó en
-  `docs/GAPS_CAMCRAFT.md`:
+  `docs/planning/GAPS_CAMCRAFT.md`:
   - **6 «sigue siendo cierto»**, **6 «cambió de forma»** y **18 «ya no aplica»** —este último con el
     commit que lo refutó, no con «cambió el árbol».
   - Los dos hallazgos que más cambian el diagnóstico: **los parsers existen**. `cam-gerber` lee el
@@ -259,7 +259,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
   que el barrido cerró, las **12** filas que siguen abiertas y lo que este arnés no pudo medir —el
   umbral de D1, el gate de performance que no compara y las placas reales—, sin reclamar cierre.
 - **L7 (T7, cierre verificado, 2026-11-28).** La verificación independiente del barrido encontró tres
-  defectos, y esta corrección los cierra en `docs/GAPS_CAMCRAFT.md` dentro del mismo `72f87be`:
+  defectos, y esta corrección los cierra en `docs/planning/GAPS_CAMCRAFT.md` dentro del mismo `72f87be`:
   1. El §5 riesgo 5 decía que cada comando paga **dos** clones del documento. Paga **uno**, el del
      candidato (`execute_with_outcome`, `src-tauri/crates/cam-app/src/lib.rs:199`): el documento
      reemplazado no se copia, `std::mem::replace` (`:202`) lo mueve a la historia y `record` (`:203`)
@@ -274,7 +274,7 @@ La fila de `odd/tasks/INDEX.md` la agrega otro writer en el mismo cambio y no se
 
   La misma verificación confirmó lo que sí estaba bien: el §1-§4 no cambió con este commit —su diff
   abre un solo hunk, en la línea 477, ya dentro del §5—, el §3 sigue declarando **30** estados
-  (`grep -c 'Estado: «' docs/GAPS_CAMCRAFT.md` → 30), toda cita muestreada cae sobre el símbolo que el
+  (`grep -c 'Estado: «' docs/planning/GAPS_CAMCRAFT.md` → 30), toda cita muestreada cae sobre el símbolo que el
   texto nombra, y cuatro de las cinco refutaciones citadas son exactas; la quinta —las variantes de
   `Operation`— se atribuye a `68b9841` (2026-11-11, «five PCB operations replace the eleven machining
   ones»), no a `fdb87cf`, que es el commit que borró los dos crates.

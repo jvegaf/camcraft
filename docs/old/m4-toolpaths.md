@@ -1,3 +1,11 @@
+---
+title: "Pocket and drilling toolpaths (M4)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # Pocket and drilling toolpaths (M4)
 
 M0 cut a profile. M4 adds the two strategies that turn a sheet into a part: a **pocket** clears the

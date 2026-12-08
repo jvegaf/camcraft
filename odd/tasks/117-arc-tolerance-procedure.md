@@ -196,7 +196,7 @@ la 118—. El `8f4e7bb` de `wip/117-floor` que nombra L20 no existe en este repo
   mil veces equivocado o el valor. Queda registrado como hallazgo aparte para no ensuciar este slice.
 - **L5 (T1 entregado, y dos errores del padre corregidos).** `odd/reports/arc-stroke-procedure.md` escrito.
   El writer corrigió dos cosas de este documento: (a) la cita de versión de S2 estaba corrida —
-  `docs/GAPS_CAMCRAFT.md:488` no dice 1.3.6, la etiqueta vive en `scripts/baseline/README.md:22`,
+  `docs/planning/GAPS_CAMCRAFT.md:488` no dice 1.3.6, la etiqueta vive en `scripts/baseline/README.md:22`,
   `odd/roadmap/index.md:30` y `odd/reports/flatcam-baseline.md:10`, y el pareo con `fd75f8a` queda abierto;
   (b) el divisor `1.999` **agranda** el radio un 0,05 %, no lo encoge: `w/1.999 = 0,50025·w`. El efecto que
   L3 describe —solape en vez de contacto— es el correcto; la dirección, no. Además, el barrido `arc_stroke`

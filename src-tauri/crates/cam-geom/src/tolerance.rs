@@ -2,7 +2,7 @@
 //!
 //! A single object carries every tolerance an operation may need, so no public operation invents its
 //! own literal and no tolerance is read from ambient state. This is the kernel's answer to E0.3 and
-//! to §5.2 of `docs/SYSTEM_DESIGN_CAMCRAFT.md`: tolerance is a parameter, never a literal and never
+//! to §5.2 of `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`: tolerance is a parameter, never a literal and never
 //! an environment.
 
 /// How arcs are handled when an operation must choose between keeping them exact and flattening.

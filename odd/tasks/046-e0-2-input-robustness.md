@@ -6,8 +6,8 @@ Robustez de entrada y normalización en `cam-geom` para geometría degenerada (E
 
 - `crates/cam-geom/src/`
 - `crates/cam-geom/tests/`
-- `docs/ROADMAP_CAMCRAFT.md`
-- `docs/GAPS_CAMCRAFT.md`
+- `docs/planning/ROADMAP_CAMCRAFT.md`
+- `docs/planning/GAPS_CAMCRAFT.md`
 
 ## Specs
 
@@ -23,7 +23,7 @@ Robustez de entrada y normalización en `cam-geom` para geometría degenerada (E
 | T1  | Inventario medido: casos E0.2 ya cubiertos por 034/cam-geom y huecos frente a S1/S3 (L3)                                                                                                                                                                                                                                                                                                           | S1,S4 | worker | `584ccca` |
 | T2  | Probes deterministas para las clases de entrada abiertas (micro-tramos, vértice repetido no consecutivo, varias fronteras compartiendo arista/vértice, auto-cruce con arcos, contorno sin material), con el oráculo de E0.2: normaliza con identidad de área, o rechaza con variante nombrada; nunca área silenciosamente falsa, pánico, cuelgue ni `EditRefused` que no nombre el constructo (L3) | S1,S3 | worker | `fb182ea` |
 | T3  | Diagnóstico medido del rechazo de 1 µm: la causa es un grafo de supervivientes con grado impar (3 en `(10,10)`, 1 en `(5,10)`), no un empate angular; **no hay fix acotado** y se registra como defecto propio para una tarea aparte (L5, `## Backlog`)                                                                                                                                            | S1,S3 | worker | `584ccca` |
-| T4  | Corregir referencia/criterio E0.2 en `docs/ROADMAP_CAMCRAFT.md` (y nota en GAPS si corresponde) para que el cierre sea verificable (L4)                                                                                                                                                                                                                                                            | S2    | inline | `00af97f` |
+| T4  | Corregir referencia/criterio E0.2 en `docs/planning/ROADMAP_CAMCRAFT.md` (y nota en GAPS si corresponde) para que el cierre sea verificable (L4)                                                                                                                                                                                                                                                            | S2    | inline | `00af97f` |
 
 ## Backlog
 

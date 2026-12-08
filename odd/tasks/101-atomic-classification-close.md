@@ -32,7 +32,7 @@ Los cinco componentes que el tablero cuenta como «sin clasificar» pasan a su c
 - `src/lib/ds/catalog.ts`
 - `src/lib/ds/catalog.test.ts`
 - `src/lib/ds/inventory.test.ts`
-- `docs/SYSTEM_DESIGN_CAMCRAFT.md`
+- `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`
 - `odd/tasks/101-atomic-classification-close.md`
 - `odd/tasks/INDEX.md`
 
@@ -50,7 +50,7 @@ Los cinco componentes que el tablero cuenta como «sin clasificar» pasan a su c
 | T1  | `Glyph` a `atoms/`, `SettingsDialog` y `BoardCanvas` a `organisms/`, `StartScreen` a `organisms/` (es un bloque de estado con props, no un template con slots): archivos, tests hermanos, barrels `index.ts` de cada capa y todos los importadores, incluidas las rutas | S1, S3 | worker | `261669e`                                                                     |
 | T2  | `WorkbenchShell` deja de ser componente: su cuerpo es `src/routes/workbench/+page.svelte` y su test pasa a `src/routes/workbench/page.test.ts` (nombre sin `+`, que SvelteKit reserva); el barrel `workbench/index.ts` deja de exportarlo y queda sólo el store         | S2, S3 | worker | `261669e`                                                                     |
 | T3  | Catálogo e inventario: fichas nuevas para los cuatro componentes que siguen siéndolo, con `renderable: false` y razón donde corresponda; `pnpm ds:inventory` regenerado; tests del tablero actualizados para exigir **cero sin clasificar** y las fichas nuevas         | S1, S4 | worker | `e9e95f1`                                                                     |
-| T4  | Este documento, su fila en el índice y la nota de `docs/SYSTEM_DESIGN_CAMCRAFT.md` §18 si menciona conteos que cambian                                                                                                                                                  | S1, S2 | worker | —, este documento (`git log -- odd/tasks/101-atomic-classification-close.md`) |
+| T4  | Este documento, su fila en el índice y la nota de `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` §18 si menciona conteos que cambian                                                                                                                                                  | S1, S2 | worker | —, este documento (`git log -- odd/tasks/101-atomic-classification-close.md`) |
 
 ## Log
 

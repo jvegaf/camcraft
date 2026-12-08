@@ -1,6 +1,6 @@
 # 114 — G1.1: el trazo de un `D01` a lo largo de un arco
 
-Cerrar la parte medida del hallazgo G1.1 de `docs/GAPS_CAMCRAFT.md`: el lector Gerber rechaza por nombre el trazo de un `D01` a lo largo de un arco (`cam-gerber/src/lib.rs:410-421`), que es cómo KiCad dibuja pistas y contornos curvos. Este cambio lo construye como geometría exacta y des-pinea las dos capas del corpus que hoy están `skipped` para que la paridad mida lo construido.
+Cerrar la parte medida del hallazgo G1.1 de `docs/planning/GAPS_CAMCRAFT.md`: el lector Gerber rechaza por nombre el trazo de un `D01` a lo largo de un arco (`cam-gerber/src/lib.rs:410-421`), que es cómo KiCad dibuja pistas y contornos curvos. Este cambio lo construye como geometría exacta y des-pinea las dos capas del corpus que hoy están `skipped` para que la paridad mida lo construido.
 
 Estado: `delivered` — retomada y entregada el 2026-11-29: el barrido exacto está de vuelta en el lector, el corpus se midió a la tolerancia real y se re-pineó con número viejo al lado, y los techos de rendimiento se re-derivaron sobre la nueva realidad. Los detalles en L-reapertura a L-cierre. (Antes: `parked` — el barrido exacto está entregado (`8ca9450`, `7e2ccde`) y el lector volvió a rechazar el arco (`b532cff`), porque componerlo en una capa llega a un rechazo de clasificación del motor de conjuntos; ese alcance restante vive en la T6 y la L8 de [115](115-kernel-tangent-composition.md). T3 y T4 quedan `pendiente`: no se des-pinneó nada y G1.1 sigue abierto.
 
@@ -11,17 +11,17 @@ Estado: `delivered` — retomada y entregada el 2026-11-29: el barrido exacto es
 - `fixtures/corpus/*/parity.json`
 - `src-tauri/crates/cam-geom/tests/parity.rs`
 - `scripts/parity/`
-- `docs/GAPS_CAMCRAFT.md`
+- `docs/planning/GAPS_CAMCRAFT.md`
 - `odd/tasks/114-gerber-arc-stroke.md`, `odd/tasks/INDEX.md`
 
 ## Specs
 
 - **S1 (owner, verbatim).** «arranca con g1.1»; y el alcance elegido: «R1 completo + des-pinear el corpus».
-- **S2 (hallazgo que se cierra, verbatim de `docs/GAPS_CAMCRAFT.md`).** «Lector Gerber: lector e imagen de capa cerrados, quedan formas que se rechazan por nombre»; «Las placas con un `D01` en arco o una apertura `RoundRect`: se rechazan, no se aproximan».
+- **S2 (hallazgo que se cierra, verbatim de `docs/planning/GAPS_CAMCRAFT.md`).** «Lector Gerber: lector e imagen de capa cerrados, quedan formas que se rechazan por nombre»; «Las placas con un `D01` en arco o una apertura `RoundRect`: se rechazan, no se aproximan».
 - **S3 (exactitud, no aproximación).** El invariante del hallazgo se mantiene: ninguna forma se aproxima a otra. El arco se construye exacto —arco de barrido con tapas redondas— y lo que no se sepa construir se sigue rechazando **por nombre**, con su `Skipped`, nunca con un sustituto aproximado ni un aplanado silencioso.
 - **S4 (medido, no ciego).** Una capa pineada `"status": "skipped"` es un «no se mide ahora», y `scripts/parity/compare.py` no la mide. Las dos capas que ejercitan arcos —`fixtures/corpus/kicad-2l-simple/bottom.gbr` y `fixtures/corpus/substitute-altium/silk-top.gbr`— dejan de estar pineadas en el mismo cambio, con `scripts/parity/run.sh --update` como único camino para mover los goldens, y los números nuevos tienen que ser los que el lector realmente construye.
 - **S5 (alcance de aperturas).** Se construye el barrido para las plantillas que el corpus y el dialecto medido usan en arcos; cualquier otra sigue rechazándose por nombre. Se decide con la evidencia del corpus, no por ambición.
-- **S6 (documentación).** El cierre corrige `docs/GAPS_CAMCRAFT.md` en las tres cosas que el mapa mostró viejas: la mitad «`RoundRect` no tiene constructor» ya es falsa (KiCad emite `%AMRoundRect` y el lector lo expande, `cam-gerber/tests/gerber.rs:19-30`); la cita `:264-270` ya no es el `D02` dentro de `G36`/`G37`; y el estado del hallazgo, su fila de §8 y los conteos de §8/§9 tienen que quedar coherentes. La ficha 036 (`odd/tasks/036-gerber-geometry.md`, delivered, `fc90dda`) se referencia como lo ya cerrado.
+- **S6 (documentación).** El cierre corrige `docs/planning/GAPS_CAMCRAFT.md` en las tres cosas que el mapa mostró viejas: la mitad «`RoundRect` no tiene constructor» ya es falsa (KiCad emite `%AMRoundRect` y el lector lo expande, `cam-gerber/tests/gerber.rs:19-30`); la cita `:264-270` ya no es el `D02` dentro de `G36`/`G37`; y el estado del hallazgo, su fila de §8 y los conteos de §8/§9 tienen que quedar coherentes. La ficha 036 (`odd/tasks/036-gerber-geometry.md`, delivered, `fc90dda`) se referencia como lo ya cerrado.
 - **S7 (no regresión).** Los 58 tests del lector siguen verdes, las capas no afectadas del corpus mantienen sus números, `cam-cli` no cambia su salida para lo que no tiene arcos, y `./scripts/check.sh` queda verde.
 
 ## Tasks

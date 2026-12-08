@@ -13,8 +13,8 @@ Cierre del criterio de salida de E1.8/E3.3: derivación de la profundidad de ais
 
 - **S1 (pedido original, verbatim).** «lee @odd/roadmap/index.md y completa E1.8»
 - **S2 (seguimiento, verbatim).** «comitea mergea y haz deliver»
-- **S3 (E1.8, `docs/ROADMAP_CAMCRAFT.md:97`, verbatim).** «| E1.8 | Librería de herramientas: V-bit con ángulo y punta, fresa de aislamiento, broca (verificar/cubrir G2.5) | **S** | Una V-bit del catálogo produce la profundidad esperada en isolation |»
-- **S4 (E3.3, `docs/ROADMAP_CAMCRAFT.md:137`, verbatim).** «| E3.3 | Profundidad derivada del V-bit (ángulo y punta) | **M** | Una V-bit de 30° y 0.2 mm de punta da profundidad calculada; test con el valor esperado |»
+- **S3 (E1.8, `docs/planning/ROADMAP_CAMCRAFT.md:97`, verbatim).** «| E1.8 | Librería de herramientas: V-bit con ángulo y punta, fresa de aislamiento, broca (verificar/cubrir G2.5) | **S** | Una V-bit del catálogo produce la profundidad esperada en isolation |»
+- **S4 (E3.3, `docs/planning/ROADMAP_CAMCRAFT.md:137`, verbatim).** «| E3.3 | Profundidad derivada del V-bit (ángulo y punta) | **M** | Una V-bit de 30° y 0.2 mm de punta da profundidad calculada; test con el valor esperado |»
 - **S5 (`odd/roadmap/index.md`, estado previo E1.8, verbatim).** «The exit criterion is _a catalogue V-bit produces the expected depth in isolation_, and that is the isolation **operation**, which belongs to F3 (E3.x) and does not exist yet: W2d delivered the vocabulary the operation will read, not the operation»
 - **S6 (`odd/roadmap/index.md`, estado previo E3.3, verbatim).** «`IsolationParams` carries `cut_depth` only (`cam-model/src/lib.rs:329`)» / «Depth derived from included angle and tip»
 

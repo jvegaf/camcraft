@@ -1,3 +1,11 @@
+---
+title: "FlatCAM Plus — Logic Extraction for a Rust Port"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # FlatCAM Plus — Logic Extraction for a Rust Port
 
 **Purpose.** Capture the _portable logic_ of FlatCAM Plus — geometry, parsers, manufacturing

@@ -29,7 +29,7 @@ carpetas... lo que mas me guste."
 - `odd/roadmap/index.md` desaparece partido en `odd/roadmap/`: `index.md` (lo que se lee, corto),
   `m00`..`m15` + `region-booleans.md` (la evidencia, verbatim), `decisions.md` (§7), `log.md` (§8).
 - `odd/archive/pre-pivot.md` guarda §1–§3 de `odd/roadmap/index.md` (producto, stack y arquitectura del
-  proyecto anterior), porque `docs/SYSTEM_DESIGN_CAMCRAFT.md` los reemplaza.
+  proyecto anterior), porque `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md` los reemplaza.
 - Los enlaces se verifican con un chequeo ejecutable de targets relativos de markdown, no a ojo.
 - `docs/old/` es una foto congelada: sus enlaces quedan como están y `odd/README.md` lo dice.
 

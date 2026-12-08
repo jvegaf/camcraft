@@ -22,9 +22,9 @@ Previsualización de toolpaths y simulación integradas para el flujo PCB, con g
 
 ## Specs
 
-- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
-- **S2 (docs/ROADMAP_CAMCRAFT.md §9 E6.6, verbatim).** «| E6.6 | Previsualización de toolpaths y simulación integradas | **M** | El playback muestra gouge/uncut del programa |»
-- **S3 (docs/ROADMAP_CAMCRAFT.md §9 puerta F6, verbatim).** «**Puerta de F6 = Hito 4 del plan original.** Flujo completo en la interfaz: importar, configurar, generar, simular, exportar.»
+- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **S2 (docs/planning/ROADMAP_CAMCRAFT.md §9 E6.6, verbatim).** «| E6.6 | Previsualización de toolpaths y simulación integradas | **M** | El playback muestra gouge/uncut del programa |»
+- **S3 (docs/planning/ROADMAP_CAMCRAFT.md §9 puerta F6, verbatim).** «**Puerta de F6 = Hito 4 del plan original.** Flujo completo en la interfaz: importar, configurar, generar, simular, exportar.»
 
 ## Tasks
 
@@ -36,6 +36,6 @@ Previsualización de toolpaths y simulación integradas para el flujo PCB, con g
 
 ## Log
 
-- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
 - **L2 (implementación).** Se agregó `view3d/program.rs` para generar MoveStream PCB desde operaciones Isolation/NCC/Cutout/Drilling/Paint. `Shell::simulate_pcb_preview` genera el programa, corre `cam_sim::sweep::apply`, calcula desviación con `target_for/deviations` y carga el preview. Los botones Simulate/Simulate again disparan la simulación. `DrawnState` y el readout de playback muestran gouge/uncut (mm³ y celdas). Roadmap index marca E6.6 ✅.
 - **L3 (nota).** El target de simulación PCB es una aproximación por profundidad máxima declarada en toda la placa (pragmática para E6.6); el flujo UI de export/generación G-code preexistente no se rehízo en esta tarea.

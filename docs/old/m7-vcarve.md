@@ -1,3 +1,11 @@
+---
+title: "V-Carve (M7)"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # V-Carve (M7)
 
 V-Carve is the one strategy the roadmap kept out of the mechanical milestones, and the reason is a

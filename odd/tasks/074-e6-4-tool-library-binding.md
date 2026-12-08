@@ -23,8 +23,8 @@ Binding estable de herramientas PCB a la librería SQLite (no snapshot), de modo
 
 ## Specs
 
-- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
-- **S2 (docs/ROADMAP_CAMCRAFT.md §9 E6.4, verbatim).** «| E6.4 | Panel de herramientas ligado a la librería SQLite (no a un snapshot) | **M** | Editar una herramienta se refleja en las operaciones |»
+- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **S2 (docs/planning/ROADMAP_CAMCRAFT.md §9 E6.4, verbatim).** «| E6.4 | Panel de herramientas ligado a la librería SQLite (no a un snapshot) | **M** | Editar una herramienta se refleja en las operaciones |»
 - **S3 (decisión de owner, 2026-05-23, verbatim).** «Identidad estable de librería»
 
 ## Tasks
@@ -37,6 +37,6 @@ Binding estable de herramientas PCB a la librería SQLite (no snapshot), de modo
 
 ## Log
 
-- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
 - **L2 (decisión de owner, 2026-05-23).** Para E6.4 se eligió «Identidad estable de librería» (no la opción live sobre `tool_number`).
 - **L3 (implementación).** Se agregó `Toolpath.tool_id` (Option<String>, serde default) como identidad estable de librería (geometry id) en `cam-model`; `tool_number` se mantiene como número de máquina/programa. `cam-store` expone `stored_tool_for_id`/`stored_tool_for_toolpath` para resolución id-first. `cam-app` y `cam-ui` actions/commands transportan `tool_id`. La ribbon y el modal de librería resuelven por identidad estable; al abrir la librería se recarga desde SQLite y "Use this tool" bindea `tool_id`+`tool_number`. Roadmap index marca E6.4 ✅.

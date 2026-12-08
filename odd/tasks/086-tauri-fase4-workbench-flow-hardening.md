@@ -8,7 +8,7 @@ Endurecer flujo end-to-end de documento en workbench: estado dirty/path/error co
 - `src/lib/components/workbench/WorkbenchShell.svelte`
 - `src/lib/components/workbench/TopBar.svelte`
 - `src/lib/components/workbench/StatusBar.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/086-tauri-fase4-workbench-flow-hardening.md`
 - `odd/tasks/INDEX.md`
 

@@ -1,6 +1,11 @@
 ---
-
-## page-id: 31
+page-id: 31
+title: "Integración de dominio Rust (`src-tauri/crates`) al stack Tauri"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: current
+---
 
 # Integración de dominio Rust (`src-tauri/crates`) al stack Tauri
 

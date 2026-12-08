@@ -1,6 +1,11 @@
 ---
-
-## page-id: 33
+page-id: 33
+title: "Plan de migración: egui → Tauri 2"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: current
+---
 
 # Plan de migración: egui → Tauri 2
 
@@ -101,7 +106,7 @@ Pendientes:
 - [x] Crear rama `feat/tauri` y estructura Tauri.
 - [x] Frontend SvelteKit + Vite + Panda CSS + Biome.
 - [x] Host `src-tauri/` con plugin log/opener.
-- [x] Mover crates de dominio desde `prev/crates/` a `src-tauri/crates/` (decisión del usuario: dentro de `src-tauri`; desvía de la Opción A original en `docs/DOMAIN_INTEGRATION_TAURI.md`), actualizar `Cargo.toml` raíz, paths/workspace y referencias.
+- [x] Mover crates de dominio desde `prev/crates/` a `src-tauri/crates/` (decisión del usuario: dentro de `src-tauri`; desvía de la Opción A original en `docs/planning/DOMAIN_INTEGRATION_TAURI.md`), actualizar `Cargo.toml` raíz, paths/workspace y referencias.
 - [x] Alinear gates/CI/justfile al stack nuevo (check.sh, justfile, CI, AGENTS actualizados para workspace Rust y stack Tauri).
 - [x] Definir integración base de crates de dominio: crates en `src-tauri/crates/`, root workspace cableado, `src-tauri` consume `cam-app`/`cam-model`/`cam-store`/`cam-units` por `workspace = true`. La expansión IPC/DTO por fases sigue en F1+.
 
@@ -146,8 +151,8 @@ Pendientes:
 
 | Documento                          | Cambio                                                                                      |
 | ---------------------------------- | ------------------------------------------------------------------------------------------- |
-| `docs/SYSTEM_DESIGN_CAMCRAFT.md`   | Arquitectura Tauri/webview/backend Rust, boundary viewport, IPC.                            |
-| `docs/DOMAIN_INTEGRATION_TAURI.md` | Mapeo de crates `src-tauri/crates/` a reusar/adaptar/retirar e integración con `src-tauri`. |
+| `docs/planning/SYSTEM_DESIGN_CAMCRAFT.md`   | Arquitectura Tauri/webview/backend Rust, boundary viewport, IPC.                            |
+| `docs/planning/DOMAIN_INTEGRATION_TAURI.md` | Mapeo de crates `src-tauri/crates/` a reusar/adaptar/retirar e integración con `src-tauri`. |
 | `docs/ARCHITECTURE_TAURI.md`       | Nuevo: detalle de boundary, protocolo, packaging Linux, seguridad IPC.                      |
 | `README.md`                        | Dev setup Tauri/webkit2gtk/node, comandos, layout.                                          |
 | `AGENTS.md`                        | Superficies/worktrees para frontend Tauri; mantener ODD/records gate.                       |

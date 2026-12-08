@@ -1,0 +1,114 @@
+---
+title: Feature — modelo de datos del documento
+owner: TBD
+sources:
+  - src-tauri/crates/cam-store/src/document.rs
+  - src-tauri/crates/cam-model/src/lib.rs
+  - src-tauri/crates/cam-units/src/lib.rs
+  - src-tauri/src/lib.rs
+verified: 4b193bf
+status: current
+---
+
+# Modelo de datos del documento
+
+Tres piezas de datos, tres sitios: el contenedor `.cmc` con su `document.json`, el archivo
+`recents.json` y el archivo `settings.json`. Los dos últimos viven en el directorio de datos de la
+aplicación, que resuelve Tauri con el sufijo `camcraft` (`src-tauri/src/lib.rs:1821`); su ruta y sus
+variables de entorno están en [docs/operations/config.md](../../operations/config.md).
+
+Los campos de `Layer` y de `Entity` son de [board-import/data.md](../board-import/data.md): aquí solo
+se nombra la forma del contenedor y de los dos archivos de estado.
+
+## Contenedor y documento
+
+```mermaid
+erDiagram
+    CMC_CONTAINER ||--|| DOCUMENT_JSON : "entrada document.json"
+    CMC_CONTAINER ||--o{ EXTRA_ENTRY : "entradas no interpretadas"
+    DOCUMENT_JSON ||--|| BOARD : "board"
+    DOCUMENT_JSON ||--o{ LAYER : "layers"
+    DOCUMENT_JSON ||--o{ TOOLPATH : "toolpaths"
+    DOCUMENT_JSON ||--o| NESTING : "nesting"
+    DOCUMENT_JSON ||--o{ REGION : "exc_areas"
+```
+
+## Entradas del contenedor `.cmc`
+
+Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
+
+| Entrada | Tipo | Significado | Valores válidos | Quién la escribe |
+|---|---|---|---|---|
+| `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`), que llama `save_document` (`document.rs:156`) |
+| cualquier otra | bytes | Entradas que este build no interpreta; se cargan en `DocumentFile::extras` y se reescriben byte a byte, ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | nadie en este build: solo se conservan |
+
+Guardar valida el documento antes de escribir (`document.rs:96`, `:106`), y la escritura es atómica:
+un archivo hermano `.<nombre>.tmp` y `fs::rename` (`temporary_path`, `document.rs:206`;
+`write_atomically`, `document.rs:176`). Un `rename` fallido borra el temporal y devuelve el error del
+`rename`, nunca el de la limpieza (`document.rs:196-204`).
+
+## `document.json` — campos de raíz
+
+La etiqueta de esquema es `camcraft/document@1` (`cam-model/src/lib.rs:27`) y un valor distinto se
+rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se serializan en
+`snake_case`; las variantes de `EntityKind` y de `Operation` van etiquetadas por dentro (`type` y
+`kind`), así que una etiqueta desconocida es un error duro y no un registro ignorado
+(`cam-model/src/lib.rs:5-15`).
+
+| Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
+|---|---|---|---|---|---|
+| `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1222`); el importador conserva el suyo |
+| `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1349`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:813`) |
+| `layers` | array | Capas de geometría | ids únicos (`cam-model/src/lib.rs:1359`) | mm | importadores y comandos de dibujo |
+| `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1379`) | mm | [cam-authoring](../cam-authoring/README.md) |
+| `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
+| `postp` | string opcional | Nombre de post-procesador | ausente en lo que escribe la aplicación | — | nadie en este build |
+| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1535`) | mm | fuera del alcance de esta capacidad |
+| `exc_areas` | array de `Region` | Áreas que las maniobras en vacío no deben cruzar; cada contorno cerrado (`cam-model/src/lib.rs:1488`) | vacío por defecto | mm | fuera del alcance de esta capacidad |
+
+### `board`
+
+| Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
+|---|---|---|---|---|---|
+| `width` | número | Tamaño del tablero en X | `> 0`, finito | mm | `Board::default_board()` = 1219.0 (`cam-model/src/lib.rs:135`) o el importador |
+| `height` | número | Tamaño en Y | `> 0`, finito | mm | ídem, 2438.0 por defecto |
+| `thickness` | número | Espesor | `> 0`, finito | mm | ídem, 18.0 por defecto |
+| `origin` | enum | Esquina donde se ancla el origen de la máquina | `bottom_left` (por defecto), `top_left`, `center` (`cam-model/src/lib.rs:32`) | — | nadie desde la interfaz; el valor por defecto del modelo |
+| `side_up` | enum | Cara del tablero hacia arriba | `top` — única variante (`cam-model/src/lib.rs:45`) | — | nadie |
+
+`Length` y `Angle` son transparentes: un número suelto, siempre en milímetros y radianes
+respectivamente (`cam-units/src/lib.rs:44-52`, `:151-157`). La conversión de pulgadas ocurre solo en
+el borde del documento, con `Length::from_value_in` / `value_in` (`cam-units/src/lib.rs:70-90`).
+
+## `recents.json`
+
+Lista de proyectos recientes de la pantalla de inicio, hasta `MAX_RECENTS = 10`
+(`src-tauri/src/lib.rs:37`).
+
+| Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
+|---|---|---|---|---|
+| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:79`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
+| `path` | string | Ruta del `.cmc`; es la clave de unicidad: se borra la entrada previa con la misma ruta antes de insertar al frente | cualquiera | `push_recent` |
+| `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:91`) | `push_recent` |
+
+El recorte a 10 ocurre en los tres puntos —al leer (`src-tauri/src/lib.rs:59`), al escribir
+(`:69`) y al insertar (`:94`)—, y un archivo ilegible o ausente se lee como lista vacía
+(`:55-58`). La escritura usa `recents.json.tmp` y `rename`, y borra el temporal si el `rename`
+falla (`:63-77`). La lista se persiste al abrir o guardar un `.cmc` (`record_recent`,
+`src-tauri/src/lib.rs:893`).
+
+## `settings.json`
+
+| Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
+|---|---|---|---|---|
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:106`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:939`) |
+
+Hoy el DTO tiene un único campo (`SettingsDto`, `src-tauri/src/lib.rs:99`). Un archivo ausente o que
+no parsea se lee como el valor por defecto (`:115-122`); la escritura usa `settings.json.tmp` y
+`rename` con la misma limpieza que los recientes (`:124-138`).
+
+## Retención
+
+No se borra nada por política: el documento se conserva hasta que la persona lo sustituya, y los dos
+archivos JSON solo se truncan por la regla de los 10 recientes. `TBD (owner:…)` para cualquier
+política de retención o de limpieza de los temporales que un fallo pudiera dejar.

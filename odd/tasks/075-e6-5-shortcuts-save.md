@@ -16,8 +16,8 @@ Atajos de teclado del flujo PCB, Ctrl+S sin diálogo cuando hay ruta, y mapa de 
 
 ## Specs
 
-- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
-- **S2 (docs/ROADMAP_CAMCRAFT.md §9 E6.5, verbatim).** «| E6.5 | Atajos de teclado y Ctrl+S (verificar G5.3) | **S** | Guardar sin diálogo; mapa de atajos documentado en la ayuda |»
+- **S1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **S2 (docs/planning/ROADMAP_CAMCRAFT.md §9 E6.5, verbatim).** «| E6.5 | Atajos de teclado y Ctrl+S (verificar G5.3) | **S** | Guardar sin diálogo; mapa de atajos documentado en la ayuda |»
 
 ## Tasks
 
@@ -29,5 +29,5 @@ Atajos de teclado del flujo PCB, Ctrl+S sin diálogo cuando hay ruta, y mapa de 
 
 ## Log
 
-- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
+- **L1 (pedido original, verbatim).** «lee @odd/README.md @docs/planning/ROADMAP_CAMCRAFT.md @odd/roadmap/index.md y completa F6»
 - **L2 (implementación).** Se agregó Ctrl+S en `shell/input.rs`: guarda con `UiAction::Save` si hay ruta, o `RequestSaveAs` si no. Se documentó en la ventana de atajos (`chrome/overlays.rs`) y en la ayuda de Save (`src/help.rs`).

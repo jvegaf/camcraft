@@ -12,7 +12,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
 - `src-tauri/crates/cam-geom/src/tolerance.rs` (sólo si el arreglo lo exige)
 - `src-tauri/crates/cam-gerber/src/lib.rs`, `src-tauri/crates/cam-gerber/tests/gerber.rs`
 - `fixtures/corpus/*/parity.json`
-- `docs/GAPS_CAMCRAFT.md`
+- `docs/planning/GAPS_CAMCRAFT.md`
 - `odd/tasks/115-kernel-tangent-composition.md`, `odd/tasks/INDEX.md`
 
 ## Specs
@@ -33,7 +33,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
 | T2  | El arreglo que T1 confirme, en el motor, con el test de T1 como RED y las otras cuatro placas como PRESERVE                                                                                                                                                                                                                                                                                                                          | S2, S3, S5 | worker | `5c2c72f` |
 | T3  | Corpus: las tres capas de outline vuelven a medir lo que el lector construye; re-pin deliberado y justificado de lo que cambie legítimamente, con `cargo test -p cam-geom --test parity` verde                                                                                                                                                                                                                                       | S2, S3     | worker | `b4c1553` |
 | T4  | El hueco de guarda del barrido: `R · sin(sweep/2) ≥ r` además de `R > r`, rechazado por nombre cuando la cuerda es menor que el diámetro y el contorno se auto-intersecta — **refutada por medición**: las tapas cruzan si y sólo si `R ≤ r`, que el lector ya rechaza; no hay guarda que agregar (L10)                                                                                                                              | S4, S5     | worker | refutada  |
-| T5  | Cierre: `docs/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. Sus cuatro partes están satisfechas: el GAPS lo tocaron `416a80a` y `169576f`, el arnés de paridad lo arregló `f1cbbdf`, el gate está medido y el verificador independiente se corrió sobre `04e448d` con veredicto `pass with follow-ups`, registrado en L-T5-verificador                                               | S3, S6     | worker | entregada |
+| T5  | Cierre: `docs/planning/GAPS_CAMCRAFT.md` actualizado con lo medido, gate completo verde y verificador independiente. Sus cuatro partes están satisfechas: el GAPS lo tocaron `416a80a` y `169576f`, el arnés de paridad lo arregló `f1cbbdf`, el gate está medido y el verificador independiente se corrió sobre `04e448d` con veredicto `pass with follow-ups`, registrado en L-T5-verificador                                               | S3, S6     | worker | entregada |
 | T6  | El caso restante de `substitute-eagle/outline`: dos arcos cuyos centros difieren 5.1e-5 mm —51 ε al ε de entonces, 0,0051 ε al ε=0,01 de hoy—, y el `far_flip` del reintento de 063 que tira una pieza; T2 excluyó la banda de coincidencia. Medido en HEAD: la testigo del kernel es un caso resuelto (`af3de1e`) y el lector de arcos volvió (`80768c5`), así que la fila cierra como `refutada`, ya entregada por el árbol (L-T6) | S2, S3, S5 | worker | refutada  |
 
 ## Log
@@ -86,7 +86,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
 - **L-reconciliación-3 (la fusión en 118 no fue recíproca).** L-fusion dice que T4, T5 y T6 se siguen desde
   la [tarea 118](118-arrangement-closure.md). Verificado en HEAD, del lado que recibe no hay nada: las
   Specs S1–S6 de 118 y sus tres filas de tareas (T1/T2/T3) no nombran el hueco de guarda del barrido
-  `R · sin(|sweep|/2) ≥ r` (T4), no nombran el cierre de `docs/GAPS_CAMCRAFT.md` (T5) —ese archivo no está
+  `R · sin(|sweep|/2) ≥ r` (T4), no nombran el cierre de `docs/planning/GAPS_CAMCRAFT.md` (T5) —ese archivo no está
   entre las superficies de 118, que lista `src-tauri/crates/cam-geom/**`, `cam-gerber/**`, `cam-import/**`,
   `scripts/parity/`, `fixtures/` y su propia ficha—, y no nombran la unidad de T6 (la lasca de tapa de
   4,7e-6 mm por el desvío de 47 nm y el `far_flip` del reintento de 063). Lo único que 118 sí hereda es el
@@ -110,7 +110,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
   ahora lleva sólo lo que falta (el gate completo y el verificador independiente) y su commit dice
   `parcial`. S4 decía «sus 6 tests» sin decir cuáles: los seis son los que el barrido agregó en `8ca9450` y
   se nombran en S4, porque el archivo `cam-gerber/tests/gerber.rs` lleva hoy 14 tests con «arc» en el
-  nombre y 68 en total, y el 6 no es ese número. `docs/GAPS_CAMCRAFT.md` llamaba a la reproducción de las
+  nombre y 68 en total, y el 6 no es ese número. `docs/planning/GAPS_CAMCRAFT.md` llamaba a la reproducción de las
   tapas casi tangentes «test ignorado»: `src-tauri/crates/cam-geom/tests/boolean_near_tangent_cap.rs` no
   tiene `#[ignore]`, afirma el área que la unión compone y falla si el rechazo vuelve (`af3de1e`), así que
   la frase era falsa y está corregida en el mismo párrafo, junto con la que todavía decía que el trazo de
@@ -145,7 +145,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
   de cuatro arcos» la sostienen los goldens de paridad, y si dejaran de componer `./scripts/parity/run.sh`
   falla — no hace falta agregar un test para lo que el corpus ya guarda.
 - **L-T5 (las cuatro partes de T5, una por una: tres están, la cuarta no existe).** T5 pide cuatro cosas y
-  el árbol tiene tres. (a) **`docs/GAPS_CAMCRAFT.md` actualizado con lo medido** — la reconciliación de
+  el árbol tiene tres. (a) **`docs/planning/GAPS_CAMCRAFT.md` actualizado con lo medido** — la reconciliación de
   esta ficha lo tocó (`416a80a`, 18 líneas: la testigo des-ignorada, el trazo de arco que ya no se
   rechaza y la celda «Bloquea» de la fila G1.1 del §8) y el cierre de T4 lo volvió a tocar (`169576f`, la
   guarda de cuerda que no hace falta); la fila G1.1 del §8 apunta hoy el alcance restante a esta ficha.
@@ -199,7 +199,7 @@ Estado: `delivered` — T1, T2 y T3 están entregados y medidos (`c044ff2`, `cff
   > near-tangent witness green non-ignored at `uniform(1e-6)`, T4's refutation reproduced from the real
   > corpus arcs (19 of them, `R > r`, chord < diameter), the three gates green, with four
   > documentation-staleness follow-ups outside T5's four parts.
-  Las cuatro partes de T5, una por una, con lo que satisface cada una. (a) **`docs/GAPS_CAMCRAFT.md`
+  Las cuatro partes de T5, una por una, con lo que satisface cada una. (a) **`docs/planning/GAPS_CAMCRAFT.md`
   actualizado con lo medido** — `416a80a` (la testigo des-ignorada, el trazo de arco que ya no se rechaza y
   la celda «Bloquea» de la fila G1.1 del §8) y `169576f` (la guarda de cuerda que no hace falta), 18 líneas
   de reconciliación sobre el estado real del árbol. (b) **El arnés de paridad arreglado** — `f1cbbdf`

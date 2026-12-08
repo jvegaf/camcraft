@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails when a finding of `docs/GAPS_CAMCRAFT.md` §3 loses its id, its state or its resolvable citation.
+# Fails when a finding of `docs/planning/GAPS_CAMCRAFT.md` §3 loses its id, its state or its resolvable citation.
 #
 # The document states its own discipline: every finding carries one of three states (task 110, S3) and
 # evidence that resolves from the repository root (110, S4), and nothing breaks when a re-survey drops
@@ -30,7 +30,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 ROOT = Path.cwd()
-DOC_NAME = "docs/GAPS_CAMCRAFT.md"
+DOC_NAME = "docs/planning/GAPS_CAMCRAFT.md"
 SECTION_HEADING = "## 3."
 
 # The 30 identifiers task 110 left in the document (S2). Not derived: see the header comment.

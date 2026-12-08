@@ -9,7 +9,7 @@ Cablear acciones y estado de documento real en TopBar, ToolRail y Browser del wo
 - `src/lib/components/workbench/TopBar.svelte`
 - `src/lib/components/workbench/ToolRail.svelte`
 - `src/lib/components/workbench/BrowserPanel.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/085-tauri-fase4-document-actions.md`
 - `odd/tasks/INDEX.md`
 
@@ -28,6 +28,6 @@ Cablear acciones y estado de documento real en TopBar, ToolRail y Browser del wo
 ## Log
 
 - **L1 (pedido original, verbatim).** «perfecto, continua»
-- **L2 (contexto).** Continúa Fase 4 de `docs/MIGRATION_TAURI.md`: migración por paneles, flujos principales sin egui.
+- **L2 (contexto).** Continúa Fase 4 de `docs/planning/MIGRATION_TAURI.md`: migración por paneles, flujos principales sin egui.
 - **L3 (ejecución, 2026-11-24).** Store extendido con document status; WorkbenchShell carga estado y maneja open/save/save-as/settings/back; TopBar/ToolRail/Browser muestran datos y acciones reales. Verificado `pnpm check`.
 - **L4 (cierre, 2026-11-24).** Commit `e03a2da`. RDD assess: not-due (under_budget, medium). ODD/Engram sincronizados; push a `origin/feat/tauri`.

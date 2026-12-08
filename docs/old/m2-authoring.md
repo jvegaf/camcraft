@@ -1,3 +1,11 @@
+---
+title: "M2 — authoring and editing vectors"
+owner: TBD
+sources: []
+verified: 4b193bf
+status: stale
+---
+
 # M2 — authoring and editing vectors
 
 The 2D editor's authoring half: everything you can draw, move and change in a document. The whole

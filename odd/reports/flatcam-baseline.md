@@ -2,7 +2,7 @@
 
 FlatCAM-Plus, the reference implementation this port is measured against, run over the committed corpus on
 one machine and recorded here with its numbers: how long it takes to read each fabrication artefact, how
-much memory it costs, and what it takes to isolate and to drill each board. `docs/ROADMAP_CAMCRAFT.md`
+much memory it costs, and what it takes to isolate and to drill each board. `docs/planning/ROADMAP_CAMCRAFT.md`
 does not write phase 4 until E0.6 and E0.7 are green, "porque sin baseline la promesa no es medible"; this
 is that baseline, and the instrument that keeps it honest is `scripts/baseline/` with one pinned golden per
 board in `fixtures/baseline/`.
@@ -161,7 +161,7 @@ either but refuses to pretend otherwise.
   so `vertices` here and `points` in `parity.json` count different things. The roadmap says it plainly: "La
   comparación es de área y cobertura, nunca de conteo de vértices con FlatCAM."
 - **Move-for-move equality.** FlatCAM orders drills with OR-Tools under a time budget, so two of its own runs
-  need not emit the same G-code (`docs/GAPS_CAMCRAFT.md`, D2). The move _count_ it produces is stable — three
+  need not emit the same G-code (`docs/planning/GAPS_CAMCRAFT.md`, D2). The move _count_ it produces is stable — three
   independent full runs recorded here agree exactly — but a future camcraft comparison is area and coverage,
   not a byte diff.
 

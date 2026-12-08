@@ -11,15 +11,15 @@
 - `crates/cam-post/src`
 - `crates/cam-post/posts`
 - `crates/cam-post/tests`
-- `docs/ROADMAP_CAMCRAFT.md`
+- `docs/planning/ROADMAP_CAMCRAFT.md`
 - `odd/roadmap/index.md`
 - `odd/tasks/069-e5-2-e5-4-exc-areas-toolchange-style.md`
 
 ## Specs
 
 - **S1**: "ahora para la task 069 vamos con E5.2 y E5.4"
-- **S2** (roadmap E5.2, `docs/ROADMAP_CAMCRAFT.md`): "| E5.2 | `exc_areas` en el modelo + ruteo de travel alrededor de exclusiones | **M** | Un travel que cruza un área prohibida se desvía; simulación sin colisión |"
-- **S3** (roadmap E5.4, `docs/ROADMAP_CAMCRAFT.md`): "| E5.4 | `toolchange_style` como enum en el preprocesador, reemplazando el matching por nombre de FlatCAM (`CNCJobObject.py:947-962`) | **S** | Los dialectos con M6 especial emiten igual que el original; golden |"
+- **S2** (roadmap E5.2, `docs/planning/ROADMAP_CAMCRAFT.md`): "| E5.2 | `exc_areas` en el modelo + ruteo de travel alrededor de exclusiones | **M** | Un travel que cruza un área prohibida se desvía; simulación sin colisión |"
+- **S3** (roadmap E5.4, `docs/planning/ROADMAP_CAMCRAFT.md`): "| E5.4 | `toolchange_style` como enum en el preprocesador, reemplazando el matching por nombre de FlatCAM (`CNCJobObject.py:947-962`) | **S** | Los dialectos con M6 especial emiten igual que el original; golden |"
 - **S4** (user decision, 2026-11-21): "Para E5.2 (`exc_areas` en el modelo + ruteo de travel), ¿dónde lo ponemos y cómo lo modelamos? ... — Document.exc_areas (Recommended)" / "Vec<Region> en Document, default vacío, backcompat. Ruteo como transform de moves antes de emit/sim. Keepout separado."
 - **S5** (user decision, 2026-11-21): "Para E5.4 (`toolchange_style` enum)... — Enum + directive + goldens (Recommended)" / "Agregar toolchange_style enum/directiva en PostProcessor, default compatible, comportamiento por estilo en emit, goldens M6 especial."
 

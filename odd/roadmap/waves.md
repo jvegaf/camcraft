@@ -1,6 +1,6 @@
 # Mapa de olas: qué se puede construir en paralelo, y qué no
 
-**Propósito.** Traducir el grafo de [docs/ROADMAP_CAMCRAFT.md](../../docs/ROADMAP_CAMCRAFT.md) y el
+**Propósito.** Traducir el grafo de [docs/planning/ROADMAP_CAMCRAFT.md](../../docs/planning/ROADMAP_CAMCRAFT.md) y el
 estado verificado de [index.md](index.md) §1 en un calendario de olas con agentes concretos,
 **superficies de archivo reclamadas** y orden de merge. No es una lista de deseos: cada ola dice qué
 archivos toca cada agente, porque el claim de la tarea 041 es el que impide que dos agentes se pisen,
@@ -57,7 +57,7 @@ E1.1 modelo de placa (035) ──► todo test que construye un Document
 
 ## 3. Ola 1 — Instrumentos (3 agentes)
 
-Objetivo: que a partir de acá toda afirmación sea medible. Es lo que `docs/ROADMAP_CAMCRAFT.md` §15
+Objetivo: que a partir de acá toda afirmación sea medible. Es lo que `docs/planning/ROADMAP_CAMCRAFT.md` §15
 pide primero, y hoy está en 0 de 5.
 
 | #   | Ítem                                    | Qué entrega                                                                                                                                                               | Superficies reclamadas                                                   | Depende de                                          |

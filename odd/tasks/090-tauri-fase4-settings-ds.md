@@ -5,7 +5,7 @@ Alinear la pantalla de settings al DS `design/camcraft-workbench-v2/04-settings.
 ## Surfaces
 
 - `src/routes/settings/+page.svelte`
-- `docs/MIGRATION_TAURI.md`
+- `docs/planning/MIGRATION_TAURI.md`
 - `odd/tasks/090-tauri-fase4-settings-ds.md`
 - `odd/tasks/INDEX.md`
 

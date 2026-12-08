@@ -1,0 +1,124 @@
+---
+title: Feature — datos de una capa importada
+owner: TBD
+sources:
+  - src-tauri/crates/cam-import/src/folder.rs
+  - src-tauri/crates/cam-import/src/document.rs
+  - src-tauri/crates/cam-import/src/naming.rs
+  - src-tauri/crates/cam-model/src/lib.rs
+  - src-tauri/crates/cam-units/src/lib.rs
+verified: 4b193bf
+status: current
+---
+
+# Datos de una capa importada
+
+Un import de carpeta produce un `Document` cuyas capas (`Layer`) agrupan entidades (`Entity`) con su
+procedencia (`Provenance`). Todo está en milímetros: la unidad interna es el milímetro y ningún
+consumidor convierte mientras calcula (`cam-units/src/lib.rs:1-12`).
+
+## Forma
+
+```mermaid
+erDiagram
+    DOCUMENT ||--o{ LAYER : "layers"
+    LAYER ||--|| PROVENANCE : "source"
+    LAYER ||--o{ ENTITY : "entities"
+    ENTITY ||--o| PROVENANCE : "source"
+    DOCUMENT {
+        string schema
+        object board
+        array toolpaths
+    }
+    LAYER {
+        string id PK
+        string name
+        string role
+        string side
+        string color
+        bool visible
+    }
+    ENTITY {
+        string id PK
+        string type
+        string source
+    }
+    PROVENANCE {
+        string file
+        string format
+        string date
+        string hash
+    }
+```
+
+Una capa por par `(role, side)` como mucho dentro de una carpeta: las capas se agrupan por ese par y
+las que quedan sin entidades se descartan al final (`assemble_document`,
+`src-tauri/crates/cam-import/src/folder.rs:704-785`). Un documento que ya estaba abierto conserva sus
+capas y recibe las nuevas después (`merge_into_document`,
+`src-tauri/crates/cam-import/src/document.rs:104`).
+
+## Diccionario: capa
+
+| Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
+|---|---|---|---|---|---|
+| `id` | string | Identificador estable; lo referencian los toolpaths | derivado de rol y lado: `copper_top`, `copper_bottom`, `mask_top`, `mask_bottom`, `mask`, `silk_top`, `silk_bottom`, `silk`, `outline`, `drill`, `keepout` (`folder.rs:836`); único en el documento (`cam-model/src/lib.rs:1359`) | — | `assemble_document`; `default_layer_id` |
+| `name` | string | Nombre visible, el que se lee en el navegador de objetos | *stem* del archivo de origen, o `layer` si no hay nombre, desambiguado `base (2)`, `base (3)`… (`naming.rs:24-35`); único comparando el nombre efectivo (`cam-model/src/lib.rs:1519`) | — | `assemble_document`; `file_stem_name` + `unique_layer_name` |
+| `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:243`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
+| `side` | enum `Side` | Cara del tablero a la que pertenece | `top` (por defecto), `bottom`, `both` (`cam-model/src/lib.rs:247`) | — | `detect_role`: `Both` para `outline` y `drill`, el lado del rol para el resto |
+| `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:852`) | — | `assemble_document`; `default_color` |
+| `visible` | booleano | Si la capa se muestra y se puede mecanizar por defecto | `true` al importar | — | `assemble_document` |
+| `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:785`) | mm | `assemble_document` |
+| `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:595`) |
+
+## Diccionario: entidad
+
+| Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
+|---|---|---|---|---|---|
+| `id` | string | Identificador único en todo el documento | `E<n>` correlativo desde `E1` por carpeta (`folder.rs:777`); único (`cam-model/src/lib.rs:1373`) | — | `assemble_document`; en una capa dibujada, `AppState::next_entity_id` |
+| `type` | string (etiqueta serrada de `EntityKind`) | Qué geometría es | `contour`, `drill`, `slot` (`cam-model/src/lib.rs:343`); una etiqueta desconocida es un error duro al cargar (`:5-15`) | — | el importador, según lo que parseó |
+| `contour` | objeto | El contorno, con sus segmentos rectos y de arco | validado por `cam_geom` al leer; cerrado o abierto (los comandos de corte exigen cerrado) | mm | `parse_gerber` → `image_reporting` (`folder.rs:611`) |
+| `center` | punto `{x, y}` | Centro de un agujero | finito (`cam-model/src/lib.rs:1456`) | mm | `parse_drill` (`folder.rs:637`) |
+| `diameter` | número | Diámetro terminado de un agujero | `> 0`, finito; el importador nunca baja de `0.002` mm (`folder.rs:651`) | mm | `parse_drill`, desde la tabla de herramientas Excellon |
+| `start`, `end` | puntos `{x, y}` | Extremos de una ranura | finitos (`cam-model/src/lib.rs:1467`) | mm | `parse_drill`; una ranura de longitud cero se importa como agujero y se avisa (`folder.rs:665-678`) |
+| `width` | número | Ancho terminado de una ranura | `> 0`, finito; mínimo `0.002` mm | mm | `parse_drill` |
+| `source` | objeto `Provenance` | Procedencia de la entidad | se omite del JSON cuando está vacía (`cam-model/src/lib.rs:337`) | — | `assemble_document`, copiando la de su capa |
+
+Los toolpaths no son de esta capacidad: sus campos están en
+[cam-authoring](../cam-authoring/README.md), y la operación que los une a estas entidades la valida
+`Document::validate` (`cam-model/src/lib.rs:1339`).
+
+## Diccionario: procedencia
+
+| Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
+|---|---|---|---|---|
+| `file` | string opcional | Archivo de origen | ruta completa tal como la leyó el importador | `parse_layer` (`folder.rs:596`) |
+| `format` | string opcional | Formato del archivo | `gerber`, `excellon` (carpeta); `dxf`, `svg` (archivo suelto) | `parse_layer`; `ImportReport::format` en el import de un archivo |
+| `date` | string opcional | Fecha de la fuente | sin escribir en este build | nadie |
+| `hash` | string opcional | Hash del contenido fuente | sin escribir en este build | nadie |
+
+`Provenance::is_empty` decide si el campo se omite al serializar (`cam-model/src/lib.rs:276`), y el
+comando `cam_context` publica los cuatro campos tal cual, con `null` en los ausentes
+(`src-tauri/src/lib.rs:184`).
+
+## Unidades y colocación
+
+- **Longitudes**: `Length` es un `f64` transparente que **siempre** significa milímetros
+  (`cam-units/src/lib.rs:44-66`). Un archivo en pulgadas se convierte al leer, no al calcular: Excellon
+  convierte `INCH`/`M72` con 25.4 mm por pulgada (`cam-excellon/src/lib.rs:24-32`).
+- **Ángulos**: `Angle` es un `f64` transparente en radianes (`cam-units/src/lib.rs:151-176`).
+- **Colocación**: la geometría se traslada para que su caja empiece en
+  `(PLACEMENT_MARGIN, PLACEMENT_MARGIN)` con `PLACEMENT_MARGIN = 10.0` mm, y el tablero mide la caja
+  más el margen por los dos lados (`cam-import/src/document.rs:18`, `folder.rs:733-740`). Una carpeta
+  usa la caja del contorno (`outline`) si existe; si no, la de toda la geometría (`folder.rs:708-726`).
+- **Tolerancia de aplanado**: 0.01 mm, la del núcleo (`cam_geom::DEFAULT_CHORD`), aplicada solo a las
+  curvas que no pueden seguir siendo arcos, y contada en el informe
+  (`cam-import/src/lib.rs:29-45`).
+
+## Lo que se pierde, y cómo se sabe
+
+Nada se descarta sin decirlo: `ImportReport` cuenta contornos, curvas aplanadas, constructos
+convertidos por nombre y la lista de `Skipped` con su ubicación (`cam-import/src/report.rs:15-43`).
+Un archivo reconocido que no produce geometría no es un error: se cuenta como aviso y queda fuera del
+documento (`folder.rs:175-180`). Una capa de taladro con una herramienta indefinida se rechaza entera,
+porque un tablero con agujeros de menos llegaría a la máquina
+(`folder.rs:693-700`).
