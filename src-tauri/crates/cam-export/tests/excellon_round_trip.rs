@@ -91,6 +91,7 @@ fn document_export_excellon_round_trips() {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "drill".to_string(),
+    name: "drill".to_string(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#000".to_string(),

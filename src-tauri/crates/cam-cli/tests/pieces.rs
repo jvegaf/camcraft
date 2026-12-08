@@ -63,6 +63,7 @@ fn write_document(
   if !entities.is_empty() {
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::Outline,
       side: cam_model::Side::Both,
       color: "#000000".to_owned(),

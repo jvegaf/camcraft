@@ -103,6 +103,7 @@ fn document_for_floating_shell() -> Document {
 
   document.layers.push(Layer {
     id: "Top Copper".to_owned(),
+    name: "Top Copper".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#c47a2c".to_owned(),
@@ -118,6 +119,7 @@ fn document_for_floating_shell() -> Document {
   });
   document.layers.push(Layer {
     id: "Bottom Copper".to_owned(),
+    name: "Bottom Copper".to_owned(),
     role: LayerRole::Outline,
     side: Side::Bottom,
     color: "#c47a2c".to_owned(),
@@ -127,6 +129,7 @@ fn document_for_floating_shell() -> Document {
   });
   document.layers.push(Layer {
     id: "Drill Hits".to_owned(),
+    name: "Drill Hits".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#7cc7ff".to_owned(),
@@ -136,6 +139,7 @@ fn document_for_floating_shell() -> Document {
   });
   document.layers.push(Layer {
     id: "Board Outline".to_owned(),
+    name: "Board Outline".to_owned(),
     role: LayerRole::Outline,
     side: Side::Both,
     color: "#ddc9a3".to_owned(),

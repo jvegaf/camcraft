@@ -34,6 +34,7 @@ fn sample_document() -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -83,6 +84,57 @@ fn the_archive_holds_human_readable_json() {
     "{text}"
   );
   assert!(text.contains('\n'), "payload should be pretty-printed");
+  std::fs::remove_dir_all(path.parent().expect("parent")).ok();
+}
+
+#[test]
+fn a_pre_name_cmc_loads_and_validates() {
+  // Simulate a .cmc written before Layer.name existed: document.json has no `name` field.
+  let path = scratch("pre-name");
+  let json = r##"{
+  "schema": "camcraft/document@1",
+  "board": {
+    "width": 100.0,
+    "height": 80.0,
+    "thickness": 1.6,
+    "origin": "bottom_left",
+    "side_up": "top"
+  },
+  "layers": [
+    {
+      "id": "copper_top",
+      "role": "copper_top",
+      "side": "top",
+      "color": "#c87533",
+      "visible": true,
+      "entities": [],
+      "source": {"file": "top.gbr", "format": "gerber"}
+    },
+    {
+      "id": "copper_bottom",
+      "role": "copper_bottom",
+      "side": "bottom",
+      "color": "#3375c8",
+      "visible": true,
+      "entities": [],
+      "source": {"file": "bottom.gbr", "format": "gerber"}
+    }
+  ],
+  "toolpaths": []
+}"##;
+  let file = std::fs::File::create(&path).expect("create");
+  let mut writer = zip::ZipWriter::new(file);
+  let options =
+    zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+  writer.start_file(DOCUMENT_ENTRY, options).expect("entry");
+  std::io::Write::write_all(&mut writer, json.as_bytes()).expect("write");
+  writer.finish().expect("finish");
+
+  let loaded = load_document(&path).expect("pre-name cmc loads");
+  loaded.validate().expect("pre-name cmc validates");
+  assert_eq!(loaded.layers[0].name, "");
+  assert_eq!(loaded.layers[0].effective_name(), "copper_top");
+  assert_eq!(loaded.layers[1].effective_name(), "copper_bottom");
   std::fs::remove_dir_all(path.parent().expect("parent")).ok();
 }
 
@@ -300,6 +352,7 @@ fn full_board() -> Document {
     };
     document.layers.push(Layer {
       id: id.clone(),
+      name: id.clone(),
       role: *role,
       side: *side,
       color: "#000000".to_owned(),

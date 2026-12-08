@@ -32,32 +32,110 @@ export type StatusKind = 'ok' | 'error' | 'info';
 export type CamSectionId = 'board' | 'setup' | 'operations' | 'output';
 
 /**
- * One operation (toolpath) as the Browser and the Inspector can honestly know it (095 T4, S5).
+ * One operation (toolpath) as the five authoring commands publish it (129 T4).
  *
- * Every value is nullable on purpose: `document_status` only exposes `toolpathCount`
- * (`src-tauri/src/lib.rs:145-156`), and no command returns an operation's name, type, tool, Z cut,
- * plunge feed, hit count, tool list or duration. A value the app does not have stays `null` so the
- * Inspector prints an em dash instead of a plausible-looking constant.
+ * The shape is `CamOperationDto` verbatim (`src-tauri/src/lib.rs:267-299`): the document carries the
+ * id, the 1-based index, the name, the operation's own serde tag, the single tool it is bound to,
+ * its cut depth and — from `cam-operations@2` — the operation object itself, with its variant's own
+ * parameters. The rest of the fields are `null` today — the document stores no feed, spindle speed,
+ * hit count or machine time — and a `null` is rendered as absence, never as a zero.
  */
 export type CamOperation = {
   id: string;
   /** 1-based position in the document, used by the artboard's "1 · …" row prefix. */
   index: number;
-  name: string | null;
-  type: string | null;
+  name: string;
+  /** The operation's serde tag: `isolation`, `cutout`, `drilling`, … or absence. */
+  operationType: string | null;
+  /** The bound tool's library id, or its number in `T` notation. One value, not a list. */
   tool: string | null;
+  /**
+   * The operation exactly as the model stores it, in the same serde shape
+   * `toolpath_set_operation` accepts: the variant's `kind` tag plus its own fields.
+   *
+   * This is the shape the page edits and sends back whole; it is never re-spelled here, and a
+   * payload without it is absence (`null`), not an empty operation.
+   */
+  operation: Record<string, unknown> | null;
   zCutMm: number | null;
   plungeFeedMmPerMin: number | null;
-  hitCount: number | null;
-  tools: string[] | null;
+  spindleRpm: number | null;
+  hits: number | null;
   durationS: number | null;
 };
+
+/**
+ * A command refusal exactly as it crossed the boundary: `{ code, message }`.
+ *
+ * The message is the crate's own sentence, written for an operator, so the panels show it verbatim
+ * instead of re-wording it (`src-tauri/src/lib.rs:414-431`).
+ */
+export type CommandRefusal = { code: string; message: string };
 
 export type RecentProject = {
   name: string;
   path: string;
   lastOpened: string;
 };
+
+/** Provenance a source layer may carry (all fields optional; missing renders as absence). */
+export type CamContextProvenance = {
+  file?: string | null;
+  format?: string | null;
+  date?: string | null;
+  hash?: string | null;
+};
+
+/**
+ * One source layer as the extended cam_context publishes it (129 T2a-2 / L10).
+ * Only `id` is required for identity; every other field may be missing.
+ */
+export type CamContextLayer = {
+  id: string;
+  effectiveName?: string | null;
+  role?: string | null;
+  side?: string | null;
+  visible?: boolean | null;
+  entityCount?: number | null;
+  provenance?: CamContextProvenance | null;
+};
+
+/** One toolpath as cam_context may publish it. */
+export type CamContextToolpath = {
+  id: string;
+  name?: string | null;
+  operation?: string | null;
+  tool?: string | null;
+  provenance?: CamContextProvenance | null;
+};
+
+export type BrowserTab = 'sources' | 'toolpaths';
+
+export type BrowserSourceRow = {
+  kind: 'source';
+  id: string;
+  name: string | null;
+  role: string | null;
+  side: string | null;
+  visible: boolean | null;
+  entityCount: number | null;
+  provenance: CamContextProvenance | null;
+};
+
+export type BrowserToolpathRow = {
+  kind: 'toolpath';
+  id: string;
+  name: string | null;
+  operation: string | null;
+  tool: string | null;
+  provenance: CamContextProvenance | null;
+};
+
+export type BrowserLoadState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready' }
+  | { status: 'error'; message: string };
 
 export type WorkbenchState = {
   selection: ViewportSelection;
@@ -67,11 +145,23 @@ export type WorkbenchState = {
   document: DocumentStatus | null;
   recents: RecentProject[];
   settingsOpen: boolean;
-  /** Operations the Browser can list; empty until a command exposes them (095 T4). */
+  /** Toolpaths as `cam_operations` and the authoring commands publish them (129 T4). */
   operations: CamOperation[];
+  /** Whether the operations document has been read yet, and why it could not be. */
+  operationsLoad: BrowserLoadState;
+  /**
+   * The last refusal a mutation crossed the boundary with; a successful answer clears it, a refusal
+   * sets it.
+   */
+  operationsRefusal: CommandRefusal | null;
   selectedOperationId: string | null;
   selectedBoardObjectId: string | null;
   collapsedSections: CamSectionId[];
+  browserSources: BrowserSourceRow[];
+  browserToolpaths: BrowserToolpathRow[];
+  browserSelectedId: string | null;
+  browserTab: BrowserTab;
+  browserLoad: BrowserLoadState;
 };
 
 export const workbenchState: WorkbenchState = $state({
@@ -83,9 +173,16 @@ export const workbenchState: WorkbenchState = $state({
   recents: [],
   settingsOpen: false,
   operations: [],
+  operationsLoad: { status: 'idle' },
+  operationsRefusal: null,
   selectedOperationId: null,
   selectedBoardObjectId: null,
-  collapsedSections: []
+  collapsedSections: [],
+  browserSources: [],
+  browserToolpaths: [],
+  browserSelectedId: null,
+  browserTab: 'sources',
+  browserLoad: { status: 'idle' }
 });
 
 export function setSelection(selection: ViewportSelection) {
@@ -186,4 +283,442 @@ export function toggleSection(id: CamSectionId) {
   workbenchState.collapsedSections = isSectionCollapsed(id)
     ? workbenchState.collapsedSections.filter(section => section !== id)
     : [...workbenchState.collapsedSections, id];
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function asBool(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function normalizeProvenance(value: unknown): CamContextProvenance | null {
+  const obj = asObject(value);
+  if (!obj) return null;
+  const file = asString(obj.file);
+  const format = asString(obj.format);
+  const date = asString(obj.date);
+  const hash = asString(obj.hash);
+  if (file === null && format === null && date === null && hash === null) {
+    return null;
+  }
+  return { file, format, date, hash };
+}
+
+function normalizeSourceLayer(value: unknown): BrowserSourceRow | null {
+  const obj = asObject(value);
+  if (!obj) return null;
+  const id = asString(obj.id);
+  if (!id) return null;
+  return {
+    kind: 'source',
+    id,
+    name: asString(obj.effectiveName),
+    role: asString(obj.role),
+    side: asString(obj.side),
+    visible: asBool(obj.visible),
+    entityCount: asNumber(obj.entityCount),
+    provenance: normalizeProvenance(obj.provenance)
+  };
+}
+
+function normalizeToolpathRow(value: unknown): BrowserToolpathRow | null {
+  const obj = asObject(value);
+  if (!obj) return null;
+  const id = asString(obj.id);
+  if (!id) return null;
+  return {
+    kind: 'toolpath',
+    id,
+    name: asString(obj.name),
+    operation: asString(obj.operation),
+    tool: asString(obj.tool),
+    provenance: normalizeProvenance(obj.provenance)
+  };
+}
+
+/**
+ * Normalize the extended cam_context payload defensively.
+ * Returns an error when the payload is not the expected shape (no `layers` array),
+ * so the panel can report absence instead of fabricating rows.
+ */
+export function normalizeCamContext(
+  payload: unknown
+):
+  | { sources: BrowserSourceRow[]; toolpaths: BrowserToolpathRow[] }
+  | { error: string } {
+  const obj = asObject(payload);
+  if (!obj) {
+    return { error: 'cam_context payload is not an object.' };
+  }
+  if (!Array.isArray(obj.layers)) {
+    return {
+      error: 'cam_context payload does not expose per-layer objects (layers).'
+    };
+  }
+  const sources = obj.layers
+    .map(normalizeSourceLayer)
+    .filter((row): row is BrowserSourceRow => row !== null);
+
+  let toolpaths: BrowserToolpathRow[] = [];
+  if (Array.isArray(obj.toolpaths)) {
+    toolpaths = obj.toolpaths
+      .map(normalizeToolpathRow)
+      .filter((row): row is BrowserToolpathRow => row !== null);
+  }
+
+  return { sources, toolpaths };
+}
+
+export function setBrowserLoading() {
+  workbenchState.browserLoad = { status: 'loading' };
+}
+
+export function setBrowserError(message: string) {
+  workbenchState.browserSources = [];
+  workbenchState.browserToolpaths = [];
+  workbenchState.browserSelectedId = null;
+  workbenchState.browserLoad = { status: 'error', message };
+}
+
+export function applyCamContext(payload: unknown) {
+  const normalized = normalizeCamContext(payload);
+  if ('error' in normalized) {
+    setBrowserError(normalized.error);
+    return;
+  }
+  workbenchState.browserSources = normalized.sources;
+  // `cam_context` publishes layers, not toolpaths: `CamContextDto` has no `toolpaths` field
+  // (`src-tauri/src/lib.rs:208-232`). Absence is not an empty list, so a payload that carries none
+  // leaves the rows `cam_operations` published (`applyOperationsPayload`) in place.
+  if (Array.isArray(asObject(payload)?.toolpaths)) {
+    applyToolpathRows(normalized.toolpaths);
+  }
+  workbenchState.browserLoad = { status: 'ready' };
+
+  // Keep a single selection across both lists. If the current selection no longer
+  // exists, clear it. On load, show the tab that contains the selection.
+  const current = workbenchState.browserSelectedId;
+  if (current !== null) {
+    const inSources = normalized.sources.some(r => r.id === current);
+    const inToolpaths = normalized.toolpaths.some(r => r.id === current);
+    if (!inSources && !inToolpaths) {
+      workbenchState.browserSelectedId = null;
+    }
+  }
+  const selected = workbenchState.browserSelectedId;
+  if (selected !== null) {
+    const selInSources = normalized.sources.some(r => r.id === selected);
+    workbenchState.browserTab = selInSources ? 'sources' : 'toolpaths';
+  } else if (
+    normalized.sources.length === 0 &&
+    normalized.toolpaths.length > 0
+  ) {
+    workbenchState.browserTab = 'toolpaths';
+  } else {
+    workbenchState.browserTab = 'sources';
+  }
+}
+
+export function selectBrowserObject(id: string | null) {
+  workbenchState.browserSelectedId = id;
+  // One selection across both lists (L10): a toolpath row is also the Inspector's subject, and a
+  // source row is not a toolpath, so the Inspector shows none rather than the last one picked.
+  const isOperation =
+    id !== null &&
+    workbenchState.operations.some(operation => operation.id === id);
+  workbenchState.selectedOperationId = isOperation ? id : null;
+}
+
+export function setBrowserTab(tab: BrowserTab) {
+  workbenchState.browserTab = tab;
+}
+
+export async function refreshCamContext(): Promise<void> {
+  setBrowserLoading();
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<unknown>('cam_context');
+    applyCamContext(payload);
+  } catch (e) {
+    if (!('__TAURI_INTERNALS__' in window)) {
+      setBrowserError('Project objects are available only in the desktop app.');
+      return;
+    }
+    setBrowserError(`cam_context unavailable: ${String(e)}`);
+  }
+}
+
+// The toolpath document (129 T4, S4 + S6). Five commands author a toolpath — `toolpath_add`,
+// `toolpath_set_operation`, `toolpath_set_name`, `toolpath_set_tool`, `toolpath_delete` — and every
+// one of them answers the same `cam-operations@2` payload `cam_operations` publishes
+// (`src-tauri/src/lib.rs:354-392`: one reading, shared by the list command and the five mutations).
+// So the answer is the state: the panels render what the command returned and never patch a row from
+// the request, and a refusal leaves the list exactly as it was.
+
+/** One row of `cam-operations@2`, or `null` when it has no identity to address it by. */
+function normalizeOperation(value: unknown): CamOperation | null {
+  const obj = asObject(value);
+  if (!obj) return null;
+  const id = asString(obj.id);
+  const name = asString(obj.name);
+  const operationType = asString(obj.operationType);
+  const tool = asString(obj.tool);
+  const index = asNumber(obj.index);
+  if (!id || name === null || index === null) {
+    return null;
+  }
+  return {
+    id,
+    index,
+    name,
+    operationType,
+    tool,
+    operation: asObject(obj.operation),
+    zCutMm: asNumber(obj.zCutMm),
+    plungeFeedMmPerMin: asNumber(obj.plungeFeedMmPerMin),
+    spindleRpm: asNumber(obj.spindleRpm),
+    hits: asNumber(obj.hits),
+    durationS: asNumber(obj.durationS)
+  };
+}
+
+/**
+ * Normalize the `cam-operations@2` payload.
+ *
+ * Returns an error only when the payload is not the operations document (not an object, or without
+ * an `operations` array); that is the fact "unreadable", which the panel reports instead of showing
+ * an empty list. A row that is not an object, or has no id, name, or 1-based index, cannot be
+ * addressed as a toolpath and is skipped. Every other missing field stays `null` (absence), so a
+ * real toolpath is never hidden because its operation type or tool is absent.
+ */
+export function normalizeOperationsPayload(
+  payload: unknown
+): { operations: CamOperation[] } | { error: string } {
+  const obj = asObject(payload);
+  if (!obj) {
+    return { error: 'cam_operations payload is not an object.' };
+  }
+  if (!Array.isArray(obj.operations)) {
+    return {
+      error:
+        'cam_operations payload does not expose a toolpath list (operations).'
+    };
+  }
+  const operations = obj.operations
+    .map(normalizeOperation)
+    .filter((operation): operation is CamOperation => operation !== null);
+  return { operations };
+}
+
+/** A refusal as the command crossed the boundary with it, or the real cause of anything else. */
+export function normalizeCommandRefusal(error: unknown): CommandRefusal {
+  const obj = asObject(error);
+  const code = asString(obj?.code);
+  const message = asString(obj?.message);
+  if (code !== null && message !== null) {
+    return { code, message };
+  }
+  return { code: 'command_failed', message: String(error) };
+}
+
+/** The Browser's toolpath rows, read off the same payload the Inspector renders. */
+function toolpathRow(operation: CamOperation): BrowserToolpathRow {
+  return {
+    kind: 'toolpath',
+    id: operation.id,
+    name: operation.name,
+    operation: operation.operationType,
+    tool: operation.tool,
+    provenance: null
+  };
+}
+
+/**
+ * Install the toolpath rows and drop a selection the new list no longer holds.
+ *
+ * A selection that pointed at a toolpath the document has removed would keep a panel editing
+ * something that is not there; a source selection is left alone because these rows never removed it.
+ */
+function applyToolpathRows(rows: BrowserToolpathRow[]) {
+  const previous = workbenchState.browserToolpaths;
+  workbenchState.browserToolpaths = rows;
+  const selected = workbenchState.browserSelectedId;
+  if (
+    selected !== null &&
+    previous.some(row => row.id === selected) &&
+    !rows.some(row => row.id === selected)
+  ) {
+    workbenchState.browserSelectedId = null;
+  }
+}
+
+/** Install an operations document, or report why it is not one. */
+function applyOperationsPayload(payload: unknown) {
+  // Every successful command answer passes through here, so an earlier refusal is stale: the
+  // document has just been re-read, and the panel must not keep an error about a state that no
+  // longer exists. Only a refused command sets a refusal again (in `invokeToolpathCommand`).
+  workbenchState.operationsRefusal = null;
+  const normalized = normalizeOperationsPayload(payload);
+  if ('error' in normalized) {
+    workbenchState.operations = [];
+    workbenchState.selectedOperationId = null;
+    applyToolpathRows([]);
+    workbenchState.operationsLoad = {
+      status: 'error',
+      message: normalized.error
+    };
+    return;
+  }
+  setOperations(normalized.operations);
+  applyToolpathRows(normalized.operations.map(toolpathRow));
+  workbenchState.operationsLoad = { status: 'ready' };
+}
+
+function setOperationsError(message: string) {
+  workbenchState.operations = [];
+  workbenchState.selectedOperationId = null;
+  applyToolpathRows([]);
+  workbenchState.operationsLoad = { status: 'error', message };
+}
+
+/**
+ * Run one toolpath command and render the document it answers with.
+ *
+ * A refusal is kept as `{ code, message }` and the list is left untouched: the refusal is the
+ * command's own sentence, so nothing here re-words it or compensates for it.
+ *
+ * Answers whether the document was applied, so the caller can act on the state the command
+ * returned and never on what it hoped was written.
+ */
+async function invokeToolpathCommand(
+  command: string,
+  args: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<unknown>(command, args);
+    applyOperationsPayload(payload);
+    return true;
+  } catch (error) {
+    workbenchState.operationsRefusal = normalizeCommandRefusal(error);
+    return false;
+  }
+}
+
+/** Read the toolpath list the commands publish. */
+export async function refreshOperations(): Promise<void> {
+  workbenchState.operationsLoad = { status: 'loading' };
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<unknown>('cam_operations');
+    applyOperationsPayload(payload);
+  } catch (e) {
+    if (!('__TAURI_INTERNALS__' in window)) {
+      setOperationsError('Toolpaths are available only in the desktop app.');
+      return;
+    }
+    setOperationsError(`cam_operations unavailable: ${String(e)}`);
+  }
+}
+
+/** `toolpath_set_name` `{ toolpathId, name }`: a blank name is the command's refusal to make. */
+export async function renameToolpath(
+  toolpathId: string,
+  name: string
+): Promise<void> {
+  await invokeToolpathCommand('toolpath_set_name', { toolpathId, name });
+}
+
+/** `toolpath_set_tool` `{ toolpathId, toolId, toolNumber }`. */
+export async function retoolToolpath(
+  toolpathId: string,
+  toolId: string | null,
+  toolNumber: number
+): Promise<void> {
+  await invokeToolpathCommand('toolpath_set_tool', {
+    toolpathId,
+    toolId,
+    toolNumber
+  });
+}
+
+/** `toolpath_delete` `{ toolpathId }`. */
+export async function deleteToolpath(toolpathId: string): Promise<void> {
+  await invokeToolpathCommand('toolpath_delete', { toolpathId });
+}
+
+/**
+ * The identifier a new toolpath gets, derived from what the operator typed and nothing else.
+ *
+ * `toolpath_add` requires the caller to supply `toolpathId`, and an identifier is not a measurement,
+ * so it is a deterministic function of the name: upper-cased, runs of anything that is not a letter
+ * or a digit collapsed to `-`. Two different names can derive the same id ("Top isolation" and
+ * "top-isolation"), and that is safe to surface: the command refuses a duplicate id in its own
+ * sentence and the panel shows it verbatim, so the operator renames instead of the UI silently
+ * appending a counter that nothing chose.
+ *
+ * A name with no letter or digit has no slug to derive, so the trimmed name itself is used: still
+ * the operator's input, never a generated number.
+ */
+export function toolpathIdFor(name: string): string {
+  const trimmed = name.trim();
+  const slug = trimmed
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `TP-${slug === '' ? trimmed : slug}`;
+}
+
+/** One request to author a toolpath from the selected layer (129 T4, S4 + S6). */
+export type AddToolpathRequest = {
+  toolpathId: string;
+  name: string;
+  /** The layer the selection addresses; `entityIds` is the other, mutually exclusive mode. */
+  layerId: string;
+  toolId: string | null;
+  toolNumber: number;
+  /** The variant's own serde shape, exactly as the Inspector built it. */
+  operation: Record<string, unknown>;
+};
+
+/**
+ * `toolpath_add` `{ request: { toolpathId, name, layerId, toolId, toolNumber, operation } }`.
+ *
+ * The new toolpath becomes the Inspector's subject only when the document the command returned
+ * holds it: a refused add leaves the selection where it was, and the refusal is on screen.
+ */
+export async function addToolpath(request: AddToolpathRequest): Promise<void> {
+  const applied = await invokeToolpathCommand('toolpath_add', {
+    request: { ...request }
+  });
+  if (
+    applied &&
+    workbenchState.operations.some(o => o.id === request.toolpathId)
+  ) {
+    selectBrowserObject(request.toolpathId);
+  }
+}
+
+/** `toolpath_set_operation` `{ toolpathId, operation }`: the whole object, as published. */
+export async function setToolpathOperation(
+  toolpathId: string,
+  operation: Record<string, unknown>
+): Promise<void> {
+  await invokeToolpathCommand('toolpath_set_operation', {
+    toolpathId,
+    operation
+  });
 }

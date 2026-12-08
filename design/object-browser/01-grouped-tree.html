@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 Grouped tree — Object browser</title>
+<style>
+/* TOKENS */
+:root {
+  --bg-app:#12151a; --bg-canvas:#0d1014; --bg-panel:#171b21; --bg-raised:#1e242b; --bg-overlay:#232a32;
+  --line-hair:#262d36; --line-strong:#35404c;
+  --text-hi:#e7ecf3; --text:#c3ccd8; --text-dim:#8b95a3; --text-off:#5c6673;
+  --sel:#6fd3e8; --sel-soft:rgba(111,211,232,.13);
+  --cut:#f5a623; --cut-soft:rgba(245,166,35,.13);
+  --ok:#5ec27f; --warn:#f0b429; --danger:#f2635f;
+  --radius-control:4px; --radius-panel:6px; --radius-overlay:8px; --radius-dialog:10px;
+  --shadow-float:0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42);
+  --font: Inter, "Inter UI", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* BASE */
+*{box-sizing:border-box;} html,body{margin:0;min-height:100%;background:#0a0c10;color:var(--text);font:13px/1.4 var(--font);}
+button,input{font:inherit;color:inherit;background:none;border:none;} button{cursor:pointer;}
+.page{padding:24px;display:flex;flex-direction:column;gap:20px;}
+.intro{max-width:1320px;margin:0 auto;width:100%;display:flex;justify-content:space-between;gap:24px;align-items:flex-end;}
+.eyebrow{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-off);margin:0 0 6px;}
+h1{margin:0;font-size:28px;line-height:1.15;font-weight:600;color:var(--text-hi);}
+.lede{margin:8px 0 0;max-width:760px;color:var(--text-dim);font-size:14px;line-height:1.5;}
+.chip-row{display:flex;gap:8px;flex-wrap:wrap;}
+.chip{padding:4px 10px;border-radius:999px;background:var(--bg-raised);border:1px solid var(--line-hair);font-size:11px;color:var(--text-dim);}
+.chip strong{color:var(--text);font-weight:500;}
+/* SHELL */
+.shell{width:1440px;max-width:100%;height:900px;margin:0 auto;position:relative;overflow:hidden;border-radius:12px;border:1px solid var(--line-strong);box-shadow:0 24px 80px rgba(0,0,0,.45);background:var(--bg-canvas);}
+.canvas-bg{position:absolute;inset:0;background:linear-gradient(90deg,rgba(38,45,54,.32) 1px,transparent 1px) 0 0/80px 80px,linear-gradient(180deg,rgba(38,45,54,.32) 1px,transparent 1px) 0 0/80px 80px,radial-gradient(ellipse 70% 50% at 50% 40%,rgba(111,211,232,.035),transparent 70%),var(--bg-canvas);}
+.board-svg{position:absolute;inset:52px 0 34px 0;width:100%;height:calc(100% - 86px);}
+/* TOPBAR */
+.topbar{position:absolute;top:0;left:0;right:0;height:48px;display:flex;align-items:center;gap:10px;padding:0 12px;background:rgba(23,27,33,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-hair);z-index:30;}
+.mark{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;background:linear-gradient(180deg,#22303b,#18222b);border:1px solid var(--line-strong);color:var(--sel);font:700 12px var(--font);flex:none;}
+.product{font-size:15px;font-weight:600;color:var(--text-hi);letter-spacing:-.01em;}
+.sep{width:1px;height:18px;background:var(--line-hair);flex:none;}
+.workspace{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;color:var(--text);font-size:12px;border:1px solid transparent;}
+.workspace:hover{background:var(--bg-raised);border-color:var(--line-hair);}
+.workspace .muted{color:var(--text-off);}
+.search{margin:0 auto;width:380px;max-width:40vw;height:30px;border-radius:6px;background:rgba(18,21,26,.75);border:1px solid var(--line-strong);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--text-dim);font-size:12px;}
+.search kbd{margin-left:auto;font:11px var(--mono);color:var(--text-off);padding:1px 5px;border-radius:3px;background:var(--bg-raised);border:1px solid var(--line-hair);}
+.top-actions{display:flex;align-items:center;gap:4px;}
+.icon-btn{width:30px;height:30px;display:grid;place-items:center;border-radius:6px;color:var(--text-dim);}
+.icon-btn:hover{background:var(--bg-raised);color:var(--text-hi);}
+.layout-pill{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:6px;border:1px solid var(--line-hair);background:var(--bg-raised);font-size:11px;color:var(--text-dim);}
+.layout-pill b{color:var(--text);font-weight:500;}
+/* FLOAT PANELS */
+.float{position:absolute;background:rgba(23,27,33,.94);backdrop-filter:blur(10px);border:1px solid var(--line-strong);border-radius:var(--radius-overlay);box-shadow:var(--shadow-float);z-index:20;display:flex;flex-direction:column;min-height:0;overflow:hidden;}
+.float .head{height:38px;padding:0 10px 0 12px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line-hair);background:rgba(30,36,43,.35);flex:none;}
+.float .head h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-dim);}
+.float .head .meta{margin-left:auto;font:11px var(--mono);color:var(--text-off);}
+.float .body{padding:10px;overflow:auto;min-height:0;}
+.browser{top:64px;left:16px;width:320px;max-height:calc(100% - 114px);}
+.inspector{top:64px;right:16px;width:324px;max-height:calc(100% - 114px);}
+.section{margin-bottom:10px;}.section:last-child{margin-bottom:0;}
+.section h3{margin:0 0 6px;padding:0 4px;font-size:11px;color:var(--text-off);font-weight:500;text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:8px;}
+.section h3::after{content:"";flex:1;height:1px;background:var(--line-hair);opacity:.9;}
+.section h3 .gcount{font:11px var(--mono);color:var(--text-off);letter-spacing:0;text-transform:none;margin-left:auto;flex:none;}
+/* ROWS (derived from floating-studio nav-item, extended for browser tree) */
+.row{width:100%;display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;text-align:left;font-size:12px;color:var(--text);border-left:2px solid transparent;}
+.row:hover{background:var(--bg-raised);}
+.row[aria-selected="true"]{background:var(--sel-soft);color:var(--text-hi);box-shadow:inset 0 0 0 1px rgba(111,211,232,.12);border-left-color:var(--sel);}
+.subhead{display:flex;align-items:center;gap:6px;padding:4px 8px 4px 6px;font-size:11px;font-weight:500;color:var(--text-dim);}
+.subhead .sname{flex:1;min-width:0;}
+.subhead .scount{font:11px var(--mono);color:var(--text-off);white-space:nowrap;}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--line-strong);flex:none;}
+.dot.copper{background:#c47a2c;} .dot.mask{background:var(--text-dim);} .dot.silk{background:var(--text);} .dot.drill{background:#7cc7ff;} .dot.outline{background:var(--warn);} .dot.cut{background:var(--cut);} .dot.ok{background:var(--ok);}
+.vis{width:14px;height:14px;color:var(--text-dim);flex:0 0 auto;}
+.row[aria-selected="true"] .vis{color:var(--sel);}
+.rname{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;}
+.rmeta{font-size:11px;color:var(--text-dim);font-family:var(--mono);white-space:nowrap;display:inline-flex;align-items:baseline;gap:3px;}
+.rmeta .u{font:10px/1 var(--font);color:var(--text-off);letter-spacing:.01em;}
+.row[aria-selected="true"] .rmeta{color:var(--text);}
+.rkind{font-size:10px;padding:1px 5px;border-radius:999px;border:1px solid var(--line-hair);color:var(--text-dim);white-space:nowrap;}
+/* DETAIL (derived) */
+.row-detail{margin:2px 0 6px 8px;padding:8px 10px;background:color-mix(in srgb,var(--sel) 6%,transparent);border:1px solid color-mix(in srgb,var(--sel) 18%,transparent);border-radius:var(--radius-control);font-size:11px;color:var(--text-dim);}
+.row-detail .dline{display:flex;gap:8px;line-height:1.6;}
+.row-detail .k{color:var(--text-off);min-width:52px;flex:0 0 auto;}
+.row-detail .v{color:var(--text);min-width:0;}
+.row-detail .v.mono{font-family:var(--mono);}
+/* INSPECTOR */
+.field{display:grid;gap:4px;margin-bottom:10px;}
+.field label{font-size:11px;color:var(--text-dim);padding:0 1px;}
+.input{height:30px;padding:0 10px;border-radius:var(--radius-control);background:rgba(18,21,26,.72);border:1px solid var(--line-strong);display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--text);}
+.input .u{color:var(--text-off);font:11px var(--mono);}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:12px;padding:10px 0 0;border-top:1px solid var(--line-hair);margin:2px 0 0;}
+.kv dt{color:var(--text-dim);} .kv dd{margin:0;font:11px var(--mono);color:var(--text);}
+.state-card{padding:10px;border-radius:6px;background:rgba(111,211,232,.07);border:1px solid rgba(111,211,232,.2);color:var(--text);font-size:12px;line-height:1.45;}
+.state-card strong{color:var(--sel);font-weight:500;}
+/* TOOL RAIL + HUD */
+.tool-rail{position:absolute;top:64px;left:352px;display:flex;gap:6px;z-index:20;}
+.tool{height:32px;padding:0 10px;border-radius:6px;background:rgba(23,27,33,.92);border:1px solid var(--line-strong);font-size:12px;color:var(--text);display:inline-flex;align-items:center;gap:6px;box-shadow:0 4px 16px rgba(0,0,0,.18);}
+.tool:hover{background:var(--bg-raised);color:var(--text-hi);}
+.tool.primary{color:var(--cut);border-color:rgba(245,166,35,.28);background:rgba(35,30,20,.92);}
+.hud{position:absolute;right:356px;top:64px;display:flex;gap:8px;z-index:20;}
+.hud-card{padding:7px 10px;border-radius:6px;background:rgba(23,27,33,.9);border:1px solid var(--line-strong);font-size:11px;color:var(--text-dim);box-shadow:0 4px 16px rgba(0,0,0,.18);}
+.hud-card b{color:var(--text);font-weight:500;} .hud-card .selc{color:var(--sel);}
+/* STATUS */
+.status{position:absolute;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;gap:12px;padding:0 14px;background:rgba(23,27,33,.92);backdrop-filter:blur(8px);border-top:1px solid var(--line-hair);font-size:11px;color:var(--text-dim);z-index:30;}
+.status .mono{font:11px var(--mono);color:var(--text);} .status .ok{color:var(--ok);} .status .spacer{flex:1;}
+.status .sep{width:1px;height:14px;background:var(--line-hair);}
+.panel-foot{padding:8px 4px 2px;margin-top:8px;border-top:1px solid var(--line-hair);display:flex;align-items:center;gap:8px;color:var(--text-dim);font-size:11px;}
+.panel-foot .hint{color:var(--text-off);}
+/* TABS */
+.tab-bar{display:flex;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--line-hair);background:rgba(30,36,43,.2);flex:none;}
+.tab-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;font-size:11px;font-weight:500;color:var(--text-dim);border:1px solid transparent;border-bottom:none;border-radius:6px 6px 0 0;margin-bottom:-1px;min-width:0;}
+.tab-btn:hover{color:var(--text);background:var(--bg-raised);}
+.tab-btn[aria-selected="true"]{color:var(--text-hi);background:rgba(23,27,33,.94);border-color:var(--line-hair);box-shadow:inset 0 2px 0 var(--sel);}
+.tab-count{font:11px var(--mono);color:var(--text-off);font-weight:400;}
+.tab-btn[aria-selected="true"] .tab-count{color:var(--text-dim);}
+.tabpanel{outline:none;}
+.tabpanel[hidden]{display:none !important;}
+.note{max-width:1440px;margin:0 auto;color:var(--text-dim);font-size:12px;line-height:1.6;}
+.note strong{color:var(--text);font-weight:500;}
+svg.icon{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;}
+.icon-btn:focus-visible,.row:focus-visible,.workspace:focus-visible,.tool:focus-visible,.tab-btn:focus-visible,.tabpanel:focus-visible{outline:2px solid var(--sel);outline-offset:-1px;}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important;}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="intro">
+    <div>
+      <p class="eyebrow">Direction 1 · Camcraft Workbench v2 · SolidCraft family</p>
+      <h1>Grouped tree</h1>
+      <p class="lede">Object browser inside the floating-studio shell: artwork is grouped by role so duplicates (two copper-top sources) stay readable, while the selected object exposes provenance in the inspector. The browser is the subject in focus.</p>
+    </div>
+    <div class="chip-row">
+      <span class="chip"><strong>Structure</strong> tabbed groups</span>
+      <span class="chip"><strong>Shell</strong> floating studio</span>
+      <span class="chip"><strong>Focus</strong> object identity</span>
+    </div>
+  </header>
+  <div class="shell" role="application" aria-label="Camcraft object browser in floating studio">
+    <div class="canvas-bg" aria-hidden="true"></div>
+    <svg class="board-svg" viewBox="0 0 1440 810" role="img" aria-label="PCB board preview with top copper, drill hits, and selected top_iso toolpath">
+      <rect x="390" y="150" width="660" height="470" rx="2" fill="rgba(112,92,66,.08)" stroke="#453726" stroke-width="1.5"/>
+      <path d="M440 200 L1000 200 L1000 570 L440 570 Z" fill="rgba(112,92,66,.16)" stroke="#ddc9a3" stroke-width="2"/>
+      <g stroke="#c47a2c" stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M500 270h110v50h70v-40h110"/><path d="M500 360h70v70h150v-50h110"/><path d="M560 500h200v-60h90"/></g>
+      <g fill="none" stroke="#7cc7ff" stroke-width="1.5"><circle cx="500" cy="270" r="7"/><circle cx="500" cy="360" r="7"/><circle cx="570" cy="430" r="7"/><circle cx="720" cy="430" r="7"/><circle cx="830" cy="380" r="7"/><circle cx="940" cy="440" r="7"/></g>
+      <g fill="none" stroke="#6fd3e8" stroke-width="1.6" stroke-dasharray="5 4" opacity=".85"><path d="M490 260h130v50h60v-40h120 M490 350h80v70h150v-50h120"/></g>
+      <g stroke="#f5a623" stroke-width="1.5" fill="none" stroke-dasharray="6 6"><path d="M432 192 L1008 192 L1008 578 L432 578 Z"/></g>
+      <g stroke="#5ec27f" stroke-width="1.8"><path d="M440 570h34M440 570v-34"/><circle cx="440" cy="570" r="3.5" fill="#5ec27f" stroke="none"/></g>
+    </svg>
+    <header class="topbar">
+      <div class="mark" aria-hidden="true">C</div>
+      <div class="product">Camcraft</div>
+      <div class="sep" aria-hidden="true"></div>
+      <button class="workspace" aria-label="Current project"><span>board_2layer_v3.cam</span><span class="muted">▾</span></button>
+      <div class="search" role="search" aria-label="Search command">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>
+        <span>Search command, layer or operation…</span><kbd>⌘K</kbd>
+      </div>
+      <div class="top-actions">
+        <div class="layout-pill" aria-label="Floating layout"><b>Floating</b> layout</div>
+        <button class="icon-btn" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-1.8-3.1-2.3.8a7 7 0 0 0-1.7-1l-.3-2.4h-3.6l-.3 2.4a7 7 0 0 0-1.7 1l-2.3-.8L4.1 9.5 6.1 11a7 7 0 0 0 0 2l-2 1.5 1.8 3.1 2.3-.8a7 7 0 0 0 1.7 1l.3 2.4h3.6l.3-2.4a7 7 0 0 0 1.7-1l2.3.8 1.8-3.1-2-1.5c.1-.3.1-.7.1-1z"/></svg></button>
+      </div>
+    </header>
+    <div class="tool-rail" aria-label="Quick actions">
+      <button class="tool"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4M4 19h16"/></svg>Import</button>
+      <button class="tool"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 4v16"/></svg>Layers</button>
+      <button class="tool primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>Generate plan</button>
+    </div>
+    <div class="hud" aria-label="Viewport status">
+      <div class="hud-card"><b>2D Board</b> · Grid 1 mm</div>
+      <div class="hud-card"><span class="selc">1 toolpath selected</span></div>
+    </div>
+    <aside class="float browser" aria-label="Object browser">
+      <div class="head">
+        <h2>Browser</h2>
+      </div>
+      <div class="tab-bar" role="tablist" aria-label="Object view">
+        <button class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-sources" id="tab-sources" tabindex="-1">Sources <span class="tab-count" title="7 source objects" aria-label="7 sources">7</span></button>
+        <button class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-toolpaths" id="tab-toolpaths" tabindex="0">Toolpaths <span class="tab-count" title="3 toolpath products" aria-label="3 toolpaths">3</span></button>
+      </div>
+      <div class="body">
+        <div class="tabpanel" id="panel-sources" role="tabpanel" aria-labelledby="tab-sources" tabindex="0" hidden>
+          <div role="listbox" aria-label="Source objects">
+          <div class="subhead"><span class="dot copper" aria-hidden="true"></span><span class="sname">Copper top</span><span class="scount" title="2 sources in this role" aria-label="2 sources">2</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">top.gtl</span>
+            <span class="rmeta" title="1,284 geometry entities (contours, drills, slots)" aria-label="1,284 geometry entities"><span class="n">1,284</span><span class="u">ent.</span></span>
+          </button>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">top-rev2.gtl</span>
+            <span class="rmeta" title="902 geometry entities (contours, drills, slots)" aria-label="902 geometry entities"><span class="n">902</span><span class="u">ent.</span></span>
+          </button>
+          <div class="subhead"><span class="dot copper" aria-hidden="true"></span><span class="sname">Copper bottom</span><span class="scount" title="1 source in this role" aria-label="1 source">1</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">bottom.gbl</span>
+            <span class="rmeta" title="964 geometry entities (contours, drills, slots)" aria-label="964 geometry entities"><span class="n">964</span><span class="u">ent.</span></span>
+          </button>
+          <div class="subhead"><span class="dot mask" aria-hidden="true"></span><span class="sname">Solder mask top</span><span class="scount" title="1 source in this role" aria-label="1 source">1</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">mask-top.gts</span>
+            <span class="rmeta" title="486 geometry entities (contours, drills, slots)" aria-label="486 geometry entities"><span class="n">486</span><span class="u">ent.</span></span>
+          </button>
+          <div class="subhead"><span class="dot silk" aria-hidden="true"></span><span class="sname">Silkscreen top</span><span class="scount" title="1 source in this role" aria-label="1 source">1</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">silk-top.gto</span>
+            <span class="rmeta" title="212 geometry entities (contours, drills, slots)" aria-label="212 geometry entities"><span class="n">212</span><span class="u">ent.</span></span>
+          </button>
+          <div class="subhead"><span class="dot drill" aria-hidden="true"></span><span class="sname">Drill</span><span class="scount" title="1 source in this role" aria-label="1 source">1</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">drill.drl</span>
+            <span class="rmeta" title="312 geometry entities (contours, drills, slots)" aria-label="312 geometry entities"><span class="n">312</span><span class="u">ent.</span></span>
+          </button>
+          <div class="subhead"><span class="dot outline" aria-hidden="true"></span><span class="sname">Board outline</span><span class="scount" title="1 source in this role" aria-label="1 source">1</span></div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Layer visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">outline.gm1</span>
+            <span class="rmeta" title="1 geometry entity (contour)" aria-label="1 geometry entity"><span class="n">1</span><span class="u">ent.</span></span>
+          </button>
+          </div>
+        </div>
+        <div class="tabpanel" id="panel-toolpaths" role="tabpanel" aria-labelledby="tab-toolpaths" tabindex="0">
+          <div role="listbox" aria-label="Toolpath objects">
+          <button class="row" role="option" aria-selected="true">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Toolpath visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">top_iso</span>
+            <span class="rkind">Isolation</span>
+          </button>
+          <div class="row-detail" aria-label="Selected object details">
+            <div class="dline"><span class="k">Source</span><span class="v">top.gtl</span></div>
+            <div class="dline"><span class="k">Tool</span><span class="v mono">T1 Ø0.2 mm</span></div>
+            <div class="dline"><span class="k">Passes</span><span class="v">3 passes</span></div>
+            <div class="dline"><span class="k">Origin</span><span class="v">Generated from source geometry</span></div>
+          </div>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Toolpath visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">drill_cnc</span>
+            <span class="rkind">Drilling</span>
+          </button>
+          <button class="row" role="option" aria-selected="false">
+            <svg class="vis" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" role="img" aria-label="Toolpath visible"><path d="M1.5 8s2.2-3.5 6.5-3.5S14.5 8 14.5 8s-2.2 3.5-6.5 3.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>
+            <span class="rname">outline_cut</span>
+            <span class="rkind">Cutout</span>
+          </button>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <span>7 sources · 3 toolpaths</span>
+          <span class="hint">Provenance shown for selection</span>
+        </div>
+      </div>
+    </aside>
+    <aside class="float inspector" aria-label="Inspector">
+      <div class="head">
+        <h2>Inspector</h2>
+        <span class="meta">top_iso</span>
+      </div>
+      <div class="body">
+        <div class="section">
+          <h3>Toolpath</h3>
+          <div class="field"><label>Type</label><div class="input">Isolation <span class="u">toolpath</span></div></div>
+          <div class="field"><label>Source</label><div class="input">top.gtl <span class="u">gerber</span></div></div>
+          <div class="field"><label>Tool</label><div class="input">T1 Ø0.2 mm <span class="u">end mill</span></div></div>
+          <div class="field"><label>Passes</label><div class="input">3 <span class="u">passes</span></div></div>
+          <dl class="kv">
+            <dt>Source entities</dt><dd title="1,284 geometry entities (contours, drills, slots)">1,284 ent.</dd>
+            <dt>Source side</dt><dd>Top</dd>
+            <dt>Format</dt><dd>Gerber</dd>
+          </dl>
+        </div>
+        <div class="section">
+          <h3>Provenance</h3>
+          <div class="state-card"><strong>Generated from source geometry.</strong> This toolpath was derived from <span style="font-family:var(--mono);font-size:11px;">top.gtl</span> (copper top, 1,284 entities). Re-generate if the source changes.</div>
+        </div>
+      </div>
+    </aside>
+    <footer class="status" aria-label="Status bar">
+      <span class="mono">X 42.10</span>
+      <span class="mono">Y 18.35</span>
+      <span class="mono">Z 0.00</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span>mm · Grid 1 mm · GRBL</span>
+      <span class="spacer"></span>
+      <span>Selection: <span class="mono" style="color:var(--text);">top_iso</span></span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="ok">● No errors</span>
+    </footer>
+  </div>
+  <p class="note"><strong>Tradeoff:</strong> shorter browser; Sources and Toolpaths are separate tabs (7 / 3) so the list stays compact, while grouping by role keeps duplicates readable. The selected object can live in the hidden tab; inspector and status still describe it.</p>
+</div>
+<script>
+(() => {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const panels = tabs.map(t => document.getElementById(t.getAttribute('aria-controls')));
+  function activate(tab, focus) {
+    tabs.forEach((t, i) => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      panels[i].hidden = !on;
+    });
+    if (focus) tab.focus();
+  }
+  tabs.forEach(t => {
+    t.addEventListener('click', () => activate(t, false));
+    t.addEventListener('keydown', e => {
+      const i = tabs.indexOf(t);
+      let j = i;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = (i - 1 + tabs.length) % tabs.length;
+      else return;
+      e.preventDefault();
+      activate(tabs[j], true);
+    });
+  });
+})();
+</script>
+</body>
+</html>

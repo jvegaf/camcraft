@@ -12,6 +12,8 @@ use cam_view::{Camera3d, build_stock_box, build_surface};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
+mod program;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandErrorDto {
@@ -173,11 +175,44 @@ pub struct BoardSourcesDto {
   pub warning_count: usize,
 }
 
+/// Provenance of a layer's source data, as the frontend receives it.
+///
+/// Publishes exactly what the layer already stores. No field is invented when the source did not
+/// record it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CamContextProvenanceDto {
+  pub file: Option<String>,
+  pub format: Option<String>,
+  pub date: Option<String>,
+  pub hash: Option<String>,
+}
+
+/// One layer of the open document, described as a project object.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CamContextLayerDto {
+  /// Stable identifier, referenced by toolpaths.
+  pub id: String,
+  /// User-visible name after the model's trim/id-fallback rule.
+  pub effective_name: String,
+  pub role: cam_model::LayerRole,
+  pub side: cam_model::Side,
+  pub visible: bool,
+  /// Number of geometry entities the layer carries.
+  pub entity_count: usize,
+  /// Where the layer's data came from; fields are absent from the source when `None`.
+  pub provenance: CamContextProvenanceDto,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamContextDto {
   pub schema: String,
+  /// Stable layer identifiers, kept for existing consumers. Prefer `layers[].id`.
   pub layer_names: Vec<String>,
+  /// Per-layer project-object descriptions, in document order.
+  pub layers: Vec<CamContextLayerDto>,
   pub material: Option<String>,
   pub stock_width_mm: f64,
   pub stock_height_mm: f64,
@@ -197,9 +232,28 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
   // untouched and is not a second source.
   let board = &doc.board;
   Ok(CamContextDto {
-    schema: "cam-context@1".into(),
-    // The layer model has no name field: its stable identifier is the name the app shows.
+    schema: "cam-context@2".into(),
+    // Stable identifiers, kept for existing consumers. The richer per-layer object below carries
+    // the effective name and the rest of the identity.
     layer_names: doc.layers.iter().map(|layer| layer.id.clone()).collect(),
+    layers: doc
+      .layers
+      .iter()
+      .map(|layer| CamContextLayerDto {
+        id: layer.id.clone(),
+        effective_name: layer.effective_name().to_owned(),
+        role: layer.role,
+        side: layer.side,
+        visible: layer.visible,
+        entity_count: layer.entities.len(),
+        provenance: CamContextProvenanceDto {
+          file: layer.source.file.clone(),
+          format: layer.source.format.clone(),
+          date: layer.source.date.clone(),
+          hash: layer.source.hash.clone(),
+        },
+      })
+      .collect(),
     // The document model stores no material, so none is reported rather than invented.
     material: None,
     stock_width_mm: board.width.mm(),
@@ -231,6 +285,12 @@ pub struct CamOperationDto {
   pub tool: String,
   /// The operation's cut depth; a `panelize` operation carries none.
   pub z_cut_mm: Option<f64>,
+  /// The operation exactly as the model stores it, with its variant's own parameters.
+  ///
+  /// This is `Operation`'s own serde representation — the same object `toolpath_set_operation`
+  /// accepts as its argument — so a page can take this value, edit one parameter and send it back
+  /// unedited. `operationType` and `zCutMm` remain the summary they always were.
+  pub operation: cam_model::Operation,
   /// Absent: the document carries no feed; feeds live in the tool library, a different store.
   pub plunge_feed_mm_per_min: Option<f64>,
   /// Absent: the document carries no spindle speed; it lives in the tool library.
@@ -302,8 +362,16 @@ fn cam_operations_impl(runtime: &AppRuntime) -> Result<CamOperationsDto, Command
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  let doc = state.app.document();
-  let operations = doc
+  operations(state.app.document())
+}
+
+/// The toolpath list of `document`, as the browser and the inspector read it.
+///
+/// One reading, shared by the command that only publishes the list and by the five that change it:
+/// an authoring response is the same payload as a fresh `cam_operations` call, so the page never has
+/// to reconcile two spellings of the same list.
+fn operations(document: &cam_model::Document) -> Result<CamOperationsDto, CommandErrorDto> {
+  let operations = document
     .toolpaths
     .iter()
     .enumerate()
@@ -315,6 +383,7 @@ fn cam_operations_impl(runtime: &AppRuntime) -> Result<CamOperationsDto, Command
         operation_type: operation_type(&toolpath.operation)?,
         tool: tool_identity(toolpath),
         z_cut_mm: operation_cut_depth_mm(&toolpath.operation),
+        operation: toolpath.operation.clone(),
         plunge_feed_mm_per_min: None,
         spindle_rpm: None,
         hits: None,
@@ -323,9 +392,339 @@ fn cam_operations_impl(runtime: &AppRuntime) -> Result<CamOperationsDto, Command
     })
     .collect::<Result<Vec<_>, CommandErrorDto>>()?;
   Ok(CamOperationsDto {
-    schema: "cam-operations@1".into(),
+    schema: "cam-operations@2".into(),
     operations,
   })
+}
+
+/// One request to author a toolpath from a selection.
+///
+/// Every field is required except `toolId`, and each one is the caller's: no default operation, no
+/// default tool number and no name this layer would invent. `Operation` deserializes through the
+/// model's own serde tags, so the operation a page sends is the one the document stores.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddToolpathRequestDto {
+  /// Identifier for the new toolpath; it must be free.
+  pub toolpath_id: String,
+  /// Display name, chosen by the caller.
+  pub name: String,
+  /// Entities the toolpath is computed from, as an alternative to `layerId`.
+  ///
+  /// Exactly one of `entityIds` and `layerId` must be present; a request that gives both or neither
+  /// is refused by `cam_app` with its own sentence, not defaulted here. An explicit empty list is
+  /// the empty-selection refusal, so absence is `null`, never `[]`.
+  #[serde(default)]
+  pub entity_ids: Option<Vec<String>>,
+  /// Layer whose whole geometry the toolpath is computed from, as an alternative to `entityIds`.
+  ///
+  /// A PCB toolpath addresses a layer, not individual traces: the server resolves the layer's
+  /// entities and applies the authoring guard to each of them.
+  #[serde(default)]
+  pub layer_id: Option<String>,
+  /// Stable tool library identity (geometry id), when the caller has one.
+  pub tool_id: Option<String>,
+  /// Tool number, matched against the tool library at generation time.
+  pub tool_number: u32,
+  /// The operation and its parameters.
+  pub operation: cam_model::Operation,
+}
+
+/// One request to re-point an existing toolpath at a different selection.
+///
+/// The addressing modes are the ones [`AddToolpathRequestDto`] accepts, for the same reason: a PCB
+/// toolpath addresses a layer, and a selection is either that layer or an explicit set of entities.
+/// Everything the toolpath already carries — its id, its name, its tool and its operation — is not
+/// part of this payload, so a re-point cannot rename the object or renumber its tool, and the
+/// resolution and the guard are `cam_app`'s, not this layer's.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetToolpathSelectionRequestDto {
+  /// Identifier of the toolpath whose geometry changes.
+  pub toolpath_id: String,
+  /// Entities the toolpath is computed from, as an alternative to `layerId`.
+  #[serde(default)]
+  pub entity_ids: Option<Vec<String>>,
+  /// Layer whose whole geometry the toolpath is computed from, as an alternative to `entityIds`.
+  #[serde(default)]
+  pub layer_id: Option<String>,
+}
+
+/// One request to move a selection by an explicit delta.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryMoveRequestDto {
+  /// Entities to move; at least one and no repeats.
+  pub entity_ids: Vec<String>,
+  /// Displacement along X, in millimetres.
+  pub dx: f64,
+  /// Displacement along Y, in millimetres.
+  pub dy: f64,
+}
+
+/// One request to delete a selection in one undo step.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryDeleteRequestDto {
+  /// Entities to remove; at least one and no repeats.
+  pub entity_ids: Vec<String>,
+}
+
+/// One request to combine closed contours with the kernel's boolean union.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryCombineRequestDto {
+  /// Closed contours to combine; at least two and no repeats.
+  pub entity_ids: Vec<String>,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+  /// Number in the first minted additional entity id.
+  pub first_entity_index: u32,
+}
+
+/// One request to subtract one closed contour from another.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometrySubtractRequestDto {
+  /// The contour material is kept from.
+  pub minuend_id: String,
+  /// The contour whose material is removed.
+  pub subtrahend_id: String,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+  /// Number in the first minted additional entity id.
+  pub first_entity_index: u32,
+}
+
+/// The answer to a geometry edit: the document's state after the one undoable step.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeometryEditDto {
+  pub schema: String,
+  pub document: DocumentStatusDto,
+  pub history_depth: usize,
+  pub can_undo: bool,
+  pub can_redo: bool,
+  /// Entities the operation minted, in creation order.
+  pub created_entities: Vec<String>,
+  /// Entities the operation consumed, in request order.
+  pub removed_entities: Vec<String>,
+}
+
+/// Why a geometry edit was refused, as a page receives it.
+///
+/// The message is the command's own sentence, so the entity and the toolpaths it names cross the
+/// boundary unchanged.
+fn geometry_error(error: cam_app::CommandError) -> CommandErrorDto {
+  let code = match &error {
+    cam_app::CommandError::EntityCitedByToolpath { .. } => "geometry_entity_cited",
+    cam_app::CommandError::OpenContour(_) => "geometry_entity_open_contour",
+    cam_app::CommandError::UnknownEntity(_) => "geometry_entity_unknown",
+    _ => "geometry_edit_refused",
+  };
+  CommandErrorDto::new(code, error.to_string())
+}
+
+fn geometry_edit_impl(
+  runtime: &AppRuntime,
+  command: cam_app::Command,
+  removed_entities: Vec<String>,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  let outcome = state
+    .app
+    .execute_with_outcome(command)
+    .map_err(geometry_error)?;
+  Ok(GeometryEditDto {
+    schema: "cam-geometry@1".into(),
+    document: snapshot(&state),
+    history_depth: state.app.history_depth(),
+    can_undo: state.app.can_undo(),
+    can_redo: state.app.can_redo(),
+    created_entities: outcome.created_entities,
+    removed_entities,
+  })
+}
+
+fn geometry_move_impl(
+  runtime: &AppRuntime,
+  request: GeometryMoveRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::TransformEntities {
+      entity_ids: request.entity_ids,
+      transform: cam_app::Transform::Translate {
+        delta: cam_geom::Vec2::new(request.dx, request.dy),
+      },
+    },
+    Vec::new(),
+  )
+}
+
+fn geometry_delete_impl(
+  runtime: &AppRuntime,
+  request: GeometryDeleteRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::DeleteEntities {
+      entity_ids: request.entity_ids.clone(),
+    },
+    request.entity_ids,
+  )
+}
+
+fn geometry_combine_impl(
+  runtime: &AppRuntime,
+  request: GeometryCombineRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let removed_entities = request.entity_ids.iter().skip(1).cloned().collect();
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::CombineEntities {
+      entity_ids: request.entity_ids,
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+      first_entity_index: request.first_entity_index,
+    },
+    removed_entities,
+  )
+}
+
+fn geometry_subtract_impl(
+  runtime: &AppRuntime,
+  request: GeometrySubtractRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::SubtractEntities {
+      minuend_id: request.minuend_id,
+      subtrahend_id: request.subtrahend_id.clone(),
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+      first_entity_index: request.first_entity_index,
+    },
+    vec![request.subtrahend_id],
+  )
+}
+
+/// Why an authoring command was refused, as a page receives it.
+///
+/// The message is always the refusal's own words — the same sentence the crate would print — so a
+/// wrong selection is reported by the layer that judged it and not paraphrased here.
+fn authoring_error(error: cam_app::AuthoringError) -> CommandErrorDto {
+  let code = match &error {
+    cam_app::AuthoringError::UnknownToolpath { .. } => "toolpath_unknown",
+    cam_app::AuthoringError::AmbiguousSelection { .. } => "toolpath_selection_ambiguous",
+    cam_app::AuthoringError::MissingSelection { .. } => "toolpath_selection_missing",
+    cam_app::AuthoringError::UnknownLayer { .. } => "toolpath_layer_unknown",
+    cam_app::AuthoringError::EmptySelection { .. } => "toolpath_selection_empty",
+    cam_app::AuthoringError::UnknownEntity { .. } => "toolpath_entity_unknown",
+    cam_app::AuthoringError::WrongEntityKind { .. } => "toolpath_entity_kind_mismatch",
+    cam_app::AuthoringError::OpenContourNotCuttable { .. } => "toolpath_entity_open_contour",
+    cam_app::AuthoringError::UnmachinableLayer { .. } => "toolpath_layer_unmachinable",
+    cam_app::AuthoringError::UnsupportedOperation { .. } => "toolpath_operation_unsupported",
+    cam_app::AuthoringError::Command(_) => "toolpath_command_refused",
+  };
+  CommandErrorDto::new(code, error.to_string())
+}
+
+fn toolpath_add_impl(
+  runtime: &AppRuntime,
+  request: AddToolpathRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::add_toolpath(
+    &mut state.app,
+    cam_app::AddToolpathRequest {
+      toolpath_id: request.toolpath_id,
+      name: request.name,
+      entity_ids: request.entity_ids,
+      layer_id: request.layer_id,
+      tool_id: request.tool_id,
+      tool_number: request.tool_number,
+      operation: request.operation,
+    },
+  )
+  .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_selection_impl(
+  runtime: &AppRuntime,
+  request: SetToolpathSelectionRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_selection(
+    &mut state.app,
+    &request.toolpath_id,
+    request.entity_ids.as_deref(),
+    request.layer_id.as_deref(),
+  )
+  .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_operation_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  operation: cam_model::Operation,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_operation(&mut state.app, &toolpath_id, operation)
+    .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_name_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  name: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_name(&mut state.app, &toolpath_id, &name).map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_tool_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  tool_id: Option<String>,
+  tool_number: u32,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_tool(&mut state.app, &toolpath_id, tool_id, tool_number)
+    .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_delete_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::delete_toolpath(&mut state.app, &toolpath_id).map_err(authoring_error)?;
+  operations(state.app.document())
 }
 
 /// The state of one CAM step the progress panel checks: simulation, and export/post.
@@ -435,13 +834,27 @@ fn open_document_impl(
   Ok(snapshot(&state))
 }
 
-/// Import a folder of fabrication files (Gerber and Excellon) as the open board.
+fn is_pristine_default_document(state: &RuntimeState) -> bool {
+  state.path.is_none()
+    && !state.app.is_dirty()
+    && state.app.document().layers.is_empty()
+    && state.app.document().toolpaths.is_empty()
+    && state.app.document().nesting.is_none()
+}
+
+/// Import a folder of fabrication files (Gerber and Excellon) as board sources.
 ///
 /// `cam_import::import_folder` is the only public entry that composes a board from a folder, so this
-/// command is a thin adapter around it: parse before taking the lock, then replace the document
-/// undoably, exactly as the import path (`AppState::replace_document_undoable`) is meant to. A board
-/// that came from a folder has no `.cmc` path, so the document path is cleared rather than left
-/// pointing at whatever was open before.
+/// command is a thin adapter around it: parse before taking the lock, then apply the result.
+///
+/// - No document open yet (pristine default): preserves the previous behaviour — the imported board
+///   replaces the default document, the document has no `.cmc` path, and the result is undoable.
+/// - A document is already open: the imported layers are appended into the open document (names and
+///   ids disambiguated against it). The open document's path and board are kept; only its content
+///   grows. The merge itself is `cam_import::merge_into_document`'s, on a clone of the open document
+///   that is validated before it is swapped in, so a validation failure leaves the open document
+///   exactly as it was. The document-level naming and id rules live in `cam-import` only, so this
+///   layer cannot drift from the importer's.
 fn open_board_sources_impl(
   runtime: &AppRuntime,
   path: String,
@@ -456,8 +869,18 @@ fn open_board_sources_impl(
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  state.app.replace_document_undoable(import.document);
-  state.path = None;
+
+  if is_pristine_default_document(&state) {
+    state.app.replace_document_undoable(import.document);
+    state.path = None;
+  } else {
+    let mut merged = state.app.document().clone();
+    cam_import::merge_into_document(&mut merged, import.document)
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
+    state.app.replace_document_undoable(merged);
+    // path is kept: the import landed in the already-open project
+  }
+
   Ok(BoardSourcesDto {
     schema: "cam-board-sources@1".into(),
     document: snapshot(&state),
@@ -718,9 +1141,132 @@ fn cam_operations(runtime: State<'_, AppRuntime>) -> Result<CamOperationsDto, Co
   cam_operations_impl(&runtime)
 }
 
+/// Author a toolpath over a selection, refusing one the selection cannot carry.
+///
+/// The answer is the whole toolpath list after the change, the same payload `cam_operations`
+/// publishes, and the change is one undo step because the mutation is
+/// [`cam_app::Command::AddToolpath`] and nothing else.
+#[tauri::command]
+fn toolpath_add(
+  runtime: State<'_, AppRuntime>,
+  request: AddToolpathRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_add_impl(&runtime, request)
+}
+
+/// Re-point one toolpath at a different selection, refusing one its current operation cannot cut.
+///
+/// The answer is the whole toolpath list after the change, the same payload `cam_operations`
+/// publishes. Only the geometry changes: the toolpath keeps its id and its name, so re-pointing an
+/// object never renames it.
+#[tauri::command]
+fn toolpath_set_selection(
+  runtime: State<'_, AppRuntime>,
+  request: SetToolpathSelectionRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_selection_impl(&runtime, request)
+}
+
+/// Replace one toolpath's operation, refusing one its own selection cannot carry.
+#[tauri::command]
+fn toolpath_set_operation(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  operation: cam_model::Operation,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_operation_impl(&runtime, toolpath_id, operation)
+}
+
+/// Rename one toolpath; a blank name is refused rather than stored.
+#[tauri::command]
+fn toolpath_set_name(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  name: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_name_impl(&runtime, toolpath_id, name)
+}
+
+/// Rebind one toolpath to another tool number, leaving its geometry and operation alone.
+#[tauri::command]
+fn toolpath_set_tool(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  tool_id: Option<String>,
+  tool_number: u32,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number)
+}
+
+/// Remove one toolpath, leaving its geometry and every other toolpath alone.
+#[tauri::command]
+fn toolpath_delete(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_delete_impl(&runtime, toolpath_id)
+}
+
+/// Move a selection by an explicit delta, as one undo step.
+#[tauri::command]
+fn geometry_move(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryMoveRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_move_impl(&runtime, request)
+}
+
+/// Delete a selection, refusing an entity a toolpath cites.
+#[tauri::command]
+fn geometry_delete(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryDeleteRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_delete_impl(&runtime, request)
+}
+
+/// Combine closed contours with the kernel's boolean union.
+#[tauri::command]
+fn geometry_combine(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryCombineRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_combine_impl(&runtime, request)
+}
+
+/// Subtract one closed contour from another with the kernel's boolean difference.
+#[tauri::command]
+fn geometry_subtract(
+  runtime: State<'_, AppRuntime>,
+  request: GeometrySubtractRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_subtract_impl(&runtime, request)
+}
+
 #[tauri::command]
 fn cam_output(runtime: State<'_, AppRuntime>) -> Result<CamOutputDto, CommandErrorDto> {
   cam_output_impl(&runtime)
+}
+
+/// Emit the open document as one G-code program and answer with its text.
+///
+/// Nothing is written: this is the command a preview or an in-memory check uses, and the text it
+/// answers with is exactly what [`cam_program_write`] puts on disk.
+#[tauri::command]
+fn cam_program(
+  runtime: State<'_, AppRuntime>,
+  request: program::ProgramRequest,
+) -> Result<program::ProgramDto, CommandErrorDto> {
+  program::program_impl(&runtime, request)
+}
+
+/// Emit the open document and write the program to the path the host's save dialog returned.
+#[tauri::command]
+fn cam_program_write(
+  runtime: State<'_, AppRuntime>,
+  request: program::ProgramWriteRequest,
+) -> Result<program::ProgramFileDto, CommandErrorDto> {
+  program::program_write_impl(&runtime, request)
 }
 
 /// The file the application's tool library lives in, inside its own data directory.
@@ -1292,26 +1838,48 @@ pub fn run() {
     )
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
-    .invoke_handler(tauri::generate_handler![
-      document_status,
-      new_document,
-      open_document,
-      open_board_sources,
-      save_document,
-      list_recents,
-      get_settings,
-      update_settings,
-      scene_snapshot,
-      cam_context,
-      cam_operations,
-      cam_output,
-      tool_library_tree,
-      tool_detail,
-      tool_library_save,
-      tool_library_create
-    ])
+    .invoke_handler(invoke_handler())
     .run(tauri::generate_context!())
     .expect("error while running tauri application");
+}
+
+/// The IPC commands this app serves.
+///
+/// One list, read by [`run`] and by the tests that drive the commands over IPC: a command missing
+/// from here is a command the shell cannot call, so the tests invoke the same registration the app
+/// ships rather than a copy of it that could drift.
+fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
+  tauri::generate_handler![
+    document_status,
+    new_document,
+    open_document,
+    open_board_sources,
+    save_document,
+    list_recents,
+    get_settings,
+    update_settings,
+    scene_snapshot,
+    cam_context,
+    cam_operations,
+    toolpath_add,
+    toolpath_set_selection,
+    toolpath_set_operation,
+    toolpath_set_name,
+    toolpath_set_tool,
+    toolpath_delete,
+    geometry_move,
+    geometry_delete,
+    geometry_combine,
+    geometry_subtract,
+    cam_output,
+    cam_program,
+    cam_program_write,
+    tool_library_tree,
+    tool_detail,
+    tool_library_save,
+    tool_library_create
+  ]
 }
 
 #[cfg(test)]
@@ -1333,8 +1901,12 @@ mod tests {
   }
 
   fn runtime() -> AppRuntime {
+    runtime_with(Document::new(Board::default_board()))
+  }
+
+  fn runtime_with(document: Document) -> AppRuntime {
     AppRuntime(Mutex::new(RuntimeState {
-      app: AppState::new(Document::new(Board::default_board())),
+      app: AppState::new(document),
       path: None,
       data_dir: None,
       recents: Vec::new(),
@@ -1358,6 +1930,7 @@ mod tests {
   fn layer(id: &str, role: cam_model::LayerRole) -> cam_model::Layer {
     cam_model::Layer {
       id: id.to_string(),
+      name: id.to_string(),
       role,
       side: cam_model::Side::Top,
       color: "#dc5a5a".to_string(),
@@ -1365,6 +1938,135 @@ mod tests {
       entities: Vec::new(),
       source: cam_model::Provenance::default(),
     }
+  }
+
+  fn layer_with(
+    id: &str,
+    role: cam_model::LayerRole,
+    entities: Vec<cam_model::Entity>,
+  ) -> cam_model::Layer {
+    let mut layer = layer(id, role);
+    layer.entities = entities;
+    layer
+  }
+
+  fn contour_entity(id: &str, closed: bool) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(10.0, 10.0),
+            cam_geom::Point2::new(30.0, 10.0),
+            cam_geom::Point2::new(30.0, 20.0),
+            cam_geom::Point2::new(10.0, 20.0),
+          ],
+          closed,
+        )
+        .expect("the square is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  fn hole_entity(id: &str) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(20.0, 15.0),
+        diameter: cam_units::Length::from_mm(0.8),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  /// The `isolation` operation as a page sends it: the model's own `kind` tag and field names.
+  fn isolation_json() -> serde_json::Value {
+    serde_json::json!({
+      "kind": "isolation",
+      "passes": 1,
+      "overlap": 0.5,
+      "direction": "climb",
+      "isolation_kind": "full",
+      "cut_depth": 0.1,
+      "keep_pours": false,
+    })
+  }
+
+  /// The `cutout` operation as a page sends it.
+  fn cutout_json() -> serde_json::Value {
+    serde_json::json!({
+      "kind": "cutout",
+      "margin": 0.0,
+      "tabs": [],
+      "tab_kind": "straight",
+      "pass_depth": 0.0,
+      "cut_depth": 1.6,
+      "cut_interiors": false,
+    })
+  }
+
+  /// A document with one copper layer holding the closed contour `E1` and the open contour `E2`, a
+  /// drill layer holding the hole `E3`, and a keepout layer holding the closed contour `E4`.
+  fn authoring_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![
+      layer_with(
+        "top",
+        cam_model::LayerRole::CopperTop,
+        vec![contour_entity("E1", true), contour_entity("E2", false)],
+      ),
+      layer_with("drill", cam_model::LayerRole::Drill, vec![hole_entity("E3")]),
+      layer_with(
+        "keepout",
+        cam_model::LayerRole::Keepout,
+        vec![contour_entity("E4", true)],
+      ),
+    ];
+    doc
+  }
+
+  /// The requested add payload as a page sends it, with `operation` and `entity_ids` supplied.
+  fn add_payload(operation: serde_json::Value, entity_ids: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+      "toolpathId": "TP1",
+      "name": "Top isolation",
+      "entityIds": entity_ids,
+      "toolNumber": 1,
+      "operation": operation,
+    })
+  }
+
+  /// The same request addressing a layer instead of naming entities.
+  fn add_layer_payload(operation: serde_json::Value, layer_id: &str) -> serde_json::Value {
+    serde_json::json!({
+      "toolpathId": "TP1",
+      "name": "Drill layer",
+      "layerId": layer_id,
+      "toolNumber": 1,
+      "operation": operation,
+    })
+  }
+
+  /// Deserialize a payload the way the command wrapper does, then run the command.
+  fn add_from_payload(
+    runtime: &AppRuntime,
+    payload: serde_json::Value,
+  ) -> Result<CamOperationsDto, CommandErrorDto> {
+    let request: AddToolpathRequestDto =
+      serde_json::from_value(payload).expect("the page payload deserializes into the request DTO");
+    toolpath_add_impl(runtime, request)
+  }
+
+  /// The operations payload as the page receives it.
+  fn operations_json(result: Result<CamOperationsDto, CommandErrorDto>) -> serde_json::Value {
+    serde_json::to_value(result.expect("the command answers with the toolpath list")).expect("json")
+  }
+
+  /// The refusal as the page receives it: the stable code and the refusal's own sentence.
+  fn refusal_json(result: Result<CamOperationsDto, CommandErrorDto>) -> serde_json::Value {
+    let err = result.expect_err("the command must refuse");
+    serde_json::to_value(&err).expect("json")
   }
 
   #[test]
@@ -1388,7 +2090,7 @@ mod tests {
     }));
 
     let dto = cam_context_impl(&rt).expect("cam context");
-    assert_eq!(dto.schema, "cam-context@1");
+    assert_eq!(dto.schema, "cam-context@2");
     assert_eq!(
       dto.layer_names,
       vec!["top-copper".to_string(), "drill".to_string()]
@@ -1403,12 +2105,33 @@ mod tests {
     assert_eq!(dto.setup_side_up, cam_model::BoardSideUp::Top);
 
     // The payload as the frontend receives it: every key it reads, in serde's casing, and the enum
-    // encodings too, so a rename cannot silently break the consumer.
+    // encodings too, so a rename cannot silently break the consumer. `layerNames` stays for
+    // existing consumers; `layers` carries the per-object description.
     assert_eq!(
       serde_json::to_value(&dto).expect("json"),
       serde_json::json!({
-        "schema": "cam-context@1",
+        "schema": "cam-context@2",
         "layerNames": ["top-copper", "drill"],
+        "layers": [
+          {
+            "id": "top-copper",
+            "effectiveName": "top-copper",
+            "role": "copper_top",
+            "side": "top",
+            "visible": true,
+            "entityCount": 0,
+            "provenance": { "file": null, "format": null, "date": null, "hash": null }
+          },
+          {
+            "id": "drill",
+            "effectiveName": "drill",
+            "role": "drill",
+            "side": "top",
+            "visible": true,
+            "entityCount": 0,
+            "provenance": { "file": null, "format": null, "date": null, "hash": null }
+          }
+        ],
         "material": null,
         "stockWidthMm": 300.0,
         "stockHeightMm": 200.0,
@@ -1420,6 +2143,116 @@ mod tests {
   }
 
   #[test]
+  fn cam_context_layers_publish_identity_name_role_side_visibility_count_and_provenance() {
+    let board = Board::default_board();
+    let mut doc = Document::new(board);
+
+    let mut named = layer("layer-1", cam_model::LayerRole::CopperTop);
+    named.name = "  Top Copper  ".to_string();
+    named.side = cam_model::Side::Bottom;
+    named.visible = false;
+    named.entities = vec![cam_model::Entity {
+      id: "e1".to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(1.0, 2.0),
+        diameter: cam_units::Length::from_mm(0.8),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    named.source = cam_model::Provenance {
+      file: Some("board-F_Cu.gbr".to_string()),
+      format: Some("gerber".to_string()),
+      date: Some("2026-05-15".to_string()),
+      hash: Some("abc123".to_string()),
+    };
+
+    // Pre-name document shape: empty name falls back to the stable id.
+    let mut legacy = layer("legacy-drill", cam_model::LayerRole::Drill);
+    legacy.name = String::new();
+    legacy.source = cam_model::Provenance::default();
+
+    doc.layers = vec![named, legacy];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+
+    let dto = cam_context_impl(&rt).expect("cam context");
+    assert_eq!(dto.schema, "cam-context@2");
+    assert_eq!(
+      dto.layer_names,
+      vec!["layer-1".to_string(), "legacy-drill".to_string()]
+    );
+    let layers = serde_json::to_value(&dto.layers).expect("layers json");
+    assert_eq!(
+      layers,
+      serde_json::json!([
+        {
+          "id": "layer-1",
+          "effectiveName": "Top Copper",
+          "role": "copper_top",
+          "side": "bottom",
+          "visible": false,
+          "entityCount": 1,
+          "provenance": {
+            "file": "board-F_Cu.gbr",
+            "format": "gerber",
+            "date": "2026-05-15",
+            "hash": "abc123"
+          }
+        },
+        {
+          "id": "legacy-drill",
+          "effectiveName": "legacy-drill",
+          "role": "drill",
+          "side": "top",
+          "visible": true,
+          "entityCount": 0,
+          "provenance": { "file": null, "format": null, "date": null, "hash": null }
+        }
+      ])
+    );
+  }
+
+  #[test]
+  fn cam_context_layer_with_empty_provenance_publishes_null_fields() {
+    let mut doc = Document::new(Board::default_board());
+    let mut l = layer("outline", cam_model::LayerRole::Outline);
+    l.name = "Board outline".to_string();
+    l.source = cam_model::Provenance::default(); // nothing recorded
+    doc.layers = vec![l];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+
+    let dto = cam_context_impl(&rt).expect("cam context");
+    let layers = serde_json::to_value(&dto.layers).expect("layers json");
+    assert_eq!(
+      layers,
+      serde_json::json!([
+        {
+          "id": "outline",
+          "effectiveName": "Board outline",
+          "role": "outline",
+          "side": "top",
+          "visible": true,
+          "entityCount": 0,
+          "provenance": { "file": null, "format": null, "date": null, "hash": null }
+        }
+      ])
+    );
+  }
+
+  #[test]
   fn cam_context_setup_matches_the_canonical_job_defaults() {
     let rt = runtime();
     let dto = cam_context_impl(&rt).expect("cam context");
@@ -1427,6 +2260,7 @@ mod tests {
     // A default document's setup is exactly what `canonical_job()` hardcodes: publishing it does
     // not fix a second source of truth nor change the job.
     assert!(dto.layer_names.is_empty());
+    assert!(dto.layers.is_empty());
     assert_eq!(dto.setup_origin, job.origin);
     assert_eq!(dto.setup_side_up, job.side_up);
     // The stock is the open document's board, so the dimensions are the default board's, not the
@@ -1506,7 +2340,7 @@ mod tests {
     }));
 
     let dto = cam_operations_impl(&rt).expect("cam operations");
-    assert_eq!(dto.schema, "cam-operations@1");
+    assert_eq!(dto.schema, "cam-operations@2");
     assert_eq!(dto.operations.len(), 3);
 
     let first = &dto.operations[0];
@@ -1544,7 +2378,7 @@ mod tests {
     assert_eq!(
       serde_json::to_value(&dto).expect("json"),
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [
           {
             "id": "tp-isolation",
@@ -1553,6 +2387,7 @@ mod tests {
             "operationType": "isolation",
             "tool": "flat-0.8",
             "zCutMm": 1.8,
+            "operation": serde_json::to_value(isolation(1.8)).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -1565,6 +2400,7 @@ mod tests {
             "operationType": "drilling",
             "tool": "T2",
             "zCutMm": 1.6,
+            "operation": serde_json::to_value(drilling(1.6)).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -1577,6 +2413,7 @@ mod tests {
             "operationType": "panelize",
             "tool": "T3",
             "zCutMm": null,
+            "operation": serde_json::to_value(panelize()).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -1591,8 +2428,41 @@ mod tests {
   fn cam_operations_of_an_empty_document_is_an_empty_list() {
     let rt = runtime();
     let dto = cam_operations_impl(&rt).expect("cam operations");
-    assert_eq!(dto.schema, "cam-operations@1");
+    assert_eq!(dto.schema, "cam-operations@2");
     assert!(dto.operations.is_empty());
+  }
+
+  #[test]
+  fn cam_operations_publishes_the_operation_object_toolpath_set_operation_accepts() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    // The published object is the model's own representation, not a summary: reading it back as
+    // the command's argument must reproduce exactly the operation the document stores.
+    let published = operations_json(cam_operations_impl(&rt))["operations"][0]["operation"].clone();
+    assert_eq!(published, isolation_json());
+
+    let operation: cam_model::Operation = serde_json::from_value(published.clone())
+      .expect("the published operation is the shape toolpath_set_operation accepts");
+    let answered = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(
+      answered["operations"][0]["operation"], published,
+      "an unedited read payload sent back changes nothing"
+    );
+
+    // The point of publishing it: the page edits one of the operation's own parameters and sends
+    // the whole object back, and the document records the edited value.
+    let mut edited = published;
+    edited["passes"] = serde_json::json!(3);
+    let operation: cam_model::Operation =
+      serde_json::from_value(edited).expect("the edited operation still deserializes");
+    let answered = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(answered["operations"][0]["operation"]["passes"], serde_json::json!(3));
+    let state = rt.0.lock().expect("state");
+    assert_eq!(
+      serde_json::to_value(&state.app.document().toolpaths[0].operation).expect("json")["passes"],
+      serde_json::json!(3)
+    );
   }
 
   #[test]
@@ -1732,7 +2602,150 @@ mod tests {
   }
 
   #[test]
-  fn open_board_sources_imports_the_smallest_corpus_board_and_clears_the_path() {
+  fn open_board_sources_appends_into_an_already_open_document() {
+    let fixture =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(
+      fixture.is_file(),
+      "gerber fixture missing: {}",
+      fixture.display()
+    );
+
+    let tmp = std::env::temp_dir().join(format!(
+      "camcraft-tauri-import-append-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let dir_top = tmp.join("top");
+    let dir_bottom = tmp.join("bottom");
+    fs::create_dir_all(&dir_top).expect("mkdir top");
+    fs::create_dir_all(&dir_bottom).expect("mkdir bottom");
+    fs::copy(&fixture, dir_top.join("top.gtl")).expect("copy top");
+    fs::copy(&fixture, dir_bottom.join("bottom.gbl")).expect("copy bottom");
+
+    let rt = runtime();
+    // A saved .cmc means a document is already open (not the pristine default).
+    let cmc_path = tmp.join("project.cmc");
+    save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
+
+    let first = open_board_sources_impl(&rt, dir_top.to_string_lossy().into_owned())
+      .expect("first import");
+    assert_eq!(first.imported_count, 1);
+    assert_eq!(first.document.layer_count, 1);
+    // Lands in the open project: the path is kept.
+    assert_eq!(
+      first.document.path,
+      Some(cmc_path.to_string_lossy().into_owned())
+    );
+    assert!(first.document.dirty);
+
+    let before_entities: usize = {
+      let state = rt.0.lock().expect("lock");
+      state.app.document().entities().count()
+    };
+    assert!(before_entities > 0, "fixture must produce entities");
+
+    let second = open_board_sources_impl(&rt, dir_bottom.to_string_lossy().into_owned())
+      .expect("second import");
+    assert_eq!(second.imported_count, 1);
+    assert_eq!(
+      second.document.layer_count, 2,
+      "second import must append, not replace"
+    );
+    assert_eq!(
+      second.document.path,
+      Some(cmc_path.to_string_lossy().into_owned())
+    );
+    assert!(second.document.dirty);
+
+    let state = rt.0.lock().expect("lock");
+    let doc = state.app.document();
+    assert_eq!(doc.layers.len(), 2);
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperTop && l.side == cam_model::Side::Top
+    ));
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperBottom && l.side == cam_model::Side::Bottom
+    ));
+    assert!(doc.entities().count() > before_entities);
+    doc.validate().expect("merged document validates");
+
+    let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn open_board_sources_failed_import_leaves_open_document_untouched() {
+    let fixture =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(
+      fixture.is_file(),
+      "gerber fixture missing: {}",
+      fixture.display()
+    );
+
+    let tmp = std::env::temp_dir().join(format!(
+      "camcraft-tauri-import-fail-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&tmp);
+    let dir_good = tmp.join("good");
+    let dir_empty = tmp.join("empty");
+    fs::create_dir_all(&dir_good).expect("mkdir good");
+    fs::create_dir_all(&dir_empty).expect("mkdir empty");
+    fs::copy(&fixture, dir_good.join("top.gtl")).expect("copy top");
+    fs::write(dir_empty.join("notes.txt"), "not a gerber").expect("write");
+
+    let rt = runtime();
+    // A saved .cmc means a document is already open.
+    let cmc_path = tmp.join("project.cmc");
+    save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
+    open_board_sources_impl(&rt, dir_good.to_string_lossy().into_owned()).expect("initial import");
+
+    let (before_layers, before_entities, before_dirty, before_path) = {
+      let state = rt.0.lock().expect("lock");
+      let doc = state.app.document();
+      (
+        doc.layers.len(),
+        doc.entities().count(),
+        state.app.is_dirty(),
+        state.path.clone(),
+      )
+    };
+    assert_eq!(before_layers, 1);
+    assert_eq!(before_path, Some(cmc_path.clone()));
+
+    let err = open_board_sources_impl(&rt, dir_empty.to_string_lossy().into_owned())
+      .expect_err("empty folder must fail");
+    assert_eq!(err.code, "board_sources_import_failed");
+
+    let state = rt.0.lock().expect("lock");
+    let doc = state.app.document();
+    assert_eq!(doc.layers.len(), before_layers, "layer count unchanged");
+    assert_eq!(
+      doc.entities().count(),
+      before_entities,
+      "entities unchanged"
+    );
+    assert_eq!(state.app.is_dirty(), before_dirty, "dirty flag unchanged");
+    assert_eq!(state.path, before_path, "path unchanged");
+    assert!(doc.layers.iter().any(
+      |l| l.role == cam_model::LayerRole::CopperTop && l.side == cam_model::Side::Top
+    ));
+    doc.validate().expect("document still validates");
+
+    let _ = fs::remove_dir_all(&tmp);
+  }
+
+  #[test]
+  fn open_board_sources_on_pristine_default_replaces_and_clears_path() {
     // `kicad-2l-simple` is the smallest board in `fixtures/corpus` (456 KB), so it is the one this
     // debug build can import without turning a functional test into a benchmark.
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
@@ -1742,13 +2755,8 @@ mod tests {
       dir.display()
     );
 
+    // Pristine default: no document open yet, so the existing replace behaviour is preserved.
     let rt = runtime();
-    {
-      // The document was opened from a `.cmc` before the import, so the cleared path is a change
-      // and not the initial `None` state.
-      let mut state = rt.0.lock().expect("lock");
-      state.path = Some(PathBuf::from("/tmp/previous.cmc"));
-    }
 
     let started = std::time::Instant::now();
     let dto = open_board_sources_impl(&rt, dir.to_string_lossy().into_owned())
@@ -1767,7 +2775,8 @@ mod tests {
     assert_eq!(dto.document.layer_count, 8);
     assert!(dto.document.board_width_mm > 0.0);
     assert!(dto.document.board_height_mm > 0.0);
-    // The board came from a folder, not a `.cmc`, so it has no document path and is undoably dirty.
+    // No document was open before this import, so the folder import keeps the old behaviour: it
+    // becomes the document and there is no `.cmc` path.
     assert_eq!(dto.document.path, None);
     assert!(dto.document.dirty);
 
@@ -2774,6 +3783,1125 @@ mod tests {
         "code": "tool_library_write_poisoned",
         "message": "the tool library write lock is poisoned, so nothing was written"
       })
+    );
+  }
+
+  #[test]
+  fn toolpath_add_command_deserializes_the_page_payload_and_answers_with_the_operations_list() {
+    // The payload a page sends over IPC: camelCase keys on the request DTO and the model's own
+    // `kind` tag inside the operation. Deserializing it here is the argument step the command
+    // wrapper performs, and the answer below is the payload the page receives.
+    let rt = runtime_with(authoring_document());
+    let operations = operations_json(add_from_payload(
+      &rt,
+      add_payload(isolation_json(), &["E1"]),
+    ));
+    assert_eq!(
+      operations,
+      serde_json::json!({
+        "schema": "cam-operations@2",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "isolation",
+          "tool": "T1",
+          "zCutMm": 0.1,
+          "operation": isolation_json(),
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // The change landed in the document the runtime holds, not only in the answer.
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths.len(), 1);
+    assert_eq!(state.app.document().toolpaths[0].entity_ids, vec!["E1".to_owned()]);
+  }
+
+  #[test]
+  fn toolpath_add_command_accepts_a_layer_id_and_refuses_both_or_neither_mode() {
+    let rt = runtime_with(authoring_document());
+
+    // A layer is one addressing mode: the drill layer's hole is what the drilling toolpath gets,
+    // resolved by `cam_app` rather than by the page.
+    let drilling = serde_json::to_value(drilling(1.6)).expect("json");
+    let operations = operations_json(add_from_payload(
+      &rt,
+      add_layer_payload(drilling.clone(), "drill"),
+    ));
+    assert_eq!(operations["operations"][0]["id"], serde_json::json!("TP1"));
+    assert_eq!(
+      operations["operations"][0]["operation"], drilling,
+      "the answer carries the operation object too"
+    );
+    {
+      let state = rt.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E3".to_owned()],
+        "the layer resolves to its entities on the server"
+      );
+    }
+
+    // Both modes name the selection twice, so the request is refused before anything is written.
+    let mut both = add_layer_payload(isolation_json(), "top");
+    both["toolpathId"] = serde_json::json!("TP2");
+    both["entityIds"] = serde_json::json!(["E1"]);
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, both)),
+      serde_json::json!({
+        "code": "toolpath_selection_ambiguous",
+        "message": "toolpath \"TP2\" was given both a layer and explicit entities: name one, not both"
+      })
+    );
+
+    // Neither mode names nothing at all.
+    let mut neither = add_layer_payload(isolation_json(), "top");
+    neither["toolpathId"] = serde_json::json!("TP2");
+    neither
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("layerId");
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, neither)),
+      serde_json::json!({
+        "code": "toolpath_selection_missing",
+        "message": "toolpath \"TP2\" was given no selection: name a layer or explicit entities"
+      })
+    );
+
+    // The guard runs over the layer's entities: an open contour on top copper is named.
+    let mut open = add_layer_payload(isolation_json(), "top");
+    open["toolpathId"] = serde_json::json!("TP2");
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, open)),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP2\" cannot cut entity \"E2\": it is an open contour, and \
+                    cutting needs a closed contour"
+      })
+    );
+
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths.len(), 1, "only the layer add landed");
+  }
+
+  #[test]
+  fn toolpath_add_command_refusal_carries_its_code_and_message_and_writes_nothing() {
+    let rt = runtime_with(authoring_document());
+
+    // A cutting operation over a drill hole: the guard's own kind refusal, not the model's.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(cutout_json(), &["E3"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E3\", which is a drill hole, not a contour"
+      })
+    );
+
+    // A cutting operation over an open contour: the closedness refusal.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(isolation_json(), &["E2"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP1\" cannot cut entity \"E2\": it is an open contour, and cutting \
+                    needs a closed contour"
+      })
+    );
+
+    // A contour on the keepout layer: the role refusal.
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(isolation_json(), &["E4"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_layer_unmachinable",
+        "message": "toolpath \"TP1\" cannot machine entity \"E4\": it is on layer \"keepout\", \
+                    whose role Keepout the tool must not enter"
+      })
+    );
+
+    // Three refusals, no toolpath and no unsaved change: nothing was written.
+    let state = rt.0.lock().expect("state");
+    assert!(state.app.document().toolpaths.is_empty());
+    assert!(!state.app.is_dirty());
+  }
+
+  #[test]
+  fn toolpath_set_operation_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    // The operation argument as the page sends it, deserialized through the model's own tags.
+    let operation: cam_model::Operation =
+      serde_json::from_value(cutout_json()).expect("the operation deserializes");
+    let operations = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(
+      operations,
+      serde_json::json!({
+        "schema": "cam-operations@2",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "cutout",
+          "tool": "T1",
+          "zCutMm": 1.6,
+          "operation": cutout_json(),
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // A refusal from the same command: the stored selection is a closed contour, and a drilling
+    // toolpath cannot be driven from it.
+    let drilling: cam_model::Operation = serde_json::from_value(serde_json::json!({
+      "kind": "drilling",
+      "cut_depth": 1.6,
+      "peck_depth": 0.0,
+      "dwell": 0.0,
+    }))
+    .expect("the drilling operation deserializes");
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), drilling.clone())),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E1\", which is a contour, not a drill hole"
+      })
+    );
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(&rt, "TP9".to_owned(), drilling)),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_operation_command_refuses_a_keepout_selection_by_code() {
+    // A toolpath the document already holds over keepout geometry: the guard reads the stored
+    // selection, so editing the operation is refused by the role's own name.
+    let mut doc = authoring_document();
+    doc.toolpaths = vec![cam_model::Toolpath {
+      id: "TP1".to_string(),
+      name: "Keepout".to_string(),
+      entity_ids: vec!["E4".to_string()],
+      tool_id: None,
+      tool_number: 1,
+      operation: isolation(0.1),
+    }];
+    let rt = runtime_with(doc);
+
+    assert_eq!(
+      refusal_json(toolpath_set_operation_impl(
+        &rt,
+        "TP1".to_owned(),
+        isolation(0.2)
+      )),
+      serde_json::json!({
+        "code": "toolpath_layer_unmachinable",
+        "message": "toolpath \"TP1\" cannot machine entity \"E4\": it is on layer \"keepout\", \
+                    whose role Keepout the tool must not enter"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].operation, isolation(0.1));
+  }
+
+  #[test]
+  fn toolpath_set_name_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    let operations = operations_json(toolpath_set_name_impl(
+      &rt,
+      "TP1".to_owned(),
+      "Rough".to_owned(),
+    ));
+    assert_eq!(operations["operations"][0]["name"], serde_json::json!("Rough"));
+
+    assert_eq!(
+      refusal_json(toolpath_set_name_impl(&rt, "TP1".to_owned(), "  ".to_owned())),
+      serde_json::json!({
+        "code": "toolpath_command_refused",
+        "message": "a toolpath's name must not be empty"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].name, "Rough");
+  }
+
+  #[test]
+  fn toolpath_set_tool_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    let operations = operations_json(toolpath_set_tool_impl(
+      &rt,
+      "TP1".to_owned(),
+      Some("G7".to_owned()),
+      7,
+    ));
+    assert_eq!(operations["operations"][0]["tool"], serde_json::json!("G7"));
+
+    assert_eq!(
+      refusal_json(toolpath_set_tool_impl(&rt, "TP9".to_owned(), None, 3)),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths[0].tool_number, 7);
+  }
+
+  #[test]
+  fn toolpath_delete_command_answers_with_the_operations_list_and_refuses_by_code() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    assert_eq!(
+      operations_json(toolpath_delete_impl(&rt, "TP1".to_owned())),
+      serde_json::json!({ "schema": "cam-operations@2", "operations": [] })
+    );
+
+    assert_eq!(
+      refusal_json(toolpath_delete_impl(&rt, "TP1".to_owned())),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP1\" is not in the document"
+      })
+    );
+    let state = rt.0.lock().expect("state");
+    assert!(state.app.document().toolpaths.is_empty());
+  }
+
+  /// The IPC body for a command whose single argument is the parameter named `request`: Tauri
+  /// deserializes the arguments by parameter name, so the request DTO crosses the boundary nested
+  /// under that name rather than flat.
+  fn request_body(payload: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "request": payload })
+  }
+
+  /// The app `run` serves, with `invoke_handler()`'s registration and nothing else: a mock runtime
+  /// instead of a windowed one, so the commands are reached the way the shell reaches them.
+  fn toolpath_app(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(invoke_handler())
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  /// An app that registers one command, so the harness can be shown refusing another.
+  fn app_with_one_command(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(tauri::generate_handler![cam_operations])
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  fn mock_webview(app: &tauri::App<tauri::test::MockRuntime>) -> tauri::WebviewWindow<tauri::test::MockRuntime> {
+    tauri::WebviewWindowBuilder::new(app, "main", Default::default())
+      .build()
+      .expect("the mock webview builds")
+  }
+
+  /// Send one IPC message and answer with the payload the page would receive, or the rejection.
+  fn invoke(
+    webview: &tauri::WebviewWindow<tauri::test::MockRuntime>,
+    cmd: &str,
+    body: serde_json::Value,
+  ) -> Result<serde_json::Value, serde_json::Value> {
+    tauri::test::get_ipc_response(
+      webview,
+      tauri::webview::InvokeRequest {
+        cmd: cmd.to_string(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        // The local origin the shell's webview runs on, so the request is not treated as remote
+        // content that has to pass the ACL gate.
+        url: "tauri://localhost".parse().expect("the origin is a url"),
+        body: tauri::ipc::InvokeBody::Json(body),
+        headers: Default::default(),
+        invoke_key: tauri::test::INVOKE_KEY.to_string(),
+      },
+    )
+    .map(|body| {
+      body
+        .deserialize::<serde_json::Value>()
+        .expect("the command answers JSON")
+    })
+  }
+
+  #[test]
+  fn toolpath_add_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_add",
+        request_body(add_payload(isolation_json(), &["E1"])),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({
+        "schema": "cam-operations@2",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "isolation",
+          "tool": "T1",
+          "zCutMm": 0.1,
+          "operation": isolation_json(),
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    // The refusal crosses the boundary with its own code and sentence too.
+    assert_eq!(
+      invoke(&webview, "toolpath_add", request_body(add_payload(cutout_json(), &["E3"])))
+        .expect_err("a drill hole cannot carry a cutout"),
+      serde_json::json!({
+        "code": "toolpath_entity_kind_mismatch",
+        "message": "toolpath \"TP1\" cites entity \"E3\", which is a drill hole, not a contour"
+      })
+    );
+
+    // A payload missing a required field is the wrapper's deserialization refusal, not a command's:
+    // proof that the arguments really cross the boundary as the page sends them.
+    let mut incomplete = add_payload(isolation_json(), &["E1"]);
+    incomplete
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("toolpathId");
+    let rejected = invoke(&webview, "toolpath_add", request_body(incomplete))
+      .expect_err("a payload without toolpathId is refused");
+    assert!(
+      rejected.to_string().contains("toolpathId"),
+      "the refusal names the missing argument, got {rejected}"
+    );
+  }
+
+  /// The unknown-layer refusal as the page receives it: the code `authoring_error` maps, not only
+  /// the sentence the crate writes. A wrong arm in that mapping answers a different code here.
+  #[test]
+  fn toolpath_add_refuses_an_unknown_layer_by_its_own_code_over_ipc() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_add",
+        request_body(add_layer_payload(isolation_json(), "L99")),
+      )
+      .expect_err("a layer the document does not hold is refused"),
+      serde_json::json!({
+        "code": "toolpath_layer_unknown",
+        "message": "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+      })
+    );
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("state");
+    assert!(
+      state.app.document().toolpaths.is_empty(),
+      "the refusal wrote nothing"
+    );
+  }
+
+  #[test]
+  fn toolpath_set_operation_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_operation",
+        serde_json::json!({ "toolpathId": "TP1", "operation": cutout_json() }),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({
+        "schema": "cam-operations@2",
+        "operations": [{
+          "id": "TP1",
+          "index": 1,
+          "name": "Top isolation",
+          "operationType": "cutout",
+          "tool": "T1",
+          "zCutMm": 1.6,
+          "operation": cutout_json(),
+          "plungeFeedMmPerMin": null,
+          "spindleRpm": null,
+          "hits": null,
+          "durationS": null
+        }]
+      })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_operation",
+        serde_json::json!({ "toolpathId": "TP9", "operation": isolation_json() }),
+      )
+      .expect_err("an absent toolpath is refused"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_name_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    let renamed = invoke(
+      &webview,
+      "toolpath_set_name",
+      serde_json::json!({ "toolpathId": "TP1", "name": "Rough" }),
+    )
+    .expect("the registered command answers");
+    assert_eq!(renamed["operations"][0]["name"], serde_json::json!("Rough"));
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_name",
+        serde_json::json!({ "toolpathId": "TP1", "name": "  " }),
+      )
+      .expect_err("a blank name is refused"),
+      serde_json::json!({
+        "code": "toolpath_command_refused",
+        "message": "a toolpath's name must not be empty"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_set_tool_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    let retooled = invoke(
+      &webview,
+      "toolpath_set_tool",
+      serde_json::json!({ "toolpathId": "TP1", "toolId": "G7", "toolNumber": 7 }),
+    )
+    .expect("the registered command answers");
+    assert_eq!(retooled["operations"][0]["tool"], serde_json::json!("G7"));
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_tool",
+        serde_json::json!({ "toolpathId": "TP9", "toolNumber": 3 }),
+      )
+      .expect_err("an absent toolpath is refused"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP9\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn toolpath_delete_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_delete",
+        serde_json::json!({ "toolpathId": "TP1" }),
+      )
+      .expect("the registered command answers"),
+      serde_json::json!({ "schema": "cam-operations@2", "operations": [] })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_delete",
+        serde_json::json!({ "toolpathId": "TP1" }),
+      )
+      .expect_err("the toolpath is gone"),
+      serde_json::json!({
+        "code": "toolpath_unknown",
+        "message": "toolpath \"TP1\" is not in the document"
+      })
+    );
+  }
+
+  #[test]
+  fn a_command_the_app_does_not_register_is_refused_by_the_ipc_harness() {
+    // The negative that gives the registrations above their teeth: the same request, the same
+    // payload, answered by an app whose handler does not list `toolpath_add`.
+    let app = app_with_one_command(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    let rejected = invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect_err("an unregistered command is refused");
+    assert_eq!(
+      rejected,
+      serde_json::json!("Command toolpath_add not found")
+    );
+
+    // The command the app does register still answers, so the refusal above is about registration
+    // and not a harness that refuses everything.
+    invoke(&webview, "cam_operations", serde_json::Value::Null)
+      .expect("the registered command answers");
+  }
+
+  /// The document `authoring_document` plus a second copper layer, so a toolpath has somewhere else
+  /// to be re-pointed: a re-point needs geometry the document did not hold when it was authored.
+  fn document_with_a_second_copper_layer() -> Document {
+    let mut doc = authoring_document();
+    doc.layers.push(layer_with(
+      "top2",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E5", true)],
+    ));
+    doc
+  }
+
+  /// The re-point payload as a page sends it, naming entities.
+  fn repoint_payload(entity_ids: &[&str]) -> serde_json::Value {
+    serde_json::json!({ "toolpathId": "TP1", "entityIds": entity_ids })
+  }
+
+  /// The same request addressing a layer instead.
+  fn repoint_layer_payload(layer_id: &str) -> serde_json::Value {
+    serde_json::json!({ "toolpathId": "TP1", "layerId": layer_id })
+  }
+
+  /// Deserialize a payload the way the command wrapper does, then run the command.
+  fn repoint_from_payload(
+    runtime: &AppRuntime,
+    payload: serde_json::Value,
+  ) -> Result<CamOperationsDto, CommandErrorDto> {
+    let request: SetToolpathSelectionRequestDto = serde_json::from_value(payload)
+      .expect("the page payload deserializes into the request DTO");
+    toolpath_set_selection_impl(runtime, request)
+  }
+
+  /// Re-pointing is an addressed selection change like authoring: both modes, neither mode, an
+  /// unknown layer and a selection the guard refuses all cross the boundary with their own code, and
+  /// the toolpath keeps the name and id it was authored under.
+  #[test]
+  fn toolpath_set_selection_is_registered_and_answers_over_ipc() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime_with(document_with_a_second_copper_layer()));
+    let webview = mock_webview(&app);
+    invoke(
+      &webview,
+      "toolpath_add",
+      request_body(add_payload(isolation_json(), &["E1"])),
+    )
+    .expect("the toolpath is added");
+
+    // The answer is the same list `cam_operations` publishes, and the name the object was authored
+    // under is still there: a re-point is not a rename.
+    let answered = invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_payload(&["E5"])),
+    )
+    .expect("the registered command answers");
+    assert_eq!(answered["schema"], serde_json::json!("cam-operations@2"));
+    assert_eq!(answered["operations"][0]["id"], serde_json::json!("TP1"));
+    assert_eq!(
+      answered["operations"][0]["name"],
+      serde_json::json!("Top isolation")
+    );
+    {
+      let runtime = app.state::<AppRuntime>();
+      let state = runtime.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E5".to_owned()],
+        "the geometry followed the new selection"
+      );
+    }
+
+    // The other addressing mode: a layer, resolved by `cam_app` rather than by the page.
+    invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_layer_payload("top2")),
+    )
+    .expect("a layer whose entities carry the operation is a legal selection");
+    {
+      let runtime = app.state::<AppRuntime>();
+      let state = runtime.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E5".to_owned()],
+        "the layer resolves to all of its entities"
+      );
+    }
+
+    // Back to explicit entities: the two modes address the same selection the same way.
+    invoke(
+      &webview,
+      "toolpath_set_selection",
+      request_body(repoint_payload(&["E1"])),
+    )
+    .expect("an explicit entity is the other addressing mode");
+
+    // A re-point the guard refuses is the same refusal authoring gives, with the same code, and it
+    // leaves the toolpath on the selection it already had.
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_selection",
+        request_body(repoint_payload(&["E2"])),
+      )
+      .expect_err("an open contour cannot be cut"),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP1\" cannot cut entity \"E2\": it is an open contour, and \
+                    cutting needs a closed contour"
+      })
+    );
+
+    let mut both = repoint_layer_payload("top2");
+    both["entityIds"] = serde_json::json!(["E5"]);
+    assert_eq!(
+      invoke(&webview, "toolpath_set_selection", request_body(both))
+        .expect_err("both addressing modes name the selection twice"),
+      serde_json::json!({
+        "code": "toolpath_selection_ambiguous",
+        "message": "toolpath \"TP1\" was given both a layer and explicit entities: name one, not both"
+      })
+    );
+
+    let mut neither = repoint_payload(&["E5"]);
+    neither
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("entityIds");
+    assert_eq!(
+      invoke(&webview, "toolpath_set_selection", request_body(neither))
+        .expect_err("neither addressing mode names nothing"),
+      serde_json::json!({
+        "code": "toolpath_selection_missing",
+        "message": "toolpath \"TP1\" was given no selection: name a layer or explicit entities"
+      })
+    );
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_set_selection",
+        request_body(repoint_layer_payload("L99")),
+      )
+      .expect_err("a layer the document does not hold is refused"),
+      serde_json::json!({
+        "code": "toolpath_layer_unknown",
+        "message": "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+      })
+    );
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("state");
+    let stored = &state.app.document().toolpaths[0];
+    assert_eq!(
+      stored.entity_ids,
+      vec!["E1".to_owned()],
+      "every refused re-point left the selection it held"
+    );
+    assert_eq!(stored.name, "Top isolation", "and never renamed the object");
+  }
+
+  /// The closed square of [`contour_entity`], translated by `dx` millimetres, so two contours in one
+  /// document are genuinely different geometry rather than the same square under two ids.
+  fn translated_contour_entity(id: &str, dx: f64) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(10.0 + dx, 10.0),
+            cam_geom::Point2::new(30.0 + dx, 10.0),
+            cam_geom::Point2::new(30.0 + dx, 20.0),
+            cam_geom::Point2::new(10.0 + dx, 20.0),
+          ],
+          true,
+        )
+        .expect("the square is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  /// A library tool with every measured cutting field, so a toolpath resolves and its program is
+  /// motion rather than a refusal.
+  fn measured_tool() -> cam_store::tools::StoredTool {
+    let mut tool = library_tool(
+      "G1",
+      "{Diameter}",
+      cam_store::tools::ToolKind::IsolationMill,
+      Some(7),
+    );
+    tool.geometry.diameter = Some(Length::from_mm(0.2));
+    tool.cutting.feed_rate = Some(100.0);
+    tool.cutting.plunge_rate = Some(30.0);
+    tool.cutting.spindle_speed = Some(18_000);
+    tool
+  }
+
+  /// One resolvable document: a closed contour on top copper and the isolation toolpath that cuts it.
+  fn program_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E1", true)],
+    )];
+    let mut path = toolpath("TP1", "Top isolation", Some("G1"), 7, isolation(0.1));
+    path.entity_ids = vec!["E1".to_owned()];
+    doc.toolpaths = vec![path];
+    doc
+  }
+
+  fn program_runtime(dir: &Path, document: Document) -> AppRuntime {
+    AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(document),
+      path: None,
+      data_dir: Some(dir.to_path_buf()),
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }))
+  }
+
+  /// A real post-processor on disk, the file the host's dialog would have returned.
+  fn write_post(dir: &Path) -> PathBuf {
+    let path = dir.join("grbl.pp");
+    fs::write(&path, cam_post::GRBL_POST).expect("the post writes");
+    path
+  }
+
+  /// The program the app emits for the runtime's open document, as text.
+  fn program_text(runtime: &AppRuntime, post: &Path) -> String {
+    program::program_impl(
+      runtime,
+      program::ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits")
+    .text
+  }
+
+  /// Determinism through the path the app actually emits by: generation (`cam_app::generate`) and
+  /// emission (`cam_post::emit`), with the real post. The same document must produce byte-identical
+  /// program text every time, because everything downstream — a preview, a file, a report — is
+  /// compared to the program a previous run emitted.
+  #[test]
+  fn the_same_document_emits_byte_identical_program_text_twice() {
+    let dir = library_dir("program-determinism");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let post = write_post(&dir);
+
+    let first = program_text(&rt, &post);
+    let second = program_text(&rt, &post);
+
+    assert!(!first.is_empty(), "the program has text");
+    assert!(first.contains("G1"), "the cut is in the program:\n{first}");
+    assert_eq!(
+      first.as_bytes(),
+      second.as_bytes(),
+      "two emissions of one document are byte-identical"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// A save/load round trip is the same document: the program the reopened runtime emits must be the
+  /// program the saved runtime emits, so a field the `.cmc` writer drops or reorders would surface
+  /// here as different motion rather than as a silent change on the next run.
+  #[test]
+  fn a_save_load_round_trip_emits_the_same_program() {
+    let dir = library_dir("program-round-trip");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let post = write_post(&dir);
+    let document_path = dir.join("board.cmc");
+
+    // The save is the app's own path, and it is what gives the program its header metadata: both
+    // runtimes below therefore name the same document file.
+    save_document_impl(&rt, Some(document_path.to_string_lossy().into_owned()))
+      .expect("the document saves");
+    let before = program_text(&rt, &post);
+
+    let reopened = program_runtime(&dir, Document::new(Board::default_board()));
+    open_document_impl(&reopened, document_path.to_string_lossy().into_owned())
+      .expect("the document loads");
+    let after = program_text(&reopened, &post);
+
+    assert!(before.contains("G1"), "the cut is in the program:\n{before}");
+    assert_eq!(
+      before, after,
+      "the reopened document emits the program the saved one emitted"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// Re-pointing and re-generating must not rename the object, and re-running generation must not
+  /// change the text: the name is the toolpath's own, and the program is a function of the document.
+  #[test]
+  fn repointing_and_regenerating_keep_the_name_and_the_program_text() {
+    let dir = library_dir("program-repoint");
+    seed_library(&dir, &[measured_tool()]);
+    let mut document = program_document();
+    document.layers.push(layer_with(
+      "top2",
+      cam_model::LayerRole::CopperTop,
+      vec![translated_contour_entity("E2", 40.0)],
+    ));
+    let rt = program_runtime(&dir, document);
+    let post = write_post(&dir);
+    let before = program_text(&rt, &post);
+
+    repoint_from_payload(&rt, repoint_payload(&["E2"])).expect("the toolpath is re-pointed");
+    let after = program_text(&rt, &post);
+
+    assert_eq!(
+      after.as_bytes(),
+      program_text(&rt, &post).as_bytes(),
+      "re-generating the re-pointed toolpath produces the same text"
+    );
+    assert_ne!(
+      before.as_bytes(),
+      after.as_bytes(),
+      "the program moved with the geometry, so the re-point is in the emitted text"
+    );
+    let state = rt.0.lock().expect("state");
+    let stored = &state.app.document().toolpaths[0];
+    assert_eq!(stored.name, "Top isolation", "the re-point did not rename it");
+    assert_eq!(stored.id, "TP1");
+    assert_eq!(stored.entity_ids, vec!["E2".to_owned()]);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  fn rectangle_entity(id: &str, x: f64, y: f64, width: f64, height: f64) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(
+          &[
+            cam_geom::Point2::new(x, y),
+            cam_geom::Point2::new(x + width, y),
+            cam_geom::Point2::new(x + width, y + height),
+            cam_geom::Point2::new(x, y + height),
+          ],
+          true,
+        )
+        .expect("the rectangle is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  fn geometry_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![
+        rectangle_entity("E1", 0.0, 0.0, 10.0, 10.0),
+        rectangle_entity("E2", 5.0, 0.0, 10.0, 10.0),
+      ],
+    )];
+    doc
+  }
+
+  #[test]
+  fn geometry_move_and_delete_are_registered_and_answer_over_ipc() {
+    let rt = runtime_with(geometry_document());
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let moved = invoke(
+      &webview,
+      "geometry_move",
+      request_body(serde_json::json!({
+        "entityIds": ["E1"],
+        "dx": 3.0,
+        "dy": 4.0,
+      })),
+    )
+    .expect("geometry_move answers");
+    assert_eq!(moved["schema"], "cam-geometry@1");
+    assert_eq!(moved["historyDepth"], 1);
+    assert_eq!(moved["canUndo"], true);
+
+    let deleted = invoke(
+      &webview,
+      "geometry_delete",
+      request_body(serde_json::json!({ "entityIds": ["E2"] })),
+    )
+    .expect("geometry_delete answers");
+    assert_eq!(deleted["schema"], "cam-geometry@1");
+    assert_eq!(
+      deleted["removedEntities"],
+      serde_json::json!(["E2"]),
+      "the answer names what it consumed"
+    );
+  }
+
+  #[test]
+  fn geometry_combine_and_subtract_reach_the_kernel_over_ipc() {
+    let combined = {
+      let rt = runtime_with(geometry_document());
+      let app = toolpath_app(rt);
+      let webview = mock_webview(&app);
+      invoke(
+        &webview,
+        "geometry_combine",
+        request_body(serde_json::json!({
+          "entityIds": ["E1", "E2"],
+          "toleranceMm": 0.01,
+          "firstEntityIndex": 10,
+        })),
+      )
+      .expect("geometry_combine answers")
+    };
+    assert_eq!(combined["schema"], "cam-geometry@1");
+    assert_eq!(combined["removedEntities"], serde_json::json!(["E2"]));
+    assert_eq!(combined["createdEntities"], serde_json::json!([]));
+
+    let subtracted = {
+      let mut doc = Document::new(Board::default_board());
+      doc.layers = vec![layer_with(
+        "top",
+        cam_model::LayerRole::CopperTop,
+        vec![
+          rectangle_entity("E1", 0.0, 0.0, 10.0, 10.0),
+          rectangle_entity("E2", 5.0, 5.0, 10.0, 10.0),
+        ],
+      )];
+      let app = toolpath_app(runtime_with(doc));
+      let webview = mock_webview(&app);
+      invoke(
+        &webview,
+        "geometry_subtract",
+        request_body(serde_json::json!({
+          "minuendId": "E1",
+          "subtrahendId": "E2",
+          "toleranceMm": 0.01,
+          "firstEntityIndex": 10,
+        })),
+      )
+      .expect("geometry_subtract answers")
+    };
+    assert_eq!(subtracted["schema"], "cam-geometry@1");
+    assert_eq!(subtracted["removedEntities"], serde_json::json!(["E2"]));
+  }
+
+  #[test]
+  fn deleting_a_cited_entity_over_ipc_names_the_toolpath_and_writes_nothing() {
+    let rt = runtime_with(geometry_document());
+    toolpath_add_impl(
+      &rt,
+      AddToolpathRequestDto {
+        toolpath_id: "TP1".to_owned(),
+        name: "TP1".to_owned(),
+        entity_ids: Some(vec!["E1".to_owned()]),
+        layer_id: None,
+        tool_id: None,
+        tool_number: 1,
+        operation: cam_model::Operation::Isolation(cam_model::IsolationParams {
+          passes: 1,
+          overlap: 0.5,
+          direction: cam_model::MillingDirection::Climb,
+          kind: cam_model::IsolationKind::Full,
+          cut_depth: Length::from_mm(0.1),
+          keep_pours: false,
+        }),
+      },
+    )
+    .expect("the toolpath is added");
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let refusal = invoke(
+      &webview,
+      "geometry_delete",
+      request_body(serde_json::json!({ "entityIds": ["E1"] })),
+    )
+    .expect_err("a cited entity cannot be deleted");
+
+    assert_eq!(refusal["code"], "geometry_entity_cited");
+    assert_eq!(
+      refusal["message"],
+      "entity \"E1\" is cited by toolpath [\"TP1\"]; re-point or delete the toolpath first"
     );
   }
 }

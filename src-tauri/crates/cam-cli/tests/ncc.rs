@@ -1,0 +1,248 @@
+//! Regression tests for `cam-cli ncc`: the command now calls the derivation `cam-app` owns, so
+//! what it prints and emits must be what it printed and emitted before the derivation moved.
+//!
+//! The two goldens below were captured from `cam-cli ncc` on this fixture *before* the move, which
+//! is the point: they are the CLI's previous behaviour, not a snapshot of the new code. They run the
+//! real binary, so they assert the observable contract: exit code, exact stdout, exact program text.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use cam_geom::{Contour, Point2};
+use cam_model::{
+  BoardSideUp, Document, Entity, EntityKind, FillMethod, Layer, LayerRole, MillingDirection,
+  NonCopperClearParams, Operation, OriginCorner, Provenance, Side, Toolpath,
+};
+use cam_store::document::save_document;
+use cam_units::Length;
+
+const POST: &str = include_str!("../../cam-post/tests/fixtures/post_mm.pp");
+
+/// What `cam-cli ncc` reported for the fixture, without a post-processor.
+const REPORT: &str = "ncc Non-copper clear: 2 contour(s), 22 move(s)\nncc: 1 toolpath(s), 22 move(s)\n";
+
+/// What `cam-cli ncc` wrote for the fixture, through the millimetre post.
+const PROGRAM: &str = "( Non-copper clear )\r\n\
+( CamPilot fixture Mach3 Arcs (mm) (*.nc) )\r\n\
+N0G00G17G90G21\r\n\
+N10T1M06\r\n\
+N20S18000M03\r\n\
+N30G00X1.0000Y1.0000\r\n\
+N40G01Z-0.1000F100.0\r\n\
+N50G01X7.0000\r\n\
+N60G01Y5.0000\r\n\
+N70G01X1.0000\r\n\
+N80G01Y1.0000\r\n\
+N90G00Z5.0000\r\n\
+N100G00X5.7000Y1.3000\r\n\
+N110G01Z-0.1000\r\n\
+N120G01X2.3000\r\n\
+N130G01Y1.8000\r\n\
+N140G01X1.8000\r\n\
+N150G01Y4.2000\r\n\
+N160G01X2.3000\r\n\
+N170G01Y4.7000\r\n\
+N180G01X5.7000\r\n\
+N190G01Y4.2000\r\n\
+N200G01X6.2000\r\n\
+N210G01Y1.8000\r\n\
+N220G01X5.7000\r\n\
+N230G01Y1.3000\r\n\
+N240G00Z5.0000\r\n\
+N250G00Z5.0000\r\n\
+N260G00X0.0000Y0.0000\r\n\
+N270M05\r\n\
+N280M30\r\n";
+
+fn binary() -> &'static str {
+  env!("CARGO_BIN_EXE_cam-cli")
+}
+
+fn scratch(name: &str) -> PathBuf {
+  let directory = std::env::temp_dir().join(format!("camncc-{}-{name}", std::process::id()));
+  let _ = std::fs::remove_dir_all(&directory);
+  std::fs::create_dir_all(&directory).expect("scratch directory");
+  directory
+}
+
+fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64) -> Contour {
+  Contour::from_points(
+    &[
+      Point2::new(x0, y0),
+      Point2::new(x1, y0),
+      Point2::new(x1, y1),
+      Point2::new(x0, y1),
+    ],
+    true,
+  )
+  .expect("rectangle")
+}
+
+/// An 8 x 6 mm board: an outline layer holding the board rectangle, a copper layer holding a
+/// 2 x 2 mm square, and one clearing toolpath citing both, with a 0.5 mm margin and a 0.2 mm copper
+/// offset.
+fn document() -> Document {
+  let mut document = Document::new(cam_model::Job {
+    width: Length::from_mm(8.0),
+    height: Length::from_mm(6.0),
+    thickness: Length::from_mm(1.6),
+    origin: OriginCorner::BottomLeft,
+    side_up: BoardSideUp::Top,
+  });
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "outline".to_owned(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#00ff00".to_owned(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".to_owned(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 8.0, 6.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.layers.push(Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#cc0000".to_owned(),
+    visible: true,
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E2".to_owned(),
+      kind: EntityKind::Contour {
+        contour: rectangle(3.0, 2.0, 5.0, 4.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".to_owned(),
+    name: "Non-copper clear".to_owned(),
+    entity_ids: vec!["E1".to_owned(), "E2".to_owned()],
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::NonCopperClear(NonCopperClearParams {
+      overlap: 0.2,
+      margin: Length::from_mm(0.5),
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset: Some(Length::from_mm(0.2)),
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+    }),
+  });
+  document
+}
+
+fn write_document(directory: &Path) -> PathBuf {
+  write_named(directory, "board.cmc", &document())
+}
+
+fn write_named(directory: &Path, name: &str, document: &Document) -> PathBuf {
+  let path = directory.join(name);
+  save_document(&path, document).expect("document saves");
+  path
+}
+
+/// An 8 x 6 mm board whose clearing margin (100 mm) is wider than the board, so the derivation
+/// `cam-app` owns refuses it geometrically. This is what the CLI's failure text is pinned against.
+fn document_with_unclearable_geometry() -> Document {
+  let mut document = document();
+  document.toolpaths[0].entity_ids = vec!["E2".to_owned()];
+  let Operation::NonCopperClear(params) = &mut document.toolpaths[0].operation else {
+    unreachable!("the fixture is a clearing toolpath")
+  };
+  params.margin = Length::from_mm(100.0);
+  document
+}
+
+fn run(arguments: &[&str]) -> Output {
+  Command::new(binary())
+    .args(arguments)
+    .output()
+    .expect("cam-cli runs")
+}
+
+fn stdout(output: &Output) -> String {
+  String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+  String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn ncc_still_reports_what_it_reported_before_the_derivation_moved() {
+  let directory = scratch("report");
+  let document = write_document(&directory);
+  let path = document.to_string_lossy().into_owned();
+
+  let output = run(&["ncc", &path, "--diameter", "1.0"]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  assert_eq!(stdout(&output), REPORT, "{}", stderr(&output));
+}
+
+#[test]
+fn ncc_still_emits_the_program_it_emitted_before_the_derivation_moved() {
+  let directory = scratch("program");
+  let document = write_document(&directory);
+  let path = document.to_string_lossy().into_owned();
+  let post = directory.join("post.pp");
+  std::fs::write(&post, POST).expect("post writes");
+  let post = post.to_string_lossy().into_owned();
+  let out = directory.join("board.nc");
+  let out_text = out.to_string_lossy().into_owned();
+
+  let output = run(&[
+    "ncc",
+    &path,
+    "--post",
+    &post,
+    "--out",
+    &out_text,
+    "--diameter",
+    "1.0",
+    "--tool",
+    "1",
+    "--feed",
+    "100",
+    "--plunge",
+    "30",
+    "--spindle",
+    "18000",
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  assert_eq!(stdout(&output), "", "the program goes to --out, not stdout");
+  assert!(
+    stderr(&output).starts_with("wrote "),
+    "the run says where it wrote the program: {}",
+    stderr(&output)
+  );
+
+  let emitted = std::fs::read_to_string(&out).expect("the program is on disk");
+  assert_eq!(emitted, PROGRAM, "the emitted program is unchanged");
+}
+
+#[test]
+fn ncc_still_reports_a_clearing_failure_the_way_it_always_has() {
+  let directory = scratch("geometry");
+  let document = write_named(&directory, "margin.cmc", &document_with_unclearable_geometry());
+  let path = document.to_string_lossy().into_owned();
+
+  let output = run(&["ncc", &path, "--diameter", "1.0"]);
+  assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+  assert_eq!(stdout(&output), "", "a failed run writes no report");
+  assert_eq!(
+    stderr(&output),
+    "error: ncc \"Non-copper clear\": edit refused: a region offset leaves no material: every \
+     offset piece is closer to an original boundary than the distance\n",
+    "the failure text is the CLI's, not the derivation's"
+  );
+}

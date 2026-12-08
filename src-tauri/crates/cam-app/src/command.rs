@@ -8,9 +8,11 @@
 //! applying a command is a pure function of its arguments. That is what makes golden tests and bug
 //! reports reproducible.
 
+use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::edit::{delete_vertex, insert_vertex, move_vertex};
 use cam_geom::join::join;
 use cam_geom::offset::{offset_contour, OffsetOptions};
+use cam_geom::region::Region;
 use cam_geom::transform;
 use cam_geom::trim::trim;
 use cam_geom::{primitive, Bounds, Contour, Point2, TolerancePolicy, Vec2};
@@ -235,6 +237,46 @@ pub enum Command {
     /// Identifier of the entity to remove.
     entity_id: String,
   },
+  /// Remove a whole selection in one undo step.
+  ///
+  /// Every id is resolved before the first entity is removed, so an unknown or repeated id refuses
+  /// the batch with nothing deleted. An entity a toolpath cites is refused by name before the
+  /// document can gain a dangling reference: the toolpath is not silently re-pointed and the
+  /// document is not left describing geometry that no longer exists.
+  DeleteEntities {
+    /// Identifiers of the entities to remove, in selection order.
+    entity_ids: Vec<String>,
+  },
+  /// Combine a selection of closed contours into one material region with the kernel's boolean union.
+  ///
+  /// The first selected entity keeps its id and provenance and receives the union's first boundary;
+  /// every other selected entity is consumed. A union with more than one boundary (two disjoint
+  /// contours) stores each boundary as its own entity, minted from `first_entity_index`, because
+  /// the document stores one contour per entity. Every removed id is checked for a toolpath
+  /// reference before anything is written.
+  CombineEntities {
+    /// Closed contours to combine, in selection order; at least two are required.
+    entity_ids: Vec<String>,
+    /// Comparison tolerance passed to the kernel's boolean operation.
+    tolerance: TolerancePolicy,
+    /// Number in the first minted additional id: `1` starts at `E1`, zero starts at `E0`.
+    first_entity_index: u32,
+  },
+  /// Subtract one closed contour from another with the kernel's boolean difference.
+  ///
+  /// The minuend keeps its id and provenance. The subtrahend is consumed, and any further boundary
+  /// the difference produces is minted from `first_entity_index`. A difference that removes every
+  /// piece of material is refused rather than stored as a silently empty entity.
+  SubtractEntities {
+    /// The contour material is kept from.
+    minuend_id: String,
+    /// The contour whose material is removed.
+    subtrahend_id: String,
+    /// Comparison tolerance passed to the kernel's boolean operation.
+    tolerance: TolerancePolicy,
+    /// Number in the first minted additional id: `1` starts at `E1`, zero starts at `E0`.
+    first_entity_index: u32,
+  },
   /// Apply one [`Transform`] to every entity in `entity_ids`, as a single undo step.
   ///
   /// Refused atomically (M2 A12): when any id is unknown or repeated, when the transform's own
@@ -387,6 +429,21 @@ pub enum Command {
     /// The new tool number.
     tool_number: u32,
   },
+  /// Re-point one toolpath at a different selection, leaving its id, name, tool and operation alone.
+  ///
+  /// A toolpath's geometry is the selection it was authored from, and until this variant existed that
+  /// selection could not be changed: re-pointing a toolpath at another layer or another set of
+  /// entities meant deleting it and authoring a new one under a new name, which is the drift this
+  /// command removes. The selection is resolved by [`crate::authoring::set_toolpath_selection`], which
+  /// runs the same guard authoring runs over the toolpath's current operation; this variant only
+  /// assigns, so a selection the document cannot validate is refused by validation and the document
+  /// is left exactly as it was.
+  SetToolpathSelection {
+    /// Identifier of the toolpath whose geometry changes.
+    toolpath_id: String,
+    /// The resolved entities the toolpath is computed from; at least one.
+    entity_ids: Vec<String>,
+  },
   /// Replace one toolpath's operation, with its parameters, and leave the rest of it alone.
   ///
   /// An operation that cannot cut the toolpath's own selection — a pocket over an open vector, say —
@@ -438,6 +495,9 @@ impl Command {
       Self::AddPolygon { .. } => "add polygon",
       Self::AddStar { .. } => "add star",
       Self::DeleteEntity { .. } => "delete entity",
+      Self::DeleteEntities { .. } => "delete entities",
+      Self::CombineEntities { .. } => "combine entities",
+      Self::SubtractEntities { .. } => "subtract entities",
       Self::SetLayerVisible { .. } => "change layer visibility",
       Self::TransformEntities { transform, .. } => match transform {
         Transform::Translate { .. } => "move entities",
@@ -457,6 +517,7 @@ impl Command {
       },
       Self::AddToolpath { .. } => "add toolpath",
       Self::SetToolpathToolNumber { .. } => "set toolpath tool",
+      Self::SetToolpathSelection { .. } => "set toolpath selection",
       Self::SetToolpathOperation { .. } => "set toolpath operation",
       Self::SetToolpathName { .. } => "set toolpath name",
       Self::DeleteToolpath { .. } => "delete toolpath",
@@ -612,9 +673,26 @@ impl Command {
         })
       }
       Self::DeleteEntity { entity_id } => {
-        remove_entity(document, entity_id)?;
-        Ok(CommandOutcome::default())
+        delete_entities(document, std::slice::from_ref(entity_id))
       }
+      Self::DeleteEntities { entity_ids } => delete_entities(document, entity_ids),
+      Self::CombineEntities {
+        entity_ids,
+        tolerance,
+        first_entity_index,
+      } => combine_entities(document, entity_ids, *tolerance, *first_entity_index),
+      Self::SubtractEntities {
+        minuend_id,
+        subtrahend_id,
+        tolerance,
+        first_entity_index,
+      } => subtract_entities(
+        document,
+        minuend_id,
+        subtrahend_id,
+        *tolerance,
+        *first_entity_index,
+      ),
       Self::TransformEntities {
         entity_ids,
         transform,
@@ -692,6 +770,15 @@ impl Command {
         document.toolpaths[index].tool_number = *tool_number;
         Ok(CommandOutcome::default())
       }
+      Self::SetToolpathSelection {
+        toolpath_id,
+        entity_ids,
+      } => {
+        let index = toolpath_index(document, toolpath_id)?;
+        require_selection(entity_ids)?;
+        document.toolpaths[index].entity_ids = entity_ids.clone();
+        Ok(CommandOutcome::default())
+      }
       Self::SetToolpathOperation {
         toolpath_id,
         operation,
@@ -764,6 +851,19 @@ pub enum CommandError {
   /// The target entity does not exist.
   #[error("entity {0:?} does not exist")]
   UnknownEntity(String),
+  /// An entity a toolpath cites cannot be removed without leaving the toolpath dangling.
+  #[error(
+    "entity {entity:?} is cited by toolpath {toolpaths:?}; re-point or delete the toolpath first"
+  )]
+  EntityCitedByToolpath {
+    /// The entity that would have been removed.
+    entity: String,
+    /// The toolpaths that cite it, in document order.
+    toolpaths: Vec<String>,
+  },
+  /// A command that needs closed geometry was given an open contour.
+  #[error("entity {0:?} is open; a closed contour is required")]
+  OpenContour(String),
   /// The target toolpath does not exist.
   #[error("toolpath {0:?} does not exist")]
   UnknownToolpath(String),
@@ -1306,6 +1406,168 @@ fn resolve_site(document: &Document, entity_id: &str) -> Result<EntitySite, Comm
   Ok(resolve_sites(document, &ids)?[0])
 }
 
+/// Refuse to remove any entity a toolpath cites, naming every toolpath for the first such entity.
+///
+/// The alternative — delete the entity and let `Document::validate` refuse the document afterwards
+/// — is not allowed here because `AppState::execute` applies the command to a copy and refuses the
+/// result: the document would still be safe, but the caller would learn about the dependency only
+/// after the edit was attempted, and a lower-level `Command::apply` would be left with a document
+/// it cannot validate. Refusing up front keeps the toolpath's geometry and the document's
+/// referential invariant true at the same instant.
+fn ensure_entities_uncited(document: &Document, entity_ids: &[String]) -> Result<(), CommandError> {
+  for entity_id in entity_ids {
+    let toolpaths: Vec<String> = document
+      .toolpaths
+      .iter()
+      .filter(|toolpath| toolpath.entity_ids.iter().any(|cited| cited == entity_id))
+      .map(|toolpath| toolpath.id.clone())
+      .collect();
+    if !toolpaths.is_empty() {
+      return Err(CommandError::EntityCitedByToolpath {
+        entity: entity_id.clone(),
+        toolpaths,
+      });
+    }
+  }
+  Ok(())
+}
+
+/// Remove a selection of entities, refusing the whole batch before removing the first one.
+fn delete_entities(
+  document: &mut Document,
+  entity_ids: &[String],
+) -> Result<CommandOutcome, CommandError> {
+  require_selection(entity_ids)?;
+  resolve_sites(document, entity_ids)?;
+  ensure_entities_uncited(document, entity_ids)?;
+  for entity_id in entity_ids {
+    remove_entity(document, entity_id)?;
+  }
+  Ok(CommandOutcome::default())
+}
+
+/// The contour at a resolved site, refusing an open one before the kernel sees it.
+fn closed_contour_at<'a>(
+  document: &'a Document,
+  site: EntitySite,
+) -> Result<&'a Contour, CommandError> {
+  let contour = contour_at(document, site)?;
+  if !contour.is_closed() {
+    return Err(CommandError::OpenContour(
+      document.layers[site.0].entities[site.1].id.clone(),
+    ));
+  }
+  Ok(contour)
+}
+
+/// Combine closed contours with the kernel's union, replacing the selection with the result.
+fn combine_entities(
+  document: &mut Document,
+  entity_ids: &[String],
+  tolerance: TolerancePolicy,
+  first_entity_index: u32,
+) -> Result<CommandOutcome, CommandError> {
+  require_positive("combine tolerance", tolerance.epsilon)?;
+  require_selection(entity_ids)?;
+  require_at_least("combined contours", entity_ids.len(), 2)?;
+  let sites = resolve_sites(document, entity_ids)?;
+  let contours: Vec<Contour> = sites
+    .iter()
+    .map(|site| closed_contour_at(document, *site).cloned())
+    .collect::<Result<Vec<_>, _>>()?;
+
+  let mut region = Region::new(vec![contours[0].clone()]).map_err(geometry_error)?;
+  for contour in &contours[1..] {
+    let next = Region::new(vec![contour.clone()]).map_err(geometry_error)?;
+    region = combined_region(
+      combine(&region, &next, BooleanOp::Union, tolerance).map_err(geometry_error)?,
+      "the union of the selected contours left no material",
+    )?;
+  }
+  materialize_region(document, &sites, entity_ids, region, first_entity_index)
+}
+
+/// Subtract one closed contour from another with the kernel's difference.
+fn subtract_entities(
+  document: &mut Document,
+  minuend_id: &str,
+  subtrahend_id: &str,
+  tolerance: TolerancePolicy,
+  first_entity_index: u32,
+) -> Result<CommandOutcome, CommandError> {
+  require_positive("subtract tolerance", tolerance.epsilon)?;
+  let entity_ids = vec![minuend_id.to_owned(), subtrahend_id.to_owned()];
+  let sites = resolve_sites(document, &entity_ids)?;
+  let minuend = closed_contour_at(document, sites[0])?.clone();
+  let subtrahend = closed_contour_at(document, sites[1])?.clone();
+
+  let minuend = Region::new(vec![minuend]).map_err(geometry_error)?;
+  let subtrahend = Region::new(vec![subtrahend]).map_err(geometry_error)?;
+  let region = combined_region(
+    combine(&minuend, &subtrahend, BooleanOp::Difference, tolerance).map_err(geometry_error)?,
+    &format!("subtracting entity {subtrahend_id:?} from entity {minuend_id:?} leaves no material"),
+  )?;
+  materialize_region(document, &sites, &entity_ids, region, first_entity_index)
+}
+
+fn combined_region(combined: Combined, empty_reason: &str) -> Result<Region, CommandError> {
+  match combined {
+    Combined::Empty => Err(CommandError::Geometry(empty_reason.to_owned())),
+    Combined::Region { region, .. } => Ok(region),
+  }
+}
+
+/// Store a boolean result, keeping the first input's id and provenance for the first boundary.
+fn materialize_region(
+  document: &mut Document,
+  sites: &[EntitySite],
+  entity_ids: &[String],
+  region: Region,
+  first_entity_index: u32,
+) -> Result<CommandOutcome, CommandError> {
+  let mut boundaries = region.boundaries;
+  if boundaries.is_empty() {
+    return Err(CommandError::Geometry(
+      "the boolean operation produced no boundary".to_owned(),
+    ));
+  }
+  // The first input keeps its id and its source; every other input is consumed, and the result's
+  // additional boundaries become new entities on the same layer.
+  let first_site = sites[0];
+  let layer_id = document.layers[first_site.0].id.clone();
+  let source = document.layers[first_site.0].entities[first_site.1]
+    .source
+    .clone();
+  let removed: Vec<String> = entity_ids[1..].to_vec();
+  ensure_entities_uncited(document, &removed)?;
+
+  let extra_ids: Vec<String> = (1..boundaries.len())
+    .map(|offset| minted_entity_id(first_entity_index, offset - 1))
+    .collect();
+  for id in &extra_ids {
+    ensure_id_is_free(document, id)?;
+  }
+
+  let first_boundary = boundaries.remove(0);
+  replace_contour_at(document, first_site, first_boundary);
+  for id in &removed {
+    remove_entity(document, id)?;
+  }
+  for (id, boundary) in extra_ids.iter().zip(boundaries) {
+    push_entity_kind_with_source(
+      document,
+      &layer_id,
+      id,
+      EntityKind::Contour { contour: boundary },
+      source.clone(),
+    )?;
+  }
+  Ok(CommandOutcome {
+    created_entities: extra_ids,
+    ..CommandOutcome::default()
+  })
+}
+
 /// Remove the entity with `entity_id` from whichever layer holds it.
 ///
 /// Every command that drops entities goes through here, so "the entity is gone" means the same
@@ -1470,6 +1732,22 @@ fn push_entity_kind(
   entity_id: &str,
   kind: EntityKind,
 ) -> Result<(), CommandError> {
+  push_entity_kind_with_source(
+    document,
+    layer_id,
+    entity_id,
+    kind,
+    cam_model::Provenance::default(),
+  )
+}
+
+fn push_entity_kind_with_source(
+  document: &mut Document,
+  layer_id: &str,
+  entity_id: &str,
+  kind: EntityKind,
+  source: cam_model::Provenance,
+) -> Result<(), CommandError> {
   let layer = document
     .layers
     .iter_mut()
@@ -1478,7 +1756,7 @@ fn push_entity_kind(
   layer.entities.push(Entity {
     id: entity_id.to_owned(),
     kind,
-    source: cam_model::Provenance::default(),
+    source,
   });
   Ok(())
 }

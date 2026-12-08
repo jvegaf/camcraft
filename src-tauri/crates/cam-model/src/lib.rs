@@ -226,6 +226,19 @@ impl LayerRole {
   pub const fn is_copper(self) -> bool {
     matches!(self, Self::CopperTop | Self::CopperBottom)
   }
+
+  /// Whether a machining toolpath may consume geometry on a layer of this role.
+  ///
+  /// Only [`Self::Keepout`] is refused, because the model defines that role as "areas the tool must
+  /// not enter": a toolpath over it would machine exactly what the document says to avoid. The other
+  /// six roles name fabrication features — copper, mask, silk, outline and drill — and the model
+  /// states no prohibition for any of them, so a toolpath over them stays authorable; refusing one
+  /// would be a consumer's invention rather than the model's rule. The answer lives here so every
+  /// consumer asks the same question once, instead of each deciding for itself which roles are
+  /// machining sources.
+  pub const fn is_machinable(self) -> bool {
+    !matches!(self, Self::Keepout)
+  }
 }
 
 /// Which side a layer belongs to.
@@ -266,10 +279,20 @@ impl Provenance {
 }
 
 /// A named, independently switchable group of geometry.
+///
+/// `name` is the user-visible object name. It is the identity a person reads in the project
+/// browser, so two layers may share a role only when their names differ. Documents written before
+/// this field existed carry no `name`; on read those layers default to an empty string and
+/// [`Layer::effective_name`] falls back to `id`, so a pre-change `.cmc` still loads and keeps a
+/// stable, unique name.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layer {
   /// Stable identifier, referenced by toolpaths.
   pub id: String,
+  /// User-visible name. Empty or whitespace-only on layers loaded from pre-name documents; see
+  /// [`Layer::effective_name`].
+  #[serde(default)]
+  pub name: String,
   /// What the layer represents in the board.
   pub role: LayerRole,
   /// Which side of the board the layer belongs to.
@@ -282,6 +305,23 @@ pub struct Layer {
   pub entities: Vec<Entity>,
   /// Where the layer's data came from.
   pub source: Provenance,
+}
+
+impl Layer {
+  /// The name a person sees for this layer.
+  ///
+  /// Pre-name documents deserialize `name` as the empty string; for those layers the `id` is the
+  /// stable fallback so every loaded layer still has a non-empty identity. A name made only of
+  /// whitespace is treated the same way, because it cannot be seen or told apart. The name is
+  /// compared after trimming, so `"top "` and `"top"` are the same effective name and collide.
+  pub fn effective_name(&self) -> &str {
+    let trimmed = self.name.trim();
+    if trimmed.is_empty() {
+      &self.id
+    } else {
+      trimmed
+    }
+  }
 }
 
 /// One piece of geometry.
@@ -708,11 +748,11 @@ pub enum ModelError {
     /// Tag this build supports.
     supported: String,
   },
-  /// Two layers claim the same board role.
-  #[error("two layers claim the role {role}; a board has one layer with that role")]
-  DuplicateLayerRole {
-    /// The role both claim.
-    role: String,
+  /// Two layers carry the same user-visible name.
+  #[error("two layers share the name {name:?}; layer names must be unique")]
+  DuplicateLayerName {
+    /// The duplicated name.
+    name: String,
   },
   /// A drill layer contains area geometry.
   #[error(
@@ -768,6 +808,25 @@ pub enum ModelError {
     toolpath: String,
     /// The entity id.
     entity: String,
+  },
+  /// A drilling toolpath was assigned geometry no hole can be driven from.
+  ///
+  /// A drill entity is what drilling consumes; a closed contour is still accepted because a hole used
+  /// to be stored as its circle, and documents that do are loadable today (`cam-store` validates on
+  /// load) so refusing them would make a saved project unopenable. A slot and an open vector are
+  /// neither: neither has a centre the tool can be driven to, and the refusal names the entity, what
+  /// it found and what drilling needs.
+  #[error(
+    "toolpath {toolpath:?} cannot drill entity {entity:?}: it is {found}, and drilling needs a drill \
+     hole or a closed contour"
+  )]
+  DrillNotCuttable {
+    /// The toolpath id.
+    toolpath: String,
+    /// The entity id.
+    entity: String,
+    /// What the entity actually is, as the message names it.
+    found: &'static str,
   },
   /// An isolation operation has an invalid parameter.
   #[error("toolpath {toolpath:?} isolation passes must be at least 1, got {passes}")]
@@ -1332,25 +1391,28 @@ impl Document {
             toolpath: toolpath.id.clone(),
             entity: entity_id.clone(),
           })?;
-        let needs_closed_geometry = match toolpath.operation {
+        // Which geometry an operation consumes is the operation's own rule, not one rule for
+        // "everything but panelize": a drilling toolpath drives the tool to a hole, so a drill
+        // entity is what it needs, and demanding a closed contour of it refused exactly the geometry
+        // the generator resolves it from (`cam-app/src/generate.rs:183,322`).
+        match toolpath.operation {
+          Operation::Drilling(_) => check_drill_geometry(toolpath, entity)?,
+          Operation::Panelize(_) => {}
           Operation::Isolation(_)
           | Operation::NonCopperClear(_)
           | Operation::Cutout(_)
-          | Operation::Paint(_)
-          | Operation::Drilling(_) => true,
-          Operation::Panelize(_) => false,
-        };
-        if needs_closed_geometry {
-          let closed = entity
-            .kind
-            .as_contour()
-            .map(cam_geom::Contour::is_closed)
-            .unwrap_or(false);
-          if !closed {
-            return Err(ModelError::OpenContourNotCuttable {
-              toolpath: toolpath.id.clone(),
-              entity: entity_id.clone(),
-            });
+          | Operation::Paint(_) => {
+            let closed = entity
+              .kind
+              .as_contour()
+              .map(cam_geom::Contour::is_closed)
+              .unwrap_or(false);
+            if !closed {
+              return Err(ModelError::OpenContourNotCuttable {
+                toolpath: toolpath.id.clone(),
+                entity: entity_id.clone(),
+              });
+            }
           }
         }
       }
@@ -1455,16 +1517,13 @@ fn check_exc_areas(document: &Document) -> Result<(), ModelError> {
 /// one reading of a placement, so this check and a nester certifying its own output agree by
 /// construction (invariant 2).
 fn check_layers(document: &Document) -> Result<(), ModelError> {
-  // Keepout may repeat; other (role, side) combinations must be unique.
-  let mut seen = std::collections::BTreeSet::new();
+  let mut seen_names = std::collections::BTreeSet::new();
   for layer in &document.layers {
-    if !matches!(layer.role, LayerRole::Keepout) {
-      let key = (layer.role, layer.side);
-      if !seen.insert(key) {
-        return Err(ModelError::DuplicateLayerRole {
-          role: format!("{:?}/{:?}", layer.role, layer.side),
-        });
-      }
+    let name = layer.effective_name();
+    if !seen_names.insert(name.to_owned()) {
+      return Err(ModelError::DuplicateLayerName {
+        name: name.to_owned(),
+      });
     }
     // Drill layers normally hold drill/slot entities. Legacy documents may still contain
     // contour geometry in drill layers (e.g. imported holes represented as circles), so no
@@ -2007,6 +2066,25 @@ fn check_paint(toolpath: &Toolpath) -> Result<(), ModelError> {
     });
   }
   Ok(())
+}
+
+/// Check that a drilling toolpath cites geometry it can drive the tool to.
+///
+/// A `Drill` entity is the hole itself. A closed contour is a hole the way older documents stored it
+/// — as its circle — and stays accepted so no document that was savable stops loading. Anything else
+/// is refused naming the entity, what it found and what drilling needs.
+fn check_drill_geometry(toolpath: &Toolpath, entity: &Entity) -> Result<(), ModelError> {
+  let found = match &entity.kind {
+    EntityKind::Drill { .. } => return Ok(()),
+    EntityKind::Contour { contour } if contour.is_closed() => return Ok(()),
+    EntityKind::Contour { .. } => "an open contour",
+    EntityKind::Slot { .. } => "a slot",
+  };
+  Err(ModelError::DrillNotCuttable {
+    toolpath: toolpath.id.clone(),
+    entity: entity.id.clone(),
+    found,
+  })
 }
 
 /// Check a drilling operation's parameters.

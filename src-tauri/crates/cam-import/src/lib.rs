@@ -19,9 +19,13 @@ pub mod folder;
 pub mod svg;
 
 mod document;
+mod naming;
 mod report;
 
-pub use document::{into_document, into_document_with, PLACEMENT_MARGIN};
+pub use document::{
+  import_into_document, import_into_document_with, into_document, into_document_with,
+  merge_into_document, PLACEMENT_MARGIN,
+};
 pub use folder::{
   detect_role, import_folder, BoardRole, Detection, FolderImport, GroupedFile, LayerTiming,
 };
@@ -114,6 +118,8 @@ pub struct Imported {
   pub layers: Vec<ImportedLayer>,
   /// What the import did, in a form a reviewer can check.
   pub report: ImportReport,
+  /// Source file name the import came from, when known. Used to name the created layers.
+  pub source_name: Option<String>,
 }
 
 /// Everything an import can refuse.
@@ -275,10 +281,15 @@ pub fn import_bytes(
     });
   }
 
+  let source_name = std::path::Path::new(source)
+    .file_name()
+    .and_then(|name| name.to_str())
+    .map(str::to_owned);
   Ok(Imported {
     format,
     layers,
     report,
+    source_name,
   })
 }
 

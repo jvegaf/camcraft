@@ -44,6 +44,7 @@ fn document_with_toolpaths(tool_number: u32, count: usize) -> Document {
 
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
 
     role: LayerRole::Outline, /*was Geometry*/
     side: cam_model::Side::Both,

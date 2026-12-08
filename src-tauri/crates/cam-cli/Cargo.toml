@@ -17,6 +17,8 @@ cam-import.workspace = true
 cam-export.workspace = true
 cam-excellon.workspace = true
 cam-ops.workspace = true
+# `ncc` clears through the derivation `cam-app` owns; the CLI keeps no copy of it.
+cam-app.workspace = true
 
 [dev-dependencies]
 cam-units.workspace = true

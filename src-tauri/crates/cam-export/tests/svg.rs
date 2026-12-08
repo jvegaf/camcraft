@@ -18,6 +18,7 @@ fn document(layers: &[(&str, Vec<Contour>)]) -> Document {
   for (index, (_name, contours)) in layers.iter().enumerate() {
     document.layers.push(Layer {
       id: format!("layer-{index}"),
+      name: format!("layer-{index}"),
       role: LayerRole::Outline, /*was Geometry*/
       side: cam_model::Side::Top,
       color: "#000000".to_owned(),
@@ -425,6 +426,7 @@ fn drill_slot_document(kinds: Vec<EntityKind>) -> Document {
   let mut document = Document::new(Job::default_sheet());
   document.layers.push(Layer {
     id: "HOLES".to_owned(),
+    name: "HOLES".to_owned(),
     role: LayerRole::Drill,
     side: cam_model::Side::Both,
     color: "#0000ff".to_owned(),

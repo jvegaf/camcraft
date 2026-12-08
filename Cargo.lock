@@ -856,6 +856,9 @@ version = "0.0.1"
 dependencies = [
  "cam-geom",
  "cam-model",
+ "cam-move",
+ "cam-ops",
+ "cam-store",
  "cam-units",
  "proptest",
  "serde_json",
@@ -866,6 +869,7 @@ dependencies = [
 name = "cam-cli"
 version = "0.0.1"
 dependencies = [
+ "cam-app",
  "cam-excellon",
  "cam-export",
  "cam-geom",
@@ -1077,6 +1081,7 @@ dependencies = [
  "cam-import",
  "cam-model",
  "cam-move",
+ "cam-post",
  "cam-sim",
  "cam-store",
  "cam-units",

@@ -12,6 +12,7 @@ use cam_geom::{Bounds, Point2, Vec2};
 use cam_model::{Board, Document, Entity, EntityKind, Layer, LayerRole, Provenance, Side};
 use cam_units::Length;
 
+use crate::naming;
 use crate::{ImportError, ImportReport, PLACEMENT_MARGIN};
 
 /// The role and side assigned to one fabrication file.
@@ -740,7 +741,8 @@ fn assemble_document(
   let mut document = Document::new(board);
   let mut entity_counter: usize = 1;
 
-  for (_grouped, parsed) in layers {
+  let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+  for (grouped, parsed) in layers {
     let key = (parsed.role.role, parsed.role.side);
     let li = if let Some((idx, _)) = document
       .layers
@@ -751,8 +753,12 @@ fn assemble_document(
       idx
     } else {
       let id = default_layer_id(parsed.role.role, parsed.role.side);
+      let base_name = naming::file_stem_name(&grouped.file_name);
+      let name = naming::unique_layer_name(&base_name, &used_names);
+      used_names.insert(name.clone());
       let layer = Layer {
         id,
+        name,
         role: parsed.role.role,
         side: parsed.role.side,
         color: default_color(parsed.role.role, parsed.role.side),
@@ -858,3 +864,5 @@ fn default_color(role: LayerRole, side: Side) -> String {
     (LayerRole::Keepout, _) => "#ff00ff".to_string(),
   }
 }
+
+

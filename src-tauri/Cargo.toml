@@ -29,9 +29,21 @@ tauri-plugin-log = "2"
 cam-app = { workspace = true }
 cam-import = { workspace = true }
 cam-model = { workspace = true }
+cam-post = { workspace = true }
 cam-store = { workspace = true }
 cam-units = { workspace = true }
 cam-view = { workspace = true }
 cam-sim = { workspace = true }
 cam-geom = { workspace = true }
 cam-move = { workspace = true }
+
+# The `test` feature provides `tauri::test` (a mock app and the IPC harness) to this crate's tests
+# only. It is declared here and not on the dependency above so a release build never enables it;
+# `cargo tree -e normal,build -i tauri -f "{p} {f}"` shows the feature set a release build resolves.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+# Declared here as well as in `[dependencies]` because this crate's test module uses
+# `cam_post::GRBL_POST` as the real post it emits with. A manifest that never changes is invisible
+# in a base-diff review, so a reviewer reading only the diff cannot tell that the crate is linked;
+# restating it here makes the test module's own dependency visible where it is used.
+cam-post = { workspace = true }

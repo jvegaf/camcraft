@@ -45,6 +45,7 @@ fn document_with_operation(operation: Operation) -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -199,6 +200,124 @@ fn a_closed_geometry_operation_on_open_geometry_is_rejected() {
     matches!(error, ModelError::OpenContourNotCuttable { .. }),
     "{error:?}"
   );
+}
+
+// A drilling toolpath consumes holes, not contours: `cam-app`'s generator resolves it from
+// `EntityKind::Drill` (`cam-app/src/generate.rs:183,322`), and the model refused exactly that while
+// accepting the one geometry drilling cannot be computed from. These tests are that contract.
+
+fn drilling_params() -> DrillingParams {
+  DrillingParams {
+    cut_depth: Length::from_mm(1.6),
+    peck_depth: Length::ZERO,
+    dwell: 0.0,
+  }
+}
+
+/// A document whose single entity is `kind`, cited by one drilling toolpath.
+fn drilling_document(kind: EntityKind) -> Document {
+  let mut document = Document::new(Board::default_board());
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "drill".to_owned(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".to_owned(),
+      kind,
+      source: cam_model::Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".to_owned(),
+    name: "Holes".to_owned(),
+    entity_ids: vec!["E1".to_owned()],
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::Drilling(drilling_params()),
+  });
+  document
+}
+
+fn hole() -> EntityKind {
+  EntityKind::Drill {
+    center: Point2::new(20.0, 15.0),
+    diameter: Length::from_mm(0.8),
+  }
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_drill_hole_validates() {
+  let document = drilling_document(hole());
+  document
+    .validate()
+    .expect("a drilling toolpath drills the holes it cites");
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_slot_is_rejected_naming_the_entity() {
+  let document = drilling_document(EntityKind::Slot {
+    start: Point2::new(10.0, 10.0),
+    end: Point2::new(20.0, 10.0),
+    width: Length::from_mm(0.5),
+  });
+  let error = document.validate().expect_err("must reject");
+  assert_eq!(
+    error,
+    ModelError::DrillNotCuttable {
+      toolpath: "TP1".to_owned(),
+      entity: "E1".to_owned(),
+      found: "a slot",
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot drill entity \"E1\": it is a slot, and drilling needs a drill hole or \
+     a closed contour"
+  );
+}
+
+#[test]
+fn a_drilling_toolpath_over_an_open_contour_is_rejected_naming_the_entity() {
+  let document = drilling_document(EntityKind::Contour {
+    contour: Contour::from_points(&[Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)], false)
+      .expect("open polyline"),
+  });
+  let error = document.validate().expect_err("must reject");
+  assert_eq!(
+    error,
+    ModelError::DrillNotCuttable {
+      toolpath: "TP1".to_owned(),
+      entity: "E1".to_owned(),
+      found: "an open contour",
+    },
+    "{error:?}"
+  );
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_closed_contour_still_loads() {
+  // Legacy documents store a hole as its circle: `cam-store` accepted them before this rule and
+  // must keep accepting them, so the new requirement widens the old one instead of replacing it.
+  let document = drilling_document(EntityKind::Contour {
+    contour: Contour::from_points(
+      &[
+        Point2::new(0.0, 0.0),
+        Point2::new(1.0, 0.0),
+        Point2::new(1.0, 1.0),
+        Point2::new(0.0, 1.0),
+      ],
+      true,
+    )
+    .expect("circle stand-in"),
+  });
+  document
+    .validate()
+    .expect("a document whose holes are circles keeps loading");
 }
 
 #[test]
@@ -617,6 +736,7 @@ fn nesting_document() -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -908,6 +1028,7 @@ fn the_pruned_overlap_check_names_the_same_pair_a_naive_scan_would() {
     let mut document = Document::new(Board::default_board());
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::Outline,
       side: Side::Top,
       color: "#000000".to_owned(),
@@ -1012,6 +1133,7 @@ fn the_pruned_overlap_check_agrees_with_an_unpruned_scan_at_the_tolerance_scale(
     let mut document = Document::new(Board::default_board());
     document.layers.push(Layer {
       id: "L1".to_owned(),
+      name: "L1".to_owned(),
       role: LayerRole::Outline,
       side: Side::Top,
       color: "#000000".to_owned(),
@@ -2089,6 +2211,7 @@ fn five_parts_on_one_sheet() -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L1".to_owned(),
+    name: "L1".to_owned(),
     role: LayerRole::Outline,
     side: Side::Top,
     color: "#000000".to_owned(),
@@ -2435,25 +2558,205 @@ fn a_nesting_that_cannot_say_what_it_used_loads_only_a_record_that_used_nothing(
 }
 
 #[test]
-fn two_layers_cannot_claim_the_same_board_role() {
+fn layers_with_the_same_role_but_different_names_are_valid() {
   let mut document = document_with_operation(Operation::Isolation(isolation_params()));
-  for id in ["L2", "L3"] {
-    document.layers.push(cam_model::Layer {
-      id: id.to_owned(),
-      role: cam_model::LayerRole::CopperTop,
-      side: Side::Top,
-      color: "#000000".to_owned(),
-      visible: true,
-      source: cam_model::Provenance::default(),
-      entities: Vec::new(),
-    });
-  }
+  document.layers.push(cam_model::Layer {
+    id: "L2".to_owned(),
+    name: "top-a".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document.layers.push(cam_model::Layer {
+    id: "L3".to_owned(),
+    name: "top-b".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document
+    .validate()
+    .expect("same role is allowed when layer names differ");
+}
+
+#[test]
+fn two_layers_with_the_same_name_are_refused() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  document.layers.push(cam_model::Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: cam_model::LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
+  document.layers.push(cam_model::Layer {
+    id: "L3".to_owned(),
+    name: "top".to_owned(),
+    role: cam_model::LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: Vec::new(),
+  });
   let error = refusal(&document);
   assert!(
-    matches!(error, cam_model::ModelError::DuplicateLayerRole { .. }),
+    matches!(error, cam_model::ModelError::DuplicateLayerName { ref name } if name == "top"),
     "{error:?}"
   );
-  assert!(error.to_string().contains("CopperTop"), "{error}");
+  assert!(error.to_string().contains("top"), "{error}");
+}
+
+#[test]
+fn whitespace_only_layer_name_falls_back_to_id() {
+  let mut document = Document::new(Board::default_board());
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "   ".to_owned(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  assert_eq!(document.layers[0].effective_name(), "L1");
+  document
+    .validate()
+    .expect("whitespace-only name falls back to id");
+}
+
+#[test]
+fn padded_layer_name_collides_with_unpadded_name() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  document.layers.push(Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  document.layers.push(Layer {
+    id: "L3".to_owned(),
+    name: " top ".to_owned(),
+    role: LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  let error = refusal(&document);
+  assert!(
+    matches!(error, ModelError::DuplicateLayerName { ref name } if name == "top"),
+    "{error:?}"
+  );
+}
+
+#[test]
+fn pre_name_layer_id_collides_with_explicit_name_of_same_effective_value() {
+  let mut document = document_with_operation(Operation::Isolation(isolation_params()));
+  // Pre-name layer: empty name, so effective name falls back to id.
+  document.layers.push(Layer {
+    id: "copper_top".to_owned(),
+    name: String::new(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  document.layers.push(Layer {
+    id: "L3".to_owned(),
+    name: "copper_top".to_owned(),
+    role: LayerRole::CopperBottom,
+    side: Side::Bottom,
+    color: "#000000".to_owned(),
+    visible: true,
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  let error = refusal(&document);
+  assert!(
+    matches!(error, ModelError::DuplicateLayerName { ref name } if name == "copper_top"),
+    "{error:?}"
+  );
+}
+
+#[test]
+fn pre_name_document_json_loads_and_validates() {
+  // A pre-change camcraft/document@1 payload: layers have no `name` field.
+  // The fallback is Layer::effective_name() -> id when name is empty/missing.
+  let json = r##"{
+    "schema": "camcraft/document@1",
+    "board": {
+      "width": 100.0,
+      "height": 80.0,
+      "thickness": 1.6,
+      "origin": "bottom_left",
+      "side_up": "top"
+    },
+    "layers": [
+      {
+        "id": "copper_top",
+        "role": "copper_top",
+        "side": "top",
+        "color": "#c87533",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "top.gbr", "format": "gerber"}
+      },
+      {
+        "id": "outline",
+        "role": "outline",
+        "side": "both",
+        "color": "#ffff00",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "outline.gbr", "format": "gerber"}
+      },
+      {
+        "id": "keepout-a",
+        "role": "keepout",
+        "side": "top",
+        "color": "#ff00ff",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "keepout-b",
+        "role": "keepout",
+        "side": "bottom",
+        "color": "#ff00ff",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      }
+    ],
+    "toolpaths": []
+  }"##;
+  let document: Document = serde_json::from_str(json).expect("pre-name document deserializes");
+  document
+    .validate()
+    .expect("pre-name document validates; name falls back to id");
+  assert_eq!(document.layers[0].name, "");
+  assert_eq!(document.layers[0].effective_name(), "copper_top");
+  assert_eq!(document.layers[2].effective_name(), "keepout-a");
+  assert_eq!(document.layers[3].effective_name(), "keepout-b");
 }
 
 #[test]
@@ -2462,6 +2765,7 @@ fn keepouts_may_repeat() {
   for (id, side) in [("L2", Side::Top), ("L3", Side::Bottom)] {
     document.layers.push(cam_model::Layer {
       id: id.to_owned(),
+      name: id.to_owned(),
       role: cam_model::LayerRole::Keepout,
       side,
       color: "#000000".to_owned(),
@@ -2478,6 +2782,7 @@ fn drill_and_slot_entity_kinds_round_trip_with_source_metadata() {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),
@@ -2542,6 +2847,7 @@ fn document_with_drill_entities(entities: Vec<Entity>) -> Document {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),
@@ -2711,6 +3017,7 @@ fn a_drill_layer_accepts_legacy_contour_entities() {
   let mut document = Document::new(Board::default_board());
   document.layers.push(Layer {
     id: "L-drill".to_owned(),
+    name: "L-drill".to_owned(),
     role: LayerRole::Drill,
     side: Side::Both,
     color: "#0000ff".to_owned(),
@@ -2867,4 +3174,45 @@ fn every_layer_role_keeps_its_own_color_and_label() {
     roles.len(),
     "every role must have its own label"
   );
+}
+
+// R3-LAYERROLE-MACHINABLE: the question "may a machining toolpath consume this role?" belongs to the
+// model, not to whichever consumer happens to ask first. The match is exhaustive with no wildcard:
+// a new `LayerRole` stops this test compiling until someone states, here, whether a toolpath may
+// machine it. Keepout is refused because the model defines it as "areas the tool must not enter";
+// every other role is a fabrication role the model never forbids, so refusing one would be a
+// consumer's invention rather than the model's rule.
+#[test]
+fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
+  /// The answer a role must keep, written as one exhaustive match over `LayerRole`.
+  fn pinned(role: LayerRole) -> bool {
+    match role {
+      LayerRole::Keepout => false,
+      LayerRole::CopperTop
+      | LayerRole::CopperBottom
+      | LayerRole::Mask
+      | LayerRole::Silk
+      | LayerRole::Outline
+      | LayerRole::Drill => true,
+    }
+  }
+
+  let roles = [
+    LayerRole::CopperTop,
+    LayerRole::CopperBottom,
+    LayerRole::Mask,
+    LayerRole::Silk,
+    LayerRole::Outline,
+    LayerRole::Drill,
+    LayerRole::Keepout,
+  ];
+
+  for role in roles {
+    assert_eq!(
+      role.is_machinable(),
+      pinned(role),
+      "{role:?} must answer the machining question as the model states it: keepout is the one \
+       role the tool must not enter, and no other role carries that prohibition"
+    );
+  }
 }

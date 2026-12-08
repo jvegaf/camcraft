@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "01-grouped-tree.html",
+  "handoffs": {
+    "01-grouped-tree.html": {
+      "status": "implemented",
+      "queued": true,
+      "sentAt": "2026-12-08T02:14:34.577Z",
+      "startedAt": "2026-12-08T02:16:35.077Z",
+      "implementedAt": "2026-12-08T02:58:29.517Z",
+      "feature": "odd/tasks/129-pcb-workflow-spine.md",
+      "note": "Grouped tree implemented in Svelte: Browser heading, Sources/Toolpaths tabs with counts, role-grouped rows, labelled entity counts, one selection across tabs. Rows come from cam_context@2; the panel renders absence rather than placeholders. Commit 2ea87ba, suite 271 green. Note: in a plain browser the panel shows its error state because cam_context is Tauri-only.",
+      "previewUrl": "http://127.0.0.1:1420/workbench"
+    }
+  }
+}

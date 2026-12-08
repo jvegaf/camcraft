@@ -5,8 +5,8 @@ use std::path::Path;
 
 use cam_geom::{primitive, Contour, Point2};
 use cam_import::{
-  detect, into_document, into_document_with, Format, ImportError, ImportOptions, ImportReport,
-  Imported, ImportedLayer, PLACEMENT_MARGIN,
+  detect, import_into_document, into_document, into_document_with, Format, ImportError,
+  ImportOptions, ImportReport, Imported, ImportedLayer, PLACEMENT_MARGIN,
 };
 
 fn report_with_counts() -> ImportReport {
@@ -122,6 +122,7 @@ fn assembly_places_the_geometry_with_its_margin_and_mints_ordered_ids() {
       },
     ],
     report: ImportReport::new("dxf", 0.01),
+    source_name: None,
   };
 
   let document = into_document(&imported, None).expect("document");
@@ -166,6 +167,7 @@ fn a_single_layer_import_keeps_every_contour_in_one_named_layer() {
       },
     ],
     report: ImportReport::new("svg", 0.01),
+    source_name: None,
   };
 
   let document = into_document(&imported, Some("Imported")).expect("document");
@@ -189,6 +191,58 @@ fn an_imported_contour_survives_its_document_round_trip() {
 }
 
 #[test]
+fn imported_layers_are_named_from_source_file_stem_and_collisions_are_deterministic() {
+  let imported = Imported {
+    format: Format::Dxf,
+    layers: vec![
+      ImportedLayer {
+        name: "OUTSIDE".into(),
+        contours: vec![primitive::rectangle(Point2::new(50.0, 40.0), 100.0, 50.0).expect("rect")],
+      },
+      ImportedLayer {
+        name: "HOLES".into(),
+        contours: vec![primitive::circle(Point2::new(120.0, 70.0), 2.0).expect("circle")],
+      },
+    ],
+    report: ImportReport::new("dxf", 0.01),
+    source_name: Some("top.gbr".to_owned()),
+  };
+
+  let document = into_document(&imported, None).expect("document");
+  assert_eq!(document.layers[0].name, "top");
+  assert_eq!(document.layers[1].name, "top (2)");
+  // ids keep their existing source-layer-based scheme
+  assert_eq!(document.layers[0].id, "OUTSIDE");
+  assert_eq!(document.layers[1].id, "HOLES");
+}
+
+#[test]
+fn import_bytes_carries_source_name_and_into_document_uses_file_stem() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported =
+    cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+  assert_eq!(imported.source_name.as_deref(), Some("top.svg"));
+  let document = into_document(&imported, None).expect("document");
+  assert_eq!(document.layers[0].name, "top");
+}
+
+#[test]
+fn single_layer_import_uses_the_explicit_name() {
+  let imported = Imported {
+    format: Format::Svg,
+    layers: vec![ImportedLayer {
+      name: "a".into(),
+      contours: vec![primitive::circle(Point2::ORIGIN, 1.0).expect("circle")],
+    }],
+    report: ImportReport::new("svg", 0.01),
+    source_name: Some("board.svg".to_owned()),
+  };
+
+  let document = into_document(&imported, Some("outline")).expect("document");
+  assert_eq!(document.layers[0].name, "outline");
+}
+
+#[test]
 fn dxf_svg_import_can_assign_role_and_side() {
   let imported = Imported {
     format: Format::Dxf,
@@ -206,6 +260,7 @@ fn dxf_svg_import_can_assign_role_and_side() {
       .expect("square")],
     }],
     report: ImportReport::new("dxf", 0.01),
+    source_name: None,
   };
   let document = into_document_with(
     &imported,
@@ -219,4 +274,83 @@ fn dxf_svg_import_can_assign_role_and_side() {
   assert_eq!(document.layers[0].side, cam_model::Side::Top);
   assert_eq!(document.layers[0].entities.len(), 1);
   assert!(document.layers[0].entities[0].source.format.is_some());
+}
+
+#[test]
+fn importing_the_same_file_twice_into_one_document_yields_distinguishable_layers_and_validates() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  import_into_document(&mut document, &imported, None).expect("second import");
+
+  let names: Vec<&str> = document.layers.iter().map(|l| l.name.as_str()).collect();
+  assert_eq!(names, vec!["top", "top (2)"]);
+  document.validate().expect("merged document validates");
+}
+
+#[test]
+fn importing_into_existing_document_keeps_preexisting_layer_untouched() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  let before = document.layers[0].clone();
+
+  let other =
+    cam_import::import_bytes("other.svg", svg, &ImportOptions::default()).expect("import other");
+  import_into_document(&mut document, &other, None).expect("second import");
+
+  assert_eq!(document.layers[0], before);
+  assert_eq!(document.layers[0].id, before.id);
+  assert_eq!(document.layers[0].name, before.name);
+}
+
+#[test]
+fn importing_into_existing_document_keeps_ids_unique_across_the_merged_document() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  import_into_document(&mut document, &imported, None).expect("second import");
+
+  let mut layer_ids = std::collections::BTreeSet::new();
+  for layer in &document.layers {
+    assert!(
+      layer_ids.insert(layer.id.as_str()),
+      "duplicate layer id {}",
+      layer.id
+    );
+  }
+  let mut entity_ids = std::collections::BTreeSet::new();
+  for entity in document.entities() {
+    assert!(
+      entity_ids.insert(entity.id.as_str()),
+      "duplicate entity id {}",
+      entity.id
+    );
+  }
+}
+
+#[test]
+fn importing_into_existing_document_disambiguates_against_effective_name() {
+  let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10"/></svg>"#;
+  let imported = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+
+  let mut document = into_document(&imported, None).expect("first import");
+  // Simulate a pre-name layer whose effective name falls back to its id.
+  document.layers[0].name.clear();
+  document.layers[0].id = "top".to_string();
+  assert_eq!(document.layers[0].effective_name(), "top");
+
+  let fresh = cam_import::import_bytes("top.svg", svg, &ImportOptions::default()).expect("import");
+  import_into_document(&mut document, &fresh, None).expect("second import");
+
+  let names: Vec<String> = document
+    .layers
+    .iter()
+    .map(|l| l.effective_name().to_owned())
+    .collect();
+  assert_eq!(names, vec!["top", "top (2)"]);
+  document.validate().expect("merged document validates");
 }

@@ -83,22 +83,21 @@ pub fn build_preview_stream(
         }
       }
       Operation::NonCopperClear(params) => {
-        let contours = collect_contours(
+        // The region a clearing toolpath removes is a derivation, and `cam_app::ncc` is the one place
+        // it lives: the generator and `cam-cli ncc` call it, and the preview calls the same function
+        // so the picture and the program clear the same region. Its own errors name the entity that
+        // failed; nothing here re-derives the boundary, margin or copper offset.
+        let Ok(cleared) = cam_app::ncc::clear_non_copper(
           document,
-          &toolpath.entity_ids,
-          &toolpath.name,
-          &mut warnings,
-        );
-        if contours.is_empty() {
-          warn_skipped(&toolpath.name, "it cites no usable contours", &mut warnings);
-          continue;
-        }
-        let Ok(moves) = cam_ops::ncc_moves(&contours, params.cut_depth.mm(), &document.board)
-        else {
+          toolpath,
+          params,
+          Length::from_mm(tool_diameter_mm),
+          tolerance,
+        ) else {
           warn_skipped(&toolpath.name, "clearing moves failed", &mut warnings);
           continue;
         };
-        if push_segment(&mut stream, toolpath, tool_shape, moves) {
+        if push_segment(&mut stream, toolpath, tool_shape, cleared.moves) {
           any = true;
         }
       }
@@ -387,8 +386,9 @@ mod tests {
   use super::*;
   use cam_geom::{Contour, Point2};
   use cam_model::{
-    Board, BoardSideUp, CutoutParams, Document, Entity, EntityKind, IsolationKind, IsolationParams,
-    Layer, LayerRole, MillingDirection, Operation, Provenance, Side, TabKind, Toolpath,
+    Board, BoardSideUp, CutoutParams, Document, Entity, EntityKind, FillMethod, IsolationKind,
+    IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams, Operation,
+    Provenance, Side, TabKind, Toolpath,
   };
   use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
   use cam_units::{Length, UnitSystem};
@@ -413,6 +413,7 @@ mod tests {
     .unwrap();
     doc.layers.push(Layer {
       id: "L1".into(),
+      name: "L1".into(),
       role: LayerRole::CopperTop,
       side: Side::Top,
       color: "#0f0".into(),
@@ -591,5 +592,47 @@ mod tests {
     doc.toolpaths[0].entity_ids.clear();
     let (_, warnings) = build_preview_stream(&doc, &[tool("G1", 7, 1.0)]);
     assert!(warnings.join(" ").contains("no usable contours"));
+  }
+
+  /// The preview must show the region `cam_app::ncc::clear_non_copper` derives, not a second reading
+  /// of it: the copper it cites is protected, the board is what gets cleared.
+  #[test]
+  fn build_preview_stream_non_copper_clear_matches_the_shared_derivation() {
+    let mut doc = doc_with_isolation();
+    let params = NonCopperClearParams {
+      overlap: 0.5,
+      margin: Length::from_mm(1.0),
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset: Some(Length::from_mm(0.2)),
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+    };
+    let toolpath = Toolpath {
+      id: "N1".into(),
+      name: "Clear".into(),
+      entity_ids: vec!["E1".into()],
+      tool_id: Some("G1".into()),
+      tool_number: 7,
+      operation: Operation::NonCopperClear(params.clone()),
+    };
+    doc.toolpaths = vec![toolpath.clone()];
+
+    let (stream, warnings) = build_preview_stream(&doc, &[tool("G1", 7, 1.0)]);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let stream = stream.expect("stream");
+    let expected = cam_app::ncc::clear_non_copper(
+      &doc,
+      &toolpath,
+      &params,
+      Length::from_mm(1.0),
+      TolerancePolicy::default(),
+    )
+    .expect("shared derivation");
+    assert_eq!(
+      stream.segments[0].moves, expected.moves,
+      "the preview must clear the same region the generator does"
+    );
   }
 }

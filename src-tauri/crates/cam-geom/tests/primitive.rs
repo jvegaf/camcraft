@@ -110,6 +110,68 @@ fn circle_is_exactly_two_half_turn_arcs() {
   }
 }
 
+/// Circle detection sits beside the builder that draws one: a closed contour whose every arc shares
+/// one centre and one radius is one circle, and answers with that centre and radius.
+#[test]
+fn a_contour_that_is_one_circle_reports_its_centre_and_radius() {
+  let centre = Point2::new(20.0, 15.0);
+  let circle = primitive::circle(centre, 0.4).expect("valid circle");
+  let (found_centre, found_radius) =
+    primitive::as_circle(&circle, cam_geom::TolerancePolicy::default())
+      .expect("a circle is one circle");
+  assert!(
+    found_centre.is_near(centre, cam_geom::TolerancePolicy::default()),
+    "the circle's centre is reported: {found_centre:?}"
+  );
+  assert_close(found_radius, 0.4, EPS, "the circle's radius");
+
+  // The four quarter arcs a DXF exporter writes are the same circle, and no special case applies.
+  let quarter = std::f64::consts::FRAC_PI_8.tan();
+  let quartered = Contour::new(
+    vec![
+      cam_geom::Vertex::new(Point2::new(20.4, 15.0), quarter),
+      cam_geom::Vertex::new(Point2::new(20.0, 15.4), quarter),
+      cam_geom::Vertex::new(Point2::new(19.6, 15.0), quarter),
+      cam_geom::Vertex::new(Point2::new(20.0, 14.6), quarter),
+    ],
+    true,
+  )
+  .expect("four quarter arcs are a circle");
+  let (quartered_centre, quartered_radius) =
+    primitive::as_circle(&quartered, cam_geom::TolerancePolicy::uniform(1.0e-9))
+      .expect("four quarter arcs are one circle");
+  assert!(
+    quartered_centre.is_near(centre, cam_geom::TolerancePolicy::uniform(1.0e-9)),
+    "the quartered circle's centre is reported: {quartered_centre:?}"
+  );
+  assert_close(
+    quartered_radius,
+    0.4,
+    cam_geom::TolerancePolicy::uniform(1.0e-9),
+    "the quartered circle's radius",
+  );
+}
+
+/// A closed straight-sided contour is not a circle: it has no one centre to report.
+#[test]
+fn a_closed_square_is_not_a_circle() {
+  let square = primitive::rectangle(Point2::new(-2.0, -2.0), 4.0, 4.0).expect("valid square");
+  assert!(
+    primitive::as_circle(&square, cam_geom::TolerancePolicy::default()).is_none(),
+    "a square is not a circle"
+  );
+}
+
+/// An open contour is not a circle either, however its arcs are drawn.
+#[test]
+fn an_open_contour_is_not_a_circle() {
+  let open = primitive::line(Point2::ORIGIN, Point2::new(3.0, 4.0)).expect("valid line");
+  assert!(
+    primitive::as_circle(&open, cam_geom::TolerancePolicy::default()).is_none(),
+    "an open contour is not a circle"
+  );
+}
+
 #[test]
 fn circle_area_and_perimeter_are_analytic() {
   let contour = primitive::circle(Point2::ORIGIN, 7.5).expect("valid circle");

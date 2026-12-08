@@ -42,6 +42,20 @@ const recents = [
   }
 ];
 
+const camContext = {
+  layers: [
+    {
+      id: 'layer-fcu',
+      effectiveName: 'F.Cu',
+      role: 'copper_top',
+      side: 'top',
+      visible: true,
+      entityCount: 12
+    }
+  ],
+  toolpaths: []
+};
+
 describe('workbench page', () => {
   beforeEach(() => {
     invoke.mockReset();
@@ -49,8 +63,8 @@ describe('workbench page', () => {
       switch (command) {
         case 'document_status':
           return Promise.resolve(documentStatus);
-        case 'list_recents':
-          return Promise.resolve(recents);
+        case 'cam_context':
+          return Promise.resolve(camContext);
         case 'open_document':
           return Promise.resolve(documentStatus);
         case 'open_board_sources':
@@ -78,7 +92,6 @@ describe('workbench page', () => {
     });
     setDocument(null);
     setStatus('Ready', 'info');
-    workbenchState.recents = [];
   });
 
   it('renders the frame and every region the artboard names', () => {
@@ -95,11 +108,10 @@ describe('workbench page', () => {
     expect(screen.getByText('Camcraft')).toBeTruthy();
   });
 
-  it('asks the bridge for document status and recents on mount', async () => {
+  it('asks the bridge for document status on mount', async () => {
     const { container } = render(WorkbenchPage, {});
 
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('list_recents'));
     // The mocked status reaches the top bar through the existing store wiring.
     const topBar = container.querySelector('header') as HTMLElement;
     await waitFor(() =>
@@ -164,7 +176,6 @@ describe('workbench page', () => {
     vi.mocked(dialog.open).mockResolvedValue('/tmp/empty-folder');
     invoke.mockImplementation((command: string) => {
       if (command === 'document_status') return Promise.resolve(documentStatus);
-      if (command === 'list_recents') return Promise.resolve(recents);
       if (command === 'open_board_sources') {
         return Promise.reject('no fabrication layer could be imported');
       }
@@ -220,29 +231,32 @@ describe('workbench page', () => {
     );
   });
 
-  // 095 T5 (L8e): the recents the shell already loads through `list_recents` must reach the
-  // Browser again, and activating one reopens it through the same `open_document` command.
-  it('lists the recents it loaded and reopens one through the bridge', async () => {
-    const user = userEvent.setup();
+  // 129: the Browser used to list recents and reopen one through the bridge (095 T5 / L8e).
+  // The object browser was replaced by the cam_context Sources/Toolpaths view (approved design:
+  // design/object-browser/01-grouped-tree.html). Recents are no longer rendered in the Browser and
+  // there is no browser affordance to reopen one, so the reopen-by-click coverage is gone with that
+  // affordance. The test asserts the real browser content and that the removed recents section is
+  // absent.
+  it('shows cam_context objects in the browser (no recent-reopen affordance)', async () => {
     render(WorkbenchPage, {});
 
+    // The browser now renders the real cam_context objects, not recents.
     const browser = screen.getByLabelText('Browser');
-    const row = await within(browser).findByRole('button', {
-      name: recents[0].name
+    const sourceRow = await within(browser).findByRole('option', {
+      name: /F\.Cu/
     });
+    expect(sourceRow).toBeTruthy();
+    expect(
+      within(browser).getByRole('tab', { name: /Sources/ })
+    ).toBeTruthy();
+    expect(
+      within(browser).getByRole('tab', { name: /Toolpaths/ })
+    ).toBeTruthy();
 
-    await user.click(row);
-
-    await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('open_document', {
-        path: recents[0].path
-      })
-    );
-    await waitFor(() =>
-      expect(
-        within(screen.getByLabelText('Status bar')).getByText(/Document opened/)
-      ).toBeTruthy()
-    );
+    // The removed recents section is not present in the browser.
+    expect(
+      within(browser).queryByRole('button', { name: recents[0].name })
+    ).toBeNull();
   });
 
   // 124 T4 (S6): the page owns the collapse state and the root carries the geometry attribute so

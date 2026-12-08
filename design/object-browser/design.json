@@ -1,0 +1,14 @@
+{
+  "title": "Object browser",
+  "brief": "Project browser for Camcraft's workbench that replaces the five fixed placeholder sections with a real list of imported artwork and generated toolpaths. The panel shows a two-layer PCB job where sources (Gerber/Excellon) and products (isolation, drilling, cutout toolpaths) coexist, making object identity, role, provenance, and selection legible in the context of the workbench shell.",
+  "feature": "odd/tasks/129-pcb-workflow-spine.md",
+  "artboards": [
+    {
+      "file": "01-grouped-tree.html",
+      "title": "Grouped tree",
+      "tradeoff": "Dense and scannable; artwork is grouped by role so duplicates (two copper-top sources) stay readable, but provenance is hidden until a row is selected.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
