@@ -19,6 +19,7 @@ pub mod folder;
 pub mod svg;
 
 mod document;
+mod naming;
 mod report;
 
 pub use document::{into_document, into_document_with, PLACEMENT_MARGIN};

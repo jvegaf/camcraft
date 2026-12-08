@@ -8,6 +8,7 @@ use cam_geom::{transform, Bounds, Vec2};
 use cam_model::{Board, Document, Entity, EntityKind, Layer, LayerRole, Provenance, Side};
 use cam_units::Length;
 
+use crate::naming;
 use crate::{ImportError, Imported};
 
 /// How far the imported geometry is placed from the job's bottom-left corner, in millimetres.
@@ -71,7 +72,7 @@ pub fn into_document_with(
   let source_stem = imported
     .source_name
     .as_deref()
-    .map(file_stem_name)
+    .map(naming::file_stem_name)
     .filter(|name| !name.is_empty());
 
   let groups: Vec<(String, Vec<cam_geom::Contour>)> = match single_layer {
@@ -125,7 +126,7 @@ pub fn into_document_with(
     } else {
       name.clone()
     };
-    let layer_name = unique_layer_name(&base_name, &used_names);
+    let layer_name = naming::unique_layer_name(&base_name, &used_names);
     used_names.insert(layer_name.clone());
     let mut layer = Layer {
       id: layer_id,
@@ -191,36 +192,6 @@ fn safe_unique_layer_id(
   let mut suffix = 2usize;
   loop {
     let candidate = format!("{fallback}_{suffix}");
-    if !used.contains(&candidate) {
-      return candidate;
-    }
-    suffix += 1;
-  }
-}
-
-/// The user-visible layer name derived from a source file name: the file stem, or the whole name
-/// when there is no stem. A missing name falls back to `"layer"` so a layer always has a name.
-fn file_stem_name(file_name: &str) -> String {
-  let stem = std::path::Path::new(file_name)
-    .file_stem()
-    .and_then(|s| s.to_str())
-    .unwrap_or(file_name)
-    .trim();
-  if stem.is_empty() {
-    "layer".to_string()
-  } else {
-    stem.to_string()
-  }
-}
-
-/// A deterministic unique name: `base`, or `base (2)`, `base (3)`, ... when `base` is taken.
-fn unique_layer_name(base: &str, used: &HashSet<String>) -> String {
-  if !used.contains(base) {
-    return base.to_string();
-  }
-  let mut suffix = 2usize;
-  loop {
-    let candidate = format!("{base} ({suffix})");
     if !used.contains(&candidate) {
       return candidate;
     }
