@@ -344,12 +344,17 @@ function handlePointerDown(event: PointerEvent) {
 }
 
 function handlePointerMove(event: PointerEvent) {
-  publishPointer(event);
-  if (!dragging || !view) return;
+  if (!dragging || !view) {
+    publishPointer(event);
+    return;
+  }
+  // 131 S9: pan first, then publish. The HUD must report the board point under the cursor as the
+  // view is after this move, not the pre-pan coordinate that would linger until the next event.
   const point = localPoint(event);
   view = panBy(view, point.x - lastPointer.x, point.y - lastPointer.y);
   lastPointer = point;
   draw();
+  publishPointer(event);
 }
 
 function handlePointerUp(event: PointerEvent) {

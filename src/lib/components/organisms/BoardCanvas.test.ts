@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bumpBoardRevision,
   type DocumentStatus,
-  setDocument
+  setDocument,
+  workbenchState
 } from '../workbench/workbench.svelte';
 import BoardCanvas from './BoardCanvas.svelte';
 
@@ -198,6 +199,18 @@ async function mountAndWaitForGeometry() {
   return result;
 }
 
+function pointerOrThrow() {
+  const pointer = workbenchState.pointer;
+  if (!pointer) throw new Error('the viewport published no pointer readout');
+  return pointer;
+}
+
+function zoomOrThrow() {
+  const zoom = workbenchState.viewportZoom;
+  if (zoom === null) throw new Error('the viewport published no zoom');
+  return zoom;
+}
+
 describe('BoardCanvas', () => {
   it('draws the visible layers from board_geometry with their own colour', async () => {
     invoke.mockResolvedValue(geometry());
@@ -314,5 +327,55 @@ describe('BoardCanvas', () => {
           .length
       ).toBe(callsAfterMount + 1)
     );
+  });
+
+  // 131 S9 wiring: the wheel handler is the only path from a wheel event to `zoomAt` and the
+  // published zoom. A wheel at a point must keep that board point under the cursor.
+  it('zooms around the cursor and publishes the new scale', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    await fireEvent.pointerMove(canvas, { clientX: 300, clientY: 200 });
+    const underCursor = { ...pointerOrThrow() };
+    const zoomBefore = zoomOrThrow();
+
+    await fireEvent.wheel(canvas, {
+      clientX: 300,
+      clientY: 200,
+      deltaY: -120
+    });
+
+    expect(workbenchState.viewportZoom).not.toBe(zoomBefore);
+    expect(pointerOrThrow().x).toBeCloseTo(underCursor.x, 9);
+    expect(pointerOrThrow().y).toBeCloseTo(underCursor.y, 9);
+  });
+
+  // 131 S9 wiring + R3-002: the drag handlers are the only path from pointer events to `panBy`.
+  // Panning by the pointer delta leaves the dragged board point under the pointer, and the readout
+  // is published after the transform, so it reports the post-pan coordinate on the same move.
+  it('pans by the pointer delta and publishes the post-pan readout', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    await fireEvent.pointerMove(canvas, { clientX: 400, clientY: 300 });
+    const anchor = { ...pointerOrThrow() };
+    const scale = zoomOrThrow();
+
+    await fireEvent.pointerDown(canvas, {
+      clientX: 400,
+      clientY: 300,
+      button: 0
+    });
+    await fireEvent.pointerMove(canvas, { clientX: 430, clientY: 320 });
+
+    const after = pointerOrThrow();
+    expect(after.x).toBeCloseTo(anchor.x, 6);
+    expect(after.y).toBeCloseTo(anchor.y, 6);
+    // Without the pan the same move would publish the board point 30/scale mm to the right.
+    expect(after.x - anchor.x).not.toBeCloseTo(30 / scale, 6);
   });
 });

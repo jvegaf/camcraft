@@ -362,6 +362,60 @@ describe('workbench page', () => {
     expect(await screen.findByText(/No board is open/)).toBeTruthy();
   });
 
+  // 131 S12: `Back` closes the project by dropping the document. Save and Save as must refuse
+  // rather than reach `save_document`, whose `path: null` fallback would re-attach and re-save the
+  // closed project (`src-tauri/src/lib.rs:928-933`).
+  it('refuses Save and Save as with no project open and invokes nothing', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(null);
+      if (command === 'list_recents') return Promise.resolve([]);
+      if (command === 'cam_context') {
+        return Promise.resolve({ layers: [], toolpaths: [] });
+      }
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    expect(await screen.findByText(/No board is open/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Save as' }));
+
+    expect(invoke.mock.calls.map(([cmd]) => cmd)).not.toContain(
+      'save_document'
+    );
+    expect(dialog.save).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(/No project open/)
+    ).toBeTruthy();
+  });
+
+  it('does not re-save the closed project after Back', async () => {
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(workbenchState.document).not.toBeNull());
+    const [home] = screen.getAllByLabelText('Home');
+    await user.click(home);
+    await waitFor(() => expect(workbenchState.document).toBeNull());
+
+    const savesBefore = invoke.mock.calls.filter(
+      ([cmd]) => cmd === 'save_document'
+    ).length;
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'save_document').length
+    ).toBe(savesBefore);
+    expect(workbenchState.document).toBeNull();
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(/No project open/)
+    ).toBeTruthy();
+  });
+
   // 129: the Browser used to list recents and reopen one through the bridge (095 T5 / L8e).
   // The object browser was replaced by the cam_context Sources/Toolpaths view (approved design:
   // design/object-browser/01-grouped-tree.html). Recents are no longer rendered in the Browser and
