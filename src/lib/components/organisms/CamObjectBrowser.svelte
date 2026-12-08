@@ -13,12 +13,6 @@ import {
 
 // 129 T2b (L10): real Browser panel. Rows come from cam_context via Tauri; no row is invented.
 // Visual spec: design/object-browser/01-grouped-tree.html (never copied). Tokens: design/system.md.
-type Props = {
-  /** Kept for call-site compatibility; recents are not part of this browser. */
-  onOpenRecent?: (path: string) => void;
-};
-
-let { onOpenRecent: _onOpenRecent }: Props = $props();
 
 // Non-token role dot colours. design/system.md states these have no token and live only in the
 // artboard (see "Color" / "StatusDot" note). Named here so the exception is explicit.

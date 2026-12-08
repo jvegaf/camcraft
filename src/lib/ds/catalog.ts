@@ -455,10 +455,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     renderable: false,
     reason:
       'Reads the live workbench store and the open document; does not render in isolation.',
-    states: [
-      { label: 'without handler', props: {} },
-      { label: 'with onOpenRecent', props: { onOpenRecent: noop } }
-    ]
+    states: [{ label: 'default', props: {} }]
   },
   {
     slug: 'operation-inspector',
