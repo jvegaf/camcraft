@@ -55,7 +55,16 @@ pub struct AddToolpathRequest {
   /// Display name, as the toolpath list shows it. Must not be blank.
   pub name: String,
   /// Entities the toolpath is computed from; at least one, and each must carry the operation.
-  pub entity_ids: Vec<String>,
+  ///
+  /// Exactly one of `entity_ids` and `layer_id` addresses the selection: this one names entities
+  /// (the CLI and its tests use it), the other names a layer whose entities are resolved here.
+  pub entity_ids: Option<Vec<String>>,
+  /// Layer whose whole geometry the toolpath is computed from, as an alternative to naming
+  /// entities.
+  ///
+  /// A PCB toolpath addresses a layer, not individual traces: isolating top copper isolates the
+  /// layer. The layer resolves to all of its entities and the same guard checks each of them.
+  pub layer_id: Option<String>,
   /// Stable tool library identity (geometry id), when bound.
   pub tool_id: Option<String>,
   /// Tool number, matched against the tool library at generation time.
@@ -129,6 +138,28 @@ pub enum AuthoringError {
     /// The role, in the model's own word for it.
     role: &'static str,
   },
+  /// The request named both a layer and explicit entities, so the selection is ambiguous.
+  #[error(
+    "toolpath {toolpath_id:?} was given both a layer and explicit entities: name one, not both"
+  )]
+  AmbiguousSelection {
+    /// The toolpath being authored.
+    toolpath_id: String,
+  },
+  /// The request named neither a layer nor explicit entities, so there is nothing to select.
+  #[error("toolpath {toolpath_id:?} was given no selection: name a layer or explicit entities")]
+  MissingSelection {
+    /// The toolpath being authored.
+    toolpath_id: String,
+  },
+  /// The layer id in the request is not in the document.
+  #[error("toolpath {toolpath_id:?} cites layer {layer_id:?}, which is not in the document")]
+  UnknownLayer {
+    /// The toolpath being authored.
+    toolpath_id: String,
+    /// The layer identifier that did not resolve.
+    layer_id: String,
+  },
   /// The operation has no strategy to author a toolpath for.
   #[error(
     "toolpath {toolpath_id:?} uses {operation}, which cannot be authored here: {reason}"
@@ -152,10 +183,16 @@ pub enum AuthoringError {
 /// instead of a model complaint about the resulting document. The command itself still owns the
 /// mutation: the id must be free, the document must validate, and the add is one undo step.
 pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(), AuthoringError> {
+  let entity_ids = resolve_selection(
+    app.document(),
+    &request.toolpath_id,
+    request.entity_ids.as_deref(),
+    request.layer_id.as_deref(),
+  )?;
   check_selection(
     app.document(),
     &request.toolpath_id,
-    &request.entity_ids,
+    &entity_ids,
     &request.operation,
   )?;
   // A blank row is a toolpath nobody can pick out, and the rename command already refuses to
@@ -166,12 +203,46 @@ pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(
   app.execute(Command::AddToolpath {
     toolpath_id: request.toolpath_id,
     name: request.name,
-    entity_ids: request.entity_ids,
+    entity_ids,
     tool_id: request.tool_id,
     tool_number: request.tool_number,
     operation: request.operation,
   })?;
   Ok(())
+}
+
+/// Resolve the request's one addressing mode to the entities the toolpath is computed from.
+///
+/// Exactly one mode is legal: both is ambiguous, neither selects nothing. A layer resolves to all of
+/// its entities, in the layer's order; the guard then checks each of them exactly as it checks
+/// entities the caller named. An empty layer resolves to an empty selection, which the guard
+/// already refuses in its own words.
+fn resolve_selection(
+  document: &Document,
+  toolpath_id: &str,
+  entity_ids: Option<&[String]>,
+  layer_id: Option<&str>,
+) -> Result<Vec<String>, AuthoringError> {
+  match (entity_ids, layer_id) {
+    (Some(_), Some(_)) => Err(AuthoringError::AmbiguousSelection {
+      toolpath_id: toolpath_id.to_owned(),
+    }),
+    (None, None) => Err(AuthoringError::MissingSelection {
+      toolpath_id: toolpath_id.to_owned(),
+    }),
+    (Some(entity_ids), None) => Ok(entity_ids.to_vec()),
+    (None, Some(layer_id)) => {
+      let layer = document
+        .layers
+        .iter()
+        .find(|layer| layer.id == layer_id)
+        .ok_or_else(|| AuthoringError::UnknownLayer {
+          toolpath_id: toolpath_id.to_owned(),
+          layer_id: layer_id.to_owned(),
+        })?;
+      Ok(layer.entities.iter().map(|entity| entity.id.clone()).collect())
+    }
+  }
 }
 
 /// Replace one toolpath's operation, refusing one its own selection cannot carry.

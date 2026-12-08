@@ -285,6 +285,12 @@ pub struct CamOperationDto {
   pub tool: String,
   /// The operation's cut depth; a `panelize` operation carries none.
   pub z_cut_mm: Option<f64>,
+  /// The operation exactly as the model stores it, with its variant's own parameters.
+  ///
+  /// This is `Operation`'s own serde representation — the same object `toolpath_set_operation`
+  /// accepts as its argument — so a page can take this value, edit one parameter and send it back
+  /// unedited. `operationType` and `zCutMm` remain the summary they always were.
+  pub operation: cam_model::Operation,
   /// Absent: the document carries no feed; feeds live in the tool library, a different store.
   pub plunge_feed_mm_per_min: Option<f64>,
   /// Absent: the document carries no spindle speed; it lives in the tool library.
@@ -377,6 +383,7 @@ fn operations(document: &cam_model::Document) -> Result<CamOperationsDto, Comman
         operation_type: operation_type(&toolpath.operation)?,
         tool: tool_identity(toolpath),
         z_cut_mm: operation_cut_depth_mm(&toolpath.operation),
+        operation: toolpath.operation.clone(),
         plunge_feed_mm_per_min: None,
         spindle_rpm: None,
         hits: None,
@@ -385,7 +392,7 @@ fn operations(document: &cam_model::Document) -> Result<CamOperationsDto, Comman
     })
     .collect::<Result<Vec<_>, CommandErrorDto>>()?;
   Ok(CamOperationsDto {
-    schema: "cam-operations@1".into(),
+    schema: "cam-operations@2".into(),
     operations,
   })
 }
@@ -402,8 +409,19 @@ pub struct AddToolpathRequestDto {
   pub toolpath_id: String,
   /// Display name, chosen by the caller.
   pub name: String,
-  /// Entities the toolpath is computed from; at least one, each of the kind the operation uses.
-  pub entity_ids: Vec<String>,
+  /// Entities the toolpath is computed from, as an alternative to `layerId`.
+  ///
+  /// Exactly one of `entityIds` and `layerId` must be present; a request that gives both or neither
+  /// is refused by `cam_app` with its own sentence, not defaulted here. An explicit empty list is
+  /// the empty-selection refusal, so absence is `null`, never `[]`.
+  #[serde(default)]
+  pub entity_ids: Option<Vec<String>>,
+  /// Layer whose whole geometry the toolpath is computed from, as an alternative to `entityIds`.
+  ///
+  /// A PCB toolpath addresses a layer, not individual traces: the server resolves the layer's
+  /// entities and applies the authoring guard to each of them.
+  #[serde(default)]
+  pub layer_id: Option<String>,
   /// Stable tool library identity (geometry id), when the caller has one.
   pub tool_id: Option<String>,
   /// Tool number, matched against the tool library at generation time.
@@ -419,6 +437,9 @@ pub struct AddToolpathRequestDto {
 fn authoring_error(error: cam_app::AuthoringError) -> CommandErrorDto {
   let code = match &error {
     cam_app::AuthoringError::UnknownToolpath { .. } => "toolpath_unknown",
+    cam_app::AuthoringError::AmbiguousSelection { .. } => "toolpath_selection_ambiguous",
+    cam_app::AuthoringError::MissingSelection { .. } => "toolpath_selection_missing",
+    cam_app::AuthoringError::UnknownLayer { .. } => "toolpath_layer_unknown",
     cam_app::AuthoringError::EmptySelection { .. } => "toolpath_selection_empty",
     cam_app::AuthoringError::UnknownEntity { .. } => "toolpath_entity_unknown",
     cam_app::AuthoringError::WrongEntityKind { .. } => "toolpath_entity_kind_mismatch",
@@ -444,6 +465,7 @@ fn toolpath_add_impl(
       toolpath_id: request.toolpath_id,
       name: request.name,
       entity_ids: request.entity_ids,
+      layer_id: request.layer_id,
       tool_id: request.tool_id,
       tool_number: request.tool_number,
       operation: request.operation,
@@ -1763,6 +1785,17 @@ mod tests {
     })
   }
 
+  /// The same request addressing a layer instead of naming entities.
+  fn add_layer_payload(operation: serde_json::Value, layer_id: &str) -> serde_json::Value {
+    serde_json::json!({
+      "toolpathId": "TP1",
+      "name": "Drill layer",
+      "layerId": layer_id,
+      "toolNumber": 1,
+      "operation": operation,
+    })
+  }
+
   /// Deserialize a payload the way the command wrapper does, then run the command.
   fn add_from_payload(
     runtime: &AppRuntime,
@@ -2055,7 +2088,7 @@ mod tests {
     }));
 
     let dto = cam_operations_impl(&rt).expect("cam operations");
-    assert_eq!(dto.schema, "cam-operations@1");
+    assert_eq!(dto.schema, "cam-operations@2");
     assert_eq!(dto.operations.len(), 3);
 
     let first = &dto.operations[0];
@@ -2093,7 +2126,7 @@ mod tests {
     assert_eq!(
       serde_json::to_value(&dto).expect("json"),
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [
           {
             "id": "tp-isolation",
@@ -2102,6 +2135,7 @@ mod tests {
             "operationType": "isolation",
             "tool": "flat-0.8",
             "zCutMm": 1.8,
+            "operation": serde_json::to_value(isolation(1.8)).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -2114,6 +2148,7 @@ mod tests {
             "operationType": "drilling",
             "tool": "T2",
             "zCutMm": 1.6,
+            "operation": serde_json::to_value(drilling(1.6)).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -2126,6 +2161,7 @@ mod tests {
             "operationType": "panelize",
             "tool": "T3",
             "zCutMm": null,
+            "operation": serde_json::to_value(panelize()).expect("json"),
             "plungeFeedMmPerMin": null,
             "spindleRpm": null,
             "hits": null,
@@ -2140,8 +2176,41 @@ mod tests {
   fn cam_operations_of_an_empty_document_is_an_empty_list() {
     let rt = runtime();
     let dto = cam_operations_impl(&rt).expect("cam operations");
-    assert_eq!(dto.schema, "cam-operations@1");
+    assert_eq!(dto.schema, "cam-operations@2");
     assert!(dto.operations.is_empty());
+  }
+
+  #[test]
+  fn cam_operations_publishes_the_operation_object_toolpath_set_operation_accepts() {
+    let rt = runtime_with(authoring_document());
+    add_from_payload(&rt, add_payload(isolation_json(), &["E1"])).expect("the toolpath is added");
+
+    // The published object is the model's own representation, not a summary: reading it back as
+    // the command's argument must reproduce exactly the operation the document stores.
+    let published = operations_json(cam_operations_impl(&rt))["operations"][0]["operation"].clone();
+    assert_eq!(published, isolation_json());
+
+    let operation: cam_model::Operation = serde_json::from_value(published.clone())
+      .expect("the published operation is the shape toolpath_set_operation accepts");
+    let answered = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(
+      answered["operations"][0]["operation"], published,
+      "an unedited read payload sent back changes nothing"
+    );
+
+    // The point of publishing it: the page edits one of the operation's own parameters and sends
+    // the whole object back, and the document records the edited value.
+    let mut edited = published;
+    edited["passes"] = serde_json::json!(3);
+    let operation: cam_model::Operation =
+      serde_json::from_value(edited).expect("the edited operation still deserializes");
+    let answered = operations_json(toolpath_set_operation_impl(&rt, "TP1".to_owned(), operation));
+    assert_eq!(answered["operations"][0]["operation"]["passes"], serde_json::json!(3));
+    let state = rt.0.lock().expect("state");
+    assert_eq!(
+      serde_json::to_value(&state.app.document().toolpaths[0].operation).expect("json")["passes"],
+      serde_json::json!(3)
+    );
   }
 
   #[test]
@@ -3478,7 +3547,7 @@ mod tests {
     assert_eq!(
       operations,
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [{
           "id": "TP1",
           "index": 1,
@@ -3486,6 +3555,7 @@ mod tests {
           "operationType": "isolation",
           "tool": "T1",
           "zCutMm": 0.1,
+          "operation": isolation_json(),
           "plungeFeedMmPerMin": null,
           "spindleRpm": null,
           "hits": null,
@@ -3498,6 +3568,74 @@ mod tests {
     let state = rt.0.lock().expect("state");
     assert_eq!(state.app.document().toolpaths.len(), 1);
     assert_eq!(state.app.document().toolpaths[0].entity_ids, vec!["E1".to_owned()]);
+  }
+
+  #[test]
+  fn toolpath_add_command_accepts_a_layer_id_and_refuses_both_or_neither_mode() {
+    let rt = runtime_with(authoring_document());
+
+    // A layer is one addressing mode: the drill layer's hole is what the drilling toolpath gets,
+    // resolved by `cam_app` rather than by the page.
+    let drilling = serde_json::to_value(drilling(1.6)).expect("json");
+    let operations = operations_json(add_from_payload(
+      &rt,
+      add_layer_payload(drilling.clone(), "drill"),
+    ));
+    assert_eq!(operations["operations"][0]["id"], serde_json::json!("TP1"));
+    assert_eq!(
+      operations["operations"][0]["operation"], drilling,
+      "the answer carries the operation object too"
+    );
+    {
+      let state = rt.0.lock().expect("state");
+      assert_eq!(
+        state.app.document().toolpaths[0].entity_ids,
+        vec!["E3".to_owned()],
+        "the layer resolves to its entities on the server"
+      );
+    }
+
+    // Both modes name the selection twice, so the request is refused before anything is written.
+    let mut both = add_layer_payload(isolation_json(), "top");
+    both["toolpathId"] = serde_json::json!("TP2");
+    both["entityIds"] = serde_json::json!(["E1"]);
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, both)),
+      serde_json::json!({
+        "code": "toolpath_selection_ambiguous",
+        "message": "toolpath \"TP2\" was given both a layer and explicit entities: name one, not both"
+      })
+    );
+
+    // Neither mode names nothing at all.
+    let mut neither = add_layer_payload(isolation_json(), "top");
+    neither["toolpathId"] = serde_json::json!("TP2");
+    neither
+      .as_object_mut()
+      .expect("the payload is an object")
+      .remove("layerId");
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, neither)),
+      serde_json::json!({
+        "code": "toolpath_selection_missing",
+        "message": "toolpath \"TP2\" was given no selection: name a layer or explicit entities"
+      })
+    );
+
+    // The guard runs over the layer's entities: an open contour on top copper is named.
+    let mut open = add_layer_payload(isolation_json(), "top");
+    open["toolpathId"] = serde_json::json!("TP2");
+    assert_eq!(
+      refusal_json(add_from_payload(&rt, open)),
+      serde_json::json!({
+        "code": "toolpath_entity_open_contour",
+        "message": "toolpath \"TP2\" cannot cut entity \"E2\": it is an open contour, and \
+                    cutting needs a closed contour"
+      })
+    );
+
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.document().toolpaths.len(), 1, "only the layer add landed");
   }
 
   #[test]
@@ -3560,7 +3698,7 @@ mod tests {
     assert_eq!(
       operations,
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [{
           "id": "TP1",
           "index": 1,
@@ -3568,6 +3706,7 @@ mod tests {
           "operationType": "cutout",
           "tool": "T1",
           "zCutMm": 1.6,
+          "operation": cutout_json(),
           "plungeFeedMmPerMin": null,
           "spindleRpm": null,
           "hits": null,
@@ -3686,7 +3825,7 @@ mod tests {
 
     assert_eq!(
       operations_json(toolpath_delete_impl(&rt, "TP1".to_owned())),
-      serde_json::json!({ "schema": "cam-operations@1", "operations": [] })
+      serde_json::json!({ "schema": "cam-operations@2", "operations": [] })
     );
 
     assert_eq!(
@@ -3776,7 +3915,7 @@ mod tests {
       )
       .expect("the registered command answers"),
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [{
           "id": "TP1",
           "index": 1,
@@ -3784,6 +3923,7 @@ mod tests {
           "operationType": "isolation",
           "tool": "T1",
           "zCutMm": 0.1,
+          "operation": isolation_json(),
           "plungeFeedMmPerMin": null,
           "spindleRpm": null,
           "hits": null,
@@ -3836,7 +3976,7 @@ mod tests {
       )
       .expect("the registered command answers"),
       serde_json::json!({
-        "schema": "cam-operations@1",
+        "schema": "cam-operations@2",
         "operations": [{
           "id": "TP1",
           "index": 1,
@@ -3844,6 +3984,7 @@ mod tests {
           "operationType": "cutout",
           "tool": "T1",
           "zCutMm": 1.6,
+          "operation": cutout_json(),
           "plungeFeedMmPerMin": null,
           "spindleRpm": null,
           "hits": null,
@@ -3950,7 +4091,7 @@ mod tests {
         serde_json::json!({ "toolpathId": "TP1" }),
       )
       .expect("the registered command answers"),
-      serde_json::json!({ "schema": "cam-operations@1", "operations": [] })
+      serde_json::json!({ "schema": "cam-operations@2", "operations": [] })
     );
 
     assert_eq!(

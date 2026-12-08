@@ -153,10 +153,24 @@ fn request(
   AddToolpathRequest {
     toolpath_id: toolpath_id.to_owned(),
     name: format!("{toolpath_id} name"),
-    entity_ids: entity_ids.iter().map(|id| (*id).to_owned()).collect(),
+    entity_ids: Some(entity_ids.iter().map(|id| (*id).to_owned()).collect()),
+    layer_id: None,
     tool_id: Some("G1".to_owned()),
     tool_number: 1,
     operation,
+  }
+}
+
+/// The same request, addressing a layer by id instead of naming entities.
+fn layer_request(
+  toolpath_id: &str,
+  layer_id: &str,
+  operation: Operation,
+) -> AddToolpathRequest {
+  AddToolpathRequest {
+    entity_ids: None,
+    layer_id: Some(layer_id.to_owned()),
+    ..request(toolpath_id, &[], operation)
   }
 }
 
@@ -473,4 +487,95 @@ fn naming_an_absent_toolpath_is_refused_naming_it() {
   ] {
     assert_eq!(error.to_string(), "toolpath \"TP9\" is not in the document");
   }
+}
+
+#[test]
+fn adding_a_toolpath_from_a_layer_resolves_all_of_its_entities_in_order() {
+  let mut app = state_with(vec![layer(
+    "L3",
+    LayerRole::CopperTop,
+    Side::Top,
+    vec![square("E4"), square("E5")],
+  )]);
+
+  add_toolpath(&mut app, layer_request("TP1", "L3", isolation()))
+    .expect("a layer whose entities carry the operation is authorable");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the new toolpath validates");
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E4".to_owned(), "E5".to_owned()],
+    "the layer resolves to all of its entities, in the layer's order"
+  );
+}
+
+#[test]
+fn a_layer_whose_entities_cannot_serve_the_operation_is_refused_naming_the_entity() {
+  // L1 holds a closed contour and a slot; an isolation cuts contours, so the slot is the entity
+  // that cannot serve it and the guard names it.
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, layer_request("TP1", "L1", isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E3\", which is a slot, not a contour"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_layer_with_no_entities_is_refused_as_an_empty_selection() {
+  let mut app = state_with(vec![layer(
+    "L3",
+    LayerRole::CopperTop,
+    Side::Top,
+    Vec::new(),
+  )]);
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, layer_request("TP1", "L3", isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+}
+
+#[test]
+fn a_request_that_gives_both_addressing_modes_is_refused() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.layer_id = Some("L1".to_owned());
+  let error = refusal(&mut app, |app| add_toolpath(app, request));
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given both a layer and explicit entities: name one, not both"
+  );
+}
+
+#[test]
+fn a_request_that_gives_no_addressing_mode_is_refused() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.entity_ids = None;
+  let error = refusal(&mut app, |app| add_toolpath(app, request));
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given no selection: name a layer or explicit entities"
+  );
+}
+
+#[test]
+fn a_request_naming_an_absent_layer_is_refused_naming_it() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, layer_request("TP1", "L99", isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+  );
 }
