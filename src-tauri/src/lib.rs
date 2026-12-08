@@ -356,8 +356,16 @@ fn cam_operations_impl(runtime: &AppRuntime) -> Result<CamOperationsDto, Command
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  let doc = state.app.document();
-  let operations = doc
+  operations(state.app.document())
+}
+
+/// The toolpath list of `document`, as the browser and the inspector read it.
+///
+/// One reading, shared by the command that only publishes the list and by the five that change it:
+/// an authoring response is the same payload as a fresh `cam_operations` call, so the page never has
+/// to reconcile two spellings of the same list.
+fn operations(document: &cam_model::Document) -> Result<CamOperationsDto, CommandErrorDto> {
+  let operations = document
     .toolpaths
     .iter()
     .enumerate()
@@ -380,6 +388,121 @@ fn cam_operations_impl(runtime: &AppRuntime) -> Result<CamOperationsDto, Command
     schema: "cam-operations@1".into(),
     operations,
   })
+}
+
+/// One request to author a toolpath from a selection.
+///
+/// Every field is required except `toolId`, and each one is the caller's: no default operation, no
+/// default tool number and no name this layer would invent. `Operation` deserializes through the
+/// model's own serde tags, so the operation a page sends is the one the document stores.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AddToolpathRequestDto {
+  /// Identifier for the new toolpath; it must be free.
+  pub toolpath_id: String,
+  /// Display name, chosen by the caller.
+  pub name: String,
+  /// Entities the toolpath is computed from; at least one, each of the kind the operation uses.
+  pub entity_ids: Vec<String>,
+  /// Stable tool library identity (geometry id), when the caller has one.
+  pub tool_id: Option<String>,
+  /// Tool number, matched against the tool library at generation time.
+  pub tool_number: u32,
+  /// The operation and its parameters.
+  pub operation: cam_model::Operation,
+}
+
+/// Why an authoring command was refused, as a page receives it.
+///
+/// The message is always the refusal's own words — the same sentence the crate would print — so a
+/// wrong selection is reported by the layer that judged it and not paraphrased here.
+fn authoring_error(error: cam_app::AuthoringError) -> CommandErrorDto {
+  let code = match &error {
+    cam_app::AuthoringError::UnknownToolpath { .. } => "toolpath_unknown",
+    cam_app::AuthoringError::EmptySelection { .. } => "toolpath_selection_empty",
+    cam_app::AuthoringError::UnknownEntity { .. } => "toolpath_entity_unknown",
+    cam_app::AuthoringError::WrongEntityKind { .. } => "toolpath_entity_kind_mismatch",
+    cam_app::AuthoringError::UnsupportedOperation { .. } => "toolpath_operation_unsupported",
+    cam_app::AuthoringError::Command(_) => "toolpath_command_refused",
+  };
+  CommandErrorDto::new(code, error.to_string())
+}
+
+fn toolpath_add_impl(
+  runtime: &AppRuntime,
+  request: AddToolpathRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::add_toolpath(
+    &mut state.app,
+    cam_app::AddToolpathRequest {
+      toolpath_id: request.toolpath_id,
+      name: request.name,
+      entity_ids: request.entity_ids,
+      tool_id: request.tool_id,
+      tool_number: request.tool_number,
+      operation: request.operation,
+    },
+  )
+  .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_operation_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  operation: cam_model::Operation,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_operation(&mut state.app, &toolpath_id, operation)
+    .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_name_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  name: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_name(&mut state.app, &toolpath_id, &name).map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_set_tool_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+  tool_id: Option<String>,
+  tool_number: u32,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::set_toolpath_tool(&mut state.app, &toolpath_id, tool_id, tool_number)
+    .map_err(authoring_error)?;
+  operations(state.app.document())
+}
+
+fn toolpath_delete_impl(
+  runtime: &AppRuntime,
+  toolpath_id: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  cam_app::delete_toolpath(&mut state.app, &toolpath_id).map_err(authoring_error)?;
+  operations(state.app.document())
 }
 
 /// The state of one CAM step the progress panel checks: simulation, and export/post.
@@ -794,6 +917,59 @@ fn cam_context(runtime: State<'_, AppRuntime>) -> Result<CamContextDto, CommandE
 #[tauri::command]
 fn cam_operations(runtime: State<'_, AppRuntime>) -> Result<CamOperationsDto, CommandErrorDto> {
   cam_operations_impl(&runtime)
+}
+
+/// Author a toolpath over a selection, refusing one the selection cannot carry.
+///
+/// The answer is the whole toolpath list after the change, the same payload `cam_operations`
+/// publishes, and the change is one undo step because the mutation is
+/// [`cam_app::Command::AddToolpath`] and nothing else.
+#[tauri::command]
+fn toolpath_add(
+  runtime: State<'_, AppRuntime>,
+  request: AddToolpathRequestDto,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_add_impl(&runtime, request)
+}
+
+/// Replace one toolpath's operation, refusing one its own selection cannot carry.
+#[tauri::command]
+fn toolpath_set_operation(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  operation: cam_model::Operation,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_operation_impl(&runtime, toolpath_id, operation)
+}
+
+/// Rename one toolpath; a blank name is refused rather than stored.
+#[tauri::command]
+fn toolpath_set_name(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  name: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_name_impl(&runtime, toolpath_id, name)
+}
+
+/// Rebind one toolpath to another tool number, leaving its geometry and operation alone.
+#[tauri::command]
+fn toolpath_set_tool(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+  tool_id: Option<String>,
+  tool_number: u32,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number)
+}
+
+/// Remove one toolpath, leaving its geometry and every other toolpath alone.
+#[tauri::command]
+fn toolpath_delete(
+  runtime: State<'_, AppRuntime>,
+  toolpath_id: String,
+) -> Result<CamOperationsDto, CommandErrorDto> {
+  toolpath_delete_impl(&runtime, toolpath_id)
 }
 
 #[tauri::command]
@@ -1403,6 +1579,11 @@ pub fn run() {
       scene_snapshot,
       cam_context,
       cam_operations,
+      toolpath_add,
+      toolpath_set_operation,
+      toolpath_set_name,
+      toolpath_set_tool,
+      toolpath_delete,
       cam_output,
       cam_program,
       cam_program_write,

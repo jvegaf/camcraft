@@ -202,6 +202,124 @@ fn a_closed_geometry_operation_on_open_geometry_is_rejected() {
   );
 }
 
+// A drilling toolpath consumes holes, not contours: `cam-app`'s generator resolves it from
+// `EntityKind::Drill` (`cam-app/src/generate.rs:183,322`), and the model refused exactly that while
+// accepting the one geometry drilling cannot be computed from. These tests are that contract.
+
+fn drilling_params() -> DrillingParams {
+  DrillingParams {
+    cut_depth: Length::from_mm(1.6),
+    peck_depth: Length::ZERO,
+    dwell: 0.0,
+  }
+}
+
+/// A document whose single entity is `kind`, cited by one drilling toolpath.
+fn drilling_document(kind: EntityKind) -> Document {
+  let mut document = Document::new(Board::default_board());
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "drill".to_owned(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: cam_model::Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".to_owned(),
+      kind,
+      source: cam_model::Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".to_owned(),
+    name: "Holes".to_owned(),
+    entity_ids: vec!["E1".to_owned()],
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::Drilling(drilling_params()),
+  });
+  document
+}
+
+fn hole() -> EntityKind {
+  EntityKind::Drill {
+    center: Point2::new(20.0, 15.0),
+    diameter: Length::from_mm(0.8),
+  }
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_drill_hole_validates() {
+  let document = drilling_document(hole());
+  document
+    .validate()
+    .expect("a drilling toolpath drills the holes it cites");
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_slot_is_rejected_naming_the_entity() {
+  let document = drilling_document(EntityKind::Slot {
+    start: Point2::new(10.0, 10.0),
+    end: Point2::new(20.0, 10.0),
+    width: Length::from_mm(0.5),
+  });
+  let error = document.validate().expect_err("must reject");
+  assert_eq!(
+    error,
+    ModelError::DrillNotCuttable {
+      toolpath: "TP1".to_owned(),
+      entity: "E1".to_owned(),
+      found: "a slot",
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cannot drill entity \"E1\": it is a slot, and drilling needs a drill hole or \
+     a closed contour"
+  );
+}
+
+#[test]
+fn a_drilling_toolpath_over_an_open_contour_is_rejected_naming_the_entity() {
+  let document = drilling_document(EntityKind::Contour {
+    contour: Contour::from_points(&[Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)], false)
+      .expect("open polyline"),
+  });
+  let error = document.validate().expect_err("must reject");
+  assert_eq!(
+    error,
+    ModelError::DrillNotCuttable {
+      toolpath: "TP1".to_owned(),
+      entity: "E1".to_owned(),
+      found: "an open contour",
+    },
+    "{error:?}"
+  );
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_closed_contour_still_loads() {
+  // Legacy documents store a hole as its circle: `cam-store` accepted them before this rule and
+  // must keep accepting them, so the new requirement widens the old one instead of replacing it.
+  let document = drilling_document(EntityKind::Contour {
+    contour: Contour::from_points(
+      &[
+        Point2::new(0.0, 0.0),
+        Point2::new(1.0, 0.0),
+        Point2::new(1.0, 1.0),
+        Point2::new(0.0, 1.0),
+      ],
+      true,
+    )
+    .expect("circle stand-in"),
+  });
+  document
+    .validate()
+    .expect("a document whose holes are circles keeps loading");
+}
+
 #[test]
 fn a_zero_or_negative_job_dimension_is_rejected() {
   let mut document = document_with_operation(Operation::Isolation(isolation_params()));

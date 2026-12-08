@@ -1,0 +1,372 @@
+//! Behaviour of toolpath authoring: the guard that decides a selection can carry an operation, and
+//! the `cam_app` command each authoring step reaches (S7, S4).
+//!
+//! Every test drives the authoring entry points, not the document: what a caller (the shell's
+//! toolpath form or its inspector) can do is exactly what is proven here.
+
+use cam_app::authoring::{
+  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_tool,
+  AddToolpathRequest, AuthoringError,
+};
+use cam_app::AppState;
+use cam_geom::{Contour, Point2};
+use cam_model::{
+  CutoutParams, Document, DrillingParams, Entity, EntityKind, IsolationKind, IsolationParams, Job,
+  Layer, LayerRole, MillingDirection, Operation, Provenance, Side, TabKind,
+};
+use cam_units::Length;
+
+/// A square contour, closed, on the copper layer.
+fn square(id: &str) -> Entity {
+  Entity {
+    id: id.to_owned(),
+    kind: EntityKind::Contour {
+      contour: Contour::from_points(
+        &[
+          Point2::new(10.0, 10.0),
+          Point2::new(30.0, 10.0),
+          Point2::new(30.0, 20.0),
+          Point2::new(10.0, 20.0),
+        ],
+        true,
+      )
+      .expect("the square is a valid contour"),
+    },
+    source: Provenance::default(),
+  }
+}
+
+fn hole(id: &str) -> Entity {
+  Entity {
+    id: id.to_owned(),
+    kind: EntityKind::Drill {
+      center: Point2::new(20.0, 15.0),
+      diameter: Length::from_mm(0.8),
+    },
+    source: Provenance::default(),
+  }
+}
+
+fn slot(id: &str) -> Entity {
+  Entity {
+    id: id.to_owned(),
+    kind: EntityKind::Slot {
+      start: Point2::new(40.0, 10.0),
+      end: Point2::new(50.0, 10.0),
+      width: Length::from_mm(0.5),
+    },
+    source: Provenance::default(),
+  }
+}
+
+fn layer(id: &str, role: LayerRole, side: Side, entities: Vec<Entity>) -> Layer {
+  Layer {
+    id: id.to_owned(),
+    name: id.to_owned(),
+    role,
+    side,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: Provenance::default(),
+    entities,
+  }
+}
+
+/// A document with one copper layer holding a closed contour, one drill layer holding a hole, and a
+/// slot on the copper layer.
+fn state() -> AppState {
+  let mut document = Document::new(Job::default_sheet());
+  document.layers.push(layer(
+    "L1",
+    LayerRole::CopperTop,
+    Side::Top,
+    vec![square("E1"), slot("E3")],
+  ));
+  document.layers.push(layer("L2", LayerRole::Drill, Side::Top, vec![hole("E2")]));
+  AppState::new(document)
+}
+
+fn document_text(app: &AppState) -> String {
+  serde_json::to_string(&app.document_json()).expect("the document serialises")
+}
+
+fn isolation() -> Operation {
+  Operation::Isolation(IsolationParams {
+    passes: 1,
+    overlap: 0.5,
+    direction: MillingDirection::Climb,
+    kind: IsolationKind::Full,
+    cut_depth: Length::from_mm(0.1),
+    keep_pours: false,
+  })
+}
+
+fn cutout() -> Operation {
+  Operation::Cutout(CutoutParams {
+    margin: Length::ZERO,
+    tabs: Vec::new(),
+    tab_kind: TabKind::Straight,
+    pass_depth: Length::ZERO,
+    cut_depth: Length::from_mm(1.6),
+    cut_interiors: false,
+  })
+}
+
+fn drilling() -> Operation {
+  Operation::Drilling(DrillingParams {
+    cut_depth: Length::from_mm(1.6),
+    peck_depth: Length::ZERO,
+    dwell: 0.0,
+  })
+}
+
+fn request(
+  toolpath_id: &str,
+  entity_ids: &[&str],
+  operation: Operation,
+) -> AddToolpathRequest {
+  AddToolpathRequest {
+    toolpath_id: toolpath_id.to_owned(),
+    name: format!("{toolpath_id} name"),
+    entity_ids: entity_ids.iter().map(|id| (*id).to_owned()).collect(),
+    tool_id: Some("G1".to_owned()),
+    tool_number: 1,
+    operation,
+  }
+}
+
+/// Apply the authoring step, require a refusal, and prove it left no trace.
+fn refusal(
+  app: &mut AppState,
+  step: impl FnOnce(&mut AppState) -> Result<(), AuthoringError>,
+) -> AuthoringError {
+  let before = document_text(app);
+  let depth = app.history_depth();
+  let error = step(app).expect_err("the authoring step must be refused");
+  assert_eq!(document_text(app), before, "the refusal changed the document");
+  assert_eq!(app.history_depth(), depth, "the refusal added an undo step");
+  error
+}
+
+#[test]
+fn adding_a_toolpath_from_a_valid_selection_validates_and_undoes() {
+  let mut app = state();
+  let before = document_text(&app);
+
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the new toolpath validates");
+  let stored = app
+    .document()
+    .toolpaths
+    .first()
+    .expect("the toolpath is stored");
+  assert_eq!(stored.id, "TP1");
+  assert_eq!(stored.name, "TP1 name");
+  assert_eq!(stored.entity_ids, vec!["E1".to_owned()]);
+  assert_eq!(stored.tool_id.as_deref(), Some("G1"));
+  assert_eq!(stored.tool_number, 1);
+  assert_eq!(stored.operation, isolation());
+
+  assert!(app.is_dirty(), "authoring marks the document dirty");
+  assert!(app.undo(), "the add is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the document");
+  assert!(app.document().toolpaths.is_empty());
+  assert!(app.redo(), "the add is redoable");
+  assert_eq!(app.document().toolpaths.len(), 1);
+}
+
+#[test]
+fn a_drilling_toolpath_over_drill_holes_is_authorable() {
+  let mut app = state();
+
+  add_toolpath(&mut app, request("TP1", &["E2"], drilling())).expect("the drilling toolpath is added");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the drilling toolpath validates");
+  assert_eq!(app.document().toolpaths[0].operation, drilling());
+}
+
+#[test]
+fn a_drilling_toolpath_over_a_contour_is_refused_naming_the_entity_and_kind() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E1"], drilling()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E1\", which is a contour, not a drill hole"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_cutting_toolpath_over_a_drill_hole_is_refused_naming_the_entity_and_kind() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E2"], cutout()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E2\", which is a drill hole, not a contour"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+#[test]
+fn a_cutting_toolpath_over_a_slot_is_refused_naming_the_entity_and_kind() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E3"], isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E3\", which is a slot, not a contour"
+  );
+}
+
+#[test]
+fn an_empty_selection_is_refused() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &[], isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+}
+
+#[test]
+fn an_unknown_entity_id_is_refused_naming_it() {
+  let mut app = state();
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, request("TP1", &["E99"], isolation()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E99\", which is not in the document"
+  );
+}
+
+#[test]
+fn a_toolpath_with_an_empty_name_is_refused() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.name = "  ".to_owned();
+  let error = refusal(&mut app, |app| add_toolpath(app, request));
+  assert_eq!(error.to_string(), "a toolpath's name must not be empty");
+}
+
+#[test]
+fn an_operation_the_generator_cannot_compute_is_refused() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.operation = Operation::Panelize(cam_model::PanelizeParams {
+    rows: 1,
+    columns: 1,
+    spacing_x: Length::ZERO,
+    spacing_y: Length::ZERO,
+    constrain_x: None,
+    constrain_y: None,
+  });
+  let error = refusal(&mut app, |app| add_toolpath(app, request));
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" uses Panelize, which cannot be authored here: panelizing is outside the \
+     workflow this app serves"
+  );
+}
+
+#[test]
+fn editing_an_operation_takes_effect_and_undoes() {
+  let mut app = state();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let before = document_text(&app);
+
+  set_toolpath_operation(&mut app, "TP1", cutout()).expect("the operation is replaced");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the new operation validates");
+  assert_eq!(app.document().toolpaths[0].operation, cutout());
+  assert!(app.undo(), "the edit is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the operation");
+  assert_eq!(app.document().toolpaths[0].operation, isolation());
+}
+
+#[test]
+fn editing_an_operation_the_selection_cannot_carry_is_refused_naming_the_entity() {
+  let mut app = state();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let error = refusal(&mut app, |app| {
+    set_toolpath_operation(app, "TP1", drilling())
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"E1\", which is a contour, not a drill hole"
+  );
+  assert_eq!(app.document().toolpaths[0].operation, isolation());
+}
+
+#[test]
+fn renaming_a_toolpath_takes_effect_and_undoes() {
+  let mut app = state();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let before = document_text(&app);
+
+  set_toolpath_name(&mut app, "TP1", "Top isolation").expect("the toolpath is renamed");
+
+  assert_eq!(app.document().toolpaths[0].name, "Top isolation");
+  assert!(app.undo(), "the rename is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the name");
+}
+
+#[test]
+fn changing_a_toolpaths_tool_takes_effect_and_undoes() {
+  let mut app = state();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let before = document_text(&app);
+
+  set_toolpath_tool(&mut app, "TP1", Some("G7".to_owned()), 7).expect("the tool is replaced");
+
+  let stored = &app.document().toolpaths[0];
+  assert_eq!(stored.tool_id.as_deref(), Some("G7"));
+  assert_eq!(stored.tool_number, 7);
+  assert!(app.undo(), "the retool is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the tool");
+}
+
+#[test]
+fn deleting_a_toolpath_removes_it_and_undoes() {
+  let mut app = state();
+  add_toolpath(&mut app, request("TP1", &["E1"], isolation())).expect("the toolpath is added");
+  let before = document_text(&app);
+
+  delete_toolpath(&mut app, "TP1").expect("the toolpath is deleted");
+
+  assert!(app.document().toolpaths.is_empty(), "the toolpath is gone");
+  assert!(app.undo(), "the delete is undoable");
+  assert_eq!(document_text(&app), before, "undo restores the toolpath");
+}
+
+#[test]
+fn naming_an_absent_toolpath_is_refused_naming_it() {
+  let mut app = state();
+  for error in [
+    refusal(&mut app, |app| set_toolpath_name(app, "TP9", "orphan")),
+    refusal(&mut app, |app| {
+      set_toolpath_operation(app, "TP9", isolation())
+    }),
+    refusal(&mut app, |app| delete_toolpath(app, "TP9")),
+    refusal(&mut app, |app| set_toolpath_tool(app, "TP9", None, 3)),
+  ] {
+    assert_eq!(error.to_string(), "toolpath \"TP9\" is not in the document");
+  }
+}
