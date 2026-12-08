@@ -251,8 +251,9 @@ mod tests {
   use cam_app::AppState;
   use cam_geom::Contour;
   use cam_model::{
-    Board, BoardSideUp, Document, Entity, EntityKind, IsolationKind, IsolationParams, Layer,
-    LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side, Toolpath,
+    Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind,
+    IsolationParams, Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side,
+    Toolpath,
   };
   use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind, ToolLibrary};
   use cam_units::UnitSystem;
@@ -329,6 +330,58 @@ mod tests {
     document
   }
 
+  /// Three toolpaths that a program cannot confuse with one another: each drills one hole, at a
+  /// position no other hole shares, and each carries its own name.
+  ///
+  /// One hole per toolpath keeps the geometry of a segment exact and trivial — the drill tour of a
+  /// single hole is that hole — so the coordinates the program writes are the ones this fixture
+  /// states, and a program that skipped or reordered a toolpath cannot be mistaken for a correct one.
+  fn document_with_three_holes() -> Document {
+    let holes = [
+      ("E1", "Hole A", 10.0, 10.0),
+      ("E2", "Hole B", 40.0, 40.0),
+      ("E3", "Hole C", 70.0, 60.0),
+    ];
+    let mut document = Document::new(board());
+    document.layers.push(Layer {
+      id: "L1".into(),
+      name: "drills".into(),
+      role: LayerRole::CopperTop,
+      side: Side::Top,
+      color: "#cc0000".into(),
+      visible: true,
+      source: Provenance::default(),
+      entities: holes
+        .iter()
+        .map(|(id, _, x, y)| Entity {
+          id: (*id).into(),
+          kind: EntityKind::Drill {
+            center: Point2::new(*x, *y),
+            diameter: Length::from_mm(0.2),
+          },
+          source: Provenance::default(),
+        })
+        .collect(),
+    });
+    document.toolpaths = holes
+      .iter()
+      .enumerate()
+      .map(|(position, (id, name, _, _))| Toolpath {
+        id: format!("TP{}", position + 1),
+        name: (*name).to_owned(),
+        entity_ids: vec![(*id).into()],
+        tool_id: Some("G1".into()),
+        tool_number: 7,
+        operation: Operation::Drilling(DrillingParams {
+          cut_depth: Length::from_mm(0.5),
+          peck_depth: Length::from_mm(0.0),
+          dwell: 0.0,
+        }),
+      })
+      .collect();
+    document
+  }
+
   fn tool() -> StoredTool {
     StoredTool {
       geometry: ToolGeometry {
@@ -399,6 +452,126 @@ mod tests {
     let path = directory.join("grbl.pp");
     fs::write(&path, cam_post::GRBL_POST).expect("the post writes");
     path
+  }
+
+  /// A post that names the toolpath on every motion line.
+  ///
+  /// No shipped post references `[TOOLPATH_NAME]`, and only a tool change speaks of the tool number,
+  /// so their text cannot say which toolpath produced a given motion line. This post adds that one
+  /// reference to the move blocks; the command takes the post path from its caller, so this stays at
+  /// the boundary `program_impl` already exposes.
+  const NAMED_POST: &str = "\
++ A test post that names the toolpath each motion line belongs to.
+POST_NAME = \"Named (mm) (*.nc)\"
+FILE_EXTENSION = \"nc\"
+UNITS = \"MM\"
+LINE_ENDING = \"[10]\"
+VAR X_POSITION = [X|C|X|1.3]
+VAR Y_POSITION = [Y|C|Y|1.3]
+VAR Z_POSITION = [Z|C|Z|1.3]
+VAR FEED_RATE = [F|C|F|1.1]
+VAR PLUNGE_RATE = [FP|C|F|1.1]
+begin HEADER
+\"G21 G90 G94 G17\"
+begin INITIAL_RAPID_MOVE
+\"G0[X][Y][Z] (TP:[TOOLPATH_NAME])\"
+begin FIRST_RAPID_MOVE
+\"G0[X][Y][Z] (TP:[TOOLPATH_NAME])\"
+begin RAPID_MOVE
+\"G0[X][Y][Z] (TP:[TOOLPATH_NAME])\"
+begin PLUNGE_MOVE
+\"G1[Z][FP] (TP:[TOOLPATH_NAME])\"
+begin FIRST_FEED_MOVE
+\"G1[X][Y][Z][F] (TP:[TOOLPATH_NAME])\"
+begin FEED_MOVE
+\"G1[X][Y][Z][F] (TP:[TOOLPATH_NAME])\"
+begin RETRACT_MOVE
+\"G0[Z] (TP:[TOOLPATH_NAME])\"
+begin FOOTER
+\"M30\"
+";
+
+  fn write_named_post(directory: &Path) -> PathBuf {
+    let path = directory.join("named.pp");
+    fs::write(&path, NAMED_POST).expect("the post writes");
+    path
+  }
+
+  /// Every motion line the named post emits, with the toolpath name it carries.
+  fn named_motion_lines(text: &str) -> Vec<(String, String)> {
+    text
+      .lines()
+      .filter_map(|line| {
+        let start = line.find("(TP:")?;
+        let end = line[start..].find(')')? + start;
+        Some((line[start + 4..end].to_owned(), line.to_owned()))
+      })
+      .collect()
+  }
+
+  /// The assembly loop must walk every toolpath in document order and keep each one's segment, not
+  /// just emit one toolpath's worth of motion.
+  #[test]
+  fn three_toolpaths_emit_their_own_motion_in_document_order() {
+    let directory = scratch("three-toolpaths");
+    seed_library(&directory, &[tool()]);
+    let runtime = runtime_with(&directory, document_with_three_holes());
+    let post = write_named_post(&directory);
+
+    let program = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits");
+
+    let lines = named_motion_lines(&program.text);
+    assert!(
+      !lines.is_empty(),
+      "the named post emits motion lines:\n{}",
+      program.text
+    );
+
+    // Collapsing consecutive duplicates answers "which toolpaths, in what order": a toolpath the
+    // loop skipped is absent, one it reordered appears out of turn, and one whose segment was lost
+    // has no line of its own. All three are visible here without counting lines.
+    let order: Vec<&str> = lines.iter().map(|(name, _)| name.as_str()).collect();
+    let mut toolpaths_in_order: Vec<&str> = Vec::new();
+    for name in &order {
+      if toolpaths_in_order.last() != Some(name) {
+        toolpaths_in_order.push(name);
+      }
+    }
+    assert_eq!(
+      toolpaths_in_order,
+      ["Hole A", "Hole B", "Hole C"],
+      "all three toolpaths are emitted once each, in document order and not interleaved:\n{}",
+      program.text
+    );
+
+    // Each toolpath keeps its own geometry: the hole it drills is written on a line that names that
+    // toolpath, exactly once, so no segment was dropped or swapped for another's motion.
+    let expected = [
+      ("Hole A", "X10.000Y10.000"),
+      ("Hole B", "X40.000Y40.000"),
+      ("Hole C", "X70.000Y60.000"),
+    ];
+    for (name, coordinate) in expected {
+      let carrying: Vec<&str> = lines
+        .iter()
+        .filter(|(_, line)| line.contains(coordinate))
+        .map(|(name, _)| name.as_str())
+        .collect();
+      assert_eq!(
+        carrying,
+        vec![name],
+        "the hole at {coordinate} is cut once, by {name}:\n{}",
+        program.text
+      );
+    }
+
+    let _ = fs::remove_dir_all(&directory);
   }
 
   #[test]
