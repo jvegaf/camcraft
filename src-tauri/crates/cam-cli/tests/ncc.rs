@@ -142,9 +142,25 @@ fn document() -> Document {
 }
 
 fn write_document(directory: &Path) -> PathBuf {
-  let path = directory.join("board.cmc");
-  save_document(&path, &document()).expect("document saves");
+  write_named(directory, "board.cmc", &document())
+}
+
+fn write_named(directory: &Path, name: &str, document: &Document) -> PathBuf {
+  let path = directory.join(name);
+  save_document(&path, document).expect("document saves");
   path
+}
+
+/// An 8 x 6 mm board whose clearing margin (100 mm) is wider than the board, so the derivation
+/// `cam-app` owns refuses it geometrically. This is what the CLI's failure text is pinned against.
+fn document_with_unclearable_geometry() -> Document {
+  let mut document = document();
+  document.toolpaths[0].entity_ids = vec!["E2".to_owned()];
+  let Operation::NonCopperClear(params) = &mut document.toolpaths[0].operation else {
+    unreachable!("the fixture is a clearing toolpath")
+  };
+  params.margin = Length::from_mm(100.0);
+  document
 }
 
 fn run(arguments: &[&str]) -> Output {
@@ -212,4 +228,21 @@ fn ncc_still_emits_the_program_it_emitted_before_the_derivation_moved() {
 
   let emitted = std::fs::read_to_string(&out).expect("the program is on disk");
   assert_eq!(emitted, PROGRAM, "the emitted program is unchanged");
+}
+
+#[test]
+fn ncc_still_reports_a_clearing_failure_the_way_it_always_has() {
+  let directory = scratch("geometry");
+  let document = write_named(&directory, "margin.cmc", &document_with_unclearable_geometry());
+  let path = document.to_string_lossy().into_owned();
+
+  let output = run(&["ncc", &path, "--diameter", "1.0"]);
+  assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+  assert_eq!(stdout(&output), "", "a failed run writes no report");
+  assert_eq!(
+    stderr(&output),
+    "error: ncc \"Non-copper clear\": edit refused: a region offset leaves no material: every \
+     offset piece is closer to an original boundary than the distance\n",
+    "the failure text is the CLI's, not the derivation's"
+  );
 }

@@ -185,7 +185,17 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
       Length::from_mm(diameter),
       tolerance,
     )
-    .map_err(|error| Failure::input(format!("ncc {error}")))?;
+    .map_err(|error| {
+      // The typed error belongs to the derivation; the words are the command's. A clearing failure
+      // has always read `ncc <toolpath>: <kernel error>`, so it is mapped back here instead of
+      // inheriting the derivation's longer wording.
+      Failure::input(match error {
+        cam_app::ncc::NccError::Geometry { toolpath, source } => {
+          format!("ncc {toolpath:?}: {source}")
+        }
+        other => format!("ncc {other}"),
+      })
+    })?;
 
     total += cleared.moves.len();
     runs.push(NccRun {
