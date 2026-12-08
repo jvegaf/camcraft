@@ -3957,6 +3957,36 @@ mod tests {
     );
   }
 
+  /// The unknown-layer refusal as the page receives it: the code `authoring_error` maps, not only
+  /// the sentence the crate writes. A wrong arm in that mapping answers a different code here.
+  #[test]
+  fn toolpath_add_refuses_an_unknown_layer_by_its_own_code_over_ipc() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "toolpath_add",
+        request_body(add_layer_payload(isolation_json(), "L99")),
+      )
+      .expect_err("a layer the document does not hold is refused"),
+      serde_json::json!({
+        "code": "toolpath_layer_unknown",
+        "message": "toolpath \"TP1\" cites layer \"L99\", which is not in the document"
+      })
+    );
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("state");
+    assert!(
+      state.app.document().toolpaths.is_empty(),
+      "the refusal wrote nothing"
+    );
+  }
+
   #[test]
   fn toolpath_set_operation_is_registered_and_answers_over_ipc() {
     let app = toolpath_app(runtime_with(authoring_document()));

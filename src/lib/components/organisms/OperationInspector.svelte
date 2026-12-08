@@ -273,11 +273,23 @@ function timecode(seconds: number): string {
     {:else if operation}
       <div class={field} data-field="type">
         <span class={fieldLabel}>Type</span>
-        <div class={fieldValue}><span>{operation.operationType}</span></div>
+        <div class={fieldValue}>
+          <span
+            aria-label={operation.operationType === null
+              ? 'Operation type not reported'
+              : undefined}>{operation.operationType ?? UNKNOWN}</span
+          >
+        </div>
       </div>
       <div class={field} data-field="tool">
         <span class={fieldLabel}>Tool</span>
-        <div class={fieldValue}><span>{operation.tool}</span></div>
+        <div class={fieldValue}>
+          <span
+            aria-label={operation.tool === null
+              ? 'Tool not reported'
+              : undefined}>{operation.tool ?? UNKNOWN}</span
+          >
+        </div>
       </div>
       <div class={field} data-field="z-cut">
         <span class={fieldLabel}>Z cut</span>

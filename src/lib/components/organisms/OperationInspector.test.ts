@@ -247,6 +247,33 @@ describe('OperationInspector', () => {
     expect(within(inspector).queryByText('0:42')).toBeNull();
   });
 
+  // A toolpath the payload reports without an operation type or a tool is kept, not hidden: the
+  // store leaves the field `null` rather than dropping the row (`workbench.svelte.ts`, missing
+  // fields stay absence). Absence has one rendering in this panel — the em dash — and its
+  // accessible name says the value was not reported, so a screen reader never lands on an empty
+  // region where a value belongs.
+  it('renders an absent operation type and tool as an em dash named as not reported', () => {
+    setOperations([{ ...unknown, operationType: null, tool: null }]);
+    selectOperation('op-3');
+    render(OperationInspector);
+
+    const inspector = screen.getByLabelText('Inspector');
+    const fieldBox = (label: string): HTMLElement =>
+      within(inspector).getByText(label).closest('[data-field]') as HTMLElement;
+
+    expect(fieldBox('Type').textContent?.replace('Type', '').trim()).toBe('—');
+    expect(fieldBox('Tool').textContent?.replace('Tool', '').trim()).toBe('—');
+
+    // The dash is not a blank to a screen reader: each one is named as a value that was not
+    // reported, the way the Browser names its unknown-kind badge.
+    expect(
+      within(inspector).getByLabelText('Operation type not reported').textContent
+    ).toBe('—');
+    expect(within(inspector).getByLabelText('Tool not reported').textContent).toBe(
+      '—'
+    );
+  });
+
   it('renders the real workbench status message in the Status block', async () => {
     setStatus('Valid toolpath, no collisions detected', 'ok');
     render(OperationInspector);
