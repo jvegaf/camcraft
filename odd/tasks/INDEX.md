@@ -128,3 +128,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 128 | [bench-gate-invariants](128-bench-gate-invariants.md)                               | delivered                                                                     | 2026-12-06 | `b145592`     |
 | 129 | [pcb-workflow-spine](129-pcb-workflow-spine.md)                                     | en curso                                                                      | 2026-12-08 | `194af6e`     |
 | 130 | [architecture-docs](130-architecture-docs.md)                                       | en curso                                                                      | 2026-12-08 | —             |
+| 131 | [board-2d-view](131-board-2d-view.md)                                               | en curso                                                                      | 2026-12-08 | —             |
