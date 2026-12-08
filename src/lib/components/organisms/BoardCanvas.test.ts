@@ -20,14 +20,25 @@ type DrawnOp = { type: 'moveTo' | 'lineTo'; x: number; y: number };
 class FakePath2D {
   ops: (DrawnOp | { type: 'closePath' })[] = [];
   arcs: Arc[] = [];
+  // Canvas2D joins the arc's start point to the current point with a straight line when a subpath
+  // is already open at a different point. Track that state so a drill arc without its own subpath
+  // shows the join, while a `moveTo` to the arc start does not.
+  private current: { x: number; y: number } | null = null;
   arc(x: number, y: number, radius: number) {
+    const startX = x + radius;
+    if (this.current && (this.current.x !== startX || this.current.y !== y)) {
+      this.ops.push({ type: 'lineTo', x: startX, y });
+    }
     this.arcs.push({ x, y, r: radius });
+    this.current = { x: startX, y };
   }
   moveTo(x: number, y: number) {
     this.ops.push({ type: 'moveTo', x, y });
+    this.current = { x, y };
   }
   lineTo(x: number, y: number) {
     this.ops.push({ type: 'lineTo', x, y });
+    this.current = { x, y };
   }
   closePath() {
     this.ops.push({ type: 'closePath' });
@@ -205,6 +216,32 @@ describe('BoardCanvas', () => {
         path.arcs.some(arc => arc.x === 5 && arc.y === 5 && arc.r === 0.5)
       )
     ).toBe(true);
+  });
+
+  it('starts a new subpath per drill so no line joins two drill circles', async () => {
+    const drills = [
+      { x: 5, y: 5, diameter: 1 },
+      { x: 20, y: 10, diameter: 2 }
+    ];
+    invoke.mockResolvedValue(geometry([layer({ drills })]));
+    await mountAndWaitForGeometry();
+
+    await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
+    const drillPath = ctx.strokes
+      .filter((path): path is FakePath2D => path instanceof FakePath2D)
+      .find(path => path.arcs.length === drills.length);
+    expect(drillPath).toBeDefined();
+
+    // No segment between the circles: the spurious join Canvas2D draws from the previous drill.
+    expect(drillPath?.ops.filter(op => op.type === 'lineTo')).toEqual([]);
+    // Each drill begins its own subpath: one `moveTo` at the arc start per drill.
+    expect(drillPath?.ops.filter(op => op.type === 'moveTo')).toEqual(
+      drills.map(drill => ({
+        type: 'moveTo',
+        x: drill.x + drill.diameter / 2,
+        y: drill.y
+      }))
+    );
   });
 
   it('skips a layer whose visible flag is false', async () => {

@@ -102,6 +102,7 @@ function buildLayerPaths(layer: BoardLayer): LayerPaths {
   for (const drill of layer.drills) {
     if (!(drill.diameter > 0)) continue;
     if (!drills) drills = new Path2D();
+    drills.moveTo(drill.x + drill.diameter / 2, drill.y);
     drills.arc(drill.x, drill.y, drill.diameter / 2, 0, Math.PI * 2);
   }
 
