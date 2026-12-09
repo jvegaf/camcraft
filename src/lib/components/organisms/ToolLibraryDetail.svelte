@@ -4,6 +4,7 @@ import {
   badge as badgeRecipe,
   input as inputRecipe
 } from 'styled-system/recipes';
+import { Select } from '../atoms';
 import type { ToolDetail, ToolKindOption } from './toolLibrary';
 
 // Organism (107 T6, S10 + S14) — the `Detail` column of
@@ -203,16 +204,12 @@ const inputClass = cx(inputRecipe(), inputBox);
       <div class={field} data-field="type">
         {#if kindOptions && kindOptions.length > 0}
           <label class={fieldLabel} for={`${uid}-type`}>Type</label>
-          <select
-            class={inputClass}
+          <Select
             id={`${uid}-type`}
             value={detail.kind}
-            onchange={event => onedit?.({ kind: event.currentTarget.value })}
-          >
-            {#each kindOptions as option (option.slug)}
-              <option value={option.slug}>{option.label}</option>
-            {/each}
-          </select>
+            options={kindOptions.map(option => ({ value: option.slug, label: option.label }))}
+            onchange={kind => onedit?.({ kind })}
+          />
         {:else}
           <span class={fieldLabel}>Type</span>
           <div class={readonlyBox}>

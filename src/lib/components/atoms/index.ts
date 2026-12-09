@@ -6,5 +6,7 @@ export type { IconName } from './icons';
 export { default as KeyHint } from './KeyHint.svelte';
 export { default as RibbonCommand } from './RibbonCommand.svelte';
 export { default as RibbonTab } from './RibbonTab.svelte';
+export type { SelectOption } from './Select.svelte';
+export { default as Select } from './Select.svelte';
 export { default as StatusDot } from './StatusDot.svelte';
 export type { StatusDotTone } from './tone';

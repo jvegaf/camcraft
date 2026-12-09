@@ -72,6 +72,13 @@ export const inventory: ComponentEntry[] = [
     consumers: ['src/lib/components/molecules/RibbonTabs.svelte']
   },
   {
+    path: 'src/lib/components/atoms/Select.svelte',
+    name: 'Select',
+    layer: 'atom',
+    test: 'src/lib/components/atoms/Select.test.ts',
+    consumers: ['src/lib/components/organisms/ToolLibraryDetail.svelte']
+  },
+  {
     path: 'src/lib/components/atoms/StatusDot.svelte',
     name: 'StatusDot',
     layer: 'atom',
@@ -215,7 +222,10 @@ export const inventory: ComponentEntry[] = [
     name: 'ToolLibraryWindow',
     layer: 'organism',
     test: 'src/lib/components/organisms/ToolLibraryWindow.test.ts',
-    consumers: ['src/routes/+layout.svelte']
+    consumers: [
+      'src/lib/ds/previews/ToolLibraryWindowPreview.svelte',
+      'src/routes/+layout.svelte'
+    ]
   },
   {
     path: 'src/lib/components/organisms/ViewportHud.svelte',
