@@ -9,6 +9,9 @@ Estado: **entregado, sin publicar** — rama `feat/tool-library-detail-actions`,
 (`d9bf27b` T1, `3e9ba41` T2, `4de24aa` T3), cada una verificada por un verificador independiente
 antes de su commit. Push, PR y merge quedan como decisión del humano.
 
+Gate final sobre la rama entera: `pnpm test` → **398 tests en 44 archivos, verdes**;
+`cargo test --manifest-path src-tauri/Cargo.toml` → **100 tests, verdes**.
+
 ## Surfaces
 
 - `src-tauri/src/lib.rs`
