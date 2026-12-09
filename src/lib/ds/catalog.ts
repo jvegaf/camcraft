@@ -32,9 +32,9 @@ import ToolLibraryPage from '$lib/components/organisms/ToolLibraryPage.svelte';
 import ToolLibraryPanel from '$lib/components/organisms/ToolLibraryPanel.svelte';
 import ToolLibraryPreview from '$lib/components/organisms/ToolLibraryPreview.svelte';
 import ToolLibraryTree from '$lib/components/organisms/ToolLibraryTree.svelte';
-import ToolLibraryWindow from '$lib/components/organisms/ToolLibraryWindow.svelte';
 import ViewportHud from '$lib/components/organisms/ViewportHud.svelte';
 import WorkbenchTemplate from '$lib/components/templates/WorkbenchTemplate.svelte';
+import ToolLibraryWindowPreview from '$lib/ds/previews/ToolLibraryWindowPreview.svelte';
 import { type ComponentEntry, LAYERS, type Layer } from './inventory';
 
 export type CatalogComponent = Component<Record<string, unknown>>;
@@ -621,11 +621,14 @@ export const CATALOG: readonly CatalogEntry[] = [
     purpose:
       'Standalone tool library window hosting the library panel over the workbench store.',
     path: 'src/lib/components/organisms/ToolLibraryWindow.svelte',
-    component: asCatalogComponent(ToolLibraryWindow),
-    renderable: false,
-    reason:
-      'Reads the live workbench store and hosts a panel that loads data over Tauri IPC on mount; does not render in isolation.',
-    states: [{ label: 'store state (toolLibraryOpen)', props: {} }]
+    component: asCatalogComponent(ToolLibraryWindowPreview),
+    renderable: true,
+    states: [
+      {
+        label: 'loaded PCB library',
+        props: {}
+      }
+    ]
   },
   {
     slug: 'ribbon-toolbar',

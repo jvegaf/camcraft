@@ -53,7 +53,6 @@ describe('catalog manifest', () => {
       'settings-dialog',
       'status-bar',
       'tool-library-panel',
-      'tool-library-window',
       'viewport-hud'
     ]);
     for (const entry of notRenderable) {
@@ -128,6 +127,37 @@ describe('catalog manifest', () => {
     expect(findCatalogEntry('')).toBeUndefined();
   });
 
+  it('keeps tool library fixtures DS-only and renders the window through the DS preview (041 T5 S10)', () => {
+    // Boundary: no product component or route imports the DS fixtures/preview source.
+    // Source-scan via Vite glob (no node:fs types needed) so this fails if product code imports it.
+    const productModules = import.meta.glob(
+      [
+        '/src/lib/components/**/*.{svelte,ts,js}',
+        '/src/routes/**/*.{svelte,ts,js}'
+      ],
+      { query: '?raw', import: 'default', eager: true }
+    ) as Record<string, string>;
+    const offenders = Object.entries(productModules)
+      .filter(
+        ([, source]) =>
+          source.includes('ds/fixtures/toolLibrary') ||
+          source.includes('ds/previews/ToolLibraryWindowPreview')
+      )
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+
+    // No route passes the preview source (route renders catalog entry generically).
+    const slugPage = productModules['/src/routes/ds/[slug]/+page.svelte'] ?? '';
+    expect(slugPage).not.toContain('toolLibraryFixtureSource');
+    expect(slugPage).not.toContain('ToolLibraryWindowPreview');
+
+    const entry = findCatalogEntry('tool-library-window');
+    expect(entry?.renderable).toBe(true);
+    expect(entry?.reason).toBeUndefined();
+    expect(entry?.states.some(s => /loaded pcb library/i.test(s.label))).toBe(
+      true
+    );
+  });
   // --- Classification closure (101 T3, S3) ------------------------------------------------------
 
   it('leaves zero unclassified components in the derived inventory', () => {

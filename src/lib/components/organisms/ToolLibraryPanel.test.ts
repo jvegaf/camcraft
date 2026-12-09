@@ -219,6 +219,25 @@ describe('ToolLibraryPanel', () => {
     ).toBeTruthy();
   });
 
+  it('uses an injected source instead of Tauri when provided (041 S10 seam)', async () => {
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(detail),
+      save: vi.fn().mockResolvedValue(detail),
+      create: vi.fn().mockResolvedValue(detail)
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source } });
+
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    expect(source.tree).toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalled();
+
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+    expect(source.detail).toHaveBeenCalledWith('flat-22');
+  });
+
   it('loads the selected tool detail through tool_detail', async () => {
     const user = userEvent.setup();
     render(ToolLibraryPanel);

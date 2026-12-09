@@ -8,11 +8,21 @@ import {
   closeToolLibrary,
   workbenchState
 } from '../workbench/workbench.svelte';
+import type { ToolLibrarySource } from './ToolLibraryPanel.svelte';
 import ToolLibraryPanel from './ToolLibraryPanel.svelte';
 
 type ToolLibraryPanelApi = { save: () => Promise<boolean> };
 type ToolGroup = { count: number };
 type ToolTree = { groups: ToolGroup[] };
+
+type Props = {
+  /**
+   * Injectable library source forwarded to the panel (041 S10). Absent = real Tauri commands.
+   */
+  source?: ToolLibrarySource;
+};
+
+let { source }: Props = $props();
 
 let panel: ToolLibraryPanelApi | undefined = $state();
 let error = $state('');
@@ -38,7 +48,9 @@ function handleKeydown(ev: KeyboardEvent) {
 
 async function loadCount() {
   try {
-    const tree = await invoke<ToolTree>('tool_library_tree');
+    const tree = source
+      ? await source.tree()
+      : await invoke<ToolTree>('tool_library_tree');
     toolCount = tree.groups.reduce((sum, group) => sum + group.count, 0);
   } catch {
     // The panel reports the real load failure; the count is only a header hint.
@@ -245,6 +257,7 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
         <ToolLibraryPanel
           bind:this={panel}
           {query}
+          {source}
           onerror={message => {
             error = message;
           }}

@@ -58,14 +58,33 @@ type ToolDetailEdit = {
   flutes?: number | null;
 };
 
+export type ToolLibrarySource = {
+  tree: () => Promise<ToolTree>;
+  detail: (id: string) => Promise<ToolDetail | null>;
+  save: (request: ToolSaveRequest) => Promise<ToolDetail>;
+  create: (request: { name: string }) => Promise<ToolDetail>;
+};
+
 type Props = {
   /** Reports a command failure to the settings dialog's existing error line. */
   onerror?: (message: string) => void;
   /** Filter text from the window search field. */
   query?: string;
+  /**
+   * Injectable library source (041 S10). Defaults to the real Tauri commands so the app behaves
+   * exactly as before when absent; the design sheet supplies DS-only fixtures through this seam.
+   */
+  source?: ToolLibrarySource;
 };
 
-let { onerror, query = '' }: Props = $props();
+const tauriSource: ToolLibrarySource = {
+  tree: () => invoke<ToolTree>('tool_library_tree'),
+  detail: id => invoke<ToolDetail | null>('tool_detail', { id }),
+  save: request => invoke<ToolDetail>('tool_library_save', { request }),
+  create: request => invoke<ToolDetail>('tool_library_create', { request })
+};
+
+let { onerror, query = '', source = tauriSource }: Props = $props();
 
 let groups = $state<ToolGroup[]>([]);
 let selectedKind = $state<string>('all');
@@ -147,7 +166,7 @@ function formatError(e: unknown): string {
 
 async function loadTree() {
   try {
-    const tree = await invoke<ToolTree>('tool_library_tree');
+    const tree = await source.tree();
     groups = tree.groups;
     treeLoaded = true;
     treeFailed = false;
@@ -163,7 +182,7 @@ async function loadTree() {
 async function loadDetail(id: string) {
   const token = ++readToken;
   try {
-    const loaded = await invoke<ToolDetail | null>('tool_detail', { id });
+    const loaded = await source.detail(id);
     if (token !== readToken || selectedId !== id) return;
     detail = loaded;
     draft = {};
@@ -187,9 +206,7 @@ function selectTool(id: string) {
  */
 async function createTool() {
   try {
-    const created = await invoke<ToolDetail>('tool_library_create', {
-      request: { name: NEW_TOOL_NAME }
-    });
+    const created = await source.create({ name: NEW_TOOL_NAME });
     // Invalidate any detail read still in flight: it belongs to the previous selection.
     readToken += 1;
     selectedId = created.id;
@@ -232,7 +249,7 @@ export async function save(): Promise<boolean> {
 
   let written: ToolDetail;
   try {
-    written = await invoke<ToolDetail>('tool_library_save', { request: body });
+    written = await source.save(body);
   } catch (e) {
     onerror?.(formatError(e));
     return false;
@@ -245,9 +262,7 @@ export async function save(): Promise<boolean> {
   // The store is the authority: read the record back instead of trusting the typed draft.
   const token = ++readToken;
   try {
-    const stored = await invoke<ToolDetail | null>('tool_detail', {
-      id: body.id
-    });
+    const stored = await source.detail(body.id);
     // The guard is the selection, not the read count: a reselect of the same tool during the write
     // or its re-read does not make this authoritative read stale, while a response for a tool that is
     // no longer selected is discarded. The bump cancels any same-tool read issued before this one,
