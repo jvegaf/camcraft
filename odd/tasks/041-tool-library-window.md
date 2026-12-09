@@ -104,3 +104,5 @@ L15 — Native review of the follow-up range `9ef7e80..4c0788c` (20 paths, 980 c
 
 L16 — «arregla todos los hallazgos» → S13, task T8. The three advisories of `review-d90d83e99f6f4591` (`R2-001`, `R2-002`, `R3-001`) are taken as work on a new candidate, which is what the review itself prescribed.
 
+L17 — Native review of the findings fix `4c0788c..3125d27` (6 paths, 199 changed lines, tier medium, lenses `readability`, `reliability`, lineage `review-2ffadc21c5a1d854`): **approved** on two host-relayed reviewer runs and acknowledged. One new advisory, non-blocking: `R2-001` the empty fixture source reimplements detail, save and create (including the same default-tool template) instead of sharing a store-backed helper with the populated fixture source, so the two in-memory stores can drift.
+
