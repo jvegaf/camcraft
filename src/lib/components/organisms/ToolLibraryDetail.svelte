@@ -4,7 +4,7 @@ import {
   badge as badgeRecipe,
   input as inputRecipe
 } from 'styled-system/recipes';
-import type { ToolDetail } from './toolLibrary';
+import type { ToolDetail, ToolKindOption } from './toolLibrary';
 
 // Organism (107 T6, S10 + S14) — the `Detail` column of
 // `design/camcraft-workbench-v2/05-settings-tool-library.html`: the tool's title with its `T` number
@@ -36,16 +36,19 @@ type ToolDetailEdit = {
   name?: string;
   number?: number | null;
   flutes?: number | null;
+  kind?: string;
 };
 
 type Props = {
   /** The `tool_detail` command's payload for the selected tool. */
   detail: ToolDetail;
+  /** Kind options for the Type selector. When absent, Type stays read-only. */
+  kindOptions?: ToolKindOption[];
   /** Forwards one edited field. The settings dialog owns the draft and the save. */
   onedit?: (edit: ToolDetailEdit) => void;
 };
 
-let { detail, onedit }: Props = $props();
+let { detail, kindOptions, onedit }: Props = $props();
 
 const UNKNOWN = '—';
 const uid = $props.id();
@@ -198,11 +201,25 @@ const inputClass = cx(inputRecipe(), inputBox);
     <h5 class={sectionTitle} id={`${uid}-geometry`}>Geometry</h5>
     <div class={fields}>
       <div class={field} data-field="type">
-        <span class={fieldLabel}>Type</span>
-        <div class={readonlyBox}>
-          <span class={readonlyValue}>{detail.kindLabel}</span>
-          <span class={unit}>{UNKNOWN}</span>
-        </div>
+        {#if kindOptions && kindOptions.length > 0}
+          <label class={fieldLabel} for={`${uid}-type`}>Type</label>
+          <select
+            class={inputClass}
+            id={`${uid}-type`}
+            value={detail.kind}
+            onchange={event => onedit?.({ kind: event.currentTarget.value })}
+          >
+            {#each kindOptions as option (option.slug)}
+              <option value={option.slug}>{option.label}</option>
+            {/each}
+          </select>
+        {:else}
+          <span class={fieldLabel}>Type</span>
+          <div class={readonlyBox}>
+            <span class={readonlyValue}>{detail.kindLabel}</span>
+            <span class={unit}>{UNKNOWN}</span>
+          </div>
+        {/if}
       </div>
 
       <div class={field} data-field="diameter">

@@ -1536,6 +1536,31 @@ fn tool_detail(
   tool_detail_impl(&runtime, &id)
 }
 
+/// A tool kind option the frontend can render in the Type selector (S4/S2).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolKindDto {
+  pub schema: String,
+  pub slug: String,
+  pub label: String,
+}
+
+fn tool_kinds_impl() -> Vec<ToolKindDto> {
+  ToolKind::ALL
+    .iter()
+    .map(|kind| ToolKindDto {
+      schema: "tool-kind@1".into(),
+      slug: kind.slug().to_string(),
+      label: kind.label().to_string(),
+    })
+    .collect()
+}
+
+#[tauri::command]
+fn tool_kinds() -> Vec<ToolKindDto> {
+  tool_kinds_impl()
+}
+
 /// The file the application's tool library lives in, for a command that means to write it.
 ///
 /// The same location [`tool_library_path`] answers for reading; this only lifts it out of the lock,
@@ -1581,9 +1606,10 @@ fn tool_write_error(err: WriteToolError) -> CommandErrorDto {
 ///
 /// S10 reads the editable set off the artboard: `Name`, `Number` and `Flutes` are `<input>`s, the rest
 /// of `Geometry` is `.ro`, and all of `Feeds & speeds` is read-only. The payload is built out of exactly
-/// those three, so a save **cannot** express a change to a read-only field — a diameter, a feed, or
-/// S10's `stepoverPercent`, which the model does not hold and T1 already publishes as an absence.
-/// `deny_unknown_fields` turns an attempt into a rejected payload instead of a silently ignored key.
+/// those three plus the optional `kind` slug (S4): a save **cannot** express a change to a read-only
+/// field — a diameter, a feed, or S10's `stepoverPercent`, which the model does not hold and T1 already
+/// publishes as an absence. `deny_unknown_fields` turns an attempt into a rejected payload instead of a
+/// silently ignored key.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolSaveRequest {
@@ -1597,6 +1623,9 @@ pub struct ToolSaveRequest {
   pub number: Option<u32>,
   /// S10's `Flutes` box. Absent when the box is cleared, which the store refuses with `NoFlutes`.
   pub flutes: Option<u32>,
+  /// Kind slug. Absent means "do not change the type" (S4) so existing three-key drafts keep working.
+  #[serde(default)]
+  pub kind: Option<String>,
 }
 
 /// What a `+ New` tool starts as: a name, and nothing the store already decides.
@@ -1687,12 +1716,23 @@ fn save_tool_under_write_lock(
     )
   })?;
 
-  // Only the three editable fields are assigned. Everything else is the record the library already
+  // Only the editable fields are assigned. Everything else is the record the library already
   // holds, which is how a read-only field stays read-only: there is no assignment to reach it.
   let mut tool = stored.clone();
   tool.geometry.name_format = request.name;
   tool.cutting.tool_number = request.number;
   tool.geometry.num_flutes = request.flutes;
+
+  if let Some(kind_slug) = request.kind.as_deref() {
+    let kind = ToolKind::from_slug(kind_slug).ok_or_else(|| {
+      CommandErrorDto::new(
+        "tool_kind_unknown",
+        format!("unknown tool kind slug: {kind_slug}"),
+      )
+    })?;
+    cam_store::tool_edit::apply_kind_change(&mut tool, kind)
+      .map_err(|problem| CommandErrorDto::new("tool_invalid", problem.sentence()))?;
+  }
 
   // The store's own writer runs the store's own validation and refuses the whole tool atomically, so
   // the fields merged above are written together or not at all.
@@ -1869,7 +1909,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_detail,
     tool_library_save,
     tool_library_create,
-    tool_library_duplicate
+    tool_library_duplicate,
+    tool_kinds
   ]
 }
 
@@ -3528,6 +3569,7 @@ mod tests {
         name: "End mill 1.0 mm - 3.175 mm".to_string(),
         number: Some(7),
         flutes: Some(3),
+        kind: None,
       },
     )
     .expect("the store accepts an edited tool");
@@ -3694,6 +3736,7 @@ mod tests {
         name: "End mill 1.0 mm".to_string(),
         number: Some(0),
         flutes: Some(1),
+        kind: None,
       },
     )
     .expect_err("T0 is refused by the store");
@@ -3714,6 +3757,7 @@ mod tests {
         name: "End mill 1.0 mm".to_string(),
         number: Some(22),
         flutes: Some(0),
+        kind: None,
       },
     )
     .expect_err("a tool with no cuts is refused by the store");
@@ -3775,6 +3819,7 @@ mod tests {
         name: "x".to_string(),
         number: Some(1),
         flutes: Some(1),
+        kind: None,
       },
     )
     .expect_err("a save names a tool the library holds");
@@ -3847,7 +3892,8 @@ mod tests {
           name: "End mill 1.0 mm - 3.175 mm".to_string(),
           number: Some(7),
           flutes: Some(3),
-        },
+                kind: None,
+      },
       )
     })
     .expect("the save runs under the lock");
@@ -4090,6 +4136,445 @@ mod tests {
     let ids: Vec<&str> = tree.groups[0].tools.iter().map(|r| r.id.as_str()).collect();
     assert!(ids.contains(&"flat-22"));
     assert!(ids.contains(&copy.id.as_str()));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_kinds_returns_all_seven_in_catalogue_order() {
+    let kinds = tool_kinds_impl();
+    let slugs: Vec<&str> = kinds.iter().map(|k| k.slug.as_str()).collect();
+    let labels: Vec<&str> = kinds.iter().map(|k| k.label.as_str()).collect();
+    assert_eq!(
+      slugs,
+      vec![
+        "flat-end-mill",
+        "ball-nose",
+        "corner-radius",
+        "v-bit",
+        "engraving",
+        "drill",
+        "isolation-mill"
+      ]
+    );
+    assert_eq!(
+      labels,
+      vec![
+        "Flat end mill",
+        "Ball nose",
+        "Corner radius",
+        "V-bit",
+        "Engraving",
+        "Drill",
+        "Isolation mill"
+      ]
+    );
+    assert!(kinds.iter().all(|k| k.schema == "tool-kind@1"));
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_ball_nose_derives_radius_and_refuses_without_diameter() {
+    let dir = library_dir("tool-save-kind-ball-radius");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.tip_radius = Some(Length::from_mm(3.0)); // wrong for 1.0 mm; must be overwritten
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let _saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("ball-nose".to_string()),
+      },
+    )
+    .expect("ball-nose derives radius from diameter");
+    let library = cam_store::tools::ToolLibrary::open(dir.join("tools.sqlite")).expect("open");
+    let tools = library.tools().expect("tools");
+    let stored = cam_store::tools::stored_tool_for_id(&tools, "flat-1").expect("stored");
+    assert_eq!(stored.geometry.tip_radius.map(|length| length.mm()), Some(0.5));
+
+    // No diameter => refuse, no write.
+    let dir2 = library_dir("tool-save-kind-ball-no-diameter");
+    let mut no_diameter = library_tool(
+      "flat-2",
+      "Flat no diameter",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(2),
+    );
+    no_diameter.geometry.diameter = None;
+    seed_library(&dir2, &[no_diameter]);
+    let rt2 = runtime_with_data_dir(&dir2);
+    let before = fs::read(dir2.join("tools.sqlite")).expect("seeded");
+    let err = tool_library_save_impl(
+      &rt2,
+      ToolSaveRequest {
+        id: "flat-2".to_string(),
+        name: "Flat no diameter".to_string(),
+        number: Some(2),
+        flutes: Some(1),
+        kind: Some("ball-nose".to_string()),
+      },
+    )
+    .expect_err("ball-nose without diameter must be refused");
+    assert_eq!(err.code, "tool_invalid");
+    let after = fs::read(dir2.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after);
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir2);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_vbit_incompatible_flat_diameter_is_refused_and_writes_nothing() {
+    let dir = library_dir("tool-save-kind-vbit-incompatible");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.flat_diameter = Some(Length::from_mm(1.0));
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+      },
+    )
+    .expect_err("v-bit flat diameter >= diameter must be refused");
+    assert_eq!(err.code, "tool_invalid");
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused kind change writes nothing");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_corner_radius_rejects_incompatible_catalogue_default() {
+    let dir = library_dir("tool-save-kind-corner-incompatible");
+    let mut flat = library_tool(
+      "flat-03",
+      "Flat 0.3 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(3),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(0.3));
+    flat.geometry.tip_radius = None;
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-03".to_string(),
+        name: "Flat 0.3 mm".to_string(),
+        number: Some(3),
+        flutes: Some(1),
+        kind: Some("corner-radius".to_string()),
+      },
+    )
+    .expect_err("catalogue corner radius exceeds half diameter for 0.3mm tool");
+    assert_eq!(err.code, "tool_invalid");
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused kind change writes nothing");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_preserves_free_dependents_across_round_trip() {
+    let dir = library_dir("tool-save-kind-round-trip");
+    let mut drill = library_tool(
+      "drill-1",
+      "Drill 1.0 mm",
+      cam_store::tools::ToolKind::Drill,
+      Some(7),
+    );
+    drill.geometry.diameter = Some(Length::from_mm(1.0));
+    drill.geometry.included_angle = Some(cam_units::Angle::from_degrees(118.0));
+    drill.geometry.flat_diameter = None;
+    seed_library(&dir, &[drill]);
+    let rt = runtime_with_data_dir(&dir);
+
+    // drill -> flat-end-mill: angle kept (not cleared)
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-1".to_string(),
+        name: "Drill 1.0 mm".to_string(),
+        number: Some(7),
+        flutes: Some(1),
+        kind: Some("flat-end-mill".to_string()),
+      },
+    )
+    .expect("switch to flat-end-mill");
+    assert_eq!(saved.kind, "flat-end-mill");
+    assert_eq!(saved.included_angle_deg, Some(118.0));
+
+    // flat-end-mill -> v-bit: preserved 118° kept, missing flat diameter filled from catalogue
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-1".to_string(),
+        name: "Drill 1.0 mm".to_string(),
+        number: Some(7),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+      },
+    )
+    .expect("switch to v-bit");
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(saved.included_angle_deg, Some(118.0), "free dependent preserved");
+    assert_eq!(saved.flat_diameter_mm, Some(0.2), "missing v-bit flat diameter filled from catalogue");
+
+    // round trip back to drill keeps free params
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-1".to_string(),
+        name: "Drill 1.0 mm".to_string(),
+        number: Some(7),
+        flutes: Some(1),
+        kind: Some("drill".to_string()),
+      },
+    )
+    .expect("switch back to drill");
+    assert_eq!(saved.kind, "drill");
+    assert_eq!(saved.included_angle_deg, Some(118.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_fills_missing_dependent_from_catalogue() {
+    let dir = library_dir("tool-save-kind-defaults");
+    // A 1.0 mm flat tool switched to ball-nose derives tip radius = diameter / 2 (S5).
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.tip_radius = None;
+    flat.geometry.included_angle = None;
+    flat.geometry.flat_diameter = None;
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("ball-nose".to_string()),
+      },
+    )
+    .expect("ball-nose derives tip radius from diameter");
+    assert_eq!(saved.kind, "ball-nose");
+    assert_eq!(saved.diameter_mm, Some(1.0));
+    assert_eq!(saved.flutes, Some(1));
+
+    let library = cam_store::tools::ToolLibrary::open(dir.join("tools.sqlite")).expect("open");
+    let tools = library.tools().expect("tools");
+    let stored = cam_store::tools::stored_tool_for_id(&tools, "flat-1").expect("stored");
+    assert_eq!(
+      stored.geometry.tip_radius.map(|length| length.mm()),
+      Some(0.5),
+      "ball-nose tip radius must be derived as diameter/2, not copied from catalogue"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_refuses_invalid_result_and_writes_nothing() {
+    let dir = library_dir("tool-save-kind-refusal-nowrite");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-2",
+        "Flat 2.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(5),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    // flutes=0 is invalid; kind change must not persist a tool that fails validation.
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-2".to_string(),
+        name: "Flat 2.0 mm".to_string(),
+        number: Some(5),
+        flutes: Some(0),
+        kind: Some("drill".to_string()),
+      },
+    )
+    .expect_err("invalid kind-changed tool must be refused");
+    assert_eq!(err.code, "tool_invalid");
+
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused kind change writes nothing");
+    let read_back = tool_detail_impl(&rt, "flat-2").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "flat-end-mill");
+    assert_eq!(read_back.flutes, Some(1));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_changes_kind_and_applies_defaults_atomically() {
+    let dir = library_dir("tool-save-kind-vbit");
+    let mut flat = library_tool(
+      "flat-22",
+      "End mill 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(22),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.num_flutes = Some(1);
+    flat.geometry.flute_length = Some(Length::from_mm(8.0));
+    flat.geometry.shank_diameter = Some(Length::from_mm(3.175));
+    flat.geometry.overall_length = Some(Length::from_mm(38.0));
+    flat.cutting.spindle_speed = Some(18_000);
+    flat.cutting.feed_rate = Some(800.0);
+    flat.cutting.plunge_rate = Some(200.0);
+    flat.cutting.stepover = Some(Length::from_mm(0.4));
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-22".to_string(),
+        name: "End mill 1.0 mm".to_string(),
+        number: Some(22),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+      },
+    )
+    .expect("kind change is accepted");
+
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(saved.kind_label, "V-bit");
+    // V-bit defaults from factory catalogue include included_angle and flat_diameter.
+    assert!(saved.included_angle_deg.is_some(), "v-bit must have included angle");
+    assert!(saved.flat_diameter_mm.is_some(), "v-bit must have flat diameter");
+    // untouched fields (S4)
+    assert_eq!(saved.diameter_mm, Some(1.0));
+    assert_eq!(saved.cut_length_mm, Some(8.0));
+    assert_eq!(saved.shank_mm, Some(3.175));
+    assert_eq!(saved.overall_length_mm, Some(38.0));
+    assert_eq!(saved.spindle_rpm, Some(18_000));
+    assert_eq!(saved.cut_feed_mm_per_min, Some(800.0));
+    assert_eq!(saved.plunge_feed_mm_per_min, Some(200.0));
+    assert_eq!(saved.stepover_mm, Some(0.4));
+    assert_eq!(saved.number, Some(22));
+    assert_eq!(saved.flutes, Some(1));
+
+    // persisted
+    let read_back = tool_detail_impl(&rt, "flat-22").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "v-bit");
+    assert_eq!(read_back.included_angle_deg, saved.included_angle_deg);
+    assert_eq!(read_back.flat_diameter_mm, saved.flat_diameter_mm);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_omitted_leaves_type_untouched() {
+    let dir = library_dir("tool-save-kind-omitted");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "drill-08",
+        "Drill 0.8 mm",
+        cam_store::tools::ToolKind::Drill,
+        Some(4),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-08".to_string(),
+        name: "Drill 0.8 mm renamed".to_string(),
+        number: Some(4),
+        flutes: Some(1),
+        kind: None,
+      },
+    )
+    .expect("save without kind works");
+    assert_eq!(saved.kind, "drill");
+    assert_eq!(saved.name, "Drill 0.8 mm renamed");
+
+    // also works when kind key absent from JSON (existing three-key draft)
+    let forged = serde_json::json!({
+      "id": "drill-08",
+      "name": "Drill 0.8 mm renamed 2",
+      "number": 4,
+      "flutes": 1
+    });
+    let req: ToolSaveRequest = serde_json::from_value(forged).expect("three-key request still parses");
+    let saved2 = tool_library_save_impl(&rt, req).expect("save");
+    assert_eq!(saved2.kind, "drill");
+    assert_eq!(saved2.name, "Drill 0.8 mm renamed 2");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_unknown_kind_is_refused_and_writes_nothing() {
+    let dir = library_dir("tool-save-kind-unknown");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-22",
+        "End mill 1.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(22),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let path = dir.join("tools.sqlite");
+    let before = fs::read(&path).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-22".to_string(),
+        name: "End mill 1.0 mm".to_string(),
+        number: Some(22),
+        flutes: Some(1),
+        kind: Some("laser".to_string()),
+      },
+    )
+    .expect_err("unknown kind must fail");
+    assert_eq!(err.code, "tool_kind_unknown");
+    assert!(err.message.contains("laser"), "message names slug: {}", err.message);
+
+    let after = fs::read(&path).expect("still there");
+    assert_eq!(before, after, "refused kind change writes nothing");
+    let read_back = tool_detail_impl(&rt, "flat-22").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "flat-end-mill");
 
     let _ = fs::remove_dir_all(&dir);
   }

@@ -30,3 +30,20 @@ export type ToolDetail = {
   /** Absent by design: the model holds no percentage of the diameter. */
   stepoverPercent: number | null;
 };
+
+/** One tool kind option, as `tool_kinds` publishes it (slug + label, catalogue order). */
+export type ToolKindOption = {
+  schema: string;
+  slug: string;
+  label: string;
+};
+
+/** Exactly the fields `ToolSaveRequest` accepts; no other key may reach the command. */
+export type ToolSaveRequest = {
+  id: string;
+  name: string;
+  number: number | null;
+  flutes: number | null;
+  /** Kind slug; absent means "do not change the type". */
+  kind?: string;
+};

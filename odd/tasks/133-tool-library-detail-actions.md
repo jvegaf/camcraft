@@ -72,13 +72,27 @@ Estado: **en curso** — rama `feat/tool-library-detail-actions`.
   tocar ningún otro campo de geometría: diámetro, largos, feeds y stepover continúan de solo lectura,
   como declara el artboard.
 
-- **S5 (defaults dependientes, decidido en L2 y calculados en el backend).** Al cambiar de tipo, los
-  campos que ese tipo exige se completan **en el store**, con una tabla explícita por `ToolKind`, y el
-  `ToolDetailDto` devuelto ya los trae: `v-bit` y `drill` necesitan ángulo incluido y `drill` necesita
-  flat diameter (`tools.rs:277-279`). El frontend no envía esos valores ni los inventa: manda el slug
-  y re-renderiza lo que el backend devolvió, así los defaults tienen un solo dueño donde vive
-  `validate_tool` (`cam-store/src/tool_edit.rs:1-19`). Los campos que el detalle hoy oculta cuando son
-  `null` (`included-angle`, `flat-diameter`) tienen que aparecer tras el cambio.
+- **S5 (defaults dependientes, decidido en L2, calculados en el store y corregidos en L6).** Al
+  cambiar de tipo, el store completa **sólo lo que el tipo destino exige** y el `ToolDetailDto`
+  devuelto ya lo trae. Los campos dependientes no se eligen todos igual, y confundirlos corrompe
+  datos en silencio:
+  - **Determinado por la geometría.** El tip radius de `ball-nose` es exactamente la mitad del
+    diámetro de la herramienta. No se copia del catálogo: se **deriva** del propio diámetro y se
+    reescribe aunque hubiera otro valor, porque un `ball-nose` cuyo radio no es `diámetro/2` no es una
+    fresa de punta esférica. Sin diámetro, el cambio se rechaza.
+  - **Elegido por la persona.** El ángulo incluido de `v-bit`/`drill`, el flat diameter del `v-bit` y el
+    tip radius del `corner-radius` son parámetros libres: si la herramienta ya los trae **se
+    respetan** —nunca se borran ni se pisan entre tipos— y si faltan se toman de la entrada de fábrica
+    del mismo tipo. `drill` no necesita flat diameter: ni `validate_tool` lo exige ni el catálogo lo
+    trae (`tools.rs:277-279`, `tool_edit.rs:173`).
+  - **Restringido por el diámetro.** Ningún valor puede violar la coherencia geométrica: tip radius
+    `> 0` y `≤ diámetro/2`, flat diameter `< diámetro`. Si el valor disponible la viola, el cambio se
+    rechaza con error y no se escribe nada.
+
+  El frontend no envía esos valores ni los inventa: manda el slug y re-renderiza lo que el backend
+  devolvió, así los defaults tienen un solo dueño donde vive `validate_tool`
+  (`cam-store/src/tool_edit.rs:1-19`). Los campos que el detalle hoy oculta cuando son `null`
+  (`included-angle`, `flat-diameter`) tienen que aparecer tras el cambio.
 
 - **S6 (import: reemplazar o agregar, decidido en L2).** Importar abre el selector de archivo nativo y
   ofrece reemplazar la librería o agregar las herramientas. Agregar **saltea** las que colisionan por
@@ -132,3 +146,11 @@ Estado: **en curso** — rama `feat/tool-library-detail-actions`.
   contradecirla. También quedó medido que el store ya expone `is_duplicate_import`
   (`tool_edit.rs:791-810`), que compara id, nombre normalizado y número — T3 lo usa en vez de
   reimplementar la regla de salteo.
+- **L5 (primer pase de T2 rechazado; S5 corregida).** La primera entrega de T2 pasaba sus tests y aun
+  así se rechazó sin commitear: inventaba `90.0` de ángulo y un tip radius `diámetro × 0.1` cuando
+  faltaba el default, dejaba una rama vacía con su propia deliberación adentro, pisaba `flutes` con el
+  valor del catálogo y borraba `included_angle`/`flat_diameter` de todo tipo sin ángulo. La corrección
+  dejó los defaults como catálogo puro, sólo completa lo que el tipo destino exige, valida sobre un
+  clon antes de aplicar y devuelve `ToolProblem::MissingKindDefault` cuando no hay de dónde sacarlo.
+  S5 se corrigió porque afirmaba que `drill` necesitaba flat diameter, cosa que ni `validate_tool` ni
+  el catálogo sostienen.

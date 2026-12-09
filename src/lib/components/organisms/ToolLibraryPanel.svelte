@@ -6,7 +6,7 @@ import ToolLibraryDetail from './ToolLibraryDetail.svelte';
 import ToolLibraryPage from './ToolLibraryPage.svelte';
 import ToolLibraryPreview from './ToolLibraryPreview.svelte';
 import ToolLibraryTree from './ToolLibraryTree.svelte';
-import type { ToolDetail } from './toolLibrary';
+import type { ToolDetail, ToolKindOption, ToolSaveRequest } from './toolLibrary';
 
 // Wiring organism (107 S9, S10, S11, S13 + 096 draft semantics): the only place the tool library
 // page talks to the backend. It loads the tree through `tool_library_tree` on mount, keeps the
@@ -44,18 +44,11 @@ type ToolGroup = {
 
 type ToolTree = { schema: string; groups: ToolGroup[] };
 
-/** Exactly the fields `ToolSaveRequest` accepts; no other key may reach the command. */
-type ToolSaveRequest = {
-  id: string;
-  name: string;
-  number: number | null;
-  flutes: number | null;
-};
-
 type ToolDetailEdit = {
   name?: string;
   number?: number | null;
   flutes?: number | null;
+  kind?: string;
 };
 
 export type ToolLibrarySource = {
@@ -64,6 +57,7 @@ export type ToolLibrarySource = {
   save: (request: ToolSaveRequest) => Promise<ToolDetail>;
   create: (request: { name: string }) => Promise<ToolDetail>;
   duplicate?: (request: { id: string }) => Promise<ToolDetail>;
+  kinds?: () => Promise<ToolKindOption[]>;
 };
 
 type Props = {
@@ -86,7 +80,8 @@ const tauriSource: ToolLibrarySource = {
   save: request => invoke<ToolDetail>('tool_library_save', { request }),
   create: request => invoke<ToolDetail>('tool_library_create', { request }),
   duplicate: request =>
-    invoke<ToolDetail>('tool_library_duplicate', { request })
+    invoke<ToolDetail>('tool_library_duplicate', { request }),
+  kinds: () => invoke<ToolKindOption[]>('tool_kinds')
 };
 
 let {
@@ -97,6 +92,7 @@ let {
 }: Props = $props();
 
 let groups = $state<ToolGroup[]>([]);
+let toolKindOptions = $state<ToolKindOption[]>([]);
 let selectedKind = $state<string>('all');
 
 const totalCount = $derived(groups.reduce((sum, g) => sum + g.count, 0));
@@ -151,9 +147,15 @@ let readToken = 0;
 const NEW_TOOL_NAME = 'New tool';
 
 /** The detail as the form shows it: the stored record with the unconfirmed draft applied. */
-const shownDetail = $derived.by((): ToolDetail | null =>
-  detail === null ? null : { ...detail, ...draft }
-);
+const shownDetail = $derived.by((): ToolDetail | null => {
+  if (detail === null) return null;
+  const merged = { ...detail, ...draft };
+  if (draft.kind !== undefined) {
+    const option = toolKindOptions.find(item => item.slug === draft.kind);
+    if (option) merged.kindLabel = option.label;
+  }
+  return merged;
+});
 
 /**
  * The `Valid` badge's truth: the library publishes no validity flag, so the only rule the page can
@@ -257,12 +259,14 @@ function editTool(edit: ToolDetailEdit) {
 
 const request = (): ToolSaveRequest | null => {
   if (detail === null) return null;
-  return {
+  const body: ToolSaveRequest = {
     id: detail.id,
     name: draft.name ?? detail.name,
     number: draft.number !== undefined ? draft.number : detail.number,
     flutes: draft.flutes !== undefined ? draft.flutes : detail.flutes
   };
+  if (draft.kind !== undefined) body.kind = draft.kind;
+  return body;
 };
 
 /**
@@ -323,8 +327,19 @@ export async function save(): Promise<boolean> {
   return true;
 }
 
+async function loadKinds() {
+  if (!source.kinds) return;
+  try {
+    toolKindOptions = await source.kinds();
+  } catch (e) {
+    // options are optional; keep the read-only type row rather than blocking the page
+    onerror?.(formatError(e));
+  }
+}
+
 onMount(() => {
   void loadTree();
+  void loadKinds();
 });
 
 const emptyState = css({
@@ -428,7 +443,7 @@ const railNote = css({
 
   {#snippet detail()}
     {#if shownDetail}
-      <ToolLibraryDetail detail={shownDetail} onedit={editTool} />
+      <ToolLibraryDetail detail={shownDetail} kindOptions={toolKindOptions} onedit={editTool} />
     {/if}
   {/snippet}
 

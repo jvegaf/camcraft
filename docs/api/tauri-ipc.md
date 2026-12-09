@@ -174,13 +174,15 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 |---|---|---|---|---|
 | `tool_library_tree` | — | `ToolTreeDto` | `tool_library_path_missing`, `tool_library_unreadable`, `state_poisoned` | `src-tauri/src/lib.rs:1587` |
 | `tool_detail` | `id: String` | `Option<ToolDetailDto>` (`null` si no existe) | `tool_library_path_missing`, `tool_library_unreadable`, `state_poisoned` | `src-tauri/src/lib.rs:1592` |
-| `tool_library_save` | `request: ToolSaveRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_not_found`, `tool_invalid`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:1792` |
+| `tool_library_save` | `request: ToolSaveRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_not_found`, `tool_kind_unknown`, `tool_invalid`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:1792` |
 | `tool_library_create` | `request: ToolCreateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1800` |
 | `tool_library_duplicate` | `request: ToolDuplicateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1823` |
+| `tool_kinds` | — | `Vec<ToolKindDto>` | — | `src-tauri/src/lib.rs` |
 
-- `ToolSaveRequest` solo admite los tres campos editables de la página: `id`, `name`, `number`,
-  `flutes` (`src-tauri/src/lib.rs:1648-1661`); con `deny_unknown_fields`, un campo de solo lectura
-  en el payload se rechaza.
+- `ToolSaveRequest` admite los campos editables de la página: `id`, `name`, `number`, `flutes`
+  y el `kind` opcional (slug). `kind` ausente significa "no cambiar el tipo" (compat con drafts de
+  tres claves). Un slug desconocido responde `tool_kind_unknown` y no escribe nada. Con
+  `deny_unknown_fields`, cualquier otro campo se rechaza (`src-tauri/src/lib.rs`).
 - `ToolCreateRequest` solo lleva `name` (`src-tauri/src/lib.rs:1668-1673`); el id (`tool-1`,
   `tool-2`, …) y el número libre los deriva el comando del snapshot actual
   (`src-tauri/src/lib.rs:1681-1707`).
@@ -196,14 +198,14 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 
 El registro `invoke_handler` (`src-tauri/src/lib.rs:1790-1820`, dentro de la función que empieza
 en `:1788`) enumera **29** comandos, y hay
-exactamente 29 atributos `#[tauri::command]` en el archivo, uno por entrada de la lista:
+exactamente 30 atributos `#[tauri::command]` en el archivo, uno por entrada de la lista:
 
 - Documento y archivos: 8.
 - Estado CAM: 6.
 - Mutaciones de autoría: 11.
-- Biblioteca de herramientas: 4.
+- Biblioteca de herramientas: 5.
 
-Total: **29**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **30**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:1844-1850`).
 

@@ -259,6 +259,48 @@ describe('ToolLibraryDetail', () => {
     expect(screen.queryByText(/Tnull/)).toBeNull();
   });
 
+  it('renders a type select with every kind and the current one selected, reporting the slug on change', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'ball-nose', label: 'Ball nose' },
+      { schema: 'tool-kind@1', slug: 'corner-radius', label: 'Corner radius' },
+      { schema: 'tool-kind@1', slug: 'v-bit', label: 'V-bit' },
+      { schema: 'tool-kind@1', slug: 'engraving', label: 'Engraving' },
+      { schema: 'tool-kind@1', slug: 'drill', label: 'Drill' },
+      { schema: 'tool-kind@1', slug: 'isolation-mill', label: 'Isolation mill' }
+    ];
+    const onedit = vi.fn();
+    const { container } = render(ToolLibraryDetail, {
+      detail,
+      kindOptions,
+      onedit
+    });
+
+    const select = screen.getByRole('combobox', { name: 'Type' });
+    const options = Array.from(select.querySelectorAll('option'));
+    expect(options.map(o => (o as HTMLOptionElement).value)).toEqual(
+      kindOptions.map(k => k.slug)
+    );
+    expect(options.map(o => o.textContent?.trim())).toEqual(
+      kindOptions.map(k => k.label)
+    );
+    expect((select as HTMLSelectElement).value).toBe('flat-end-mill');
+
+    const typeField = fieldOf(container, 'type');
+    expect(within(typeField).queryByText('—')).toBeNull();
+
+    await userEvent.selectOptions(select, 'v-bit');
+    expect(onedit).toHaveBeenLastCalledWith({ kind: 'v-bit' });
+  });
+
+  it('keeps the type row read-only when no kind options are supplied', () => {
+    const { container } = render(ToolLibraryDetail, { detail });
+    const typeField = fieldOf(container, 'type');
+    expect(typeField.querySelector('select')).toBeNull();
+    expect(within(typeField).getByText('Flat end mill')).toBeTruthy();
+    expect(within(typeField).getByText('—')).toBeTruthy();
+  });
+
   it('shows schema-backed geometry fields (included angle, flat diameter) when present and omits absent ones honestly', () => {
     const { container } = render(ToolLibraryDetail, {
       detail: {

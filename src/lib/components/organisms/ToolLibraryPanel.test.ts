@@ -798,6 +798,151 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     document.documentElement.removeAttribute('data-theme');
   });
 
+  it('sends the selected kind slug on save and shows the recomputed detail returned by the store', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'ball-nose', label: 'Ball nose' },
+      { schema: 'tool-kind@1', slug: 'corner-radius', label: 'Corner radius' },
+      { schema: 'tool-kind@1', slug: 'v-bit', label: 'V-bit' },
+      { schema: 'tool-kind@1', slug: 'engraving', label: 'Engraving' },
+      { schema: 'tool-kind@1', slug: 'drill', label: 'Drill' },
+      { schema: 'tool-kind@1', slug: 'isolation-mill', label: 'Isolation mill' }
+    ];
+    let stored: Record<string, unknown> = { ...detail };
+    const source = {
+      kinds: vi.fn().mockResolvedValue(kindOptions),
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi
+        .fn()
+        .mockImplementation(async (id: string) =>
+          stored.id === id ? { ...stored } : null
+        ),
+      save: vi.fn().mockImplementation(async (request: { kind?: string; name: string; number: number | null; flutes: number | null; id: string }) => {
+        if (request.kind === 'v-bit') {
+          stored = {
+            ...stored,
+            ...request,
+            kind: 'v-bit',
+            kindLabel: 'V-bit',
+            includedAngleDeg: 90,
+            flatDiameterMm: 0.2
+          };
+        } else {
+          stored = { ...stored, ...request };
+        }
+        return { ...stored };
+      }),
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
+    };
+    const user = userEvent.setup();
+    const result = render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    const typeSelect = await screen.findByRole('combobox', { name: 'Type' });
+    await user.selectOptions(typeSelect, 'v-bit');
+
+    // save not called yet (draft only)
+    expect(source.save).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.component.save();
+    });
+
+    expect(source.save).toHaveBeenCalledWith({
+      id: 'flat-22',
+      name: 'End mill 1.0 mm',
+      number: 22,
+      flutes: 1,
+      kind: 'v-bit'
+    });
+    // after re-read, the recomputed fields from the store are shown
+    expect(
+      await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' })
+    ).toBeTruthy();
+    expect(screen.getByText('90')).toBeTruthy();
+    expect(screen.getByText('0.2')).toBeTruthy();
+  });
+
+  it('shows the selected kind label immediately while the draft is unsaved', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'ball-nose', label: 'Ball nose' },
+      { schema: 'tool-kind@1', slug: 'corner-radius', label: 'Corner radius' },
+      { schema: 'tool-kind@1', slug: 'v-bit', label: 'V-bit' },
+      { schema: 'tool-kind@1', slug: 'engraving', label: 'Engraving' },
+      { schema: 'tool-kind@1', slug: 'drill', label: 'Drill' },
+      { schema: 'tool-kind@1', slug: 'isolation-mill', label: 'Isolation mill' }
+    ];
+    const source = {
+      kinds: vi.fn().mockResolvedValue(kindOptions),
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue({ ...detail }),
+      save: vi.fn().mockResolvedValue(detail),
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    const typeSelect = await screen.findByRole('combobox', { name: 'Type' });
+    await user.selectOptions(typeSelect, 'v-bit');
+    expect(screen.getByText('Unsaved')).toBeTruthy();
+    // label shown comes from selected option, not stale stored label
+    expect((screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement).value).toBe('v-bit');
+    expect(source.save).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a kind-save refusal as an error without losing the draft', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'laser', label: 'Laser' }
+    ];
+    const source = {
+      kinds: vi.fn().mockResolvedValue(kindOptions),
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue({ ...detail }),
+      save: vi
+        .fn()
+        .mockRejectedValue({
+          code: 'tool_kind_unknown',
+          message: 'unknown tool kind slug: laser'
+        }),
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
+    };
+    const onerror = vi.fn();
+    const user = userEvent.setup();
+    const result = render(ToolLibraryPanel, { props: { source, onerror } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    const typeSelect = await screen.findByRole('combobox', { name: 'Type' });
+    // force an option by changing value via selectOptions not possible since not in options; use fireEvent-like? skip
+    // Instead: the component has the options we gave it (including laser) so select it.
+    await user.selectOptions(typeSelect, 'laser');
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.component.save();
+    });
+    expect(ok).toBe(false);
+    expect(onerror).toHaveBeenCalledWith(
+      'tool_kind_unknown: unknown tool kind slug: laser'
+    );
+    // draft preserved: select still shows laser
+    expect(
+      (screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement)
+        .value
+    ).toBe('laser');
+  });
+
   it('reloads the tree after a successful save so the edited row matches the store', async () => {
     let stored: Record<string, unknown> = { ...detail };
     const currentTree = () => ({

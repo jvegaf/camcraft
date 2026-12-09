@@ -65,6 +65,10 @@ pub enum ToolProblem {
   NoToolNumber,
   /// The tool number is zero, which no program uses.
   ToolNumberNotPositive,
+  /// A kind change requires a dependent default that is not available from the catalogue or the tool.
+  MissingKindDefault(&'static str),
+  /// A kind-dependent value is incompatible with the tool's geometry.
+  IncompatibleKindDefault(&'static str),
 }
 
 impl ToolProblem {
@@ -117,6 +121,11 @@ impl ToolProblem {
       ToolProblem::ToolNumberNotPositive => {
         "A tool number has to be at least 1, because no program uses T0.".to_owned()
       }
+      ToolProblem::MissingKindDefault(field) => {
+        format!("Changing to this tool type needs a {field}, but none is available for this tool.")
+      }
+      ToolProblem::IncompatibleKindDefault(message) => (*message).to_owned(),
+
     }
   }
 }
@@ -743,6 +752,115 @@ fn cam_store_geometry(
   }
 }
 
+/// Kind-dependent defaults sourced from the factory catalogue.
+struct KindDefaults {
+  included_angle: Option<cam_units::Angle>,
+  flat_diameter: Option<Length>,
+  tip_radius: Option<Length>,
+}
+
+fn kind_geometry_defaults(kind: ToolKind) -> KindDefaults {
+  let canonical = factory_tools()
+    .into_iter()
+    .find(|tool| ToolKind::of(&tool.geometry) == kind);
+  match canonical {
+    Some(tool) => KindDefaults {
+      included_angle: tool.geometry.included_angle,
+      flat_diameter: tool.geometry.flat_diameter,
+      tip_radius: tool.geometry.tip_radius,
+    },
+    None => KindDefaults {
+      included_angle: None,
+      flat_diameter: None,
+      tip_radius: None,
+    },
+  }
+}
+
+/// Apply a kind change. S5: diameter-determined dependents are derived and overwrite; free
+/// dependents are kept when present else filled from the factory catalogue; constrained values
+/// are validated against the tool diameter and never clamped or invented. No other geometry
+/// field, no feeds, and no stepover are changed.
+pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), ToolProblem> {
+  let defaults = kind_geometry_defaults(kind);
+  let mut next = tool.clone();
+  next.geometry.tool_type = kind.raw();
+
+  let diameter = next.geometry.diameter;
+
+  if kind == ToolKind::BallNose {
+    let diameter = diameter.ok_or(ToolProblem::MissingKindDefault("diameter"))?;
+    let radius = diameter.mm() / 2.0;
+    if !positive(radius) {
+      return Err(ToolProblem::IncompatibleKindDefault(
+        "A ball nose tip radius must be greater than zero.",
+      ));
+    }
+    next.geometry.tip_radius = Some(Length::from_mm(radius));
+  }
+
+  if kind.has_included_angle() {
+    let angle = match next.geometry.included_angle {
+      Some(angle) => angle,
+      None => match defaults.included_angle {
+        Some(angle) => {
+          next.geometry.included_angle = Some(angle);
+          angle
+        }
+        None => return Err(ToolProblem::MissingKindDefault("included angle")),
+      },
+    };
+    if angle.degrees() <= 0.0 || angle.degrees() >= 180.0 {
+      return Err(ToolProblem::IncompatibleKindDefault(
+        "An included angle must be greater than 0° and less than 180°.",
+      ));
+    }
+  }
+
+  if kind == ToolKind::VBit {
+    if next.geometry.flat_diameter.is_none() {
+      let flat_diameter = match defaults.flat_diameter {
+        Some(flat_diameter) => flat_diameter,
+        None => return Err(ToolProblem::MissingKindDefault("flat diameter")),
+      };
+      next.geometry.flat_diameter = Some(flat_diameter);
+    }
+    let diameter = diameter.ok_or(ToolProblem::MissingKindDefault("diameter"))?;
+    if let Some(flat_diameter) = next.geometry.flat_diameter {
+      if flat_diameter.mm() <= 0.0 || flat_diameter.mm() >= diameter.mm() {
+        return Err(ToolProblem::IncompatibleKindDefault(
+          "A V-bit flat diameter must be greater than zero and smaller than the tool diameter.",
+        ));
+      }
+    }
+  }
+
+  if kind == ToolKind::CornerRadius {
+    if next.geometry.tip_radius.is_none() {
+      let tip_radius = match defaults.tip_radius {
+        Some(tip_radius) => tip_radius,
+        None => return Err(ToolProblem::MissingKindDefault("tip radius")),
+      };
+      next.geometry.tip_radius = Some(tip_radius);
+    }
+    let tip_radius = next
+      .geometry
+      .tip_radius
+      .ok_or(ToolProblem::MissingKindDefault("tip radius"))?;
+    let diameter = diameter.ok_or(ToolProblem::MissingKindDefault("diameter"))?;
+    let max_radius = diameter.mm() / 2.0;
+    if tip_radius.mm() <= 0.0 || tip_radius.mm() > max_radius {
+      return Err(ToolProblem::IncompatibleKindDefault(
+        "A corner radius tip radius must be greater than zero and no larger than half the tool diameter.",
+      ));
+    }
+  }
+
+  validate_tool(&next)?;
+  *tool = next;
+  Ok(())
+}
+
 /// The next tool number nothing in `tools` uses, counting from 1.
 ///
 /// The lowest gap rather than the highest plus one: a library that lost T2 to a delete should hand the next
@@ -823,4 +941,134 @@ pub fn partition_import(
     }
   }
   (added, skipped)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::tools::{CuttingData, ToolGeometry};
+  use cam_units::{Angle, Length, UnitSystem};
+
+  fn tool(kind: ToolKind, diameter_mm: Option<f64>) -> StoredTool {
+    StoredTool {
+      geometry: ToolGeometry {
+        id: "t1".to_owned(),
+        name_format: "Tool".to_owned(),
+        tool_type: kind.raw(),
+        units: UnitSystem::Mm,
+        diameter: diameter_mm.map(Length::from_mm),
+        included_angle: None,
+        flat_diameter: None,
+        num_flutes: Some(2),
+        flute_length: None,
+        tip_radius: None,
+        shank_diameter: None,
+        overall_length: None,
+        custom_attributes: None,
+      },
+      cutting: CuttingData {
+        id: "c1".to_owned(),
+        rate_units: UnitSystem::Mm,
+        feed_rate: Some(100.0),
+        plunge_rate: Some(30.0),
+        spindle_speed: Some(18_000),
+        stepdown: Some(Length::from_mm(1.0)),
+        stepover: Some(Length::from_mm(0.4)),
+        clear_stepover: None,
+        tool_number: Some(1),
+        notes: None,
+      },
+    }
+  }
+
+  #[test]
+  fn ball_nose_derives_tip_radius_from_diameter() {
+    let mut flat = tool(ToolKind::FlatEndMill, Some(1.0));
+    flat.geometry.tip_radius = Some(Length::from_mm(3.0));
+    apply_kind_change(&mut flat, ToolKind::BallNose).expect("valid");
+    assert_eq!(flat.geometry.tip_radius.map(|r| r.mm()), Some(0.5));
+  }
+
+  #[test]
+  fn ball_nose_without_diameter_is_refused_and_leaves_tool_untouched() {
+    let mut flat = tool(ToolKind::FlatEndMill, None);
+    let before = flat.clone();
+    let err = apply_kind_change(&mut flat, ToolKind::BallNose).expect_err("must refuse");
+    assert!(matches!(err, ToolProblem::MissingKindDefault("diameter")));
+    assert_eq!(flat, before);
+  }
+
+  #[test]
+  fn corner_radius_missing_radius_uses_catalogue_when_compatible() {
+    let mut flat = tool(ToolKind::FlatEndMill, Some(6.0));
+    apply_kind_change(&mut flat, ToolKind::CornerRadius).expect("valid");
+    assert_eq!(flat.geometry.tip_radius.map(|r| r.mm()), Some(0.25));
+  }
+
+  #[test]
+  fn corner_radius_incompatible_catalogue_default_is_refused() {
+    let mut flat = tool(ToolKind::FlatEndMill, Some(0.3));
+    let before = flat.clone();
+    let err = apply_kind_change(&mut flat, ToolKind::CornerRadius).expect_err("must refuse");
+    assert!(matches!(err, ToolProblem::IncompatibleKindDefault(_)));
+    assert_eq!(flat, before);
+  }
+
+  #[test]
+  fn vbit_keeps_existing_angle_and_fills_missing_flat_diameter() {
+    let mut drill = tool(ToolKind::Drill, Some(1.0));
+    drill.geometry.included_angle = Some(Angle::from_degrees(118.0));
+    drill.geometry.flat_diameter = None;
+    apply_kind_change(&mut drill, ToolKind::FlatEndMill).expect("flat");
+    let angle = drill
+      .geometry
+      .included_angle
+      .map(|a| a.degrees())
+      .expect("angle");
+    assert!((angle - 118.0).abs() < 1e-9);
+    apply_kind_change(&mut drill, ToolKind::VBit).expect("vbit");
+    let angle = drill
+      .geometry
+      .included_angle
+      .map(|a| a.degrees())
+      .expect("angle");
+    assert!((angle - 118.0).abs() < 1e-9);
+    assert_eq!(drill.geometry.flat_diameter.map(|v| v.mm()), Some(0.2));
+  }
+
+  #[test]
+  fn round_trip_preserves_free_dependents() {
+    let mut drill = tool(ToolKind::Drill, Some(1.0));
+    drill.geometry.included_angle = Some(Angle::from_degrees(118.0));
+    apply_kind_change(&mut drill, ToolKind::FlatEndMill).expect("flat");
+    apply_kind_change(&mut drill, ToolKind::VBit).expect("vbit");
+    apply_kind_change(&mut drill, ToolKind::Drill).expect("drill");
+    let angle = drill
+      .geometry
+      .included_angle
+      .map(|a| a.degrees())
+      .expect("angle");
+    assert!((angle - 118.0).abs() < 1e-9);
+  }
+
+  #[test]
+  fn flat_end_mill_leaves_dependents_untouched() {
+    let mut vbit = tool(ToolKind::VBit, Some(1.0));
+    vbit.geometry.included_angle = Some(Angle::from_degrees(90.0));
+    vbit.geometry.flat_diameter = Some(Length::from_mm(0.1));
+    let before = vbit.clone();
+    apply_kind_change(&mut vbit, ToolKind::FlatEndMill).expect("flat");
+    assert_eq!(vbit.geometry.included_angle, before.geometry.included_angle);
+    assert_eq!(vbit.geometry.flat_diameter, before.geometry.flat_diameter);
+  }
+
+  #[test]
+  fn vbit_incompatible_flat_diameter_is_refused_and_leaves_tool_untouched() {
+    let mut flat = tool(ToolKind::FlatEndMill, Some(1.0));
+    flat.geometry.flat_diameter = Some(Length::from_mm(1.0));
+    let before = flat.clone();
+    let err = apply_kind_change(&mut flat, ToolKind::VBit).expect_err("must refuse");
+    assert!(matches!(err, ToolProblem::IncompatibleKindDefault(_)));
+    assert_eq!(flat, before);
+  }
 }
