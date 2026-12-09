@@ -106,3 +106,5 @@ L16 — «arregla todos los hallazgos» → S13, task T8. The three advisories o
 
 L17 — Native review of the findings fix `4c0788c..3125d27` (6 paths, 199 changed lines, tier medium, lenses `readability`, `reliability`, lineage `review-2ffadc21c5a1d854`): **approved** on two host-relayed reviewer runs and acknowledged. One new advisory, non-blocking: `R2-001` the empty fixture source reimplements detail, save and create (including the same default-tool template) instead of sharing a store-backed helper with the populated fixture source, so the two in-memory stores can drift.
 
+L18 — Native review of the dedupe `3413d20..7e191ca` (1 path, 61 changed lines, lens `readability`, lineage `review-c2dadb9e567ed23d`): **approved** and acknowledged. One advisory, non-blocking: `R2-001` the shared helper also changed what the empty source's `create` produces (it now honours the request id and the fixture defaults instead of the old fixed template) while the comment frames the change as a pure dedupe. Recorded for a later candidate; chasing it now would buy another review round for a comment-accuracy nit in a DS-only fixture.
+
