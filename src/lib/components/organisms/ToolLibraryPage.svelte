@@ -89,7 +89,8 @@ const column = css({
 });
 // The artboard separates the columns with a hairline on every column but the first (`.col + .col`).
 const dividedColumn = css({
-  borderLeft: '1px solid',
+  borderLeftWidth: '1px',
+  borderLeftStyle: 'solid',
   borderColor: 'hairline'
 });
 const columnHead = css({
@@ -101,7 +102,8 @@ const columnHead = css({
   py: '10px',
   minH: '42px',
   bg: 'panel/45',
-  borderBottom: '1px solid',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
   borderColor: 'hairline'
 });
 // `caption` already carries the artboard's uppercase caption shape (11px, 0.06em, uppercase).

@@ -179,7 +179,8 @@ const card = css({
   p: '12px',
   overflow: 'hidden',
   bg: 'canvas',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   borderRadius: 'overlay'
 });

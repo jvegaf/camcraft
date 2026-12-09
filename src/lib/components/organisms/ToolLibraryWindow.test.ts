@@ -36,6 +36,36 @@ const windowSource = readFileSync(
   'utf8'
 );
 
+describe('ToolLibraryWindow S12 border-colour tokens', () => {
+  it('declares border width/style and a token colour together (no shorthand+separate-borderColor split)', () => {
+    // S12/L14: a side shorthand like `borderLeft: '1px solid'` resets that side's
+    // colour to currentColor, and a sibling `borderColor` compiles to an equal-
+    // specificity class whose winner depends on stylesheet order, so the divider
+    // can inherit the text colour (#c3ccd8) instead of the hairline token.
+    const files = [
+      'src/lib/components/organisms/ToolLibraryPage.svelte',
+      'src/lib/components/organisms/ToolLibraryWindow.svelte',
+      'src/lib/components/organisms/ToolLibraryTree.svelte',
+      'src/lib/components/organisms/ToolLibraryDetail.svelte',
+      'src/lib/components/organisms/ToolLibraryPreview.svelte'
+    ];
+    for (const file of files) {
+      const source = readFileSync(resolve(process.cwd(), file), 'utf8');
+      // A border shorthand that sets width+style but carries no colour token
+      // (e.g. '1px solid'). Resets ('0', 'none') are not a colour split.
+      const shorthand =
+        /\bborder(?:Top|Right|Bottom|Left)?:\s*'(?=[^']*(?:solid|dashed|dotted))([^']*)'/g;
+      for (const match of source.matchAll(shorthand)) {
+        const value = match[1].trim().split(/\s+/);
+        expect(
+          value.length,
+          `${file}: "${match[0]}" carries no colour; set borderWidth/borderStyle/borderColor instead`
+        ).toBeGreaterThan(2);
+      }
+    }
+  });
+});
+
 describe('ToolLibraryWindow S11 artboard geometry', () => {
   it('keeps the body flush (no padding around the grid)', () => {
     expect(windowSource).toMatch(

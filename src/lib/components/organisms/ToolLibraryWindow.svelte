@@ -89,7 +89,8 @@ const dialog = css({
   maxW: 'calc(100vw - 48px)',
   maxH: 'calc(100vh - 48px)',
   bg: 'panel',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'border',
   borderRadius: 'dialog',
   boxShadow: '0 1px 0 rgba(255,255,255,.03), 0 16px 48px rgba(0,0,0,.5)',
@@ -109,7 +110,8 @@ const titlebar = css({
   gap: '10px',
   pl: '16px',
   pr: '12px',
-  borderBottom: '1px solid',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
   borderColor: 'hairline'
 });
 const search = css({
@@ -118,7 +120,8 @@ const search = css({
   h: '30px',
   borderRadius: '6px',
   bg: 'app',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'border',
   display: 'flex',
   alignItems: 'center',
@@ -146,7 +149,8 @@ const kbdHint = css({
   py: '1px',
   borderRadius: '3px',
   bg: 'raised',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   flex: 'none'
 });
@@ -155,7 +159,8 @@ const mark = css({
   h: '22px',
   borderRadius: '5px',
   bg: 'cutSoft',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'cut/28',
   display: 'grid',
   placeItems: 'center',
@@ -170,7 +175,8 @@ const count = css({
   px: '7px',
   py: '2px',
   borderRadius: 'full',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   bg: 'app'
 });
@@ -187,7 +193,8 @@ const footer = css({
   alignItems: 'center',
   gap: '10px',
   px: '16px',
-  borderTop: '1px solid',
+  borderTopWidth: '1px',
+  borderTopStyle: 'solid',
   borderColor: 'hairline',
   bg: 'app/50'
 });
@@ -241,7 +248,7 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
           />
           <span class={kbdHint} aria-hidden="true">⌘F</span>
         </label>
-        <div class={css({ display: 'flex', gap: '2px', ml: '4px', pl: '8px', borderLeft: '1px solid', borderColor: 'hairline' })}>
+        <div class={css({ display: 'flex', gap: '2px', ml: '4px', pl: '8px', borderLeftWidth: '1px', borderLeftStyle: 'solid', borderColor: 'hairline' })}>
           <button
             type="button"
             class={closeButton}

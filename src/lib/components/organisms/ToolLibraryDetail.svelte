@@ -97,9 +97,10 @@ const badge = badgeRecipe();
 const section = css({
   pb: '16px',
   mb: '16px',
-  borderBottom: '1px solid',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
   borderColor: 'hairline',
-  _last: { pb: '0', mb: '0', borderBottom: '0' }
+  _last: { pb: '0', mb: '0', borderBottomWidth: '0', borderBottomStyle: 'none' }
 });
 const sectionTitle = css({
   m: '0 0 10px',
@@ -133,7 +134,8 @@ const readonlyBox = css({
   justifyContent: 'space-between',
   gap: '8px',
   borderRadius: 'control',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   bg: 'app',
   color: 'textDim',
