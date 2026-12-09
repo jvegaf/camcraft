@@ -4,7 +4,10 @@ import { css } from 'styled-system/css';
 import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
 import { Glyph, Icon } from '../atoms';
 import Button from '../atoms/Button.svelte';
-import { closeToolLibrary, workbenchState } from '../workbench/workbench.svelte';
+import {
+  closeToolLibrary,
+  workbenchState
+} from '../workbench/workbench.svelte';
 import ToolLibraryPanel from './ToolLibraryPanel.svelte';
 
 type ToolLibraryPanelApi = { save: () => Promise<boolean> };

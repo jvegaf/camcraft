@@ -350,7 +350,9 @@ describe('RibbonToolbar', () => {
     const row = screen.getByRole('group', {
       name: 'Home commands, collapsed'
     });
-    expect(within(row).queryByRole('button', { name: 'Tool library' })).toBeNull();
+    expect(
+      within(row).queryByRole('button', { name: 'Tool library' })
+    ).toBeNull();
   });
 
   it('renders no collapse control when the page passes no handler', () => {

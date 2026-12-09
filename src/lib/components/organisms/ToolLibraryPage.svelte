@@ -48,7 +48,15 @@ type Props = {
   dirty?: boolean;
 };
 
-let { rail, tools, detail, preview, oncreate, valid = false, dirty = false }: Props = $props();
+let {
+  rail,
+  tools,
+  detail,
+  preview,
+  oncreate,
+  valid = false,
+  dirty = false
+}: Props = $props();
 
 const uid = $props.id();
 

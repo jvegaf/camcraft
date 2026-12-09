@@ -38,10 +38,7 @@ const detail = {
 };
 
 /** S10's labels, in the order the artboard lists them, split by section. */
-const IDENTIFICATION_LABELS = [
-  'Name',
-  'Tool number'
-] as const;
+const IDENTIFICATION_LABELS = ['Name', 'Tool number'] as const;
 const GEOMETRY_LABELS = [
   'Type',
   'Diameter',
@@ -103,10 +100,20 @@ describe('ToolLibraryDetail', () => {
   it('renders every S4 field label in Identification, Geometry and Cutting data sections', () => {
     render(ToolLibraryDetail, { detail });
 
-    expect(screen.getByRole('heading', { level: 5, name: 'Identification' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 5, name: 'Geometry' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 5, name: 'Cutting data' })).toBeTruthy();
-    for (const label of [...IDENTIFICATION_LABELS, ...GEOMETRY_LABELS, ...FEEDS_LABELS]) {
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Identification' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Geometry' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Cutting data' })
+    ).toBeTruthy();
+    for (const label of [
+      ...IDENTIFICATION_LABELS,
+      ...GEOMETRY_LABELS,
+      ...FEEDS_LABELS
+    ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
   });
@@ -119,8 +126,11 @@ describe('ToolLibraryDetail', () => {
     const name = screen.getByRole('textbox', { name: 'Name' });
     expect((name as HTMLInputElement).value).toBe('End mill 1.0 mm');
     expect(
-      (screen.getByRole('spinbutton', { name: 'Tool number' }) as HTMLInputElement)
-        .value
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Tool number'
+        }) as HTMLInputElement
+      ).value
     ).toBe('22');
     expect(
       (screen.getByRole('spinbutton', { name: 'Flutes' }) as HTMLInputElement)
@@ -158,7 +168,9 @@ describe('ToolLibraryDetail', () => {
       within(fieldOf(container, 'feed-plunge')).getByText('200')
     ).toBeTruthy();
     // Stepover is a stored length (mm) in the real schema; percentage has no backing field.
-    expect(within(fieldOf(container, 'stepover')).getByText('0.4')).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'stepover')).getByText('0.4')
+    ).toBeTruthy();
     expect(within(fieldOf(container, 'stepover')).getByText('mm')).toBeTruthy();
     // S10's `Type` shows the kind's own word; the shape word is absent from the payload.
     expect(
@@ -200,7 +212,9 @@ describe('ToolLibraryDetail', () => {
   });
 
   it('renders absent values as the app dash instead of a zero or an empty cell', () => {
-    const { container } = render(ToolLibraryDetail, { detail: { ...detail, stepoverMm: null } });
+    const { container } = render(ToolLibraryDetail, {
+      detail: { ...detail, stepoverMm: null }
+    });
 
     // Absent stepover renders as dash with its real unit — never a fabricated number.
     const stepover = fieldOf(container, 'stepover');
@@ -226,12 +240,23 @@ describe('ToolLibraryDetail', () => {
 
   it('shows schema-backed geometry fields (included angle, flat diameter) when present and omits absent ones honestly', () => {
     const { container } = render(ToolLibraryDetail, {
-      detail: { ...detail, kind: 'v-bit', kindLabel: 'V-bit', includedAngleDeg: 30, flatDiameterMm: 0.1 }
+      detail: {
+        ...detail,
+        kind: 'v-bit',
+        kindLabel: 'V-bit',
+        includedAngleDeg: 30,
+        flatDiameterMm: 0.1
+      }
     });
     // Backed by ToolDetailDto (real store schema fields) -> shown.
-    expect(within(fieldOf(container, 'included-angle')).getByText('30')).toBeTruthy();
-    expect(within(fieldOf(container, 'included-angle')).getByText('°')).toBeTruthy();
-    expect(within(fieldOf(container, 'flat-diameter')).getByText('0.1')).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'included-angle')).getByText('30')
+    ).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'included-angle')).getByText('°')
+    ).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'flat-diameter')).getByText('0.1')
+    ).toBeTruthy();
   });
 });
-

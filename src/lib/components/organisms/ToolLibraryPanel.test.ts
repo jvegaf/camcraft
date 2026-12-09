@@ -1,9 +1,12 @@
-import { act, render, screen, waitFor, within } from '@testing-library/svelte';
+import { act, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeToolLibrary, openToolLibrary as openToolLibraryState } from '../workbench/workbench.svelte';
-import ToolLibraryWindow from './ToolLibraryWindow.svelte';
+import {
+  closeToolLibrary,
+  openToolLibrary as openToolLibraryState
+} from '../workbench/workbench.svelte';
 import ToolLibraryPanel from './ToolLibraryPanel.svelte';
+import ToolLibraryWindow from './ToolLibraryWindow.svelte';
 
 // Wiring contract (107 S9, S10, S11, S13 + 096 draft semantics): the panel is the only place that
 // calls the CAM library commands, and it composes the existing tree, detail and preview organisms
@@ -171,14 +174,20 @@ describe('ToolLibraryPanel', () => {
 
     await rerender({ query: 'drill' });
     // Only the drill group remains.
-    expect(screen.getByRole('heading', { level: 5, name: /^Drills\b/ })).toBeTruthy();
-    expect(screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })).toBeNull();
+    expect(
+      screen.getByRole('heading', { level: 5, name: /^Drills\b/ })
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })
+    ).toBeNull();
     expect(rowOf(/T4\b/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /T1\b/ })).toBeNull();
 
     // Matches by tool number.
     await rerender({ query: '22' });
-    expect(screen.getByRole('heading', { level: 5, name: /^End mills\b/ })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 5, name: /^End mills\b/ })
+    ).toBeTruthy();
     expect(rowOf(/T22\b/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /T1\b/ })).toBeNull();
   });
@@ -196,12 +205,18 @@ describe('ToolLibraryPanel', () => {
     expect(flatRail.textContent).toContain('2');
 
     // Selecting a kind filters the list (pick the rail button, which shows the count).
-    const drillRail = screen.getAllByRole('button', { name: /^Drill/i }).find((b) => b.textContent?.includes('1'));
-    expect(drillRail).toBeTruthy();
-    await user.click(drillRail!);
-    expect(drillRail!.getAttribute('aria-current')).toBe('true');
-    expect(screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })).toBeNull();
-    expect(screen.getByRole('heading', { level: 5, name: /^Drills\b/ })).toBeTruthy();
+    const drillRail = screen
+      .getAllByRole('button', { name: /^Drill/i })
+      .find(b => b.textContent?.includes('1'));
+    if (!drillRail) throw new Error('drill rail button not found');
+    await user.click(drillRail);
+    expect(drillRail.getAttribute('aria-current')).toBe('true');
+    expect(
+      screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { level: 5, name: /^Drills\b/ })
+    ).toBeTruthy();
   });
 
   it('loads the selected tool detail through tool_detail', async () => {
@@ -450,7 +465,7 @@ describe('ToolLibraryPanel', () => {
 
   it('discards a post-save re-read that arrives after another tool was selected', async () => {
     let flatDetailCalls = 0;
-    let resolveReread!: (value: unknown) => void;
+    let resolveReread: (value: unknown) => void = () => undefined;
     const reread = new Promise(resolve => {
       resolveReread = resolve;
     });
@@ -511,7 +526,7 @@ describe('ToolLibraryPanel', () => {
 
   it('keeps the post-save re-read when the same tool is reselected while it is in flight', async () => {
     let flatDetailCalls = 0;
-    let resolveReread!: (value: unknown) => void;
+    let resolveReread: (value: unknown) => void = () => undefined;
     const reread = new Promise(resolve => {
       resolveReread = resolve;
     });
@@ -629,7 +644,7 @@ describe('ToolLibraryPanel', () => {
   });
 
   it('surfaces a structured save error and leaves the window open without a false success', async () => {
-    bridge(async (command, args) => {
+    bridge(async command => {
       if (command === 'tool_library_tree') return tree;
       if (command === 'tool_detail') return { ...detail };
       if (command === 'tool_library_save') {

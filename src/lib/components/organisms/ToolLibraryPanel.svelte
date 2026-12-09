@@ -84,12 +84,16 @@ const kindOptions = $derived.by(() => {
 
 const filteredGroups = $derived.by((): ToolGroup[] => {
   const q = query.trim().toLowerCase();
-  const base = selectedKind === 'all' ? groups : groups.filter((g) => g.kind === selectedKind);
+  const base =
+    selectedKind === 'all'
+      ? groups
+      : groups.filter(g => g.kind === selectedKind);
   if (!q) return base;
   const out: ToolGroup[] = [];
   for (const group of base) {
-    const tools = group.tools.filter((tool) => {
-      const hay = `${tool.name} ${tool.number ?? ''} ${tool.meta} ${group.label} ${group.kind}`.toLowerCase();
+    const tools = group.tools.filter(tool => {
+      const hay =
+        `${tool.name} ${tool.number ?? ''} ${tool.meta} ${group.label} ${group.kind}`.toLowerCase();
       return hay.includes(q);
     });
     if (tools.length > 0) out.push({ ...group, count: tools.length, tools });
@@ -283,7 +287,12 @@ const emptyState = css({
   textStyle: 'small',
   color: 'textDim'
 });
-const railGroup = css({ m: '10px 8px 6px', textStyle: 'caption', color: 'textDim', _first: { mt: '0' } });
+const railGroup = css({
+  m: '10px 8px 6px',
+  textStyle: 'caption',
+  color: 'textDim',
+  _first: { mt: '0' }
+});
 const railItem = css({
   w: '100%',
   display: 'flex',
@@ -305,9 +314,24 @@ const railItemCurrent = css({
   color: 'textHi',
   boxShadow: 'inset 0 0 0 1px token(colors.sel/18)'
 });
-const railCount = css({ ml: 'auto', fontSize: '11px', textStyle: 'mono', color: 'textDim' });
-const railWrap = css({ display: 'flex', flexDirection: 'column', minH: '100%' });
-const railNote = css({ m: '0', px: '10px', py: '8px', textStyle: 'small', color: 'textDim' });
+const railCount = css({
+  ml: 'auto',
+  fontSize: '11px',
+  textStyle: 'mono',
+  color: 'textDim'
+});
+const railWrap = css({
+  display: 'flex',
+  flexDirection: 'column',
+  minH: '100%'
+});
+const railNote = css({
+  m: '0',
+  px: '10px',
+  py: '8px',
+  textStyle: 'small',
+  color: 'textDim'
+});
 </script>
 
 <ToolLibraryPage oncreate={createTool} {valid} {dirty}>

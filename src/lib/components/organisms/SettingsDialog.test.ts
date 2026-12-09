@@ -6,9 +6,7 @@ import {
   openSettings,
   workbenchState
 } from '../workbench/workbench.svelte';
-import SettingsDialog, {
-  DIALOG_SIZE_STANDARD
-} from './SettingsDialog.svelte';
+import SettingsDialog, { DIALOG_SIZE_STANDARD } from './SettingsDialog.svelte';
 
 // Coverage for the shared settings surface (095 T5 follow-up, risk item 6). The dialog is shared by
 // the start screen and the workbench shell, and it is the surface that stores the theme preference,
@@ -224,7 +222,6 @@ describe('SettingsDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
     expect(dialog.getAttribute('data-dialog-size')).toBe(DIALOG_SIZE_STANDARD);
   });
-
 
   it('filters setting rows by label and hint, and shows a no-results state', async () => {
     const user = userEvent.setup();

@@ -3,10 +3,12 @@ import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   addToolpath,
   applyCamContext,
+  closeToolLibrary,
   deleteToolpath,
   normalizeCamContext,
   normalizeCommandRefusal,
   normalizeOperationsPayload,
+  openToolLibrary,
   refreshCamContext,
   refreshOperations,
   renameToolpath,
@@ -24,8 +26,6 @@ import {
   setToolpathOperation,
   toggleSection,
   toolpathIdFor,
-  openToolLibrary,
-  closeToolLibrary,
   workbenchState
 } from './workbench.svelte';
 
