@@ -54,6 +54,13 @@ type ToolDetailEdit = {
   number?: number | null;
   flutes?: number | null;
   kind?: string;
+  diameterMm?: number | null;
+  cutLengthMm?: number | null;
+  shankMm?: number | null;
+  overallLengthMm?: number | null;
+  includedAngleDeg?: number | null;
+  flatDiameterMm?: number | null;
+  tipRadiusMm?: number | null;
 };
 
 export type ToolLibraryImportResult = {
@@ -396,6 +403,17 @@ function editTool(edit: ToolDetailEdit) {
   draft = { ...draft, ...edit };
 }
 
+const GEOMETRY_KEYS = [
+  'diameterMm',
+  'cutLengthMm',
+  'shankMm',
+  'overallLengthMm',
+  'includedAngleDeg',
+  'flatDiameterMm',
+  'tipRadiusMm'
+] as const;
+type GeometryKey = (typeof GEOMETRY_KEYS)[number];
+
 const request = (): ToolSaveRequest | null => {
   if (detail === null) return null;
   const body: ToolSaveRequest = {
@@ -405,6 +423,11 @@ const request = (): ToolSaveRequest | null => {
     flutes: draft.flutes !== undefined ? draft.flutes : detail.flutes
   };
   if (draft.kind !== undefined) body.kind = draft.kind;
+  // S12: send geometry only when changed (explicit null means "clear"); never the whole record.
+  for (const key of GEOMETRY_KEYS as readonly GeometryKey[]) {
+    const value = draft[key];
+    if (value !== undefined) body[key] = value;
+  }
   return body;
 };
 

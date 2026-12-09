@@ -50,6 +50,7 @@ const drillDetail = {
   overallLengthMm: 38.0,
   includedAngleDeg: 118,
   flatDiameterMm: null,
+  tipRadiusMm: null,
   spindleRpm: 12000,
   cutFeedMmPerMin: 400,
   plungeFeedMmPerMin: 100,
@@ -71,6 +72,7 @@ const detail = {
   overallLengthMm: 38.0,
   includedAngleDeg: null,
   flatDiameterMm: null,
+  tipRadiusMm: null,
   spindleRpm: 18000,
   cutFeedMmPerMin: 800,
   plungeFeedMmPerMin: 200,
@@ -872,8 +874,20 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     expect(
       await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' })
     ).toBeTruthy();
-    expect(screen.getByText('90')).toBeTruthy();
-    expect(screen.getByText('0.2')).toBeTruthy();
+    expect(
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Included angle'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('90');
+    expect(
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Flat diameter'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('0.2');
   });
 
   it('shows the selected kind label immediately while the draft is unsaved', async () => {
@@ -952,6 +966,143 @@ describe('ToolLibraryPanel tree refresh after save', () => {
       (screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement)
         .value
     ).toBe('laser');
+  });
+
+  it('sends only changed geometry keys on save (S12), including explicit null; refusal keeps draft', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'ball-nose', label: 'Ball nose' },
+      { schema: 'tool-kind@1', slug: 'corner-radius', label: 'Corner radius' },
+      { schema: 'tool-kind@1', slug: 'v-bit', label: 'V-bit' },
+      { schema: 'tool-kind@1', slug: 'engraving', label: 'Engraving' },
+      { schema: 'tool-kind@1', slug: 'drill', label: 'Drill' },
+      { schema: 'tool-kind@1', slug: 'isolation-mill', label: 'Isolation mill' }
+    ];
+    let stored: Record<string, unknown> = { ...detail, tipRadiusMm: null };
+    let rejectNext = true;
+    const onerror = vi.fn();
+    const source = {
+      kinds: vi.fn().mockResolvedValue(kindOptions),
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi
+        .fn()
+        .mockImplementation(async (id: string) =>
+          stored.id === id ? { ...stored } : null
+        ),
+      save: vi
+        .fn()
+        .mockImplementation(async (request: Record<string, unknown>) => {
+          if (rejectNext) {
+            rejectNext = false;
+            throw { code: 'tool_invalid', message: 'diameter required' };
+          }
+          stored = { ...stored, ...request };
+          return { ...stored };
+        }),
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
+    };
+    const user = userEvent.setup();
+    const result = render(ToolLibraryPanel, { props: { source, onerror } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    // Change only diameter and clear cut length (explicit null). Do not touch others.
+    const diameter = screen.getByRole('spinbutton', { name: 'Diameter' });
+    await user.clear(diameter);
+    await user.type(diameter, '2');
+    const cutLength = screen.getByRole('spinbutton', { name: 'Cut length' });
+    await user.clear(cutLength);
+
+    // First save refused: error surfaced, draft preserved.
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.component.save();
+    });
+    expect(ok).toBe(false);
+    expect(onerror).toHaveBeenCalledWith('tool_invalid: diameter required');
+    // Draft still visible.
+    expect(
+      (screen.getByRole('spinbutton', { name: 'Diameter' }) as HTMLInputElement)
+        .value
+    ).toBe('2');
+    expect(
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Cut length'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('');
+
+    // Second save succeeds: only changed geometry keys sent, plus identity/name/number/flutes. No untouched geometry.
+    await act(async () => {
+      ok = await result.component.save();
+    });
+    expect(ok).toBe(true);
+    expect(source.save).toHaveBeenLastCalledWith({
+      id: 'flat-22',
+      name: 'End mill 1.0 mm',
+      number: 22,
+      flutes: 1,
+      diameterMm: 2,
+      cutLengthMm: null
+    });
+  });
+
+  it('choosing v-bit leaves its angle field usable (S12) and saves the drafted angle', async () => {
+    const kindOptions = [
+      { schema: 'tool-kind@1', slug: 'flat-end-mill', label: 'Flat end mill' },
+      { schema: 'tool-kind@1', slug: 'ball-nose', label: 'Ball nose' },
+      { schema: 'tool-kind@1', slug: 'corner-radius', label: 'Corner radius' },
+      { schema: 'tool-kind@1', slug: 'v-bit', label: 'V-bit' },
+      { schema: 'tool-kind@1', slug: 'engraving', label: 'Engraving' },
+      { schema: 'tool-kind@1', slug: 'drill', label: 'Drill' },
+      { schema: 'tool-kind@1', slug: 'isolation-mill', label: 'Isolation mill' }
+    ];
+    let stored: Record<string, unknown> = { ...detail, tipRadiusMm: null };
+    const source = {
+      kinds: vi.fn().mockResolvedValue(kindOptions),
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi
+        .fn()
+        .mockImplementation(async (id: string) =>
+          stored.id === id ? { ...stored } : null
+        ),
+      save: vi
+        .fn()
+        .mockImplementation(async (request: Record<string, unknown>) => {
+          stored = { ...stored, ...request };
+          return { ...stored };
+        }),
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
+    };
+    const user = userEvent.setup();
+    const result = render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    const typeSelect = await screen.findByRole('combobox', { name: 'Type' });
+    await user.selectOptions(typeSelect, 'v-bit');
+
+    // Angle field must be present and editable (not hidden because it was null).
+    const angle = screen.getByRole('spinbutton', { name: 'Included angle' });
+    await user.clear(angle);
+    await user.type(angle, '60');
+
+    await act(async () => {
+      await result.component.save();
+    });
+    expect(source.save).toHaveBeenCalledWith({
+      id: 'flat-22',
+      name: 'End mill 1.0 mm',
+      number: 22,
+      flutes: 1,
+      kind: 'v-bit',
+      includedAngleDeg: 60
+    });
   });
 
   it('reloads the tree after a successful save so the edited row matches the store', async () => {
@@ -1250,7 +1401,10 @@ describe('ToolLibraryPanel tree refresh after save', () => {
       ).toBeNull()
     );
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
-    expect((screen.getByRole('button', { name: /Duplicate/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: /Duplicate/i }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
     expect(screen.queryByText('Valid')).toBeNull();
     // The tree still rendered after reload.
     expect(screen.getByRole('button', { name: /V 30/ })).toBeTruthy();

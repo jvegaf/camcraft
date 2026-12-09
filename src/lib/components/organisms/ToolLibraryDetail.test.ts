@@ -36,6 +36,7 @@ const detail = {
   overallLengthMm: 38.0,
   includedAngleDeg: null,
   flatDiameterMm: null,
+  tipRadiusMm: null,
   spindleRpm: 18000,
   cutFeedMmPerMin: 800,
   plungeFeedMmPerMin: 200,
@@ -63,10 +64,6 @@ const FEEDS_LABELS = [
 /** The fields the artboard renders as `.ro` text rather than as an `<input>`. */
 const READ_ONLY_FIELDS = [
   'type',
-  'diameter',
-  'cut-length',
-  'shank',
-  'overall-length',
   'spindle',
   'cut-feed',
   'feed-plunge',
@@ -139,11 +136,9 @@ describe('ToolLibraryDetail', () => {
     }
   });
 
-  it('renders only Name, Tool number and Flutes as inputs, with the values and units of S10', () => {
+  it('renders Name/Number/Flutes and the Geometry fields as inputs, and Cutting data as read-only', () => {
     const { container } = render(ToolLibraryDetail, { detail });
 
-    // The artboard's three `<input>` rows, and only those, are editable.
-    expect(container.querySelectorAll('input')).toHaveLength(3);
     const name = screen.getByRole('textbox', { name: 'Name' });
     expect((name as HTMLInputElement).value).toBe('End mill 1.0 mm');
     expect(
@@ -158,23 +153,45 @@ describe('ToolLibraryDetail', () => {
         .value
     ).toBe('1');
 
-    // Every `.ro` row is text, not a disabled input: the values are readable and copyable.
-    for (const field of READ_ONLY_FIELDS) {
-      expect(fieldOf(container, field).querySelector('input')).toBeNull();
-    }
-
-    // Lengths in `mm`, spindle in `rpm`, feeds in `mm/min`, stepover in `%`.
+    // Geometry values shown with their units (S12). Inputs, not read-only text.
     expect(
-      within(fieldOf(container, 'diameter')).getByText('1.0')
-    ).toBeTruthy();
+      (screen.getByRole('spinbutton', { name: 'Diameter' }) as HTMLInputElement)
+        .value
+    ).toBe('1');
     expect(within(fieldOf(container, 'diameter')).getByText('mm')).toBeTruthy();
     expect(
-      within(fieldOf(container, 'cut-length')).getByText('8.0')
-    ).toBeTruthy();
-    expect(within(fieldOf(container, 'shank')).getByText('3.175')).toBeTruthy();
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Cut length'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('8');
     expect(
-      within(fieldOf(container, 'overall-length')).getByText('38.0')
+      (screen.getByRole('spinbutton', { name: 'Shank' }) as HTMLInputElement)
+        .value
+    ).toBe('3.175');
+    expect(
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Overall length'
+        }) as HTMLInputElement
+      ).value
+    ).toBe('38');
+
+    // Always-present geometry inputs (fillable even when value is absent).
+    expect(
+      screen.getByRole('spinbutton', { name: 'Included angle' })
     ).toBeTruthy();
+    expect(
+      screen.getByRole('spinbutton', { name: 'Flat diameter' })
+    ).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'Tip radius' })).toBeTruthy();
+
+    // Cutting data stays read-only text.
+    for (const field of READ_ONLY_FIELDS) {
+      expect(fieldOf(container, field).querySelector('input')).toBeNull();
+      expect(fieldOf(container, field).querySelector('select')).toBeNull();
+    }
     expect(
       within(fieldOf(container, 'spindle')).getByText('18000')
     ).toBeTruthy();
@@ -188,7 +205,6 @@ describe('ToolLibraryDetail', () => {
     expect(
       within(fieldOf(container, 'feed-plunge')).getByText('200')
     ).toBeTruthy();
-    // Stepover is a stored length (mm) in the real schema; percentage has no backing field.
     expect(
       within(fieldOf(container, 'stepover')).getByText('0.4')
     ).toBeTruthy();
@@ -199,7 +215,7 @@ describe('ToolLibraryDetail', () => {
     ).toBeTruthy();
   });
 
-  it('reports edits of the three editable fields through onedit and writes nothing itself', async () => {
+  it('reports edits of editable fields through onedit (one key per call) and writes nothing itself', async () => {
     const onedit = vi.fn();
     render(ToolLibraryDetail, { detail, onedit });
 
@@ -225,10 +241,32 @@ describe('ToolLibraryDetail', () => {
     await userEvent.type(flutes, '2');
     expect(onedit).toHaveBeenLastCalledWith({ flutes: 2 });
 
-    // The callback is the whole write path: no command, no payload with a read-only field.
+    // Geometry (S12): typing reports that key only; clearing reports explicit null.
+    const diameter = screen.getByRole('spinbutton', { name: 'Diameter' });
+    await userEvent.clear(diameter);
+    await userEvent.type(diameter, '2.5');
+    expect(onedit).toHaveBeenLastCalledWith({ diameterMm: 2.5 });
+
+    const cutLength = screen.getByRole('spinbutton', { name: 'Cut length' });
+    await userEvent.clear(cutLength);
+    expect(onedit).toHaveBeenLastCalledWith({ cutLengthMm: null });
+
+    // The callback is the whole write path: no command, one key per patch.
     for (const call of onedit.mock.calls) {
       expect(Object.keys(call[0])).toHaveLength(1);
-      expect(['name', 'number', 'flutes']).toContain(Object.keys(call[0])[0]);
+      expect([
+        'name',
+        'number',
+        'flutes',
+        'kind',
+        'diameterMm',
+        'cutLengthMm',
+        'shankMm',
+        'overallLengthMm',
+        'includedAngleDeg',
+        'flatDiameterMm',
+        'tipRadiusMm'
+      ]).toContain(Object.keys(call[0])[0]);
     }
   });
 
@@ -301,25 +339,78 @@ describe('ToolLibraryDetail', () => {
     expect(within(typeField).getByText('—')).toBeTruthy();
   });
 
-  it('shows schema-backed geometry fields (included angle, flat diameter) when present and omits absent ones honestly', () => {
+  it('shows geometry fields as editable inputs with values and units (S12), including angle/flat/tip when present', () => {
     const { container } = render(ToolLibraryDetail, {
       detail: {
         ...detail,
         kind: 'v-bit',
         kindLabel: 'V-bit',
         includedAngleDeg: 30,
-        flatDiameterMm: 0.1
+        flatDiameterMm: 0.1,
+        tipRadiusMm: null
       }
     });
-    // Backed by ToolDetailDto (real store schema fields) -> shown.
-    expect(
-      within(fieldOf(container, 'included-angle')).getByText('30')
-    ).toBeTruthy();
+    const angle = screen.getByRole('spinbutton', {
+      name: 'Included angle'
+    }) as HTMLInputElement;
+    expect(angle.value).toBe('30');
     expect(
       within(fieldOf(container, 'included-angle')).getByText('°')
     ).toBeTruthy();
+
+    const flat = screen.getByRole('spinbutton', {
+      name: 'Flat diameter'
+    }) as HTMLInputElement;
+    expect(flat.value).toBe('0.1');
     expect(
-      within(fieldOf(container, 'flat-diameter')).getByText('0.1')
+      within(fieldOf(container, 'flat-diameter')).getByText('mm')
     ).toBeTruthy();
+
+    // tip radius is editable even when absent (shows empty, not 0).
+    const tip = screen.getByRole('spinbutton', {
+      name: 'Tip radius'
+    }) as HTMLInputElement;
+    expect(tip.value).toBe('');
+  });
+
+  it('keeps angle/flat-diameter fillable when absent (e.g. switching to v-bit/drill) and clearing sends explicit null', async () => {
+    const onedit = vi.fn();
+    const { container } = render(ToolLibraryDetail, {
+      detail: {
+        ...detail,
+        includedAngleDeg: null,
+        flatDiameterMm: null,
+        tipRadiusMm: null
+      },
+      onedit
+    });
+    // Fields are present and editable even when the stored value is null.
+    const angle = screen.getByRole('spinbutton', { name: 'Included angle' });
+    expect((angle as HTMLInputElement).value).toBe('');
+    await userEvent.type(angle, '90');
+    expect(onedit).toHaveBeenLastCalledWith({ includedAngleDeg: 90 });
+
+    const flat = screen.getByRole('spinbutton', { name: 'Flat diameter' });
+    expect((flat as HTMLInputElement).value).toBe('');
+    await userEvent.type(flat, '0.2');
+    expect(onedit).toHaveBeenLastCalledWith({ flatDiameterMm: 0.2 });
+
+    // Clearing an existing value sends explicit null (never 0 / never omitted).
+    onedit.mockClear();
+    render(ToolLibraryDetail, {
+      detail: {
+        ...detail,
+        diameterMm: 3.175,
+        includedAngleDeg: 118,
+        flatDiameterMm: null,
+        tipRadiusMm: null
+      },
+      onedit
+    });
+    const diam2 = screen
+      .getAllByRole('spinbutton', { name: 'Diameter' })
+      .at(-1) as HTMLElement;
+    await userEvent.clear(diam2);
+    expect(onedit).toHaveBeenLastCalledWith({ diameterMm: null });
   });
 });

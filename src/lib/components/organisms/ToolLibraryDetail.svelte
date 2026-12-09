@@ -38,6 +38,13 @@ type ToolDetailEdit = {
   number?: number | null;
   flutes?: number | null;
   kind?: string;
+  diameterMm?: number | null;
+  cutLengthMm?: number | null;
+  shankMm?: number | null;
+  overallLengthMm?: number | null;
+  includedAngleDeg?: number | null;
+  flatDiameterMm?: number | null;
+  tipRadiusMm?: number | null;
 };
 
 type Props = {
@@ -87,6 +94,28 @@ function wholeOrNull(text: string): number | null {
   return /^\d+$/.test(digits) ? Number(digits) : null;
 }
 
+/**
+ * A cleared geometry box is an absence (`null`), never `0` or `NaN`. Accepts decimal numbers
+ * (the library stores lengths/angles at up to three-decimal precision).
+ */
+function decimalOrNull(text: string): number | null {
+  const trimmed = text.trim();
+  if (
+    trimmed === '' ||
+    !/^-?\d*(?:\.\d+)?$/.test(trimmed) ||
+    trimmed === '-' ||
+    trimmed === '.' ||
+    trimmed === '-.'
+  ) {
+    return null;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
+const geometryInputText = (value: number | null | undefined): string =>
+  value === null || value === undefined ? '' : numberText(value, 0);
+
 const root = css({ display: 'grid', gap: '16px', minW: '0' });
 const heading = css({ display: 'flex', alignItems: 'center', gap: '10px' });
 // The artboard's `.detail-title h4`: one step above the section captions.
@@ -128,6 +157,21 @@ const inputBox = css({
   bg: 'panel',
   borderColor: 'border',
   fontSize: '12px'
+});
+// Geometry number input inside a row that owns the chrome: borderless so the row shows the unit.
+const bareInput = css({
+  flex: '1 1 0',
+  minW: '0',
+  w: '100%',
+  h: '100%',
+  p: '0',
+  m: '0',
+  border: '0',
+  bg: 'transparent',
+  color: 'text',
+  font: 'inherit',
+  fontSize: '12px',
+  outline: 'none'
 });
 // S10's `.ro`: a text row, not a disabled input, so its value stays readable and copyable.
 const readonlyBox = css({
@@ -220,9 +264,18 @@ const inputClass = cx(inputRecipe(), inputBox);
       </div>
 
       <div class={field} data-field="diameter">
-        <span class={fieldLabel}>Diameter</span>
+        <label class={fieldLabel} for={`${uid}-diameter`}>Diameter</label>
         <div class={readonlyBox}>
-          <span class={readonlyValue}>{lengthText(detail.diameterMm)}</span>
+          <input
+            class={bareInput}
+            id={`${uid}-diameter`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.diameterMm)}
+            oninput={event =>
+              onedit?.({ diameterMm: decimalOrNull(event.currentTarget.value) })}
+          />
           <span class={unit}>mm</span>
         </div>
       </div>
@@ -242,48 +295,106 @@ const inputClass = cx(inputRecipe(), inputBox);
       </div>
 
       <div class={field} data-field="cut-length">
-        <span class={fieldLabel}>Cut length</span>
+        <label class={fieldLabel} for={`${uid}-cut-length`}>Cut length</label>
         <div class={readonlyBox}>
-          <span class={readonlyValue}>{lengthText(detail.cutLengthMm)}</span>
+          <input
+            class={bareInput}
+            id={`${uid}-cut-length`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.cutLengthMm)}
+            oninput={event =>
+              onedit?.({ cutLengthMm: decimalOrNull(event.currentTarget.value) })}
+          />
           <span class={unit}>mm</span>
         </div>
       </div>
 
       <div class={field} data-field="shank">
-        <span class={fieldLabel}>Shank</span>
+        <label class={fieldLabel} for={`${uid}-shank`}>Shank</label>
         <div class={readonlyBox}>
-          <span class={readonlyValue}>{lengthText(detail.shankMm)}</span>
+          <input
+            class={bareInput}
+            id={`${uid}-shank`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.shankMm)}
+            oninput={event =>
+              onedit?.({ shankMm: decimalOrNull(event.currentTarget.value) })}
+          />
           <span class={unit}>mm</span>
         </div>
       </div>
 
       <div class={field} data-field="overall-length">
-        <span class={fieldLabel}>Overall length</span>
+        <label class={fieldLabel} for={`${uid}-overall-length`}>Overall length</label>
         <div class={readonlyBox}>
-          <span class={readonlyValue}>{lengthText(detail.overallLengthMm)}</span>
+          <input
+            class={bareInput}
+            id={`${uid}-overall-length`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.overallLengthMm)}
+            oninput={event =>
+              onedit?.({ overallLengthMm: decimalOrNull(event.currentTarget.value) })}
+          />
           <span class={unit}>mm</span>
         </div>
       </div>
 
-      {#if detail.includedAngleDeg !== null}
-        <div class={field} data-field="included-angle">
-          <span class={fieldLabel}>Included angle</span>
-          <div class={readonlyBox}>
-            <span class={readonlyValue}>{numberText(detail.includedAngleDeg, 0)}</span>
-            <span class={unit}>°</span>
-          </div>
+      <div class={field} data-field="included-angle">
+        <label class={fieldLabel} for={`${uid}-included-angle`}>Included angle</label>
+        <div class={readonlyBox}>
+          <input
+            class={bareInput}
+            id={`${uid}-included-angle`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.includedAngleDeg)}
+            oninput={event =>
+              onedit?.({ includedAngleDeg: decimalOrNull(event.currentTarget.value) })}
+          />
+          <span class={unit}>°</span>
         </div>
-      {/if}
+      </div>
 
-      {#if detail.flatDiameterMm !== null}
-        <div class={field} data-field="flat-diameter">
-          <span class={fieldLabel}>Flat diameter</span>
-          <div class={readonlyBox}>
-            <span class={readonlyValue}>{lengthText(detail.flatDiameterMm)}</span>
-            <span class={unit}>mm</span>
-          </div>
+      <div class={field} data-field="flat-diameter">
+        <label class={fieldLabel} for={`${uid}-flat-diameter`}>Flat diameter</label>
+        <div class={readonlyBox}>
+          <input
+            class={bareInput}
+            id={`${uid}-flat-diameter`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.flatDiameterMm)}
+            oninput={event =>
+              onedit?.({ flatDiameterMm: decimalOrNull(event.currentTarget.value) })}
+          />
+          <span class={unit}>mm</span>
         </div>
-      {/if}
+      </div>
+
+      <div class={field} data-field="tip-radius">
+        <label class={fieldLabel} for={`${uid}-tip-radius`}>Tip radius</label>
+        <div class={readonlyBox}>
+          <input
+            class={bareInput}
+            id={`${uid}-tip-radius`}
+            type="number"
+            step="any"
+            min="0"
+            value={geometryInputText(detail.tipRadiusMm)}
+            oninput={event =>
+              onedit?.({ tipRadiusMm: decimalOrNull(event.currentTarget.value) })}
+          />
+          <span class={unit}>mm</span>
+        </div>
+      </div>
     </div>
   </section>
 

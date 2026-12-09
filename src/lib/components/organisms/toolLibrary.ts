@@ -23,6 +23,8 @@ export type ToolDetail = {
   overallLengthMm: number | null;
   includedAngleDeg: number | null;
   flatDiameterMm: number | null;
+  /** Tip radius (ball-nose/corner-radius); absent until backend publishes it. */
+  tipRadiusMm?: number | null;
   spindleRpm: number | null;
   cutFeedMmPerMin: number | null;
   plungeFeedMmPerMin: number | null;
@@ -46,4 +48,12 @@ export type ToolSaveRequest = {
   flutes: number | null;
   /** Kind slug; absent means "do not change the type". */
   kind?: string;
+  /** Geometry (S12): absent means "do not change"; explicit null means "clear". */
+  diameterMm?: number | null;
+  cutLengthMm?: number | null;
+  shankMm?: number | null;
+  overallLengthMm?: number | null;
+  includedAngleDeg?: number | null;
+  flatDiameterMm?: number | null;
+  tipRadiusMm?: number | null;
 };
