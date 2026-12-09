@@ -185,6 +185,51 @@ describe('ToolLibraryPage', () => {
     expect((dup as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('renders Import/Export/Replace actions with disabled rules and invokes handlers', async () => {
+    const user = userEvent.setup();
+    const onimport = vi.fn();
+    const onexport = vi.fn();
+    const onreplace = vi.fn();
+    const { rerender } = render(ToolLibraryPage, {
+      hasSelection: false
+    });
+
+    const imp = within(columnOf('Tools')).getByRole('button', {
+      name: 'Import…'
+    });
+    const exp = within(columnOf('Tools')).getByRole('button', {
+      name: 'Export…'
+    });
+    const rep = within(columnOf('Tools')).getByRole('button', {
+      name: 'Replace…'
+    });
+    // No handlers wired => disabled.
+    expect((imp as HTMLButtonElement).disabled).toBe(true);
+    expect((exp as HTMLButtonElement).disabled).toBe(true);
+    expect((rep as HTMLButtonElement).disabled).toBe(true);
+
+    await rerender({ hasSelection: false, onimport, onexport, onreplace });
+    const impOn = within(columnOf('Tools')).getByRole('button', {
+      name: 'Import…'
+    });
+    const expOn = within(columnOf('Tools')).getByRole('button', {
+      name: 'Export…'
+    });
+    const repOn = within(columnOf('Tools')).getByRole('button', {
+      name: 'Replace…'
+    });
+    expect((impOn as HTMLButtonElement).disabled).toBe(false);
+    expect((expOn as HTMLButtonElement).disabled).toBe(false);
+    expect((repOn as HTMLButtonElement).disabled).toBe(false);
+    // Import/Export/Replace work without selection.
+    await user.click(impOn);
+    await user.click(expOn);
+    await user.click(repOn);
+    expect(onimport).toHaveBeenCalledTimes(1);
+    expect(onexport).toHaveBeenCalledTimes(1);
+    expect(onreplace).toHaveBeenCalledTimes(1);
+  });
+
   it('injects one snippet per column body without reshaping the layout', () => {
     render(ToolLibraryPage, {
       tools: snippet('<p>Tool rows</p>'),

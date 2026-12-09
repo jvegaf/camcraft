@@ -159,23 +159,31 @@ describe('ToolLibraryWindow', () => {
     expect(invokeMock).not.toHaveBeenCalledWith('tool_library_tree');
   });
 
-  it('omits S4 affordances that have no backing command (S6: nothing is faked)', async () => {
-    render(ToolLibraryWindow);
+  it('disables import/export/replace when the source provides no handlers (S6: nothing is faked)', async () => {
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn()
+      // no duplicate/import/export/peek/pick/confirm handlers
+    };
+    render(ToolLibraryWindow, { props: { source } });
     openToolLibrary();
     await screen.findByRole('dialog', { name: 'Tool library' });
     await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
 
     // No backend command exists for these artboard affordances.
     expect(screen.queryByRole('button', { name: /Delete tool/i })).toBeNull();
-    // Duplicate exists (T1) but is disabled with no selection.
+    // Duplicate is disabled with no handler (and no selection).
     const dup = screen.getByRole('button', { name: /Duplicate/i });
     expect((dup as HTMLButtonElement).disabled).toBe(true);
-    expect(
-      screen.queryByRole('button', { name: /Import library/i })
-    ).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: /Export library/i })
-    ).toBeNull();
+    // Import/Export/Replace are disabled when no handlers are wired.
+    const imp = screen.getByRole('button', { name: 'Import…' });
+    const exp = screen.getByRole('button', { name: 'Export…' });
+    const rep = screen.getByRole('button', { name: 'Replace…' });
+    expect((imp as HTMLButtonElement).disabled).toBe(true);
+    expect((exp as HTMLButtonElement).disabled).toBe(true);
+    expect((rep as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText(/^Used by$/i)).toBeNull();
     // The "Source" / "Fusion archive" / "Project library" rail entries are artboard
     // sample data with no backing source-selection command.
@@ -185,6 +193,25 @@ describe('ToolLibraryWindow', () => {
     expect(
       screen.queryByRole('button', { name: /Fusion archive/i })
     ).toBeNull();
+  });
+
+  it('enables import/export/replace with the default real source wiring (S6)', async () => {
+    // The default tauriSource wires import/export/replace/peek/pickers/confirm to real commands,
+    // so the actions must be enabled (not faked-dead). Commands themselves are the mocked invoke.
+    render(ToolLibraryWindow);
+    openToolLibrary();
+    await screen.findByRole('dialog', { name: 'Tool library' });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    const imp = screen.getByRole('button', { name: 'Import…' });
+    const exp = screen.getByRole('button', { name: 'Export…' });
+    const rep = screen.getByRole('button', { name: 'Replace…' });
+    expect((imp as HTMLButtonElement).disabled).toBe(false);
+    expect((exp as HTMLButtonElement).disabled).toBe(false);
+    expect((rep as HTMLButtonElement).disabled).toBe(false);
+    // Duplicate still disabled with no selection.
+    const dup = screen.getByRole('button', { name: /Duplicate/i });
+    expect((dup as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('uses the tool-library artboard mark (not layers) in the title bar', async () => {

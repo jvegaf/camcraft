@@ -177,6 +177,9 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 | `tool_library_save` | `request: ToolSaveRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_not_found`, `tool_kind_unknown`, `tool_invalid`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:1792` |
 | `tool_library_create` | `request: ToolCreateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1800` |
 | `tool_library_duplicate` | `request: ToolDuplicateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1823` |
+| `tool_library_import` | `request: ToolImportRequest` | `ToolLibraryImportDto` | `tool_import_unreadable`, `tool_import_malformed_json`, `tool_import_not_library`, `tool_import_unsupported_version`, `tool_import_unknown_kind`, `tool_import_invalid_tool`, `tool_import_changed_since_confirm`, `tool_library_write_poisoned`, `tool_library_unreadable`, `tool_library_unwritable`, `tool_library_path_missing`, `tool_invalid`, `state_poisoned` | `src-tauri/src/lib.rs` |
+| `tool_library_import_peek` | `request: ToolImportRequest` | `ToolLibraryImportPeekDto` (`{ schema, count, fingerprint }`) | `tool_import_unreadable`, `tool_import_malformed_json`, `tool_import_not_library`, `tool_import_unsupported_version`, `tool_import_unknown_kind`, `tool_import_invalid_tool` | `src-tauri/src/lib.rs` |
+| `tool_library_export` | `request: ToolExportRequest` | `ToolLibraryExportDto` | `tool_export_serialize_failed`, `tool_export_write_failed`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs` |
 | `tool_kinds` | — | `Vec<ToolKindDto>` | — | `src-tauri/src/lib.rs` |
 
 - `ToolSaveRequest` admite los campos editables de la página: `id`, `name`, `number`, `flutes`
@@ -189,6 +192,21 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 - `ToolDuplicateRequest` solo lleva `id` (camelCase, `deny_unknown_fields`); duplica la herramienta
   con un id fresco y un número libre derivados bajo el mismo lock de escritura. Un `id` inexistente
   devuelve `tool_not_found` y no escribe nada (`src-tauri/src/lib.rs:1768-1805`).
+- `tool_library_import` lee y valida el archivo completo con `cam_store::tool_file::from_json` antes
+  de escribir. `mode: "add"` saltea duplicados con `cam_store::tool_edit::is_duplicate_import`
+  (id, nombre normalizado case-insensitive, o número) y escribe el conjunto final en una sola
+  transacción (`replace_tools`); responde `{ added, skipped, replaced: 0 }`. `mode: "replace"`
+  reemplaza toda la librería en una transacción y responde `{ added, skipped: 0, replaced }` donde
+  `replaced` es la cantidad de herramientas que la librería tenía antes. Si el request lleva
+  `expectedFingerprint` (confirmación de reemplazo), el comando compara la huella del archivo leído
+  con la confirmada y, si no coincide, rechaza con `tool_import_changed_since_confirm` sin escribir
+  nada: el archivo cambió desde que se revisó y hay que revisarlo otra vez. Un archivo inválido o
+  ilegible devuelve un código `tool_import_*` propio y no modifica la librería.
+- `tool_library_import_peek` lee y valida el archivo y devuelve `{ count, fingerprint }` (sin
+  escribir nada). El frontend lo usa para nombrar cuántas herramientas trae el archivo en la
+  confirmación de `Replace…` y para atar el import confirmado a los bytes exactos revisados.
+- `tool_library_export` serializa la librería con `cam_store::tool_file::to_json` (formato
+  `campilot-tool-library` v1) y la escribe en la ruta dada; responde `{ count }`.
 - Un archivo de biblioteca que no existe todavía no es un error de lectura: se lee como biblioteca
   vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1361-1382`, `:1612-1624`).
   Toda negativa del store se mapea a `tool_invalid` con la frase del store
@@ -203,9 +221,9 @@ exactamente 30 atributos `#[tauri::command]` en el archivo, uno por entrada de l
 - Documento y archivos: 8.
 - Estado CAM: 6.
 - Mutaciones de autoría: 11.
-- Biblioteca de herramientas: 5.
+- Biblioteca de herramientas: 8.
 
-Total: **30**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **33**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:1844-1850`).
 

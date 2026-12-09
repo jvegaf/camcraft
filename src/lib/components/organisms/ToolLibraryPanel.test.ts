@@ -817,21 +817,31 @@ describe('ToolLibraryPanel tree refresh after save', () => {
         .mockImplementation(async (id: string) =>
           stored.id === id ? { ...stored } : null
         ),
-      save: vi.fn().mockImplementation(async (request: { kind?: string; name: string; number: number | null; flutes: number | null; id: string }) => {
-        if (request.kind === 'v-bit') {
-          stored = {
-            ...stored,
-            ...request,
-            kind: 'v-bit',
-            kindLabel: 'V-bit',
-            includedAngleDeg: 90,
-            flatDiameterMm: 0.2
-          };
-        } else {
-          stored = { ...stored, ...request };
-        }
-        return { ...stored };
-      }),
+      save: vi
+        .fn()
+        .mockImplementation(
+          async (request: {
+            kind?: string;
+            name: string;
+            number: number | null;
+            flutes: number | null;
+            id: string;
+          }) => {
+            if (request.kind === 'v-bit') {
+              stored = {
+                ...stored,
+                ...request,
+                kind: 'v-bit',
+                kindLabel: 'V-bit',
+                includedAngleDeg: 90,
+                flatDiameterMm: 0.2
+              };
+            } else {
+              stored = { ...stored, ...request };
+            }
+            return { ...stored };
+          }
+        ),
       create: vi.fn().mockResolvedValue(detail),
       duplicate: vi.fn().mockResolvedValue(detail)
     };
@@ -894,7 +904,10 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     await user.selectOptions(typeSelect, 'v-bit');
     expect(screen.getByText('Unsaved')).toBeTruthy();
     // label shown comes from selected option, not stale stored label
-    expect((screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement).value).toBe('v-bit');
+    expect(
+      (screen.getByRole('combobox', { name: 'Type' }) as HTMLSelectElement)
+        .value
+    ).toBe('v-bit');
     expect(source.save).not.toHaveBeenCalled();
   });
 
@@ -907,12 +920,10 @@ describe('ToolLibraryPanel tree refresh after save', () => {
       kinds: vi.fn().mockResolvedValue(kindOptions),
       tree: vi.fn().mockResolvedValue(tree),
       detail: vi.fn().mockResolvedValue({ ...detail }),
-      save: vi
-        .fn()
-        .mockRejectedValue({
-          code: 'tool_kind_unknown',
-          message: 'unknown tool kind slug: laser'
-        }),
+      save: vi.fn().mockRejectedValue({
+        code: 'tool_kind_unknown',
+        message: 'unknown tool kind slug: laser'
+      }),
       create: vi.fn().mockResolvedValue(detail),
       duplicate: vi.fn().mockResolvedValue(detail)
     };
@@ -1000,5 +1011,303 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     expect(
       screen.queryByRole('button', { name: /End mill 1.0 mm/ })
     ).toBeNull();
+  });
+
+  it('imports tools (add) with the exact request and reloads the tree', async () => {
+    const onnotice = vi.fn();
+    const importedTree = {
+      schema: 'tool-tree@1',
+      groups: [
+        {
+          kind: 'flat-end-mill',
+          label: 'Flat end mill',
+          count: 3,
+          tools: [
+            ...tree.groups[0].tools,
+            { id: 'flat-new', number: 7, name: 'New', meta: '1F' }
+          ]
+        },
+        tree.groups[1]
+      ]
+    };
+    let treeReads = 0;
+    const source = {
+      tree: vi.fn().mockImplementation(async () => {
+        treeReads += 1;
+        return treeReads === 1 ? tree : importedTree;
+      }),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      duplicate: vi.fn(),
+      import: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import@1',
+        added: 1,
+        skipped: 2,
+        replaced: 0
+      }),
+      export: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/lib.json'),
+      pickExportFile: vi.fn(),
+      confirmReplace: vi.fn(),
+      peekFile: vi.fn()
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onnotice } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }));
+
+    await waitFor(() =>
+      expect(source.import).toHaveBeenCalledWith({
+        path: '/tmp/lib.json',
+        mode: 'add'
+      })
+    );
+    expect(source.pickImportFile).toHaveBeenCalledTimes(1);
+    expect(source.confirmReplace).not.toHaveBeenCalled();
+    expect(onnotice).toHaveBeenCalledWith('Imported 1 tool, skipped 2.');
+    await waitFor(() => expect(source.tree).toHaveBeenCalledTimes(2));
+  });
+
+  it('does nothing when import file picker is cancelled', async () => {
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue(null),
+      confirmReplace: vi.fn()
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(screen.getByRole('button', { name: 'Import…' }));
+    await waitFor(() => expect(source.pickImportFile).toHaveBeenCalled());
+    expect(source.import).not.toHaveBeenCalled();
+  });
+
+  it('replace asks for confirmation with counts and invokes only after confirm', async () => {
+    const onnotice = vi.fn();
+    const replacedTree = {
+      schema: 'tool-tree@1',
+      groups: [
+        {
+          kind: 'v-bit',
+          label: 'V-bit',
+          count: 1,
+          tools: [{ id: 'v1', number: 1, name: 'V 30', meta: '0.1' }]
+        }
+      ]
+    };
+    let treeReads = 0;
+    const source = {
+      tree: vi.fn().mockImplementation(async () => {
+        treeReads += 1;
+        return treeReads === 1 ? tree : replacedTree;
+      }),
+      detail: vi.fn().mockResolvedValue(detail),
+      save: vi.fn(),
+      create: vi.fn(),
+      duplicate: vi.fn(),
+      import: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import@1',
+        added: 2,
+        skipped: 0,
+        replaced: 3
+      }),
+      export: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
+      pickExportFile: vi.fn(),
+      confirmReplace: vi.fn().mockResolvedValue(true),
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 2,
+        fingerprint: 'abc123'
+      })
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onnotice } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await user.click(screen.getByRole('button', { name: 'Replace…' }));
+
+    await waitFor(() => expect(source.confirmReplace).toHaveBeenCalled());
+    const msg = (source.confirmReplace.mock.calls[0] as [string])[0];
+    expect(msg).toContain('3 tools');
+    expect(msg).toContain('2 tools');
+    expect(source.confirmReplace.mock.invocationCallOrder[0]).toBeLessThan(
+      source.import.mock.invocationCallOrder[0]
+    );
+    expect(source.import).toHaveBeenCalledWith({
+      path: '/tmp/repl.json',
+      mode: 'replace',
+      expectedFingerprint: 'abc123'
+    });
+    expect(onnotice).toHaveBeenCalledWith('Replaced library with 2 tools.');
+  });
+
+  it('declined replace or cancelled dialog invokes nothing destructive', async () => {
+    const sourceDeclined = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
+      confirmReplace: vi.fn().mockResolvedValue(false),
+      peekFile: vi.fn().mockResolvedValue(5)
+    };
+    const user = userEvent.setup();
+    const { unmount } = render(ToolLibraryPanel, {
+      props: { source: sourceDeclined }
+    });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(screen.getByRole('button', { name: 'Replace…' }));
+    await waitFor(() =>
+      expect(sourceDeclined.confirmReplace).toHaveBeenCalled()
+    );
+    expect(sourceDeclined.import).not.toHaveBeenCalled();
+    unmount();
+
+    const sourceCancelled = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue(null),
+      confirmReplace: vi.fn()
+    };
+    render(ToolLibraryPanel, { props: { source: sourceCancelled } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    const user2 = userEvent.setup();
+    await user2.click(screen.getByRole('button', { name: 'Replace…' }));
+    await waitFor(() =>
+      expect(sourceCancelled.pickImportFile).toHaveBeenCalled()
+    );
+    expect(sourceCancelled.confirmReplace).not.toHaveBeenCalled();
+    expect(sourceCancelled.import).not.toHaveBeenCalled();
+  });
+
+  it('replace clears a selection that no longer exists', async () => {
+    const replacedTree = {
+      schema: 'tool-tree@1',
+      groups: [
+        {
+          kind: 'v-bit',
+          label: 'V-bit',
+          count: 1,
+          tools: [{ id: 'v1', number: 1, name: 'V 30', meta: '0.1' }]
+        }
+      ]
+    };
+    let treeReads = 0;
+    const source = {
+      tree: vi.fn().mockImplementation(async () => {
+        treeReads += 1;
+        return treeReads === 1 ? tree : replacedTree;
+      }),
+      detail: vi.fn().mockResolvedValue(detail),
+      save: vi.fn(),
+      create: vi.fn(),
+      duplicate: vi.fn(),
+      import: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import@1',
+        added: 1,
+        skipped: 0,
+        replaced: 3
+      }),
+      export: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
+      confirmReplace: vi.fn().mockResolvedValue(true),
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 1,
+        fingerprint: 'deadbeef'
+      })
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    await user.click(screen.getByRole('button', { name: 'Replace…' }));
+
+    await waitFor(() =>
+      expect(source.import).toHaveBeenCalledWith({
+        path: '/tmp/repl.json',
+        mode: 'replace',
+        expectedFingerprint: 'deadbeef'
+      })
+    );
+    // Selection and detail are cleared because the selected tool may no longer exist.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('heading', { level: 4, name: 'End mill 1.0 mm' })
+      ).toBeNull()
+    );
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect((screen.getByRole('button', { name: /Duplicate/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('Valid')).toBeNull();
+    // The tree still rendered after reload.
+    expect(screen.getByRole('button', { name: /V 30/ })).toBeTruthy();
+  });
+
+  it('invalid-file import surfaces error and the tree survives', async () => {
+    const onerror = vi.fn();
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn().mockRejectedValue({
+        code: 'tool_import_malformed_json',
+        message: 'not json'
+      }),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/bad.json'),
+      confirmReplace: vi.fn()
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onerror } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }));
+
+    await waitFor(() =>
+      expect(onerror).toHaveBeenCalledWith(
+        'tool_import_malformed_json: not json'
+      )
+    );
+    expect(
+      screen.getByRole('heading', { level: 5, name: /^End mills\b/ })
+    ).toBeTruthy();
+    expect(rowOf(/T22\b/)).toBeTruthy();
+  });
+
+  it('exports with the chosen path and reports the count', async () => {
+    const onnotice = vi.fn();
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      export: vi
+        .fn()
+        .mockResolvedValue({ schema: 'tool-library-export@1', count: 3 }),
+      pickExportFile: vi.fn().mockResolvedValue('/tmp/out.json')
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onnotice } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await user.click(screen.getByRole('button', { name: 'Export…' }));
+
+    await waitFor(() =>
+      expect(source.export).toHaveBeenCalledWith({ path: '/tmp/out.json' })
+    );
+    expect(onnotice).toHaveBeenCalledWith('Exported 3 tools.');
   });
 });

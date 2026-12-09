@@ -41,6 +41,12 @@ type Props = {
   oncreate?: () => void;
   /** Duplicate the selected tool. Disabled when there is no selection. */
   onduplicate?: () => void;
+  /** Import tools from a file (add). */
+  onimport?: () => void;
+  /** Export the library to a file. */
+  onexport?: () => void;
+  /** Replace the library from a file (destructive, confirms). */
+  onreplace?: () => void;
   /** Whether a tool is selected (drives the Duplicate affordance). */
   hasSelection?: boolean;
   /**
@@ -59,6 +65,9 @@ let {
   preview,
   oncreate,
   onduplicate,
+  onimport: onimportAction,
+  onexport: onexportAction,
+  onreplace: onreplaceAction,
   hasSelection = false,
   valid = false,
   dirty = false
@@ -192,6 +201,30 @@ const headingId = (pane: string) => `${uid}-${pane}`;
           onclick={onduplicate}
         >
           Duplicate
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!onimportAction}
+          onclick={onimportAction}
+        >
+          Import…
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!onexportAction}
+          onclick={onexportAction}
+        >
+          Export…
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!onreplaceAction}
+          onclick={onreplaceAction}
+        >
+          Replace…
         </Button>
       </div>
     </div>

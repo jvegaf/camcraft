@@ -23,6 +23,7 @@ let { source }: Props = $props();
 
 let panel: ToolLibraryPanelApi | undefined = $state();
 let error = $state('');
+let notice = $state('');
 let toolCount = $state<number | null>(null);
 let query = $state('');
 
@@ -55,6 +56,7 @@ async function saveAndClose() {
 $effect(() => {
   if (workbenchState.toolLibraryOpen) {
     error = '';
+    notice = '';
     toolCount = null;
   }
 });
@@ -197,6 +199,14 @@ const errorText = css({
   textOverflow: 'ellipsis',
   whiteSpace: 'nowrap'
 });
+const noticeText = css({
+  m: '0',
+  textStyle: 'small',
+  color: 'textDim',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap'
+});
 const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
 </script>
 
@@ -254,6 +264,11 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
           }}
           onerror={message => {
             error = message;
+            notice = '';
+          }}
+          onnotice={message => {
+            notice = message;
+            error = '';
           }}
         />
       </div>
@@ -263,6 +278,8 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
         <div class={footerStatus}>
           {#if error}
             <p class={errorText} aria-live="assertive">{error}</p>
+          {:else if notice}
+            <p class={noticeText} aria-live="polite">{notice}</p>
           {/if}
         </div>
         <Button onclick={closeToolLibrary}>Close</Button>

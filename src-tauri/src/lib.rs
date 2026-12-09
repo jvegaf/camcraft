@@ -1834,6 +1834,226 @@ fn tool_library_duplicate(
   tool_library_duplicate_impl(&runtime, request)
 }
 
+/// How an imported tool-library file is applied (S6).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ToolImportMode {
+  /// Add only tools that do not collide by id, name or number.
+  Add,
+  /// Replace the whole library with the file's tools.
+  Replace,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolImportRequest {
+  pub path: String,
+  pub mode: ToolImportMode,
+  /// When set (replace confirmation), the import refuses if the file no longer matches.
+  #[serde(default)]
+  pub expected_fingerprint: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolExportRequest {
+  pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolLibraryImportDto {
+  pub schema: String,
+  pub added: usize,
+  pub skipped: usize,
+  /// Tools the library held before a replace; 0 for an add.
+  pub replaced: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolLibraryExportDto {
+  pub schema: String,
+  pub count: usize,
+}
+
+/// Fingerprint of a tool-library file as read (count + stable content hash). Returned by the peek
+/// command so a confirmed replace can refuse to import a file that changed after confirmation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolLibraryImportPeekDto {
+  pub schema: String,
+  pub count: usize,
+  pub fingerprint: String,
+}
+
+fn tool_file_fingerprint(text: &str) -> String {
+  // Stable FNV-1a 64-bit hash of the file bytes; no crypto dependency, just change detection.
+  let mut hash: u64 = 0xcbf29ce484222325;
+  for byte in text.as_bytes() {
+    hash ^= u64::from(*byte);
+    hash = hash.wrapping_mul(0x100000001b3);
+  }
+  format!("{hash:016x}")
+}
+
+fn tool_import_read_error(path: &Path, err: std::io::Error) -> CommandErrorDto {
+  CommandErrorDto::new(
+    "tool_import_unreadable",
+    format!("could not read the tool library file {}: {err}", path.display()),
+  )
+}
+
+fn tool_import_parse_error(err: cam_store::tool_file::ToolFileError) -> CommandErrorDto {
+  use cam_store::tool_file::ToolFileError;
+  let (code, message) = match &err {
+    ToolFileError::Json(_) => (
+      "tool_import_malformed_json",
+      format!("the tool library file is not valid JSON: {err}"),
+    ),
+    ToolFileError::NotALibrary { .. } => (
+      "tool_import_not_library",
+      format!("the file is not a tool library: {err}"),
+    ),
+    ToolFileError::UnsupportedVersion { .. } => (
+      "tool_import_unsupported_version",
+      format!("the tool library file version is not supported: {err}"),
+    ),
+    ToolFileError::UnknownKind { .. } => (
+      "tool_import_unknown_kind",
+      format!("the tool library file contains an unknown tool kind: {err}"),
+    ),
+    ToolFileError::Invalid { .. } => (
+      "tool_import_invalid_tool",
+      format!("the tool library file contains an invalid tool: {err}"),
+    ),
+  };
+  CommandErrorDto::new(code, message)
+}
+
+fn tool_export_write_error(path: &Path, err: std::io::Error) -> CommandErrorDto {
+  CommandErrorDto::new(
+    "tool_export_write_failed",
+    format!("could not write the tool library file {}: {err}", path.display()),
+  )
+}
+
+fn tool_import_impl(
+  runtime: &AppRuntime,
+  request: ToolImportRequest,
+) -> Result<ToolLibraryImportDto, CommandErrorDto> {
+  let path = PathBuf::from(&request.path);
+  let text = fs::read_to_string(&path).map_err(|err| tool_import_read_error(&path, err))?;
+  // A confirmed replace carries the fingerprint the operator reviewed; refuse a changed file so the
+  // destructive confirmation can never apply to contents the user did not see (F2).
+  if let Some(expected) = &request.expected_fingerprint {
+    let actual = tool_file_fingerprint(&text);
+    if &actual != expected {
+      return Err(CommandErrorDto::new(
+        "tool_import_changed_since_confirm",
+        format!(
+          "the tool library file {} changed since it was confirmed; review it again before replacing",
+          path.display()
+        ),
+      ));
+    }
+  }
+  // Validate the whole file before touching the library (S6).
+  let imported = cam_store::tool_file::from_json(&text).map_err(tool_import_parse_error)?;
+  match request.mode {
+    ToolImportMode::Replace => with_tool_library_write(|_lock| {
+      let library = open_tool_library_for_write(runtime)?;
+      let existing = library.tools().map_err(tool_library_read_error)?;
+      let replaced = existing.len();
+      library.replace_tools(&imported).map_err(tool_write_error)?;
+      Ok(ToolLibraryImportDto {
+        schema: "tool-library-import@1".into(),
+        added: imported.len(),
+        skipped: 0,
+        replaced,
+      })
+    }),
+    ToolImportMode::Add => with_tool_library_write(|_lock| {
+      let library = open_tool_library_for_write(runtime)?;
+      let existing = library.tools().map_err(tool_library_read_error)?;
+      let mut merged = existing.clone();
+      let mut added = 0usize;
+      let mut skipped = 0usize;
+      for tool in &imported {
+        if cam_store::tool_edit::is_duplicate_import(tool, &merged) {
+          skipped += 1;
+        } else {
+          merged.push(tool.clone());
+          added += 1;
+        }
+      }
+      // Write the full set as one transaction (replace_tools), never one tool at a time.
+      library.replace_tools(&merged).map_err(tool_write_error)?;
+      Ok(ToolLibraryImportDto {
+        schema: "tool-library-import@1".into(),
+        added,
+        skipped,
+        replaced: 0,
+      })
+    }),
+  }
+}
+
+fn tool_export_impl(
+  runtime: &AppRuntime,
+  request: ToolExportRequest,
+) -> Result<ToolLibraryExportDto, CommandErrorDto> {
+  let tools = read_tool_library(runtime)?;
+  let text = cam_store::tool_file::to_json(&tools)
+    .map_err(|err| CommandErrorDto::new("tool_export_serialize_failed", err.to_string()))?;
+  let path = PathBuf::from(&request.path);
+  fs::write(&path, text).map_err(|err| tool_export_write_error(&path, err))?;
+  Ok(ToolLibraryExportDto {
+    schema: "tool-library-export@1".into(),
+    count: tools.len(),
+  })
+}
+
+#[tauri::command]
+fn tool_library_import(
+  runtime: State<'_, AppRuntime>,
+  request: ToolImportRequest,
+) -> Result<ToolLibraryImportDto, CommandErrorDto> {
+  tool_import_impl(&runtime, request)
+}
+
+#[tauri::command]
+fn tool_library_export(
+  runtime: State<'_, AppRuntime>,
+  request: ToolExportRequest,
+) -> Result<ToolLibraryExportDto, CommandErrorDto> {
+  tool_export_impl(&runtime, request)
+}
+
+/// Read and validate a tool-library file and return its tool count and fingerprint, without
+/// writing anything. Used by the replace confirmation (S6) to name how many tools the file carries
+/// and to bind the confirmed import to the exact bytes that were reviewed (F2).
+fn tool_import_peek_impl(
+  request: &ToolImportRequest,
+) -> Result<ToolLibraryImportPeekDto, CommandErrorDto> {
+  let path = PathBuf::from(&request.path);
+  let text = fs::read_to_string(&path).map_err(|err| tool_import_read_error(&path, err))?;
+  let fingerprint = tool_file_fingerprint(&text);
+  let imported = cam_store::tool_file::from_json(&text).map_err(tool_import_parse_error)?;
+  Ok(ToolLibraryImportPeekDto {
+    schema: "tool-library-import-peek@1".into(),
+    count: imported.len(),
+    fingerprint,
+  })
+}
+
+#[tauri::command]
+fn tool_library_import_peek(
+  request: ToolImportRequest,
+) -> Result<ToolLibraryImportPeekDto, CommandErrorDto> {
+  tool_import_peek_impl(&request)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let initial = RuntimeState {
@@ -1910,6 +2130,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_save,
     tool_library_create,
     tool_library_duplicate,
+    tool_library_import,
+    tool_library_import_peek,
+    tool_library_export,
     tool_kinds
   ]
 }
@@ -5864,5 +6087,305 @@ mod tests {
     )
     .expect_err("an unknown layer is refused");
     assert_eq!(refusal["code"], "layer_unknown");
+  }
+
+  fn write_import_file(dir: &Path, name: &str, tools: &[cam_store::tools::StoredTool]) -> PathBuf {
+    let path = dir.join(name);
+    let text = cam_store::tool_file::to_json(tools).expect("serialize");
+    fs::write(&path, text).expect("write import file");
+    path
+  }
+
+  #[test]
+  fn tool_library_import_add_skips_duplicates_and_reports_counts() {
+    let dir = library_dir("tool-import-add");
+    let mut existing = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    existing.geometry.num_flutes = Some(1);
+    seed_library(&dir, std::slice::from_ref(&existing));
+    let rt = runtime_with_data_dir(&dir);
+
+    // Collides by id (different name/number), by name (case/whitespace, different id/number), by number.
+    let mut by_id = library_tool("flat-1", "Other name", cam_store::tools::ToolKind::FlatEndMill, Some(99));
+    by_id.geometry.num_flutes = Some(1);
+    let mut by_name = library_tool("other-id", "  flat 1.0 MM  ", cam_store::tools::ToolKind::FlatEndMill, Some(98));
+    by_name.geometry.num_flutes = Some(1);
+    let mut by_number = library_tool("third-id", "Third", cam_store::tools::ToolKind::FlatEndMill, Some(1));
+    by_number.geometry.num_flutes = Some(1);
+    let mut fresh = library_tool("fresh-1", "Fresh 2.0 mm", cam_store::tools::ToolKind::FlatEndMill, Some(2));
+    fresh.geometry.num_flutes = Some(2);
+    fresh.geometry.diameter = Some(Length::from_mm(2.0));
+
+    let file = write_import_file(&dir, "import.json", &[by_id, by_name, by_number, fresh.clone()]);
+    let result = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: file.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Add,
+        expected_fingerprint: None,
+      },
+    )
+    .expect("import add");
+
+    assert_eq!(result.added, 1);
+    assert_eq!(result.skipped, 3);
+    assert_eq!(result.replaced, 0);
+
+    let tree = tool_tree_impl(&rt).expect("tree");
+    assert_eq!(tree.groups[0].count, 2);
+    let names: Vec<String> = tree.groups[0].tools.iter().map(|t| t.name.clone()).collect();
+    assert!(names.contains(&"Flat 1.0 mm".to_string()));
+    assert!(names.contains(&"Fresh 2.0 mm".to_string()));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_replace_swaps_library_and_reports_replaced_count() {
+    let dir = library_dir("tool-import-replace");
+    seed_library(
+      &dir,
+      &[
+        library_tool("a", "A", cam_store::tools::ToolKind::FlatEndMill, Some(1)),
+        library_tool("b", "B", cam_store::tools::ToolKind::Drill, Some(2)),
+      ],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let replacement = vec![library_tool(
+      "c",
+      "C",
+      cam_store::tools::ToolKind::VBit,
+      Some(5),
+    )];
+    let file = write_import_file(&dir, "replace.json", &replacement);
+
+    let result = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: file.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: None,
+      },
+    )
+    .expect("replace");
+
+    assert_eq!(result.added, 1);
+    assert_eq!(result.skipped, 0);
+    assert_eq!(result.replaced, 2);
+
+    let tree = tool_tree_impl(&rt).expect("tree");
+    assert_eq!(tree.groups.len(), 1);
+    assert_eq!(tree.groups[0].kind, "v-bit");
+    assert_eq!(tree.groups[0].tools[0].id, "c");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_invalid_file_leaves_library_unchanged_for_add_and_replace() {
+    let dir = library_dir("tool-import-invalid");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-1",
+        "Flat 1.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(1),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let path = dir.join("tools.sqlite");
+    let before = fs::read(&path).expect("seeded");
+
+    let bad = dir.join("bad.json");
+    fs::write(&bad, "{ not json").expect("write bad file");
+
+    let err_add = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: bad.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Add,
+        expected_fingerprint: None,
+      },
+    )
+    .expect_err("invalid json must fail");
+    assert_eq!(err_add.code, "tool_import_malformed_json");
+    assert_eq!(fs::read(&path).expect("after add"), before);
+
+    let err_replace = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: bad.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: None,
+      },
+    )
+    .expect_err("invalid json must fail");
+    assert_eq!(err_replace.code, "tool_import_malformed_json");
+    assert_eq!(fs::read(&path).expect("after replace"), before);
+
+    // A structurally valid JSON but unknown kind is also refused and leaves library untouched.
+    let bad_kind = dir.join("bad-kind.json");
+    fs::write(
+      &bad_kind,
+      r#"{"format":"campilot-tool-library","version":1,"tools":[{"id":"x","name":"X","kind":"laser","diameter_mm":1.0,"flutes":1,"tool_number":1}]}"#,
+    )
+    .expect("write");
+    let err_kind = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: bad_kind.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Add,
+        expected_fingerprint: None,
+      },
+    )
+    .expect_err("unknown kind must fail");
+    assert_eq!(err_kind.code, "tool_import_unknown_kind");
+    assert_eq!(fs::read(&path).expect("after bad kind"), before);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_peek_reports_count_and_fingerprint_and_writes_nothing() {
+    let dir = library_dir("tool-import-peek");
+    seed_library(
+      &dir,
+      &[
+        library_tool("a", "A", cam_store::tools::ToolKind::FlatEndMill, Some(1)),
+        library_tool("b", "B", cam_store::tools::ToolKind::Drill, Some(2)),
+      ],
+    );
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+    let file = write_import_file(
+      &dir,
+      "peek.json",
+      &[library_tool(
+        "c",
+        "C",
+        cam_store::tools::ToolKind::VBit,
+        Some(5),
+      )],
+    );
+
+    let peek = tool_import_peek_impl(&ToolImportRequest {
+      path: file.to_string_lossy().into_owned(),
+      mode: ToolImportMode::Replace,
+      expected_fingerprint: None,
+    })
+    .expect("peek");
+
+    assert_eq!(peek.count, 1);
+    assert_eq!(peek.fingerprint, tool_file_fingerprint(&fs::read_to_string(&file).unwrap()));
+    // Peek must not touch the library.
+    assert_eq!(fs::read(dir.join("tools.sqlite")).expect("after peek"), before);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_replace_refuses_mismatched_fingerprint_and_leaves_library_unchanged() {
+    let dir = library_dir("tool-import-stale-fingerprint");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-1",
+        "Flat 1.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(1),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+    let file = write_import_file(
+      &dir,
+      "replace.json",
+      &[library_tool(
+        "c",
+        "C",
+        cam_store::tools::ToolKind::VBit,
+        Some(5),
+      )],
+    );
+    let peek = tool_import_peek_impl(&ToolImportRequest {
+      path: file.to_string_lossy().into_owned(),
+      mode: ToolImportMode::Replace,
+      expected_fingerprint: None,
+    })
+    .expect("peek");
+
+    // Change the file after it was reviewed.
+    let changed = library_tool("d", "D", cam_store::tools::ToolKind::Drill, Some(9));
+    fs::write(&file, cam_store::tool_file::to_json(&[changed]).expect("serialize"))
+      .expect("rewrite");
+
+    let err = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: file.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: Some(peek.fingerprint),
+      },
+    )
+    .expect_err("changed file must be refused");
+    assert_eq!(err.code, "tool_import_changed_since_confirm");
+    assert!(err.message.contains("changed since it was confirmed"));
+    // The library is byte-identical: nothing was written.
+    assert_eq!(fs::read(dir.join("tools.sqlite")).expect("after refusal"), before);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_export_then_import_into_empty_library_reproduces_ids_and_count() {
+    let dir = library_dir("tool-export-roundtrip");
+    let mut t1 = library_tool("flat-1", "Flat 1.0 mm", cam_store::tools::ToolKind::FlatEndMill, Some(1));
+    t1.geometry.num_flutes = Some(2);
+    let mut t2 = library_tool("drill-1", "Drill 0.8 mm", cam_store::tools::ToolKind::Drill, Some(2));
+    t2.geometry.diameter = Some(Length::from_mm(0.8));
+    t2.geometry.included_angle = Some(cam_units::Angle::from_degrees(118.0));
+    t2.geometry.num_flutes = Some(2);
+    seed_library(&dir, &[t1, t2]);
+    let rt = runtime_with_data_dir(&dir);
+    let export_path = dir.join("export.json");
+
+    let exported = tool_export_impl(
+      &rt,
+      ToolExportRequest {
+        path: export_path.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("export");
+    assert_eq!(exported.count, 2);
+
+    let dir2 = library_dir("tool-export-roundtrip-target");
+    let rt2 = runtime_with_data_dir(&dir2);
+    let imported = tool_import_impl(
+      &rt2,
+      ToolImportRequest {
+        path: export_path.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: None,
+      },
+    )
+    .expect("import");
+    assert_eq!(imported.added, 2);
+    assert_eq!(imported.replaced, 0);
+
+    let tree = tool_tree_impl(&rt2).expect("tree");
+    let mut ids: Vec<String> = tree
+      .groups
+      .iter()
+      .flat_map(|g| g.tools.iter().map(|t| t.id.clone()))
+      .collect();
+    ids.sort();
+    assert_eq!(ids, vec!["drill-1".to_string(), "flat-1".to_string()]);
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir2);
   }
 }

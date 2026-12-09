@@ -1,12 +1,17 @@
 <script lang="ts">
 import { invoke } from '@tauri-apps/api/core';
+import { ask, open, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { css, cx } from 'styled-system/css';
 import { onMount } from 'svelte';
 import ToolLibraryDetail from './ToolLibraryDetail.svelte';
 import ToolLibraryPage from './ToolLibraryPage.svelte';
 import ToolLibraryPreview from './ToolLibraryPreview.svelte';
 import ToolLibraryTree from './ToolLibraryTree.svelte';
-import type { ToolDetail, ToolKindOption, ToolSaveRequest } from './toolLibrary';
+import type {
+  ToolDetail,
+  ToolKindOption,
+  ToolSaveRequest
+} from './toolLibrary';
 
 // Wiring organism (107 S9, S10, S11, S13 + 096 draft semantics): the only place the tool library
 // page talks to the backend. It loads the tree through `tool_library_tree` on mount, keeps the
@@ -51,6 +56,21 @@ type ToolDetailEdit = {
   kind?: string;
 };
 
+export type ToolLibraryImportResult = {
+  schema: string;
+  added: number;
+  skipped: number;
+  replaced: number;
+};
+
+export type ToolLibraryExportResult = { schema: string; count: number };
+
+export type ToolLibraryImportPeekResult = {
+  schema: string;
+  count: number;
+  fingerprint: string;
+};
+
 export type ToolLibrarySource = {
   tree: () => Promise<ToolTree>;
   detail: (id: string) => Promise<ToolDetail | null>;
@@ -58,11 +78,24 @@ export type ToolLibrarySource = {
   create: (request: { name: string }) => Promise<ToolDetail>;
   duplicate?: (request: { id: string }) => Promise<ToolDetail>;
   kinds?: () => Promise<ToolKindOption[]>;
+  import?: (request: {
+    path: string;
+    mode: 'add' | 'replace';
+    expectedFingerprint?: string;
+  }) => Promise<ToolLibraryImportResult>;
+  export?: (request: { path: string }) => Promise<ToolLibraryExportResult>;
+  /** Read a library file's count and fingerprint without importing (for replace confirmation). */
+  peekFile?: (path: string) => Promise<ToolLibraryImportPeekResult>;
+  pickImportFile?: () => Promise<string | null>;
+  pickExportFile?: () => Promise<string | null>;
+  confirmReplace?: (message: string) => Promise<boolean>;
 };
 
 type Props = {
   /** Reports a command failure to the settings dialog's existing error line. */
   onerror?: (message: string) => void;
+  /** Reports a non-error outcome (import/export counts) to the dialog. */
+  onnotice?: (message: string) => void;
   /** Reports the loaded tool count (null on load failure). */
   ontoolcount?: (count: number | null) => void;
   /** Filter text from the window search field. */
@@ -81,11 +114,44 @@ const tauriSource: ToolLibrarySource = {
   create: request => invoke<ToolDetail>('tool_library_create', { request }),
   duplicate: request =>
     invoke<ToolDetail>('tool_library_duplicate', { request }),
-  kinds: () => invoke<ToolKindOption[]>('tool_kinds')
+  kinds: () => invoke<ToolKindOption[]>('tool_kinds'),
+  import: request =>
+    invoke<ToolLibraryImportResult>('tool_library_import', {
+      request: {
+        path: request.path,
+        mode: request.mode,
+        ...(request.expectedFingerprint
+          ? { expectedFingerprint: request.expectedFingerprint }
+          : {})
+      }
+    }),
+  export: request =>
+    invoke<ToolLibraryExportResult>('tool_library_export', { request }),
+  peekFile: path =>
+    invoke<ToolLibraryImportPeekResult>('tool_library_import_peek', {
+      request: { path, mode: 'replace' }
+    }),
+  pickImportFile: async () => {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: 'Tool library', extensions: ['json'] }]
+    });
+    return typeof selected === 'string' ? selected : null;
+  },
+  pickExportFile: async () => {
+    const selected = await saveDialog({
+      defaultPath: 'tool-library.json',
+      filters: [{ name: 'Tool library', extensions: ['json'] }]
+    });
+    return typeof selected === 'string' ? selected : null;
+  },
+  confirmReplace: message =>
+    ask(message, { title: 'Replace tool library', kind: 'warning' })
 };
 
 let {
   onerror,
+  onnotice,
   ontoolcount,
   query = '',
   source = tauriSource
@@ -252,6 +318,79 @@ async function duplicateTool() {
   }
 }
 
+function clearSelection() {
+  readToken += 1;
+  selectedId = null;
+  detail = null;
+  draft = {};
+}
+
+async function importTools() {
+  if (!source.import || !source.pickImportFile) return;
+  try {
+    const path = await source.pickImportFile();
+    if (path === null) return;
+    const result = await source.import({ path, mode: 'add' });
+    await loadTree();
+    onnotice?.(
+      `Imported ${result.added} tool${result.added === 1 ? '' : 's'}, skipped ${result.skipped}.`
+    );
+  } catch (e) {
+    onerror?.(formatError(e));
+  }
+}
+
+async function replaceLibrary() {
+  if (!source.import || !source.pickImportFile || !source.confirmReplace)
+    return;
+  try {
+    const path = await source.pickImportFile();
+    if (path === null) return;
+    const currentCount = groups.reduce((sum, g) => sum + g.count, 0);
+    let fileCount: number | null = null;
+    let fingerprint: string | undefined;
+    if (source.peekFile) {
+      const peek = await source.peekFile(path);
+      fileCount = peek.count;
+      fingerprint = peek.fingerprint;
+    }
+    const fileLabel =
+      fileCount === null
+        ? 'the selected file'
+        : `${fileCount} tool${fileCount === 1 ? '' : 's'}`;
+    const message = `Replace the current library (${currentCount} tool${currentCount === 1 ? '' : 's'}) with ${fileLabel}? This removes the current tools.`;
+    const confirmed = await source.confirmReplace(message);
+    if (!confirmed) return;
+    const result = await source.import({
+      path,
+      mode: 'replace',
+      ...(fingerprint ? { expectedFingerprint: fingerprint } : {})
+    });
+    // Selection may point at a tool that no longer exists (S6).
+    clearSelection();
+    await loadTree();
+    onnotice?.(
+      `Replaced library with ${result.added} tool${result.added === 1 ? '' : 's'}.`
+    );
+  } catch (e) {
+    onerror?.(formatError(e));
+  }
+}
+
+async function exportTools() {
+  if (!source.export || !source.pickExportFile) return;
+  try {
+    const path = await source.pickExportFile();
+    if (path === null) return;
+    const result = await source.export({ path });
+    onnotice?.(
+      `Exported ${result.count} tool${result.count === 1 ? '' : 's'}.`
+    );
+  } catch (e) {
+    onerror?.(formatError(e));
+  }
+}
+
 /** Every edit stays in the draft; nothing here calls a command. */
 function editTool(edit: ToolDetailEdit) {
   draft = { ...draft, ...edit };
@@ -399,6 +538,9 @@ const railNote = css({
 <ToolLibraryPage
   oncreate={createTool}
   onduplicate={duplicateTool}
+  onimport={source.import && source.pickImportFile ? importTools : undefined}
+  onexport={source.export && source.pickExportFile ? exportTools : undefined}
+  onreplace={source.import && source.pickImportFile && source.confirmReplace ? replaceLibrary : undefined}
   {hasSelection}
   {valid}
   {dirty}
