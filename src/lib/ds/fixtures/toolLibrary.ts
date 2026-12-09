@@ -283,25 +283,61 @@ export function toolLibraryFixtureTree(
 
 const defaultTree = toolLibraryFixtureTree();
 
+const KIND_ORDER = ['flat-end-mill', 'drill', 'v-bit'] as const;
+const KIND_LABEL: Record<string, string> = {
+  'flat-end-mill': 'Flat end mill',
+  drill: 'Drill',
+  'v-bit': 'V-bit'
+};
+
+function treeFromStore(
+  store: Map<string, ToolDetail>,
+  baseGroups: ToolGroup[] = defaultTree.groups
+): ToolTree {
+  // Start from the base group structure (preserves order/labels) and include every tool in the
+  // store that belongs to the group — including ones created after the fixture was built (R2-002).
+  const groups: ToolGroup[] = baseGroups.map(g => {
+    const tools = Array.from(store.values())
+      .filter(d => d.kind === g.kind)
+      .map(row);
+    // Preserve the original row order for known tools, append newly created ones at the end.
+    const knownOrder = new Map(g.tools.map((t, i) => [t.id, i]));
+    tools.sort((a, b) => {
+      const ai = knownOrder.get(a.id);
+      const bi = knownOrder.get(b.id);
+      if (ai !== undefined && bi !== undefined) return ai - bi;
+      if (ai !== undefined) return -1;
+      if (bi !== undefined) return 1;
+      return a.id.localeCompare(b.id);
+    });
+    return { ...g, tools, count: tools.length };
+  });
+  // Include any kinds present in the store but absent from the base groups (e.g. empty source).
+  for (const kind of KIND_ORDER) {
+    if (groups.some(g => g.kind === kind)) continue;
+    const tools = Array.from(store.values())
+      .filter(d => d.kind === kind)
+      .map(row);
+    if (tools.length > 0) {
+      groups.push({
+        kind,
+        label: KIND_LABEL[kind] ?? kind,
+        count: tools.length,
+        tools
+      });
+    }
+  }
+  return { schema: 'tool-tree@1', groups };
+}
+
 /** Builds a fresh source over a copy of the realistic fixture data (mutation stays in-memory). */
 export function makeToolLibraryFixtureSource(): ToolLibrarySource {
   const store = new Map<string, ToolDetail>(
     Object.values(DETAILS).map(d => [d.id, { ...d }])
   );
-  const treeFromStore = (): ToolTree => {
-    const groups: ToolGroup[] = defaultTree.groups.map(g => ({
-      ...g,
-      tools: g.tools
-        .map(t => store.get(t.id))
-        .filter((d): d is ToolDetail => d !== undefined)
-        .map(row)
-    }));
-    for (const g of groups) g.count = g.tools.length;
-    return { schema: 'tool-tree@1', groups };
-  };
   return {
     async tree() {
-      return treeFromStore();
+      return treeFromStore(store);
     },
     async detail(id: string) {
       return store.get(id) ?? null;
@@ -348,20 +384,44 @@ export function makeFailingToolLibrarySource(
   return { tree: err, detail: err, save: err, create: err };
 }
 
-/** A source over an empty library (S10: empty shape). */
+/** A source over an empty library (S10: empty shape). Owns its store (R3-001). */
 export function makeEmptyToolLibrarySource(): ToolLibrarySource {
+  const store = new Map<string, ToolDetail>();
   return {
     async tree() {
-      return toolLibraryFixtureTree([]);
+      // Empty store => no groups, matching the original empty shape.
+      if (store.size === 0) return toolLibraryFixtureTree([]);
+      return treeFromStore(store, []);
     },
-    async detail() {
-      return null;
+    async detail(id: string) {
+      return store.get(id) ?? null;
     },
     async save(request) {
-      throw new Error(`unknown tool: ${request.id}`);
+      const current = store.get(request.id);
+      if (!current) throw new Error(`unknown tool: ${request.id}`);
+      const stored = { ...current, ...request, name: `${request.name}` };
+      store.set(request.id, stored);
+      return stored;
     },
     async create(request) {
-      return toolLibraryFixtureSource.create(request);
+      const created = detail({
+        id: 'new-tool',
+        name: request.name,
+        kind: 'flat-end-mill',
+        kindLabel: 'Flat end mill',
+        number: 99,
+        diameterMm: 1.0,
+        flutes: 2,
+        cutLengthMm: 8.0,
+        shankMm: 3.175,
+        overallLengthMm: 38.0,
+        spindleRpm: 18000,
+        cutFeedMmPerMin: 800,
+        plungeFeedMmPerMin: 200,
+        stepoverMm: 0.4
+      });
+      store.set(created.id, created);
+      return created;
     }
   };
 }

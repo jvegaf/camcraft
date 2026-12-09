@@ -140,6 +140,24 @@ describe('ToolLibraryWindow', () => {
     ).toBeGreaterThanOrEqual(1);
   });
 
+  it('gets the count from the panel (single source of truth, no duplicate tree read) (041 S13 R2-001)', async () => {
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn()
+    };
+    render(ToolLibraryWindow, { props: { source } });
+    openToolLibrary();
+    await screen.findByRole('dialog', { name: 'Tool library' });
+
+    // Count comes from the panel's loaded tree.
+    expect(await screen.findByText('1 tools')).toBeTruthy();
+    // The panel owns the source read; the window must not issue its own.
+    expect(source.tree).toHaveBeenCalledTimes(1);
+    expect(invokeMock).not.toHaveBeenCalledWith('tool_library_tree');
+  });
+
   it('omits S4 affordances that have no backing command (S6: nothing is faked)', async () => {
     render(ToolLibraryWindow);
     openToolLibrary();

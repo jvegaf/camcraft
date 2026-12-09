@@ -68,6 +68,8 @@ export type ToolLibrarySource = {
 type Props = {
   /** Reports a command failure to the settings dialog's existing error line. */
   onerror?: (message: string) => void;
+  /** Reports the loaded tool count (null on load failure). */
+  ontoolcount?: (count: number | null) => void;
   /** Filter text from the window search field. */
   query?: string;
   /**
@@ -84,7 +86,12 @@ const tauriSource: ToolLibrarySource = {
   create: request => invoke<ToolDetail>('tool_library_create', { request })
 };
 
-let { onerror, query = '', source = tauriSource }: Props = $props();
+let {
+  onerror,
+  ontoolcount,
+  query = '',
+  source = tauriSource
+}: Props = $props();
 
 let groups = $state<ToolGroup[]>([]);
 let selectedKind = $state<string>('all');
@@ -170,11 +177,13 @@ async function loadTree() {
     groups = tree.groups;
     treeLoaded = true;
     treeFailed = false;
+    ontoolcount?.(tree.groups.reduce((sum, group) => sum + group.count, 0));
   } catch (e) {
     // Never swallowed: the failure reaches the dialog's error line and, when nothing has ever been
     // read, the column state below. A refresh that fails after a successful read keeps the rows it
     // already has, because those rows are real data rather than a claim about an empty library.
     treeFailed = true;
+    ontoolcount?.(null);
     onerror?.(formatError(e));
   }
 }

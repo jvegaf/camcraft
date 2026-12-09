@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   makeEmptyToolLibrarySource,
   makeFailingToolLibrarySource,
+  makeToolLibraryFixtureSource,
   toolLibraryFixtureSource,
   toolLibraryFixtureTree
 } from './toolLibrary';
@@ -92,5 +93,48 @@ describe('tool library DS fixtures', () => {
     const empty = makeEmptyToolLibrarySource();
     const emptyLoaded = await empty.tree();
     expect(emptyLoaded.groups).toEqual([]);
+  });
+
+  // R2-002: a create must be reflected in the next tree read (group + count), like a real command + reload.
+  it('R2-002: create then tree includes the created tool in its group with the bumped count', async () => {
+    const source = makeToolLibraryFixtureSource();
+    const before = await source.tree();
+    const flatBefore = before.groups.find(g => g.kind === 'flat-end-mill');
+    expect(flatBefore?.count).toBe(4);
+
+    const created = await source.create({ name: 'My new end mill' });
+    const after = await source.tree();
+    const flatAfter = after.groups.find(g => g.kind === 'flat-end-mill');
+
+    expect(flatAfter?.count).toBe(5);
+    expect(
+      flatAfter?.tools.some(
+        t => t.id === created.id && t.name === 'My new end mill'
+      )
+    ).toBe(true);
+    // other groups unchanged
+    const drillAfter = after.groups.find(g => g.kind === 'drill');
+    expect(drillAfter?.count).toBe(5);
+  });
+
+  // R3-001: the empty fixture source owns its store; creating in it must not mutate the shared singleton.
+  it('R3-001: create on an empty source leaves the default singleton tree unchanged', async () => {
+    const singletonBefore = await toolLibraryFixtureSource.tree();
+    const singletonIdsBefore = singletonBefore.groups.flatMap(g =>
+      g.tools.map(t => t.id)
+    );
+
+    const empty = makeEmptyToolLibrarySource();
+    const created = await empty.create({ name: 'Lonely end mill' });
+
+    const singletonAfter = await toolLibraryFixtureSource.tree();
+    const singletonIdsAfter = singletonAfter.groups.flatMap(g =>
+      g.tools.map(t => t.id)
+    );
+    expect(singletonIdsAfter).toEqual(singletonIdsBefore);
+
+    const emptyTree = await empty.tree();
+    const emptyIds = emptyTree.groups.flatMap(g => g.tools.map(t => t.id));
+    expect(emptyIds).toContain(created.id);
   });
 });

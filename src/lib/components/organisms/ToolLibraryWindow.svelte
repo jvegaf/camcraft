@@ -1,5 +1,4 @@
 <script lang="ts">
-import { invoke } from '@tauri-apps/api/core';
 import { css } from 'styled-system/css';
 import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
 import { Glyph, Icon } from '../atoms';
@@ -12,8 +11,6 @@ import type { ToolLibrarySource } from './ToolLibraryPanel.svelte';
 import ToolLibraryPanel from './ToolLibraryPanel.svelte';
 
 type ToolLibraryPanelApi = { save: () => Promise<boolean> };
-type ToolGroup = { count: number };
-type ToolTree = { groups: ToolGroup[] };
 
 type Props = {
   /**
@@ -46,18 +43,6 @@ function handleKeydown(ev: KeyboardEvent) {
   }
 }
 
-async function loadCount() {
-  try {
-    const tree = source
-      ? await source.tree()
-      : await invoke<ToolTree>('tool_library_tree');
-    toolCount = tree.groups.reduce((sum, group) => sum + group.count, 0);
-  } catch {
-    // The panel reports the real load failure; the count is only a header hint.
-    toolCount = null;
-  }
-}
-
 async function saveAndClose() {
   error = '';
   if (panel) {
@@ -71,7 +56,6 @@ $effect(() => {
   if (workbenchState.toolLibraryOpen) {
     error = '';
     toolCount = null;
-    void loadCount();
   }
 });
 
@@ -265,6 +249,9 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
           bind:this={panel}
           {query}
           {source}
+          ontoolcount={count => {
+            toolCount = count;
+          }}
           onerror={message => {
             error = message;
           }}
