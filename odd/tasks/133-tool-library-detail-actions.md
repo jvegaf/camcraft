@@ -5,12 +5,14 @@ geometría (hoy fila de solo lectura), la acción de duplicar una herramienta, y
 la librería. La librería egui (`crates/cam-ui`) ya tiene las tres; el port a Svelte/Tauri nunca se
 hizo.
 
-Estado: **entregado, sin publicar** — rama `feat/tool-library-detail-actions`, tres work units commiteadas
-(`d9bf27b` T1, `3e9ba41` T2, `4de24aa` T3), cada una verificada por un verificador independiente
-antes de su commit. Push, PR y merge quedan como decisión del humano.
+Estado: **entregado, sin publicar** — rama `feat/tool-library-detail-actions`, cinco work units en 13
+commits (`d9bf27b` duplicar, `3e9ba41` tipo, `4de24aa` import/export/replace, `bb1a56d`+`67e109e` design
+system, `03902d6`+`22ece63`+`d65b4b3` Geometry editable). Cada unidad pasó verificador independiente
+antes de darse por cerrada; dos de ellas volvieron **fail** la primera vez. Push, PR y merge quedan como
+decisión del humano.
 
-Gate final sobre la rama entera: `pnpm test` → **398 tests en 44 archivos, verdes**;
-`cargo test --manifest-path src-tauri/Cargo.toml` → **100 tests, verdes**.
+Gate final sobre la rama entera: `pnpm test` → **406 tests en 45 archivos, verdes**;
+`pnpm check` → **0 errores**; `cargo test --manifest-path src-tauri/Cargo.toml` → **108 tests, verdes**.
 
 ## Surfaces
 
@@ -152,18 +154,24 @@ Gate final sobre la rama entera: `pnpm test` → **398 tests en 44 archivos, ver
   resultado no es un tool válido, el guardado se rechaza entero y no se escribe nada. Cutting data
   —spindle, cut feed, plunge feed, stepover— sigue de solo lectura.
 
-- **S13 (precedencia, derivado de S12 + S5).** Cuando el mismo guardado trae un `kind` nuevo y valores
-  geométricos explícitos, **manda el valor de la persona**: el tipo se aplica primero, sus defaults
-  dependientes completan sólo lo que falta (S5), y los valores explícitos del request se escriben
-  encima. Un default calculado nunca pisa lo que alguien tipeó en la misma operación.
+- **S13 (precedencia y coherencia, derivado de S12 + S5 y corregido en L11).** Cuando el mismo guardado
+  trae un `kind` nuevo y valores geométricos explícitos, el tipo se aplica primero, sus defaults
+  completan sólo lo que falta (S5) y los valores explícitos se escriben encima: un default calculado
+  nunca pisa lo que alguien tipeó en la misma operación. Pero **ganar precedencia no autoriza a violar
+  las invariantes del tipo**. Sobre la herramienta **final**, y antes de escribir, se re-verifican las
+  reglas que S5 ya exigía: esfera con radio `= diámetro/2`, radio de esquina `0 < r ≤ diámetro/2`, flat
+  diameter del `v-bit` `0 < flat < diámetro`, y ángulo presente y en `(0°, 180°)` para los tipos que lo
+  exigen. Un valor explícito que las rompa **se rechaza**; no se normaliza en silencio ni se escribe.
+  `validate_tool` sigue siendo la última puerta, pero **no alcanza**: no conoce estas invariantes por
+  tipo, así que el guardado las chequea por sí mismo después de aplicar los explícitos.
 
 | ID  | Tarea                                                                                                                                                                                                                                                          | Specs          | Ruta   | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
 | T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | `d9bf27b` |
 | T2  | `kind` opcional en `ToolSaveRequest` con slug validado, escritura de `geometry.tool_type`, tabla de defaults dependientes por `ToolKind` en el store, y selector `Type` en el detalle que renderiza lo devuelto.                                                 | S2, S4, S5, S9 | worker | `3e9ba41` |
 | T3  | Comandos `tool_library_import` (agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, más la acción explícita `Replace…`, con diálogos nativos, confirmación del reemplazo y validación previa del archivo.                    | S2, S6-S9      | worker | `4de24aa` |
-| T4  | Átomo `Select` del design system, oscuro de verdad, con su test, exportado desde `atoms/index.ts`, registrado en el inventario del DS, y todo `<select>` del producto ruteado por él.                                                                          | S11            | worker | —      |
-| T5  | Las siete claves geométricas opcionales en `ToolSaveRequest` con precedencia explícita sobre los defaults de tipo, inputs editables en el bloque `Geometry`, y tests de contrato, de guardado y de rechazo.                                                      | S12, S13, S9   | worker | —      |
+| T4  | Átomo `Select` del design system, oscuro de verdad, con su test, exportado desde `atoms/index.ts`, registrado en el inventario del DS, y todo `<select>` del producto ruteado por él.                                                                          | S11            | worker | `bb1a56d`, `67e109e` |
+| T5  | Las siete claves geométricas opcionales en `ToolSaveRequest` con precedencia explícita sobre los defaults de tipo, inputs editables en el bloque `Geometry`, y tests de contrato, de guardado y de rechazo.                                                      | S12, S13, S9   | worker | `03902d6`, `22ece63`, `d65b4b3` |
 
 **Límite de slice.** Las tres work units suman **2897 líneas autoradas** desde `origin/master`, siete
 veces el slice de ~400. No se parte lo ya commiteado: el límite se resuelve en la forma de entrega, no
@@ -238,3 +246,19 @@ testean por separado.
   por un lado, inputs del detalle por otro), porque un proceso que se cae no debe llevarse el pedido
   entero. Criterio para el futuro: ante un corte, primero estado del árbol; después reintentar; nunca
   reintentar a ciegas sobre un archivo que puede estar a medio escribir.
+- **L11 (el verificador encontró un agujero de diseño en S13).** S12 decía «validate_tool es la puerta» y
+  S13 «manda el valor de la persona»; juntas dejaban un hueco. Las invariantes por tipo vivían sólo en
+  `apply_kind_change`, que corre **antes** del overlay de explícitos, y `validate_tool` no las conoce —
+  sólo mira el rango del ángulo si el ángulo existe. Resultado medido sobre una fresa plana de 1 mm:
+  `{"kind":"v-bit","flatDiameterMm":999.0}`, `{"kind":"v-bit","includedAngleDeg":null}` y
+  `{"kind":"ball-nose","tipRadiusMm":99.0}` se guardaban como herramientas imposibles. S13 se reescribió:
+  ganar precedencia no autoriza a violar las invariantes, y éstas se verifican sobre la herramienta
+  **final**, después del overlay y antes de escribir. `check_kind_invariants` quedó como dueña única
+  (verifica sin completar), llamada desde `apply_kind_change` y desde el guardado. Los tres casos se
+  rechazan con la librería byte a byte intacta.
+- **L12 (entrega).** La rama acumula **12 commits y ~4400 líneas autoradas**: cuatro work units de
+  verdad — duplicar (`d9bf27b`), selector de tipo (`3e9ba41`), import/export/replace (`4de24aa`), y la
+  tanda de design system + Geometry editable (`bb1a56d`, `03902d6`, `22ece63`, `67e109e`, `d65b4b3`).
+  Entrega propuesta: **PRs encadenados por work unit**, en ese orden. Nota abierta y no bloqueante: el
+  test que afirma precedencia no puede probar el orden interno (el end state es coherente por diseño),
+  así que se reformula para afirmar sólo lo que prueba.

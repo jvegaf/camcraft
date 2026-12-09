@@ -130,4 +130,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 130 | [architecture-docs](130-architecture-docs.md)                                       | delivered                                                                     | 2026-12-08 | `a8e271c`     |
 | 131 | [board-2d-view](131-board-2d-view.md)                                               | delivered (PR #40 y #41 mergeadas; R3-002 corregido)                          | 2026-12-08 | `0eaca7f`     |
 | 132 | [layer-visibility-toggle](132-layer-visibility-toggle.md)                           | en curso                                                                      | 2026-12-08 | —             |
-| 133 | [tool-library-detail-actions](133-tool-library-detail-actions.md)                    | entregado sin publicar (3 work units, verificadas una por una)                | 2026-12-09 | `4de24aa`     |
+| 133 | [tool-library-detail-actions](133-tool-library-detail-actions.md)                    | entregado sin publicar (5 work units, 2 vueltas de verificador)               | 2026-12-09 | `d65b4b3`     |

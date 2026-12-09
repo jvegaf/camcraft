@@ -4982,7 +4982,7 @@ mod tests {
   }
 
   #[test]
-  fn tool_library_save_kind_change_explicit_geometry_wins_over_defaults() {
+  fn tool_library_save_kind_change_explicit_geometry_survives_and_result_is_coherent() {
     let dir = library_dir("tool-save-geom-precedence");
     let mut flat = library_tool(
       "flat-1",
@@ -4996,13 +4996,21 @@ mod tests {
     seed_library(&dir, &[flat]);
     let rt = runtime_with_data_dir(&dir);
 
-    // Change to v-bit AND provide explicit angle + flat_diameter that DIFFER from the catalogue
-    // defaults (catalogue gives 90° / 0.2 mm for the canonical v-bit). S13: kind change fills
-    // missing dependents first, then explicit values are overlaid, so the explicit values win.
-    // If the order were inverted (explicit applied before kind change), kind change would still
-    // keep already-present values — so this case alone does not prove order; the ball-nose
-    // diameter+radius invariant case below does (kind derives radius from the pre-overlay
-    // diameter, then explicit diameter makes it stale => the final invariant check must refuse).
+    // Outcome pin (S13): a kind change and explicit geometry sent in the same save produce a
+    // coherent stored tool — the kind changes, the explicit values survive over kind defaults,
+    // and an absent field (diameter) is preserved.
+    //
+    // This does NOT prove internal application order (kind-default fill before explicit overlay
+    // vs. the reverse). `apply_kind_change` keeps dependents that are already present, so this
+    // same end state would hold either way, and the save path re-derives a ball-nose radius from
+    // the final diameter by design, so ordering is not observable from outside here.
+    //
+    // The safety property — a kind change plus explicit values that yield an incoherent final
+    // tool is refused and writes nothing — is pinned by the refusal cases:
+    // `tool_library_save_kind_change_refuses_invalid_result_and_writes_nothing`,
+    // `tool_library_save_kind_change_vbit_rejects_explicit_flat_diameter_larger_than_diameter`,
+    // `tool_library_save_kind_change_vbit_rejects_explicit_null_angle`, and
+    // `tool_library_save_kind_change_ball_nose_rejects_explicit_tip_radius_not_half_diameter`.
     let saved = tool_library_save_impl(
       &rt,
       ToolSaveRequest {
