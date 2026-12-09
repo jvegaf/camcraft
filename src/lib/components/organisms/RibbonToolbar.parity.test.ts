@@ -146,16 +146,20 @@ describe('RibbonToolbar parity', () => {
     expect(props.onSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('orders the collapsed row as commands, search, Theme, Settings, expand', () => {
+  // 124 T7: Settings left the tab strip and became the last mini command of the row, so the
+  // collapsed order is commands, separator, Settings, then search, Theme and expand.
+  it('orders the collapsed row as commands, Settings, search, Theme, expand', () => {
     render(RibbonToolbar, {
       ...handlers(),
       collapsed: true,
       ontogglecollapse: vi.fn()
     });
 
-    const row = screen.getByRole('group', {
+    const group = screen.getByRole('group', {
       name: 'Home commands, collapsed'
-    }).parentElement as HTMLElement;
+    });
+    const row = group.parentElement as HTMLElement;
+    const commands = commandLabels(group);
     const search = within(row).getByRole('search');
     const theme = within(row).getByRole('button', { name: 'Theme' });
     const settings = within(row).getByRole('button', { name: 'Settings' });
@@ -168,9 +172,35 @@ describe('RibbonToolbar parity', () => {
         first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING
       );
 
+    expect(commands.at(-1)).toBe('Settings');
+    expect(follows(settings, search)).toBe(true);
     expect(follows(search, theme)).toBe(true);
-    expect(follows(theme, settings)).toBe(true);
-    expect(follows(settings, expand)).toBe(true);
+    expect(follows(theme, expand)).toBe(true);
+  });
+
+  // 124 T7: Settings is a command now, not a tab-strip action. Expanded it lives in the band's
+  // `App` group; collapsed it lives in the mini row. The tab strip never renders it.
+  it('keeps Settings out of the tab strip in either state', () => {
+    const { unmount } = render(RibbonToolbar, {
+      ...handlers(),
+      collapsed: false
+    });
+    const expandedStrip = screen.getByRole('tablist')
+      .parentElement as HTMLElement;
+    expect(
+      within(expandedStrip).queryByRole('button', { name: 'Settings' })
+    ).toBeNull();
+    unmount();
+
+    render(RibbonToolbar, { ...handlers(), collapsed: true });
+    expect(
+      within(screen.getByRole('tablist')).queryByRole('button', {
+        name: 'Settings'
+      })
+    ).toBeNull();
+    expect(
+      sourceOf('src/lib/components/organisms/RibbonToolbar.svelte')
+    ).not.toContain('ariaLabel="Settings"');
   });
 
   // --- Defect 3: one primary CAM action, drawn with the cut accent (S3 + S7) --------------------

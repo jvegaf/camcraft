@@ -95,13 +95,15 @@ describe('RibbonToolbar', () => {
       within(band)
         .getAllByRole('group')
         .map(group => group.getAttribute('aria-label'))
-    ).toEqual(['File', 'Board', 'Job']);
+    ).toEqual(['File', 'Board', 'Job', 'App']);
     const file = screen.getByRole('group', { name: 'File' });
     const job = screen.getByRole('group', { name: 'Job' });
     expect(within(file).getByRole('button', { name: 'New' })).toBeTruthy();
     expect(
       within(job).getByRole('button', { name: 'Generate plan' })
     ).toBeTruthy();
+    const app = screen.getByRole('group', { name: 'App' });
+    expect(within(app).getByRole('button', { name: 'Settings' })).toBeTruthy();
   });
 
   // 124 T5: the viewport tool rail is folded into the ribbon. `Open board sources`, Layers and
@@ -282,15 +284,22 @@ describe('RibbonToolbar', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
-  it('keeps the artboard layout pill and settings action', async () => {
+  // 124 T7: the passive layout pill was decoration with no command behind it, so it is gone. The
+  // settings action is no longer an icon button in the tab strip: it is a labelled command of its
+  // own `App` band group.
+  it('drops the layout pill and hosts settings in the App band group', async () => {
     const user = userEvent.setup();
     const onSettings = vi.fn();
     render(RibbonToolbar, { onSettings });
 
-    expect(screen.getByLabelText('Floating layout').textContent).toBe(
-      'Floating layout'
-    );
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByLabelText('Floating layout')).toBeNull();
+    const band = screen.getByRole('tabpanel', { name: 'Home commands' });
+    expect(band.textContent).not.toContain('Floating');
+
+    const app = within(band).getByRole('group', { name: 'App' });
+    const settings = within(app).getByRole('button', { name: 'Settings' });
+    expect(settings.textContent).toContain('Settings');
+    await user.click(settings);
     expect(onSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -352,7 +361,8 @@ describe('RibbonToolbar', () => {
       'Open board sources',
       'Layers',
       'Origin',
-      'Generate plan'
+      'Generate plan',
+      'Settings'
     ]);
 
     await user.click(

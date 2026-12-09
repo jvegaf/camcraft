@@ -132,7 +132,6 @@ const band = css({
 const bandRight = css({
   display: 'flex',
   alignItems: 'center',
-  gap: '8px',
   pl: '10px'
 });
 const miniRow = css({
@@ -142,21 +141,6 @@ const miniRow = css({
   ml: '6px'
 });
 const miniSep = css({ w: '1px', h: '14px', bg: 'hairline', flex: 'none' });
-const layoutPill = css({
-  display: 'flex',
-  alignItems: 'center',
-  gap: '6px',
-  px: '8px',
-  py: '4px',
-  borderRadius: 'panel',
-  border: '1px solid',
-  borderColor: 'hairline',
-  bg: 'raised',
-  textStyle: 'small',
-  color: 'textDim',
-  whiteSpace: 'nowrap',
-  '& b': { color: 'text', fontWeight: '500' }
-});
 const collapseButton = css({
   w: '26px',
   h: '26px',
@@ -243,11 +227,17 @@ async function handleTheme() {
           disabled
           reason="— not available yet: the backend does not expose plan generation."
         />
+        <div class={miniSep} aria-hidden="true"></div>
+        <RibbonCommand
+          icon="settings"
+          label="Settings"
+          size="mini"
+          onclick={onSettings}
+        />
       </div>
       <div class={spacer}></div>
       <CommandSearch />
       <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
-      <IconButton ariaLabel="Settings" icon="settings" onclick={onSettings} />
       {#if ontogglecollapse}
         <button
           type="button"
@@ -273,7 +263,6 @@ async function handleTheme() {
       <div class={spacer}></div>
       <CommandSearch />
       <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
-      <IconButton ariaLabel="Settings" icon="settings" onclick={onSettings} />
     </div>
     <div class={band} role="tabpanel" aria-label="Home commands">
       <RibbonGroup label="File">
@@ -314,11 +303,15 @@ async function handleTheme() {
           reason="— not available yet: the backend does not expose plan generation."
         />
       </RibbonGroup>
+      <RibbonGroup label="App">
+        <RibbonCommand
+          icon="settings"
+          label="Settings"
+          onclick={onSettings}
+        />
+      </RibbonGroup>
       <div class={spacer}></div>
       <div class={bandRight}>
-        <div class={layoutPill} aria-label="Floating layout"
-          ><b>Floating</b> layout</div
-        >
         {#if ontogglecollapse}
           <button
             type="button"

@@ -618,7 +618,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     name: 'RibbonToolbar',
     layer: 'organism',
     purpose:
-      'Ribbon toolbar with the Home tab, grouped file/board/job commands, command search and theme/settings actions.',
+      'Ribbon toolbar with the Home tab, grouped file/board/job commands, a labelled App group for settings, and command search.',
     path: 'src/lib/components/organisms/RibbonToolbar.svelte',
     component: asCatalogComponent(RibbonToolbar),
     renderable: false,
