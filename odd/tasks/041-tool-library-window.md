@@ -41,6 +41,9 @@ Concretely: the window takes its library data from an injectable source that def
 
 S11 — The sheet is the comparison bench, so the measurable gaps it exposes are closed against the artboard: the four-track body sits flush in the window instead of inside a padded card, the type rail keeps its darker wash, column headers keep their 42px height and 10px padding, the preview body and card use the artboard's padding and 190px card, tool rows keep their 7px padding and the chip its 24px width, the title bar keeps the artboard's asymmetric padding, detail inputs keep 9px, and the window cap grows to the artboard's 1328×812 so a 1440×900 sheet shows the frame the artboard draws. The tracks stay `196 / 292 / minmax(0, 1fr) / 264`, every value is a token, and the parts with no backing command stay undrawn.
 
+S12 — Some borders in the window read almost white against the rest; every border must use the design system's border tokens, never the inherited text colour.
+> «de momento parece que visualmente esta bien excepto que hay algunos bordes que se ven diferentes (casi blancos, o blancos) a los demas»
+
 ## Tasks
 
 | ID  | Spec           | Route           | Work                                                                                                                                                                                                                                                              | Commit                                               |
@@ -53,6 +56,8 @@ S11 — The sheet is the comparison bench, so the measurable gaps it exposes are
 | T5 | S10 | writer → verify | Design-sheet preview: injectable library source on the panel and window, DS-only fixtures with realistic PCB-CAM content, preview wrapper, catalog entry renderable, boundary test proving the mocks stay in `src/lib/ds/` | `feat(ds): render the tool library window in the component sheet` |
 
 | T6 | S11 | writer → verify | Artboard parity pass driven by the sheet: flush body, rail wash, header and row geometry, preview paddings, title bar padding, detail input padding, window cap | `fix(ui): align the tool library window with the artboard` |
+
+| T7 | S12 | writer → verify | Border-colour audit of the window chain: every `border`/`border*` declaration must declare a token colour (`hairline` for internal dividers, `border` for container edges), with a regression test that fails on a colourless border | `fix(ui): give every tool library border its token colour` |
 
 T2 and T3 touch disjoint surfaces and may run together once T1 is merged into the branch.
 
@@ -83,4 +88,6 @@ L10 — Two advisory findings from that review, both non-blocking and explicitly
 L11 — «vamos a hacer una cosa, tenemos /ds dentro de la url que te da pnpm dev. pues vamos a aprovecharla. necesito que para que compares y arregles la ui metas datos mock para que se vean solo en la visualizacion del sheet. asi de esa manera podemos arreglar la ui.» → S10, task T5. The sheet is the comparison bench for the remaining UI work.
 
 L12 — Read-only comparison of the artboard CSS against the implemented Panda styles produced eight deltas (body inset, rail wash, column-header height, preview paddings, tool-row and chip geometry, title-bar padding, detail input padding, window cap). All eight are closed in T6. The sheet at `/ds/tool-library-window` is the bench; the pixel comparison itself is the human's, because this environment has no browser or screenshot tool.
+
+L13 — «de momento parece que visualmente esta bien excepto que hay algunos bordes que se ven diferentes (casi blancos, o blancos) a los demas» → S12, task T7. Diagnosis to confirm: a `border: '1px solid'` without `borderColor` falls back to `currentColor`, which is the light body text in the dark theme, so a hairline renders near-white instead of the token grey.
 
