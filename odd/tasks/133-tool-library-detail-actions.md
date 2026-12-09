@@ -5,7 +5,9 @@ geometría (hoy fila de solo lectura), la acción de duplicar una herramienta, y
 la librería. La librería egui (`crates/cam-ui`) ya tiene las tres; el port a Svelte/Tauri nunca se
 hizo.
 
-Estado: **en curso** — rama `feat/tool-library-detail-actions`.
+Estado: **entregado, sin publicar** — rama `feat/tool-library-detail-actions`, tres work units commiteadas
+(`d9bf27b` T1, `3e9ba41` T2, `4de24aa` T3), cada una verificada por un verificador independiente
+antes de su commit. Push, PR y merge quedan como decisión del humano.
 
 ## Surfaces
 
@@ -94,19 +96,29 @@ Estado: **en curso** — rama `feat/tool-library-detail-actions`.
   (`cam-store/src/tool_edit.rs:1-19`). Los campos que el detalle hoy oculta cuando son `null`
   (`included-angle`, `flat-diameter`) tienen que aparecer tras el cambio.
 
-- **S6 (import: reemplazar o agregar, decidido en L2).** Importar abre el selector de archivo nativo y
-  ofrece reemplazar la librería o agregar las herramientas. Agregar **saltea** las que colisionan por
-  id, nombre o número, e informa cuántas se saltearon; reemplazar sustituye la librería entera y pide
-  confirmación explícita nombrando la cantidad que se pierde. El archivo se valida completo **antes**
-  de escribir: un archivo inválido o de formato desconocido no deja la librería a medias ni vacía.
+- **S6 (import: reemplazar o agregar, decidido en L2 y afinado en L7).** Importar es **agregar**: abre
+  el selector de archivo nativo, lee y valida el archivo, suma las herramientas que no colisionan por
+  id, nombre o número (la regla es `is_duplicate_import`, no una copia) e informa cuántas se agregaron
+  y cuántas se saltearon. **Reemplazar es su propia acción explícita**, porque destruye la librería
+  entera: pide confirmación nombrando cuántas herramientas se pierden y recién entonces escribe. El
+  archivo se valida completo **antes** de escribir: un archivo inválido o de formato desconocido no
+  deja la librería a medias ni vacía. Agregar y reemplazar escriben en una sola transacción del store
+  (`replace_tools`), nunca herramienta por herramienta.
+
+  *Por qué dos acciones y no una pregunta de tres vías:* el design system no tiene ningún componente
+  de diálogo ni de confirmación (`src/lib/components/{atoms,molecules}` no ofrece ninguno), y el
+  `ask` del plugin nativo da dos botones. Una sola acción `Import…` con tres salidas exigía inventar
+  un modal nuevo en el medio de una tarea de librería. Dos botones dicen qué hacen sin preguntar, y
+  el destructivo es el único que confirma.
 
 - **S7 (export).** Exportar escribe el JSON `campilot-tool-library` v1 tal cual lo produce el store, sin
   transformar ni filtrar herramientas, en la ruta que elija el diálogo de guardado.
 
-- **S8 (colocación, derivado de 033 S3/S10).** Las acciones viven en una fila al pie de la columna
-  `Tools` —`Duplicate` primero, luego `Export…` e `Import…`—, no en la cabecera de `Detail`, porque
-  operan sobre la librería y no sobre la herramienta seleccionada. `Duplicate` se deshabilita sin
-  selección; importar y exportar funcionan sin selección.
+- **S8 (colocación, derivado de 033 S3/S10 y afinado en L7).** Las acciones viven en una fila al pie
+  de la columna `Tools` —`Duplicate`, `Import…`, `Export…`, `Replace…`—, no en la cabecera de
+  `Detail`, porque operan sobre la librería y no sobre la herramienta seleccionada. `Duplicate` se
+  deshabilita sin selección; importar, exportar y reemplazar funcionan sin selección. Cada botón se
+  deshabilita también cuando no hay handler cableado, para no ofrecer un click muerto.
 
 - **S9 (tests que fijan el comportamiento, derivado de S3-S8).** Vitest: los botones invocan el
   comando con argumentos exactos, `Duplicate` sin selección no invoca nada, el selector de tipo manda
@@ -125,9 +137,16 @@ Estado: **en curso** — rama `feat/tool-library-detail-actions`.
 
 | ID  | Tarea                                                                                                                                                                                                                                                          | Specs          | Ruta   | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
-| T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | —      |
-| T2  | `kind` opcional en `ToolSaveRequest` con slug validado, escritura de `geometry.tool_type`, tabla de defaults dependientes por `ToolKind` en el store, y selector `Type` en el detalle que renderiza lo devuelto.                                                 | S2, S4, S5, S9 | worker | —      |
-| T3  | Comandos `tool_library_import` (reemplazar o agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, con diálogos nativos, confirmación de reemplazo y validación previa del archivo.                                            | S2, S6, S7, S9 | worker | —      |
+| T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | `d9bf27b` |
+| T2  | `kind` opcional en `ToolSaveRequest` con slug validado, escritura de `geometry.tool_type`, tabla de defaults dependientes por `ToolKind` en el store, y selector `Type` en el detalle que renderiza lo devuelto.                                                 | S2, S4, S5, S9 | worker | `3e9ba41` |
+| T3  | Comandos `tool_library_import` (agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, más la acción explícita `Replace…`, con diálogos nativos, confirmación del reemplazo y validación previa del archivo.                    | S2, S6-S9      | worker | `4de24aa` |
+
+**Límite de slice.** Las tres work units suman **2897 líneas autoradas** desde `origin/master`, siete
+veces el slice de ~400. No se parte lo ya commiteado: el límite se resuelve en la forma de entrega, no
+reescribiendo historia. **Forma de entrega propuesta: tres PRs encadenados, uno por work unit**, en el
+orden en que se hicieron, cada uno con su verificador independiente ya pasado. El diff de `lib.rs`
+concentra el volumen porque las tres tareas agregan comandos y sus tests; los tres cortes compilan y
+testean por separado.
 
 ## Log
 
@@ -154,3 +173,28 @@ Estado: **en curso** — rama `feat/tool-library-detail-actions`.
   clon antes de aplicar y devuelve `ToolProblem::MissingKindDefault` cuando no hay de dónde sacarlo.
   S5 se corrigió porque afirmaba que `drill` necesitaba flat diameter, cosa que ni `validate_tool` ni
   el catálogo sostienen.
+- **L6 (verificador independiente: fail, después pass).** El primer verificador independiente de T2
+  devolvió **fail** con tres MAJOR que ni el writer ni yo habíamos visto: el default dependiente se
+  copiaba del catálogo sin mirar la geometría de la herramienta (una esfera de 1 mm recibía radio 3
+  mm), un dependiente de un tipo viejo sobrevivía al nuevo tipo, y el test que decía probar el
+  dependiente rellenado asertaba otros campos. S5 se reescribió con las tres clases (determinado por
+  la geometría, elegido por la persona, restringido por el diámetro) y la corrección pasó la
+  re-verificación con tres advisories menores. Cerré dos (rama de rechazo sin test, mensaje de
+  diámetro ausente inconsistente en `v-bit`). Queda abierta, **por decisión de producto y no de
+  código**, la tercera: un drill de 118° pasado a `v-bit` conserva los 118° en vez de tomar el default
+  del tipo nuevo.
+- **L7 (afinado de S6/S8, medido).** El design system no tiene componente de diálogo ni de
+  confirmación y el `ask` del plugin nativo da dos botones, así que una sola acción `Import…` con tres
+  salidas exigía inventar un modal. Se separó en `Import…` (agregar) y `Replace…` (destructivo, con
+  confirmación que nombra cuántas herramientas se pierden). Los dos comportamientos que el humano
+  eligió en L2 se conservan; cambia la agrupación, no lo que hacen.
+- **L8 (verificador de T3: fail, después pass).** El verificador de T3 devolvió **fail** con dos MAJOR.
+  El primero no era de código sino de método: el writer incluyó `ToolLibraryWindow.test.ts` entre sus
+  archivos y **nunca lo corrió**; ese test fallaba porque el `tauriSource` ahora sí cablea las acciones
+  y la premisa del test había quedado vieja. Se partió en dos casos que dicen la verdad (sin handlers
+  → deshabilitadas; con el source real → habilitadas). El segundo era el que yo ya sospechaba: el
+  `peek` contaba el archivo y el `import` lo releía, así que un archivo cambiado entre la confirmación
+  y el clic escribía algo que nadie confirmó. Se cerró atando la confirmación a una huella FNV-1a del
+  contenido, con rechazo `tool_import_changed_since_confirm` antes de cualquier escritura. La
+  re-verificación pasó con una advisory menor (un stub con forma vieja), también cerrada. Lección
+  operativa: **un GREEN que no cubre los archivos que se tocaron es peor que no tener GREEN**.
