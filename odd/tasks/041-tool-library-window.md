@@ -44,6 +44,11 @@ S11 — The sheet is the comparison bench, so the measurable gaps it exposes are
 S12 — Some borders in the window read almost white against the rest; every border must use the design system's border tokens, never the inherited text colour.
 > «de momento parece que visualmente esta bien excepto que hay algunos bordes que se ven diferentes (casi blancos, o blancos) a los demas»
 
+S13 — The three advisory findings of lineage `review-d90d83e99f6f4591` are fixed, not deferred:
+> «arregla todos los hallazgos»
+
+Concretely: `R2-001` the window must not keep its own copy of the source-selection logic — it reads the count from the panel that owns the resolved source, so there is one default in one place; `R2-002` the fixture source's `create` must put the created tool in the tree it returns, with the group and counts updated, so the sheet shows what a real create shows; `R3-001` the "empty" fixture source must own its store instead of delegating `create` to the shared singleton, so it cannot mutate another instance.
+
 ## Tasks
 
 | ID  | Spec           | Route           | Work                                                                                                                                                                                                                                                              | Commit                                               |
@@ -58,6 +63,8 @@ S12 — Some borders in the window read almost white against the rest; every bor
 | T6 | S11 | writer → verify | Artboard parity pass driven by the sheet: flush body, rail wash, header and row geometry, preview paddings, title bar padding, detail input padding, window cap | `fix(ui): align the tool library window with the artboard` |
 
 | T7 | S12 | writer → verify | Border-colour audit of the window chain: every `border`/`border*` declaration must declare a token colour (`hairline` for internal dividers, `border` for container edges), with a regression test that fails on a colourless border | `fix(ui): give every tool library border its token colour` |
+
+| T8 | S13 | writer → verify | Close the three review findings: single source of truth for the library source, fixture create reflected in the tree, isolated empty fixture store | `fix(ds): close the tool library preview findings` |
 
 T2 and T3 touch disjoint surfaces and may run together once T1 is merged into the branch.
 
@@ -94,4 +101,6 @@ L13 — «de momento parece que visualmente esta bien excepto que hay algunos bo
 L14 — Root cause of S12, measured in the browser by the human: the offending borders compute to `rgb(195,204,216)` (`#c3ccd8`, the `colors.text` token) instead of `rgb(38,45,54)` (`#262d36`, `hairline`). A side shorthand (`borderLeft: '1px solid'`, `borderBottom: '1px solid'`) resets that side's colour to `currentColor`, and the separate `borderColor` utility is a second class of equal specificity whose winner depends on stylesheet order — so the shorthand won and the divider inherited the text colour. The fix is to stop splitting the border across a shorthand and a colour utility.
 
 L15 — Native review of the follow-up range `9ef7e80..4c0788c` (20 paths, 980 changed lines, tier medium, lenses `risk`, `readability`, `reliability`, lineage `review-d90d83e99f6f4591`): **approved** on three host-relayed reviewer runs and acknowledged (authority burned). Three advisory findings, all non-blocking and none of them a reason to re-run this candidate: `R2-001` the window duplicates the panel's source-selection logic instead of inheriting its single default; `R2-002` the fixture source's create path never adds the created tool to the tree, so the sheet misrepresents create; `R3-001` the empty fixture source delegates `create()` to the shared singleton, so calling create on an empty source mutates the singleton store.
+
+L16 — «arregla todos los hallazgos» → S13, task T8. The three advisories of `review-d90d83e99f6f4591` (`R2-001`, `R2-002`, `R3-001`) are taken as work on a new candidate, which is what the review itself prescribed.
 
