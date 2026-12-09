@@ -165,6 +165,45 @@ describe('ToolLibraryPanel', () => {
     expect(rowOf(/T4\b/)).toBeTruthy();
   });
 
+  it('filters the tree by the search query (name, number, or meta)', async () => {
+    const { rerender } = render(ToolLibraryPanel, { props: { query: '' } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await rerender({ query: 'drill' });
+    // Only the drill group remains.
+    expect(screen.getByRole('heading', { level: 5, name: /^Drills\b/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })).toBeNull();
+    expect(rowOf(/T4\b/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /T1\b/ })).toBeNull();
+
+    // Matches by tool number.
+    await rerender({ query: '22' });
+    expect(screen.getByRole('heading', { level: 5, name: /^End mills\b/ })).toBeTruthy();
+    expect(rowOf(/T22\b/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /T1\b/ })).toBeNull();
+  });
+
+  it('filters by type rail selection and shows counts', async () => {
+    const user = userEvent.setup();
+    render(ToolLibraryPanel);
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    // Rail shows All tools with total count and per-kind counts.
+    const all = screen.getByRole('button', { name: /All tools/i });
+    expect(all.getAttribute('aria-current')).toBe('true');
+    expect(all.textContent).toContain('3');
+    const flatRail = screen.getByRole('button', { name: /Flat end mill/i });
+    expect(flatRail.textContent).toContain('2');
+
+    // Selecting a kind filters the list (pick the rail button, which shows the count).
+    const drillRail = screen.getAllByRole('button', { name: /^Drill/i }).find((b) => b.textContent?.includes('1'));
+    expect(drillRail).toBeTruthy();
+    await user.click(drillRail!);
+    expect(drillRail!.getAttribute('aria-current')).toBe('true');
+    expect(screen.queryByRole('heading', { level: 5, name: /^End mills\b/ })).toBeNull();
+    expect(screen.getByRole('heading', { level: 5, name: /^Drills\b/ })).toBeTruthy();
+  });
+
   it('loads the selected tool detail through tool_detail', async () => {
     const user = userEvent.setup();
     render(ToolLibraryPanel);
@@ -307,12 +346,26 @@ describe('ToolLibraryPanel', () => {
     expect(screen.getByText('Valid')).toBeTruthy();
   });
 
+  it('shows an Unsaved badge only while a draft differs from the stored record (S4)', async () => {
+    const user = userEvent.setup();
+    render(ToolLibraryPanel);
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    expect(screen.queryByText('Unsaved')).toBeNull();
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    await user.clear(name);
+    await user.type(name, 'End mill 1.0 mm renamed');
+    expect(screen.getByText('Unsaved')).toBeTruthy();
+  });
+
   it('keeps an edit in the draft until the dialog confirms, then saves exactly the allowed keys', async () => {
     const user = await openToolLibrary();
     await selectFlat22(user);
 
     const name = screen.getByRole('textbox', { name: 'Name' });
-    const number = screen.getByRole('spinbutton', { name: 'Number' });
+    const number = screen.getByRole('spinbutton', { name: 'Tool number' });
     const flutes = screen.getByRole('spinbutton', { name: 'Flutes' });
 
     await user.clear(name);

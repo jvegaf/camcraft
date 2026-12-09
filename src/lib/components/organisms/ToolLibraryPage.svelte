@@ -26,6 +26,8 @@ import { Button } from '../atoms';
 //   · the preview body clips again and caps its own content (`& > *`, `& svg`) at `maxW: 100%`.
 // The column can therefore never grow past `220px` of the container.
 type Props = {
+  /** Column 0 body — the type rail / filters. When absent, the 3-column layout is kept. */
+  rail?: Snippet;
   /** Column 1 body — the tool tree of T5. */
   tools?: Snippet;
   /** Column 2 body — the detail form of T6. */
@@ -42,13 +44,15 @@ type Props = {
    * an empty selection (or a detail form holding invalid data) never advertises validity.
    */
   valid?: boolean;
+  /** Whether the selected tool has uncommitted draft edits. */
+  dirty?: boolean;
 };
 
-let { tools, detail, preview, oncreate, valid = false }: Props = $props();
+let { rail, tools, detail, preview, oncreate, valid = false, dirty = false }: Props = $props();
 
 const uid = $props.id();
 
-const library = css({
+const library3 = css({
   flex: '1',
   minH: '0',
   minW: '0',
@@ -56,6 +60,20 @@ const library = css({
   maxW: '100%',
   display: 'grid',
   gridTemplateColumns: '260px minmax(0, 1fr) 220px',
+  overflow: 'hidden',
+  bg: 'app',
+  border: '1px solid',
+  borderColor: 'border',
+  borderRadius: 'panel'
+});
+const library4 = css({
+  flex: '1',
+  minH: '0',
+  minW: '0',
+  w: '100%',
+  maxW: '100%',
+  display: 'grid',
+  gridTemplateColumns: '196px 292px minmax(0, 1fr) 264px',
   overflow: 'hidden',
   bg: 'app',
   border: '1px solid',
@@ -106,6 +124,7 @@ const columnBody = css({
   overflow: 'auto'
 });
 // Each pane of the artboard pads its body differently; the padding is the only per-column body rule.
+const railBody = css({ p: '8px', bg: 'canvas/0' });
 const listBody = css({ p: '8px' });
 const detailBody = css({ p: '16px' });
 // The clamp of the design comment: clip, and cap whatever the preview task injects.
@@ -118,8 +137,18 @@ const previewBody = css({
 const headingId = (pane: string) => `${uid}-${pane}`;
 </script>
 
-<section class={library} aria-label="Tool library">
-  <section class={column} aria-labelledby={headingId('tools')}>
+<section class={rail ? library4 : library3} aria-label="Tool library">
+  {#if rail}
+    <section class={column} aria-labelledby={headingId('library')}>
+      <div class={columnHead}>
+        <h4 class={columnTitle} id={headingId('library')}>Library</h4>
+      </div>
+      <div class={cx(columnBody, railBody)} data-column-body="library">
+        {@render rail()}
+      </div>
+    </section>
+  {/if}
+  <section class={cx(column, rail ? dividedColumn : undefined)} aria-labelledby={headingId('tools')}>
     <div class={columnHead}>
       <h4 class={columnTitle} id={headingId('tools')}>Tools</h4>
       <span class={spacer}></span>
@@ -136,6 +165,9 @@ const headingId = (pane: string) => `${uid}-${pane}`;
       <span class={spacer}></span>
       {#if valid}
         <span class={cx(badgeRecipe(), validBadge)}>Valid</span>
+      {/if}
+      {#if dirty}
+        <span class={badgeRecipe()}>Unsaved</span>
       {/if}
     </div>
     <div class={cx(columnBody, detailBody)} data-column-body="detail">

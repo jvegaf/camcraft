@@ -14,14 +14,22 @@ type ToolTree = { groups: ToolGroup[] };
 let panel: ToolLibraryPanelApi | undefined = $state();
 let error = $state('');
 let toolCount = $state<number | null>(null);
+let query = $state('');
 
 const closeButton = iconButtonRecipe({ size: 'md' });
+
+let searchInput: HTMLInputElement | undefined = $state();
 
 function handleKeydown(ev: KeyboardEvent) {
   if (!workbenchState.toolLibraryOpen) return;
   if (ev.code === 'Escape') {
     ev.preventDefault();
     closeToolLibrary();
+  }
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'f') {
+    ev.preventDefault();
+    searchInput?.focus();
+    searchInput?.select();
   }
 }
 
@@ -87,6 +95,44 @@ const titlebar = css({
   px: '16px',
   borderBottom: '1px solid',
   borderColor: 'hairline'
+});
+const search = css({
+  ml: 'auto',
+  w: '240px',
+  h: '30px',
+  borderRadius: '6px',
+  bg: 'app',
+  border: '1px solid',
+  borderColor: 'border',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  px: '10px',
+  color: 'textDim',
+  fontSize: '12px'
+});
+const searchInputStyle = css({
+  flex: '1',
+  minW: '0',
+  bg: 'transparent',
+  border: '0',
+  outline: 'none',
+  color: 'text',
+  fontSize: '12px',
+  _placeholder: { color: 'textDim' }
+});
+const kbdHint = css({
+  ml: 'auto',
+  fontSize: '11px',
+  textStyle: 'mono',
+  color: 'textDim',
+  px: '5px',
+  py: '1px',
+  borderRadius: '3px',
+  bg: 'raised',
+  border: '1px solid',
+  borderColor: 'hairline',
+  flex: 'none'
 });
 const mark = css({
   w: '22px',
@@ -168,20 +214,34 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
         {#if toolCount !== null}
           <span class={count}>{toolCount} tools</span>
         {/if}
-        <span class={spacer}></span>
-        <button
-          type="button"
-          class={closeButton}
-          aria-label="Close"
-          onclick={closeToolLibrary}
-        >
-          <Glyph name="close" />
-        </button>
+        <label class={search}>
+          <Icon name="search" />
+          <input
+            bind:this={searchInput}
+            bind:value={query}
+            class={searchInputStyle}
+            type="search"
+            aria-label="Search tools"
+            placeholder="Search tools, number, diameter…"
+          />
+          <span class={kbdHint} aria-hidden="true">⌘F</span>
+        </label>
+        <div class={css({ display: 'flex', gap: '2px', ml: '4px', pl: '8px', borderLeft: '1px solid', borderColor: 'hairline' })}>
+          <button
+            type="button"
+            class={closeButton}
+            aria-label="Close"
+            onclick={closeToolLibrary}
+          >
+            <Glyph name="close" />
+          </button>
+        </div>
       </div>
 
       <div class={body}>
         <ToolLibraryPanel
           bind:this={panel}
+          {query}
           onerror={message => {
             error = message;
           }}

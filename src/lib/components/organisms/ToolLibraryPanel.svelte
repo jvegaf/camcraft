@@ -1,6 +1,6 @@
 <script lang="ts">
 import { invoke } from '@tauri-apps/api/core';
-import { css } from 'styled-system/css';
+import { css, cx } from 'styled-system/css';
 import { onMount } from 'svelte';
 import ToolLibraryDetail from './ToolLibraryDetail.svelte';
 import ToolLibraryPage from './ToolLibraryPage.svelte';
@@ -61,11 +61,41 @@ type ToolDetailEdit = {
 type Props = {
   /** Reports a command failure to the settings dialog's existing error line. */
   onerror?: (message: string) => void;
+  /** Filter text from the window search field. */
+  query?: string;
 };
 
-let { onerror }: Props = $props();
+let { onerror, query = '' }: Props = $props();
 
 let groups = $state<ToolGroup[]>([]);
+let selectedKind = $state<string>('all');
+
+const totalCount = $derived(groups.reduce((sum, g) => sum + g.count, 0));
+
+const kindOptions = $derived.by(() => {
+  const opts: { kind: string; label: string; count: number }[] = [
+    { kind: 'all', label: 'All tools', count: totalCount }
+  ];
+  for (const g of groups) {
+    opts.push({ kind: g.kind, label: g.label, count: g.count });
+  }
+  return opts;
+});
+
+const filteredGroups = $derived.by((): ToolGroup[] => {
+  const q = query.trim().toLowerCase();
+  const base = selectedKind === 'all' ? groups : groups.filter((g) => g.kind === selectedKind);
+  if (!q) return base;
+  const out: ToolGroup[] = [];
+  for (const group of base) {
+    const tools = group.tools.filter((tool) => {
+      const hay = `${tool.name} ${tool.number ?? ''} ${tool.meta} ${group.label} ${group.kind}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (tools.length > 0) out.push({ ...group, count: tools.length, tools });
+  }
+  return out;
+});
 // `treeLoaded` is true only after a read that answered. A failed read leaves it false and raises
 // `treeFailed`, so the Tools column shows a failure instead of the empty state: an unknown library is
 // not an empty one. A failed refresh of a library already loaded keeps the rows it already has.
@@ -100,6 +130,7 @@ const shownDetail = $derived.by((): ToolDetail | null =>
 const valid = $derived(
   detail !== null && (draft.name ?? detail.name).trim() !== ''
 );
+const dirty = $derived(detail !== null && Object.keys(draft).length > 0);
 
 function formatError(e: unknown): string {
   if (typeof e === 'string') return e;
@@ -252,9 +283,54 @@ const emptyState = css({
   textStyle: 'small',
   color: 'textDim'
 });
+const railGroup = css({ m: '10px 8px 6px', textStyle: 'caption', color: 'textDim', _first: { mt: '0' } });
+const railItem = css({
+  w: '100%',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '9px',
+  px: '10px',
+  py: '8px',
+  borderRadius: '6px',
+  textAlign: 'left',
+  fontSize: '13px',
+  color: 'text',
+  bg: 'transparent',
+  border: '0',
+  cursor: 'pointer',
+  _hover: { bg: 'raised' }
+});
+const railItemCurrent = css({
+  bg: 'selSoft',
+  color: 'textHi',
+  boxShadow: 'inset 0 0 0 1px token(colors.sel/18)'
+});
+const railCount = css({ ml: 'auto', fontSize: '11px', textStyle: 'mono', color: 'textDim' });
+const railWrap = css({ display: 'flex', flexDirection: 'column', minH: '100%' });
+const railNote = css({ m: '0', px: '10px', py: '8px', textStyle: 'small', color: 'textDim' });
 </script>
 
-<ToolLibraryPage oncreate={createTool} {valid}>
+<ToolLibraryPage oncreate={createTool} {valid} {dirty}>
+  {#snippet rail()}
+    <div class={railWrap}>
+      <p class={railGroup}>Library</p>
+      {#if !treeLoaded}
+        <p class={railNote}>Loading…</p>
+      {:else}
+        {#each kindOptions as opt (opt.kind)}
+          <button
+            type="button"
+            class={cx(railItem, selectedKind === opt.kind && railItemCurrent)}
+            aria-current={selectedKind === opt.kind ? 'true' : undefined}
+            onclick={() => { selectedKind = opt.kind; }}
+          >
+            <span>{opt.label}</span>
+            <span class={railCount}>{opt.count}</span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {/snippet}
   {#snippet tools()}
     {#if !treeLoaded && treeFailed}
       <p class={emptyState}>The tool library could not be read.</p>
@@ -262,9 +338,11 @@ const emptyState = css({
       <p class={emptyState}>Loading tools…</p>
     {:else if groups.length === 0}
       <p class={emptyState}>No tools in the library yet.</p>
+    {:else if filteredGroups.length === 0}
+      <p class={emptyState}>No tools match “{query.trim()}”.</p>
     {:else}
       <ToolLibraryTree
-        {groups}
+        groups={filteredGroups}
         {selectedId}
         onselect={selectTool}
       />

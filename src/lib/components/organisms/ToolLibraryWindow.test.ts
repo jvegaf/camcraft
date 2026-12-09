@@ -50,4 +50,36 @@ describe('ToolLibraryWindow', () => {
     await user.click(closeButtons[closeButtons.length - 1]);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool library' })).toBeNull());
   });
+
+  it('shows the S4 titlebar anatomy: count pill, search with ⌘F hint, and a close window button', async () => {
+    render(ToolLibraryWindow);
+    openToolLibrary();
+    await screen.findByRole('dialog', { name: 'Tool library' });
+
+    // Count pill reflects the loaded library size.
+    expect(await screen.findByText('1 tools')).toBeTruthy();
+    // Search field is present with the artboard's keyboard hint.
+    expect(screen.getByRole('searchbox', { name: 'Search tools' })).toBeTruthy();
+    expect(screen.getByText('⌘F')).toBeTruthy();
+    // Window chrome close button exists (icon button, distinct from footer Close).
+    expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('omits S4 affordances that have no backing command (S6: nothing is faked)', async () => {
+    render(ToolLibraryWindow);
+    openToolLibrary();
+    await screen.findByRole('dialog', { name: 'Tool library' });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    // No backend command exists for these artboard affordances.
+    expect(screen.queryByRole('button', { name: /Delete tool/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Duplicate/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Import library/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Export library/i })).toBeNull();
+    expect(screen.queryByText(/^Used by$/i)).toBeNull();
+    // The "Source" / "Fusion archive" / "Project library" rail entries are artboard
+    // sample data with no backing source-selection command.
+    expect(screen.queryByRole('button', { name: /Project library/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Fusion archive/i })).toBeNull();
+  });
 });
