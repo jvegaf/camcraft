@@ -7,15 +7,19 @@ Route: writer → verify. Branch: `feat/tool-library-window`. Risk: item 3 (the 
 ## Specs
 
 S1 — The library leaves Preferences and gains its own entity; the Settings page list no longer offers it.
+
 > «vamos a sacar tool library de los settings para darle entidad propia»
 
 S2 — It must be reachable from the ribbon through its own icon.
+
 > «tendremos que agregar el icono a la ribbon para poder acceder a la tool library»
 
 S3 — The chosen artboard is the visual spec, mapped onto the project's real components, not transcribed.
+
 > «Implement the design artboard design/tool-library-window/01-window-master-detail.html … Use the artboard as the visual spec: map its parts to the project's existing components and styles, and do not copy the artboard HTML verbatim.»
 
 S4 — Window anatomy to reproduce from the artboard, part by part (each part maps to an existing component or a new one, never to copied CSS):
+
 - Title bar: library mark, `Tool library` title, tool count pill, search field with `⌘F` hint, minimize and close buttons.
 - Four tracks, left to right: **type rail** (196 px) with `All tools` / `End mills` / `Drills` / `V-bits` / `Probes` and their counts, a `Source` group and the library import/export actions; **tool list** (292 px) grouped by type with per-group counts and a `+ New tool` action; **detail** (flexible) with `Identification`, `Geometry`, `Cutting data` sections; **preview** (264 px) with the cutting-zone drawing and a `Used by` panel.
 - Footer: delete and duplicate actions, a `Library · Machine` line, and `Close` / `Save changes`.
@@ -32,12 +36,12 @@ S9 — Anchors: the observable effects are the ones the project already tests �
 
 ## Tasks
 
-| ID | Spec | Route | Work | Commit |
-| --- | --- | --- | --- | --- |
-| T1 | S1, S7, S8 | writer → verify | Extraction: `ToolLibraryWindow` organism hosting the current panel, workbench store state + open/close, mount in the root layout, `/tool-library` route, remove the page from `SettingsDialog`, organisms export, DS catalog + inventory + exact-consumer updates | `feat(ui): extract tool library into its own window` |
-| T2 | S2 | writer → verify | Ribbon entry point: `tool-library` icon drawn as the artboard draws it, `onToolLibrary` prop, command in the full and mini bands, wired from the workbench page, tests | `feat(ui): add tool library ribbon command` |
-| T3 | S3, S4, S5, S6 | writer → verify | Artboard parity inside the window: four tracks, type rail with counts, grouped list, detail sections, preview + `Used by`, footer actions — real data only | `feat(ui): lay out the tool library window` |
-| T4 | S7, S9 | writer → verify | Docs that describe Settings pages and ribbon commands, then the full check set and the feature close | `docs: document the tool library window` |
+| ID  | Spec           | Route           | Work                                                                                                                                                                                                                                                              | Commit                                               |
+| --- | -------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| T1  | S1, S7, S8     | writer → verify | Extraction: `ToolLibraryWindow` organism hosting the current panel, workbench store state + open/close, mount in the root layout, `/tool-library` route, remove the page from `SettingsDialog`, organisms export, DS catalog + inventory + exact-consumer updates | `feat(ui): extract tool library into its own window` |
+| T2  | S2             | writer → verify | Ribbon entry point: `tool-library` icon drawn as the artboard draws it, `onToolLibrary` prop, command in the full and mini bands, wired from the workbench page, tests                                                                                            | `feat(ui): add tool library ribbon command`          |
+| T3  | S3, S4, S5, S6 | writer → verify | Artboard parity inside the window: four tracks, type rail with counts, grouped list, detail sections, preview + `Used by`, footer actions — real data only                                                                                                        | `feat(ui): lay out the tool library window`          |
+| T4  | S7, S9         | writer → verify | Docs that describe Settings pages and ribbon commands, then the full check set and the feature close                                                                                                                                                              | `docs: document the tool library window`             |
 
 T2 and T3 touch disjoint surfaces and may run together once T1 is merged into the branch.
 
@@ -52,5 +56,7 @@ L2 — Design delivered: `design/tool-library-window/` with three directions (`0
 L3 — «Implement the design artboard design/tool-library-window/01-window-master-detail.html … This design is not linked to an ODD feature document: size it under the project's ODD rules as usual. This handoff itself commits nothing.»
 
 L4 — New requirement: «tendremos que agregar el icono a la ribbon para poder acceder a la tool library» → S2, task T2.
+
+L6 — Slice boundary: `7643463` (the three artboards + `design.json`, 1036 authored lines together with the spec) and `e66a0ba` (this document) open the branch. The artboards are one slice because the human compares them side by side; the implementation slices below stay near 400 authored lines each.
 
 L5 — Field evidence for the design (read-only): `src-tauri/crates/cam-store/src/tools.rs` gives the real schema (`ToolGeometry`: diameter, num_flutes, flute_length, tip_radius, shank_diameter, overall_length, included_angle, flat_diameter; `CuttingData`: feed_rate, plunge_rate, spindle_speed, stepdown, stepover, clear_stepover, tool_number, notes; `Machine`: make, model, controller_type, max_width, max_height). The window's fields follow that schema, not the invented ones the old artboard page 05 showed.
