@@ -6,7 +6,7 @@ import { input as inputRecipe } from 'styled-system/recipes';
 // platform semantics intact) but suppresses the browser's light chrome: appearance is cleared and
 // the background, border, text and chevron are drawn from theme tokens so it renders dark in both
 // themes. Shape matches the tool-library input rows (30px / 9px padding / control radius / 12px).
-export type SelectOption = { value: string; label: string };
+export type SelectOption = { value: string; label: string; disabled?: boolean };
 
 interface Props {
   value: string;
@@ -79,7 +79,7 @@ const chevron = css({
     onchange={event => onchange?.(event.currentTarget.value)}
   >
     {#each options as option (option.value)}
-      <option value={option.value}>{option.label}</option>
+      <option value={option.value} disabled={option.disabled}>{option.label}</option>
     {/each}
   </select>
   <svg

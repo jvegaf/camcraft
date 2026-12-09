@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import Select from './Select.svelte';
@@ -79,5 +79,38 @@ describe('Select', () => {
     const select = screen.getByRole('combobox', { name: 'Type' });
     (select as HTMLElement).focus();
     expect(document.activeElement).toBe(select);
+  });
+
+  it('renders a disabled option that cannot be chosen while other options still work', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    const withDisabled = [
+      { value: 'flat-end-mill', label: 'Flat end mill' },
+      { value: 'drill', label: 'Unnumbered drill — no tool number, so it cannot be bound', disabled: true },
+      { value: 'v-bit', label: 'V-bit' }
+    ];
+
+    render(Select, {
+      ariaLabel: 'Type',
+      value: 'flat-end-mill',
+      options: withDisabled,
+      onchange
+    });
+
+    const select = screen.getByRole('combobox', { name: 'Type' });
+    const disabledOption = within(select).getByRole('option', {
+      name: /Unnumbered drill/
+    }) as HTMLOptionElement;
+    expect(disabledOption.disabled).toBe(true);
+
+    // Disabled option cannot be chosen.
+    await user.selectOptions(select, 'drill').catch(() => {});
+    expect(onchange).not.toHaveBeenCalled();
+    expect((select as HTMLSelectElement).value).toBe('flat-end-mill');
+
+    // Another option still works.
+    await user.selectOptions(select, 'v-bit');
+    expect(onchange).toHaveBeenCalledTimes(1);
+    expect(onchange).toHaveBeenCalledWith('v-bit');
   });
 });

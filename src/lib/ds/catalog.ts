@@ -13,6 +13,7 @@ import IconButton from '$lib/components/atoms/IconButton.svelte';
 import KeyHint from '$lib/components/atoms/KeyHint.svelte';
 import RibbonCommand from '$lib/components/atoms/RibbonCommand.svelte';
 import RibbonTab from '$lib/components/atoms/RibbonTab.svelte';
+import Select from '$lib/components/atoms/Select.svelte';
 import StatusDot from '$lib/components/atoms/StatusDot.svelte';
 import CommandSearch from '$lib/components/molecules/CommandSearch.svelte';
 import FloatCard from '$lib/components/molecules/FloatCard.svelte';
@@ -277,6 +278,48 @@ export const CATALOG: readonly CatalogEntry[] = [
     states: [
       { label: 'idle', props: { label: 'Board', onclick: noop } },
       { label: 'selected', props: { label: 'Home', selected: true } }
+    ]
+  },
+  {
+    slug: 'select',
+    name: 'Select',
+    layer: 'atom',
+    purpose:
+      'Native select styled as a dark form control, with a custom chevron and per-option disabled support.',
+    path: 'src/lib/components/atoms/Select.svelte',
+    component: asCatalogComponent(Select),
+    renderable: true,
+    states: [
+      {
+        label: 'default',
+        props: {
+          value: 'flat-end-mill',
+          options: [
+            { value: 'flat-end-mill', label: 'Flat end mill' },
+            { value: 'ball-end-mill', label: 'Ball end mill' },
+            { value: 'v-bit', label: 'V-bit' }
+          ]
+        }
+      },
+      {
+        label: 'with disabled option',
+        props: {
+          value: 'flat-end-mill',
+          options: [
+            { value: 'flat-end-mill', label: 'Flat end mill' },
+            { value: 'ball-end-mill', label: 'Ball end mill' },
+            { value: 'v-bit', label: 'V-bit', disabled: true }
+          ]
+        }
+      },
+      {
+        label: 'disabled',
+        props: {
+          value: 'flat-end-mill',
+          disabled: true,
+          options: [{ value: 'flat-end-mill', label: 'Flat end mill' }]
+        }
+      }
     ]
   },
   {

@@ -76,7 +76,10 @@ export const inventory: ComponentEntry[] = [
     name: 'Select',
     layer: 'atom',
     test: 'src/lib/components/atoms/Select.test.ts',
-    consumers: ['src/lib/components/organisms/ToolLibraryDetail.svelte']
+    consumers: [
+      'src/lib/components/organisms/OperationInspector.svelte',
+      'src/lib/components/organisms/ToolLibraryDetail.svelte'
+    ]
   },
   {
     path: 'src/lib/components/atoms/StatusDot.svelte',

@@ -100,6 +100,7 @@ describe('catalog manifest', () => {
       KeyHint: ['CommandSearch.svelte'],
       RibbonCommand: ['RibbonToolbar.svelte'],
       RibbonTab: ['RibbonTabs.svelte'],
+      Select: ['OperationInspector.svelte', 'ToolLibraryDetail.svelte'],
       StatusDot: ['PanelRow.svelte']
     });
   });
@@ -211,8 +212,9 @@ describe('catalog manifest', () => {
     // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
     // into the ribbon and deletes it, so the derived count drops to 28. 131 T1 removes
     // `StartScreen` and adds `BoardEmptyState`, so the count stays 28. 041 T1 extracts the tool
-    // library into its own window, adding `ToolLibraryWindow` (count 29).
-    expect(inventory).toHaveLength(29);
+    // library into its own window, adding `ToolLibraryWindow` (count 29). 039 T1 adds the `Select`
+    // atom (native dark form control), so the derived count rises to 30.
+    expect(inventory).toHaveLength(30);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

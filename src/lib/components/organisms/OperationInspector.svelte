@@ -2,7 +2,7 @@
 import { css, cx } from 'styled-system/css';
 import { input as inputRecipe } from 'styled-system/recipes';
 import { onMount } from 'svelte';
-import { Button } from '../atoms';
+import { Button, Select } from '../atoms';
 import { FloatCard, PanelSection } from '../molecules';
 import type { CamOperation } from '../workbench/workbench.svelte';
 import {
@@ -384,9 +384,8 @@ async function applyName() {
   await renameToolpath(target, name);
 }
 
-async function bindTool(event: Event) {
+async function bindTool(id: string) {
   if (!operation) return;
-  const id = (event.currentTarget as HTMLSelectElement).value;
   const tool = tools.find(candidate => candidate.id === id);
   if (!tool || tool.number === null) return;
   await retoolToolpath(operation.id, tool.id, tool.number);
@@ -859,16 +858,16 @@ function displayValue(value: unknown): string {
       {#if param.kind === 'tabs'}
         <div class={field} data-field="param-tabs">
           <label class={fieldLabel} for="param-tabs">{param.label}</label>
-          <select
-            class={inputClass}
+          <Select
             id="param-tabs"
             value={tabState.mode}
-            onchange={event => setTabsMode(event.currentTarget.value as TabMode)}
-          >
-            <option value="">Choose…</option>
-            <option value="none">No tabs</option>
-            <option value="rows">Tabs, listed below</option>
-          </select>
+            options={[
+              { value: '', label: 'Choose…' },
+              { value: 'none', label: 'No tabs' },
+              { value: 'rows', label: 'Tabs, listed below' }
+            ]}
+            onchange={value => setTabsMode(value as TabMode)}
+          />
         </div>
         {#if tabState.mode === 'rows'}
           {#each tabState.rows as row, index (index)}
@@ -894,17 +893,15 @@ function displayValue(value: unknown): string {
       {:else if param.kind === 'enum' || param.kind === 'boolean'}
         <div class={field} data-field={`param-${param.key}`}>
           <label class={fieldLabel} for={`param-${param.key}`}>{param.label}</label>
-          <select
-            class={inputClass}
+          <Select
             id={`param-${param.key}`}
-            value={current[param.key] ?? ''}
-            onchange={event => setValue(param.key, event.currentTarget.value)}
-          >
-            <option value="">Choose…</option>
-            {#each (param.kind === 'boolean' ? BOOLEAN_CHOICES : (param.choices ?? [])) as choice (choice.value)}
-              <option value={choice.value}>{choice.label}</option>
-            {/each}
-          </select>
+            value={String(current[param.key] ?? '')}
+            options={[
+              { value: '', label: 'Choose…' },
+              ...(param.kind === 'boolean' ? BOOLEAN_CHOICES : (param.choices ?? []))
+            ]}
+            onchange={value => setValue(param.key, value)}
+          />
         </div>
       {:else}
         <div class={field} data-field={`param-${param.key}`}>
@@ -1088,21 +1085,21 @@ function displayValue(value: unknown): string {
           <p class={note} data-unavailable="tool-list">{toolsUnavailable}</p>
         {:else}
           <label class={fieldLabel} for="inspector-toolpath-tool">Tool</label>
-          <select
-            class={inputClass}
+          <Select
             id="inspector-toolpath-tool"
             value={selectedToolId(operation)}
-            onchange={event => void bindTool(event)}
-          >
-            {#if selectedToolId(operation) === ''}
-              <option value="">{UNKNOWN}</option>
-            {/if}
-            {#each tools as tool (tool.id)}
-              <option value={tool.id} disabled={tool.number === null}>
-                {optionLabel(tool)}
-              </option>
-            {/each}
-          </select>
+            options={[
+              ...(selectedToolId(operation) === ''
+                ? [{ value: '', label: UNKNOWN }]
+                : []),
+              ...tools.map(tool => ({
+                value: tool.id,
+                label: optionLabel(tool),
+                disabled: tool.number === null
+              }))
+            ]}
+            onchange={value => void bindTool(value)}
+          />
         {/if}
       </div>
 
@@ -1147,17 +1144,18 @@ function displayValue(value: unknown): string {
 
       <div class={field} data-field="new-toolpath-operation">
         <label class={fieldLabel} for="new-toolpath-operation">Operation</label>
-        <select
-          class={inputClass}
+        <Select
           id="new-toolpath-operation"
           value={kind}
-          onchange={event => chooseVariant(event.currentTarget.value)}
-        >
-          <option value="">Choose…</option>
-          {#each AUTHORABLE_OPERATIONS as candidate (candidate.kind)}
-            <option value={candidate.kind}>{candidate.label}</option>
-          {/each}
-        </select>
+          options={[
+            { value: '', label: 'Choose…' },
+            ...AUTHORABLE_OPERATIONS.map(candidate => ({
+              value: candidate.kind,
+              label: candidate.label
+            }))
+          ]}
+          onchange={value => chooseVariant(value)}
+        />
       </div>
 
       <div class={field} data-field="new-toolpath-tool">
@@ -1167,19 +1165,19 @@ function displayValue(value: unknown): string {
           <p class={note} data-unavailable="tool-list">{toolsUnavailable}</p>
         {:else}
           <label class={fieldLabel} for="new-toolpath-tool">Tool</label>
-          <select
-            class={inputClass}
+          <Select
             id="new-toolpath-tool"
             value={activeForm?.toolId ?? ''}
-            onchange={event => chooseTool(event.currentTarget.value)}
-          >
-            <option value="">Choose…</option>
-            {#each tools as tool (tool.id)}
-              <option value={tool.id} disabled={tool.number === null}>
-                {optionLabel(tool)}
-              </option>
-            {/each}
-          </select>
+            options={[
+              { value: '', label: 'Choose…' },
+              ...tools.map(tool => ({
+                value: tool.id,
+                label: optionLabel(tool),
+                disabled: tool.number === null
+              }))
+            ]}
+            onchange={value => chooseTool(value)}
+          />
         {/if}
       </div>
 
