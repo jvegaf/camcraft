@@ -194,6 +194,7 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
   valor de la persona manda (S13). Un slug desconocido responde `tool_kind_unknown`; un resultado
   inválido responde `tool_invalid` y no escribe nada. Con `deny_unknown_fields`, cualquier otro
   campo se rechaza (`src-tauri/src/lib.rs`).
+- `ToolDetailDto` (respuesta de `tool_detail`, y también de `tool_library_save` / `tool_library_create` / `tool_library_duplicate`) publica `tipRadiusMm: number | null` (camelCase, milímetros, misma convención que `flatDiameterMm`/`shankMm`) mapeado desde `geometry.tip_radius`; `null` cuando la herramienta no lo tiene.
 - `ToolCreateRequest` solo lleva `name` (`src-tauri/src/lib.rs:1668-1673`); el id (`tool-1`,
   `tool-2`, …) y el número libre los deriva el comando del snapshot actual
   (`src-tauri/src/lib.rs:1681-1707`).

@@ -1472,6 +1472,8 @@ pub struct ToolDetailDto {
   pub included_angle_deg: Option<f64>,
   /// The flat at a V-bit's tip.
   pub flat_diameter_mm: Option<f64>,
+  /// The radius at a ball-nose or corner-radius tip, in millimetres.
+  pub tip_radius_mm: Option<f64>,
   pub spindle_rpm: Option<u32>,
   pub cut_feed_mm_per_min: Option<f64>,
   pub plunge_feed_mm_per_min: Option<f64>,
@@ -1502,6 +1504,7 @@ fn tool_detail_of(tool: &StoredTool) -> ToolDetailDto {
       .included_angle
       .map(|angle| degrees_at_library_precision(angle.degrees())),
     flat_diameter_mm: geometry.flat_diameter.map(Length::mm),
+    tip_radius_mm: geometry.tip_radius.map(Length::mm),
     spindle_rpm: cutting.spindle_speed,
     cut_feed_mm_per_min: cutting.feed_rate,
     plunge_feed_mm_per_min: cutting.plunge_rate,
@@ -1785,6 +1788,18 @@ fn save_tool_under_write_lock(
   if let Some(value) = request.tip_radius_mm {
     tool.geometry.tip_radius = value.map(Length::from_mm);
   }
+
+  // S13: re-verify kind invariants on the FINAL tool (after kind defaults + explicit overlay).
+  // A ball-nose radius is diameter-determined (S5): if diameter was overlaid but radius was not
+  // explicitly provided, re-derive radius from the final diameter so the two stay coherent.
+  let final_kind = ToolKind::of(&tool.geometry);
+  if final_kind == ToolKind::BallNose && request.tip_radius_mm.is_none() {
+    if let Some(diameter) = tool.geometry.diameter {
+      tool.geometry.tip_radius = Some(Length::from_mm(diameter.mm() / 2.0));
+    }
+  }
+  cam_store::tool_edit::check_kind_invariants(&tool, final_kind)
+    .map_err(|problem| CommandErrorDto::new("tool_invalid", problem.sentence()))?;
 
   // The store's own writer runs the store's own validation and refuses the whole tool atomically, so
   // the fields merged above are written together or not at all.
@@ -3765,6 +3780,7 @@ mod tests {
         "overallLengthMm": 38.0,
         "includedAngleDeg": null,
         "flatDiameterMm": null,
+        "tipRadiusMm": null,
         "spindleRpm": 18000,
         "cutFeedMmPerMin": 800.0,
         "plungeFeedMmPerMin": 200.0,
@@ -3807,6 +3823,58 @@ mod tests {
     assert_eq!(
       serde_json::to_value(&dto).expect("json"),
       serde_json::json!(null)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_detail_reports_tip_radius_when_present_and_absent_when_missing() {
+    let dir = library_dir("tool-detail-tip-radius");
+
+    let mut ball = library_tool(
+      "ball-1",
+      "Ball 1.0 mm",
+      cam_store::tools::ToolKind::BallNose,
+      Some(10),
+    );
+    ball.geometry.diameter = Some(Length::from_mm(1.0));
+    ball.geometry.tip_radius = Some(Length::from_mm(0.5));
+
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(11),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.tip_radius = None;
+
+    seed_library(&dir, &[ball, flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let ball_dto = tool_detail_impl(&rt, "ball-1")
+      .expect("the query runs")
+      .expect("the library holds ball-1");
+    assert_eq!(ball_dto.tip_radius_mm, Some(0.5));
+    assert_eq!(
+      serde_json::to_value(&ball_dto)
+        .expect("json")
+        .get("tipRadiusMm")
+        .cloned(),
+      Some(serde_json::json!(0.5))
+    );
+
+    let flat_dto = tool_detail_impl(&rt, "flat-1")
+      .expect("the query runs")
+      .expect("the library holds flat-1");
+    assert_eq!(flat_dto.tip_radius_mm, None);
+    assert_eq!(
+      serde_json::to_value(&flat_dto)
+        .expect("json")
+        .get("tipRadiusMm")
+        .cloned(),
+      Some(serde_json::json!(null))
     );
 
     let _ = fs::remove_dir_all(&dir);
@@ -3874,6 +3942,7 @@ mod tests {
         "overallLengthMm": 38.0,
         "includedAngleDeg": null,
         "flatDiameterMm": null,
+        "tipRadiusMm": null,
         "spindleRpm": 18000,
         "cutFeedMmPerMin": 800.0,
         "plungeFeedMmPerMin": 200.0,
@@ -3944,6 +4013,7 @@ mod tests {
         "overallLengthMm": null,
         "includedAngleDeg": null,
         "flatDiameterMm": null,
+        "tipRadiusMm": null,
         "spindleRpm": null,
         "cutFeedMmPerMin": null,
         "plungeFeedMmPerMin": null,
@@ -4875,10 +4945,12 @@ mod tests {
     vbit.geometry.diameter = Some(Length::from_mm(3.175));
     vbit.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
     vbit.geometry.flat_diameter = Some(Length::from_mm(0.2));
+    vbit.geometry.flute_length = Some(Length::from_mm(10.0));
     seed_library(&dir, &[vbit]);
     let rt = runtime_with_data_dir(&dir);
 
-    // Explicit null clears flat_diameter (tri-state: null != absent).
+    // Explicit null clears an optional field (tri-state: null != absent). cut_length is
+    // genuinely optional for a v-bit; flat_diameter is not (S13 invariant).
     let saved = tool_library_save_impl(
       &rt,
       ToolSaveRequest {
@@ -4888,22 +4960,23 @@ mod tests {
         flutes: Some(1),
         kind: None,
         diameter_mm: None,       // absent
-        cut_length_mm: None,
+        cut_length_mm: Some(None), // explicit null: clear
         shank_mm: None,
         overall_length_mm: None,
         included_angle_deg: None, // absent: keep 30
-        flat_diameter_mm: Some(None), // explicit null: clear
+        flat_diameter_mm: None,   // absent: keep 0.2 (required by v-bit invariant)
         tip_radius_mm: None,
       },
     )
-    .expect("clear flat diameter");
+    .expect("clear cut length");
 
-    assert_eq!(saved.flat_diameter_mm, None, "explicit null must clear flat_diameter");
+    assert_eq!(saved.cut_length_mm, None, "explicit null must clear cut_length");
     assert_eq!(saved.included_angle_deg, Some(30.0), "absent must not clear included_angle");
+    assert_eq!(saved.flat_diameter_mm, Some(0.2), "absent must not clear flat_diameter");
     assert_eq!(saved.diameter_mm, Some(3.175));
 
     let read_back = tool_detail_impl(&rt, "vbit-1").expect("query").expect("exists");
-    assert_eq!(read_back.flat_diameter_mm, None);
+    assert_eq!(read_back.cut_length_mm, None);
     assert_eq!(read_back.included_angle_deg, Some(30.0));
     let _ = fs::remove_dir_all(&dir);
   }
@@ -4923,8 +4996,13 @@ mod tests {
     seed_library(&dir, &[flat]);
     let rt = runtime_with_data_dir(&dir);
 
-    // Change to v-bit AND provide explicit angle + flat_diameter. S13: explicit values win over
-    // kind defaults (catalogue would give a different angle/flat_diameter).
+    // Change to v-bit AND provide explicit angle + flat_diameter that DIFFER from the catalogue
+    // defaults (catalogue gives 90° / 0.2 mm for the canonical v-bit). S13: kind change fills
+    // missing dependents first, then explicit values are overlaid, so the explicit values win.
+    // If the order were inverted (explicit applied before kind change), kind change would still
+    // keep already-present values — so this case alone does not prove order; the ball-nose
+    // diameter+radius invariant case below does (kind derives radius from the pre-overlay
+    // diameter, then explicit diameter makes it stale => the final invariant check must refuse).
     let saved = tool_library_save_impl(
       &rt,
       ToolSaveRequest {
@@ -4937,21 +5015,172 @@ mod tests {
         cut_length_mm: None,
         shank_mm: None,
         overall_length_mm: None,
-        included_angle_deg: Some(Some(90.0)),  // explicit beats catalogue default
-        flat_diameter_mm: Some(Some(0.1)),     // explicit beats catalogue default
+        included_angle_deg: Some(Some(45.0)),  // explicit beats catalogue default (90.0)
+        flat_diameter_mm: Some(Some(0.15)),    // explicit beats catalogue default (0.2)
         tip_radius_mm: None,
       },
     )
     .expect("kind change + explicit geometry");
 
     assert_eq!(saved.kind, "v-bit");
-    assert_eq!(saved.included_angle_deg, Some(90.0), "explicit angle must beat kind default");
-    assert_eq!(saved.flat_diameter_mm, Some(0.1), "explicit flat diameter must beat kind default");
+    assert_eq!(saved.included_angle_deg, Some(45.0), "explicit angle must beat kind default");
+    assert_eq!(saved.flat_diameter_mm, Some(0.15), "explicit flat diameter must beat kind default");
     assert_eq!(saved.diameter_mm, Some(1.0), "absent diameter preserved");
 
     let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
-    assert_eq!(read_back.included_angle_deg, Some(90.0));
-    assert_eq!(read_back.flat_diameter_mm, Some(0.1));
+    assert_eq!(read_back.included_angle_deg, Some(45.0));
+    assert_eq!(read_back.flat_diameter_mm, Some(0.15));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_vbit_rejects_explicit_flat_diameter_larger_than_diameter() {
+    // A (S13): kind=v-bit with an explicit flatDiameterMm that violates the invariant (>= diameter).
+    // The explicit value overlays the kind default, but the FINAL tool must still satisfy the
+    // v-bit invariant (0 < flat < diameter). Refused, library byte-identical, stored tool unchanged.
+    let dir = library_dir("tool-save-vbit-flat-too-large");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: Some(Some(90.0)),
+        flat_diameter_mm: Some(Some(999.0)), // breaks 0 < flat < diameter
+        tip_radius_mm: None,
+      },
+    )
+    .expect_err("incoherent v-bit must be refused");
+
+    assert_eq!(err.code, "tool_invalid");
+    assert!(
+      err.message.contains("flat diameter"),
+      "message must name the flat-diameter invariant: {}",
+      err.message
+    );
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused save must not write a single byte");
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "flat-end-mill", "stored kind unchanged");
+    assert_eq!(read_back.flat_diameter_mm, None, "stored flat diameter unchanged");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_vbit_rejects_explicit_null_angle() {
+    // B (S13): kind=v-bit with explicit includedAngleDeg=null clears the angle, but v-bit requires
+    // a present angle in (0, 180). The final tool is incoherent => refused, library byte-identical.
+    let dir = library_dir("tool-save-vbit-null-angle");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.included_angle = None;
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: Some(None), // explicit null clears the required angle
+        flat_diameter_mm: Some(Some(0.1)),
+        tip_radius_mm: None,
+      },
+    )
+    .expect_err("v-bit with no angle must be refused");
+
+    assert_eq!(err.code, "tool_invalid");
+    assert!(
+      err.message.contains("included angle") || err.message.contains("angle"),
+      "message must name the missing-angle invariant: {}",
+      err.message
+    );
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused save must not write a single byte");
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "flat-end-mill", "stored kind unchanged");
+    assert_eq!(read_back.included_angle_deg, None, "stored angle unchanged");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_ball_nose_rejects_explicit_tip_radius_not_half_diameter() {
+    // C (S13): kind=ball-nose with an explicit tipRadiusMm that is not diameter/2. Ball-nose
+    // radius is determined by diameter (= diameter/2). An explicit wrong radius is refused;
+    // library byte-identical, stored tool unchanged.
+    let dir = library_dir("tool-save-ballnose-bad-radius");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.tip_radius = None;
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("ball-nose".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: Some(Some(99.0)), // not diameter/2 (should be 0.5)
+      },
+    )
+    .expect_err("ball nose with wrong radius must be refused");
+
+    assert_eq!(err.code, "tool_invalid");
+    assert!(
+      err.message.contains("half the tool diameter") || err.message.contains("tip radius"),
+      "message must name the ball-nose radius invariant: {}",
+      err.message
+    );
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused save must not write a single byte");
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.kind, "flat-end-mill", "stored kind unchanged");
+    assert_eq!(read_back.tip_radius_mm, None, "stored tip radius unchanged");
     let _ = fs::remove_dir_all(&dir);
   }
 
@@ -5067,15 +5296,14 @@ mod tests {
   #[test]
   fn tool_library_save_kind_omitted_leaves_type_untouched() {
     let dir = library_dir("tool-save-kind-omitted");
-    seed_library(
-      &dir,
-      &[library_tool(
-        "drill-08",
-        "Drill 0.8 mm",
-        cam_store::tools::ToolKind::Drill,
-        Some(4),
-      )],
+    let mut drill = library_tool(
+      "drill-08",
+      "Drill 0.8 mm",
+      cam_store::tools::ToolKind::Drill,
+      Some(4),
     );
+    drill.geometry.included_angle = Some(cam_units::Angle::from_degrees(118.0));
+    seed_library(&dir, &[drill]);
     let rt = runtime_with_data_dir(&dir);
 
     let saved = tool_library_save_impl(

@@ -777,39 +777,31 @@ fn kind_geometry_defaults(kind: ToolKind) -> KindDefaults {
   }
 }
 
-/// Apply a kind change. S5: diameter-determined dependents are derived and overwrite; free
-/// dependents are kept when present else filled from the factory catalogue; constrained values
-/// are validated against the tool diameter and never clamped or invented. No other geometry
-/// field, no feeds, and no stepover are changed.
-pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), ToolProblem> {
-  let defaults = kind_geometry_defaults(kind);
-  let mut next = tool.clone();
-  next.geometry.tool_type = kind.raw();
-
-  let diameter = next.geometry.diameter;
+/// Verify the kind-specific invariants on a tool without filling missing values. S13: this is the
+/// single owner of those rules; it runs after a kind change fills defaults and again after explicit
+/// geometry values are overlaid, so an explicit value can never bypass a kind invariant.
+pub fn check_kind_invariants(tool: &StoredTool, kind: ToolKind) -> Result<(), ToolProblem> {
+  let diameter = tool.geometry.diameter;
 
   if kind == ToolKind::BallNose {
     let diameter = diameter.ok_or(ToolProblem::MissingKindDefault("diameter"))?;
-    let radius = diameter.mm() / 2.0;
-    if !positive(radius) {
+    let radius = tool
+      .geometry
+      .tip_radius
+      .ok_or(ToolProblem::MissingKindDefault("tip radius"))?;
+    let expected = diameter.mm() / 2.0;
+    if !positive(radius.mm()) || (radius.mm() - expected).abs() > 1.0e-6 {
       return Err(ToolProblem::IncompatibleKindDefault(
-        "A ball nose tip radius must be greater than zero.",
+        "A ball nose tip radius must equal half the tool diameter.",
       ));
     }
-    next.geometry.tip_radius = Some(Length::from_mm(radius));
   }
 
   if kind.has_included_angle() {
-    let angle = match next.geometry.included_angle {
-      Some(angle) => angle,
-      None => match defaults.included_angle {
-        Some(angle) => {
-          next.geometry.included_angle = Some(angle);
-          angle
-        }
-        None => return Err(ToolProblem::MissingKindDefault("included angle")),
-      },
-    };
+    let angle = tool
+      .geometry
+      .included_angle
+      .ok_or(ToolProblem::MissingKindDefault("included angle"))?;
     if angle.degrees() <= 0.0 || angle.degrees() >= 180.0 {
       return Err(ToolProblem::IncompatibleKindDefault(
         "An included angle must be greater than 0° and less than 180°.",
@@ -818,32 +810,20 @@ pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), To
   }
 
   if kind == ToolKind::VBit {
-    if next.geometry.flat_diameter.is_none() {
-      let flat_diameter = match defaults.flat_diameter {
-        Some(flat_diameter) => flat_diameter,
-        None => return Err(ToolProblem::MissingKindDefault("flat diameter")),
-      };
-      next.geometry.flat_diameter = Some(flat_diameter);
-    }
     let diameter = diameter.ok_or(ToolProblem::MissingKindDefault("diameter"))?;
-    if let Some(flat_diameter) = next.geometry.flat_diameter {
-      if flat_diameter.mm() <= 0.0 || flat_diameter.mm() >= diameter.mm() {
-        return Err(ToolProblem::IncompatibleKindDefault(
-          "A V-bit flat diameter must be greater than zero and smaller than the tool diameter.",
-        ));
-      }
+    let flat_diameter = tool
+      .geometry
+      .flat_diameter
+      .ok_or(ToolProblem::MissingKindDefault("flat diameter"))?;
+    if flat_diameter.mm() <= 0.0 || flat_diameter.mm() >= diameter.mm() {
+      return Err(ToolProblem::IncompatibleKindDefault(
+        "A V-bit flat diameter must be greater than zero and smaller than the tool diameter.",
+      ));
     }
   }
 
   if kind == ToolKind::CornerRadius {
-    if next.geometry.tip_radius.is_none() {
-      let tip_radius = match defaults.tip_radius {
-        Some(tip_radius) => tip_radius,
-        None => return Err(ToolProblem::MissingKindDefault("tip radius")),
-      };
-      next.geometry.tip_radius = Some(tip_radius);
-    }
-    let tip_radius = next
+    let tip_radius = tool
       .geometry
       .tip_radius
       .ok_or(ToolProblem::MissingKindDefault("tip radius"))?;
@@ -856,6 +836,55 @@ pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), To
     }
   }
 
+  Ok(())
+}
+
+/// Apply a kind change. S5: diameter-determined dependents are derived and overwrite; free
+/// dependents are kept when present else filled from the factory catalogue; constrained values
+/// are validated against the tool diameter and never clamped or invented. No other geometry
+/// field, no feeds, and no stepover are changed.
+pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), ToolProblem> {
+  let defaults = kind_geometry_defaults(kind);
+  let mut next = tool.clone();
+  next.geometry.tool_type = kind.raw();
+
+  if kind == ToolKind::BallNose {
+    let diameter = next
+      .geometry
+      .diameter
+      .ok_or(ToolProblem::MissingKindDefault("diameter"))?;
+    let radius = diameter.mm() / 2.0;
+    if !positive(radius) {
+      return Err(ToolProblem::IncompatibleKindDefault(
+        "A ball nose tip radius must be greater than zero.",
+      ));
+    }
+    next.geometry.tip_radius = Some(Length::from_mm(radius));
+  }
+
+  if kind.has_included_angle() && next.geometry.included_angle.is_none() {
+    let angle = defaults
+      .included_angle
+      .ok_or(ToolProblem::MissingKindDefault("included angle"))?;
+    next.geometry.included_angle = Some(angle);
+  }
+
+  if kind == ToolKind::VBit && next.geometry.flat_diameter.is_none() {
+    let flat_diameter = defaults
+      .flat_diameter
+      .ok_or(ToolProblem::MissingKindDefault("flat diameter"))?;
+    next.geometry.flat_diameter = Some(flat_diameter);
+  }
+
+  if kind == ToolKind::CornerRadius && next.geometry.tip_radius.is_none() {
+    let tip_radius = defaults
+      .tip_radius
+      .ok_or(ToolProblem::MissingKindDefault("tip radius"))?;
+    next.geometry.tip_radius = Some(tip_radius);
+  }
+
+  // One owner (S13): the invariant check verifies the final tool; no rule is duplicated below.
+  check_kind_invariants(&next, kind)?;
   validate_tool(&next)?;
   *tool = next;
   Ok(())
