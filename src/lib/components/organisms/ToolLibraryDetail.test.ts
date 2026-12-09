@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,10 +44,9 @@ const detail = {
 };
 
 /** S10's labels, in the order the artboard lists them, split by section. */
+const IDENTIFICATION_LABELS = ['Name', 'Tool number'] as const;
 const GEOMETRY_LABELS = [
-  'Name',
   'Type',
-  'Number',
   'Diameter',
   'Flutes',
   'Cut length',
@@ -76,8 +81,23 @@ const fieldOf = (container: HTMLElement, field: string): HTMLElement => {
   return element;
 };
 
+const detailSource = readFileSync(
+  resolve(
+    process.cwd(),
+    'src/lib/components/organisms/ToolLibraryDetail.svelte'
+  ),
+  'utf8'
+);
+
+describe('ToolLibraryDetail S11 artboard geometry', () => {
+  it('uses 9px horizontal padding for inputs and read-only fields', () => {
+    expect(detailSource).toMatch(/inputBox\s*=\s*css\(\{[^}]*px:\s*'9px'/s);
+    expect(detailSource).toMatch(/readonlyBox\s*=\s*css\(\{[^}]*px:\s*'9px'/s);
+  });
+});
+
 describe('ToolLibraryDetail', () => {
-  it('renders the tool title, its number badge and both S10 section headings', () => {
+  it('renders the tool title, its number badge and the S4 section headings', () => {
     render(ToolLibraryDetail, { detail });
 
     // S10's title is the tool's name, and the badge carries the program number in `T` notation.
@@ -86,24 +106,40 @@ describe('ToolLibraryDetail', () => {
     ).toBeTruthy();
     expect(screen.getByText('T22')).toBeTruthy();
 
-    // Real headings, not styled spans: the two sections can be navigated by heading.
+    // Real headings, not styled spans: the sections can be navigated by heading.
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Identification' })
+    ).toBeTruthy();
     expect(
       screen.getByRole('heading', { level: 5, name: 'Geometry' })
     ).toBeTruthy();
     expect(
-      screen.getByRole('heading', { level: 5, name: 'Feeds & speeds' })
+      screen.getByRole('heading', { level: 5, name: 'Cutting data' })
     ).toBeTruthy();
   });
 
-  it('renders every S10 field label in both sections', () => {
+  it('renders every S4 field label in Identification, Geometry and Cutting data sections', () => {
     render(ToolLibraryDetail, { detail });
 
-    for (const label of [...GEOMETRY_LABELS, ...FEEDS_LABELS]) {
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Identification' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Geometry' })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 5, name: 'Cutting data' })
+    ).toBeTruthy();
+    for (const label of [
+      ...IDENTIFICATION_LABELS,
+      ...GEOMETRY_LABELS,
+      ...FEEDS_LABELS
+    ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
   });
 
-  it('renders only Name, Number and Flutes as inputs, with the values and units of S10', () => {
+  it('renders only Name, Tool number and Flutes as inputs, with the values and units of S10', () => {
     const { container } = render(ToolLibraryDetail, { detail });
 
     // The artboard's three `<input>` rows, and only those, are editable.
@@ -111,8 +147,11 @@ describe('ToolLibraryDetail', () => {
     const name = screen.getByRole('textbox', { name: 'Name' });
     expect((name as HTMLInputElement).value).toBe('End mill 1.0 mm');
     expect(
-      (screen.getByRole('spinbutton', { name: 'Number' }) as HTMLInputElement)
-        .value
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Tool number'
+        }) as HTMLInputElement
+      ).value
     ).toBe('22');
     expect(
       (screen.getByRole('spinbutton', { name: 'Flutes' }) as HTMLInputElement)
@@ -149,7 +188,11 @@ describe('ToolLibraryDetail', () => {
     expect(
       within(fieldOf(container, 'feed-plunge')).getByText('200')
     ).toBeTruthy();
-    expect(within(fieldOf(container, 'stepover')).getByText('%')).toBeTruthy();
+    // Stepover is a stored length (mm) in the real schema; percentage has no backing field.
+    expect(
+      within(fieldOf(container, 'stepover')).getByText('0.4')
+    ).toBeTruthy();
+    expect(within(fieldOf(container, 'stepover')).getByText('mm')).toBeTruthy();
     // S10's `Type` shows the kind's own word; the shape word is absent from the payload.
     expect(
       within(fieldOf(container, 'type')).getByText('Flat end mill')
@@ -170,7 +213,7 @@ describe('ToolLibraryDetail', () => {
       name: 'End mill 1.0 mm - 3.175 mm'
     });
 
-    const number = screen.getByRole('spinbutton', { name: 'Number' });
+    const number = screen.getByRole('spinbutton', { name: 'Tool number' });
     await userEvent.clear(number);
     // A cleared box is an absence, which the save payload expresses as `null`, not as `0`.
     expect(onedit).toHaveBeenLastCalledWith({ number: null });
@@ -189,15 +232,16 @@ describe('ToolLibraryDetail', () => {
     }
   });
 
-  it('renders the two absent values as the app dash instead of a zero or an empty cell', () => {
-    const { container } = render(ToolLibraryDetail, { detail });
+  it('renders absent values as the app dash instead of a zero or an empty cell', () => {
+    const { container } = render(ToolLibraryDetail, {
+      detail: { ...detail, stepoverMm: null }
+    });
 
-    // `stepoverPercent` is absent: S10's `40 %` cannot be derived from the stored length, so the
-    // cell is a dash with its unit — never `0 %` and never an empty box.
+    // Absent stepover renders as dash with its real unit — never a fabricated number.
     const stepover = fieldOf(container, 'stepover');
     expect(within(stepover).getByText('—')).toBeTruthy();
-    expect(within(stepover).queryByText('0')).toBeNull();
-    expect(within(stepover).getByText('%')).toBeTruthy();
+    expect(within(stepover).queryByText('0.4')).toBeNull();
+    expect(within(stepover).getByText('mm')).toBeTruthy();
 
     // The shape word of the type is absent too: the kind's word is shown, the shape is the dash.
     const type = fieldOf(container, 'type');
@@ -213,5 +257,27 @@ describe('ToolLibraryDetail', () => {
     const badge = container.querySelector('[data-tool-number]');
     expect(badge?.textContent?.trim()).toBe('—');
     expect(screen.queryByText(/Tnull/)).toBeNull();
+  });
+
+  it('shows schema-backed geometry fields (included angle, flat diameter) when present and omits absent ones honestly', () => {
+    const { container } = render(ToolLibraryDetail, {
+      detail: {
+        ...detail,
+        kind: 'v-bit',
+        kindLabel: 'V-bit',
+        includedAngleDeg: 30,
+        flatDiameterMm: 0.1
+      }
+    });
+    // Backed by ToolDetailDto (real store schema fields) -> shown.
+    expect(
+      within(fieldOf(container, 'included-angle')).getByText('30')
+    ).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'included-angle')).getByText('°')
+    ).toBeTruthy();
+    expect(
+      within(fieldOf(container, 'flat-diameter')).getByText('0.1')
+    ).toBeTruthy();
   });
 });

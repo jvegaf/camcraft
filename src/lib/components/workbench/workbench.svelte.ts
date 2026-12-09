@@ -157,6 +157,7 @@ export type WorkbenchState = {
   document: DocumentStatus | null;
   recents: RecentProject[];
   settingsOpen: boolean;
+  toolLibraryOpen: boolean;
   /** Toolpaths as `cam_operations` and the authoring commands publish them (129 T4). */
   operations: CamOperation[];
   /** Whether the operations document has been read yet, and why it could not be. */
@@ -186,6 +187,7 @@ export const workbenchState: WorkbenchState = $state({
   document: null,
   recents: [],
   settingsOpen: false,
+  toolLibraryOpen: false,
   operations: [],
   operationsLoad: { status: 'idle' },
   operationsRefusal: null,
@@ -302,6 +304,14 @@ export function openSettings() {
 
 export function closeSettings() {
   workbenchState.settingsOpen = false;
+}
+
+export function openToolLibrary() {
+  workbenchState.toolLibraryOpen = true;
+}
+
+export function closeToolLibrary() {
+  workbenchState.toolLibraryOpen = false;
 }
 
 // Browser/Inspector presentation state (095 T4). It is only what the operator picked in the panels:

@@ -83,16 +83,18 @@ describe('catalog manifest', () => {
         'BoardEmptyState.svelte',
         'OperationInspector.svelte',
         'SettingsDialog.svelte',
-        'ToolLibraryPage.svelte'
+        'ToolLibraryPage.svelte',
+        'ToolLibraryWindow.svelte'
       ],
-      Glyph: ['SettingsDialog.svelte'],
+      Glyph: ['SettingsDialog.svelte', 'ToolLibraryWindow.svelte'],
       Icon: [
         'IconButton.svelte',
         'RibbonCommand.svelte',
         'CommandSearch.svelte',
         'PanelRow.svelte',
         'RibbonToolbar.svelte',
-        'SettingsDialog.svelte'
+        'SettingsDialog.svelte',
+        'ToolLibraryWindow.svelte'
       ],
       IconButton: ['RibbonToolbar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
@@ -125,6 +127,37 @@ describe('catalog manifest', () => {
     expect(findCatalogEntry('')).toBeUndefined();
   });
 
+  it('keeps tool library fixtures DS-only and renders the window through the DS preview (041 T5 S10)', () => {
+    // Boundary: no product component or route imports the DS fixtures/preview source.
+    // Source-scan via Vite glob (no node:fs types needed) so this fails if product code imports it.
+    const productModules = import.meta.glob(
+      [
+        '/src/lib/components/**/*.{svelte,ts,js}',
+        '/src/routes/**/*.{svelte,ts,js}'
+      ],
+      { query: '?raw', import: 'default', eager: true }
+    ) as Record<string, string>;
+    const offenders = Object.entries(productModules)
+      .filter(
+        ([, source]) =>
+          source.includes('ds/fixtures/toolLibrary') ||
+          source.includes('ds/previews/ToolLibraryWindowPreview')
+      )
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+
+    // No route passes the preview source (route renders catalog entry generically).
+    const slugPage = productModules['/src/routes/ds/[slug]/+page.svelte'] ?? '';
+    expect(slugPage).not.toContain('toolLibraryFixtureSource');
+    expect(slugPage).not.toContain('ToolLibraryWindowPreview');
+
+    const entry = findCatalogEntry('tool-library-window');
+    expect(entry?.renderable).toBe(true);
+    expect(entry?.reason).toBeUndefined();
+    expect(entry?.states.some(s => /loaded pcb library/i.test(s.label))).toBe(
+      true
+    );
+  });
   // --- Classification closure (101 T3, S3) ------------------------------------------------------
 
   it('leaves zero unclassified components in the derived inventory', () => {
@@ -177,8 +210,9 @@ describe('catalog manifest', () => {
     // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
     // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
     // into the ribbon and deletes it, so the derived count drops to 28. 131 T1 removes
-    // `StartScreen` and adds `BoardEmptyState`, so the count stays 28.
-    expect(inventory).toHaveLength(28);
+    // `StartScreen` and adds `BoardEmptyState`, so the count stays 28. 041 T1 extracts the tool
+    // library into its own window, adding `ToolLibraryWindow` (count 29).
+    expect(inventory).toHaveLength(29);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

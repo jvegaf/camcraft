@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-window-master-detail.html",
+  "handoffs": {
+    "01-window-master-detail.html": {
+      "status": "implemented",
+      "queued": true,
+      "sentAt": "2026-12-09T15:08:08.724Z",
+      "startedAt": "2026-12-09T15:08:53.687Z",
+      "implementedAt": "2026-12-09T17:02:19.638Z",
+      "note": "Hoja de comparación viva: /ds/tool-library-window con datos mock solo para el sheet.",
+      "previewUrl": "http://127.0.0.1:5183/ds/tool-library-window"
+    }
+  }
+}

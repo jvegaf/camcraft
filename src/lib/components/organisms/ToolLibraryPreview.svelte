@@ -173,13 +173,14 @@ const card = css({
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  minH: '180px',
+  minH: '190px',
   minW: '0',
   maxW: '100%',
   p: '12px',
   overflow: 'hidden',
   bg: 'canvas',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   borderRadius: 'overlay'
 });

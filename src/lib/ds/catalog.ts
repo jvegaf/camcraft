@@ -34,6 +34,7 @@ import ToolLibraryPreview from '$lib/components/organisms/ToolLibraryPreview.sve
 import ToolLibraryTree from '$lib/components/organisms/ToolLibraryTree.svelte';
 import ViewportHud from '$lib/components/organisms/ViewportHud.svelte';
 import WorkbenchTemplate from '$lib/components/templates/WorkbenchTemplate.svelte';
+import ToolLibraryWindowPreview from '$lib/ds/previews/ToolLibraryWindowPreview.svelte';
 import { type ComponentEntry, LAYERS, type Layer } from './inventory';
 
 export type CatalogComponent = Component<Record<string, unknown>>;
@@ -611,6 +612,22 @@ export const CATALOG: readonly CatalogEntry[] = [
         props: { groups: toolGroups, selectedId: 'flat-22' }
       },
       { label: 'with onselect', props: { groups: toolGroups, onselect: noop } }
+    ]
+  },
+  {
+    slug: 'tool-library-window',
+    name: 'ToolLibraryWindow',
+    layer: 'organism',
+    purpose:
+      'Standalone tool library window hosting the library panel over the workbench store.',
+    path: 'src/lib/components/organisms/ToolLibraryWindow.svelte',
+    component: asCatalogComponent(ToolLibraryWindowPreview),
+    renderable: true,
+    states: [
+      {
+        label: 'loaded PCB library',
+        props: {}
+      }
     ]
   },
   {

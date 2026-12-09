@@ -6,22 +6,31 @@ sources:
   - src-tauri/crates/cam-store/src/tool_edit.rs
   - src-tauri/crates/cam-store/src/tool_file.rs
   - src-tauri/src/lib.rs
+  - src/lib/components/organisms/ToolLibraryWindow.svelte
   - src/lib/components/organisms/ToolLibraryPanel.svelte
   - src/lib/components/organisms/ToolLibraryTree.svelte
   - src/lib/components/organisms/ToolLibraryDetail.svelte
   - src/lib/components/organisms/ToolLibraryPage.svelte
   - src/lib/components/organisms/ToolLibraryPreview.svelte
-verified: 4b193bf
+  - src/lib/components/organisms/RibbonToolbar.svelte
+  - src/lib/components/workbench/workbench.svelte.ts
+  - src/routes/tool-library/+page.svelte
+  - src/routes/+layout.svelte
+verified: 53974f4
 status: current
 ---
 
 # Biblioteca de herramientas
 
 La biblioteca SQLite de herramientas: geometría de la fresa, datos de corte por material y máquina, y
-cómo un `Toolpath` se ata a una de ellas.
+cómo un `Toolpath` se ata a una de ellas. Se abre en su propia ventana de primer nivel (`Tool library`),
+no como una página de Preferencias.
 
 Casos de uso, uno por línea:
 
+- **Abrir la biblioteca** desde el comando `Tool library` de la cinta (grupo App, en la banda completa
+  y en la fila mini colapsada) o desde la ruta `/tool-library`, que la abre y redirige a `/`
+  (`RibbonToolbar.svelte`, `workbench.svelte.ts:openToolLibrary`, `routes/tool-library/+page.svelte`).
 - **Ver la biblioteca** agrupada por tipo de herramienta, con su número y un resumen
   (`tool_library_tree`, `src-tauri/src/lib.rs:1588`).
 - **Ver una herramienta** con su geometría y sus avances (`tool_detail`,
@@ -37,42 +46,80 @@ Casos de uso, uno por línea:
 
 ```mermaid
 flowchart TB
+    subgraph entry["Puntos de entrada"]
+        ribbon["RibbonToolbar\n(comando Tool library)"]
+        route["/tool-library\n(abre y redirige a /)"]
+        store["workbench.svelte.ts\nopenToolLibrary()"]
+    end
     subgraph ui["Contenedor Svelte"]
+        window["ToolLibraryWindow"]
         panel["ToolLibraryPanel"]
+        page["ToolLibraryPage\n(riel de tipos, lista, detalle, vista previa)"]
         tree["ToolLibraryTree"]
         detail["ToolLibraryDetail"]
-        page["ToolLibraryPage"]
+        preview["ToolLibraryPreview"]
     end
     subgraph host["Contenedor Tauri"]
         cmds["tool_library_tree · tool_detail · tool_library_save · tool_library_create"]
         lock["TOOL_LIBRARY_WRITE (Mutex del proceso)"]
         read["read_tool_library: solo lectura"]
     end
-    store["cam-store: ToolLibrary, migraciones, validate_tool"]
+    lib["cam-store: ToolLibrary, migraciones, validate_tool"]
     file[("tools.sqlite")]
-    panel --> cmds
+    ribbon --> store
+    route --> store
+    store --> window
+    window --> panel
+    panel --> page
     page --> tree
     page --> detail
-    panel --> page
+    page --> preview
+    panel --> cmds
     cmds --> lock --> read
-    read --> store
-    cmds -->|"solo al escribir"| store
-    store --> file
+    read --> lib
+    cmds -->|"solo al escribir"| lib
+    lib --> file
 ```
 
 | Componente | Responsabilidad | Código |
 |---|---|---|
+| `ToolLibraryWindow` | Ventana de primer nivel: barra de título (marca, contador, búsqueda `⌘F`, cerrar), pie (`Close` / `Save changes`) y montaje del panel; abre/cierra por el estado del workbench | `src/lib/components/organisms/ToolLibraryWindow.svelte` |
+| `ToolLibraryPanel` | Único punto de la ventana que habla con el backend; mantiene el borrador y llama a `save()` | `src/lib/components/organisms/ToolLibraryPanel.svelte` |
+| `ToolLibraryPage` | Disposición de cuatro pistas (riel de tipos, lista agrupada, detalle, vista previa); solo presentación | `src/lib/components/organisms/ToolLibraryPage.svelte` |
+| `ToolLibraryTree` / `Detail` / `Preview` | Organismos de presentación; no conocen comandos, reciben el payload | `src/lib/components/organisms/` |
 | `ToolLibrary` | Abre y migra la base; dos constructores: lectura pura y escritura | `src-tauri/crates/cam-store/src/tools.rs:456` |
 | `MIGRATIONS` | Escalera de esquema v1-v3, solo hacia adelante | `cam-store/src/tools.rs:39-127` |
 | `ToolKind` | El vocabulario de siete tipos, con su código almacenado y su *slug* de archivo | `cam-store/src/tools.rs:148` |
 | `validate_tool` | La única regla de qué es una herramienta escribible, con una frase por negativa | `cam-store/src/tool_edit.rs:148` |
-| `ToolLibraryPanel` | Único punto de la página que habla con el backend; mantiene el borrador y llama a `save()` | `src/lib/components/organisms/ToolLibraryPanel.svelte` |
-| `ToolLibraryTree` / `Detail` / `Page` | Organismos de presentación; no conocen comandos, reciben el payload | `src/lib/components/organisms/` |
 
 El esquema, las columnas y el diccionario de datos están en [data.md](data.md); los payloads de los
 comandos, en [docs/api/tauri-ipc.md](../../api/tauri-ipc.md); sus códigos de error, en el
 [catálogo de errores](../../operations/errors.md). La ruta del archivo y sus variables de entorno, en
 [docs/operations/config.md](../../operations/config.md).
+
+## La ventana y el detalle que muestra
+
+La ventana hospeda `ToolLibraryPanel`, que sigue siendo el dueño del borrador y de las llamadas al
+backend, y compone `ToolLibraryPage` con cuatro pistas: riel de tipos (`All tools` y un grupo por tipo
+con su conteo), lista agrupada por tipo con `+ New tool`, detalle y vista previa.
+
+Las secciones del detalle siguen el esquema real del store (`ToolGeometry` / `CuttingData`), no campos
+inventados:
+
+- **Identification**: nombre y número de herramienta.
+- **Geometry**: tipo, diámetro, filos, longitud de corte, caña, longitud total y, cuando existen,
+  ángulo incluido y diámetro plano.
+- **Cutting data**: husillo, avance de corte, avance de plunge y *stepover* en mm.
+
+El *stepover* se expresa en milímetros (el valor real del store), no como porcentaje.
+
+## Qué no existe a propósito
+
+La ventana solo dibuja lo que respalda un comando. No hay importar/exportar biblioteca, borrar
+herramienta, duplicar herramienta, selector de fuente de biblioteca ni panel `Used by`, porque no hay
+comando Tauri que los respalde. La importación/exportación JSON de la biblioteca existe solo en la
+interfaz antigua `cam-ui` (ver arriba); esa brecha se mantiene explícita en vez de documentar funciones
+que la aplicación no tiene.
 
 ## Lectura y escritura son dos caminos distintos
 

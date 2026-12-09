@@ -29,6 +29,7 @@ interface Props {
   onSaveAs?: () => void;
   onImport?: () => void;
   onSettings?: () => void;
+  onToolLibrary?: () => void;
   onBack?: () => void;
   collapsed?: boolean;
   ontogglecollapse?: () => void;
@@ -42,6 +43,7 @@ let {
   onSaveAs,
   onImport,
   onSettings,
+  onToolLibrary,
   onBack,
   collapsed = false,
   ontogglecollapse
@@ -228,6 +230,14 @@ async function handleTheme() {
           reason="— not available yet: the backend does not expose plan generation."
         />
         <div class={miniSep} aria-hidden="true"></div>
+        {#if onToolLibrary}
+          <RibbonCommand
+            icon="tool-library"
+            label="Tool library"
+            size="mini"
+            onclick={onToolLibrary}
+          />
+        {/if}
         <RibbonCommand
           icon="settings"
           label="Settings"
@@ -304,6 +314,13 @@ async function handleTheme() {
         />
       </RibbonGroup>
       <RibbonGroup label="App">
+        {#if onToolLibrary}
+          <RibbonCommand
+            icon="tool-library"
+            label="Tool library"
+            onclick={onToolLibrary}
+          />
+        {/if}
         <RibbonCommand
           icon="settings"
           label="Settings"

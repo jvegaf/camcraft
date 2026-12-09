@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
@@ -29,6 +35,51 @@ const bodyOf = (name: string): HTMLElement | null =>
 /** A one-off snippet prop, the way a later task injects its column content. */
 const snippet = (html: string) =>
   createRawSnippet(() => ({ render: () => html }));
+
+const pageSource = readFileSync(
+  resolve(process.cwd(), 'src/lib/components/organisms/ToolLibraryPage.svelte'),
+  'utf8'
+);
+
+describe('ToolLibraryPage S11 artboard geometry', () => {
+  it('keeps the 4-track grid flush (no padded card wrapper) and the artboard track sizes', () => {
+    expect(pageSource).toContain(
+      "gridTemplateColumns: '196px 292px minmax(0, 1fr) 264px'"
+    );
+    // No inner card wrapper: the grid sits flush inside the window.
+    expect(pageSource).not.toMatch(
+      /library4\s*=\s*css\(\{[^}]*borderRadius:\s*'panel'/s
+    );
+    expect(pageSource).not.toMatch(
+      /library4\s*=\s*css\(\{[^}]*border:\s*'1px solid'/s
+    );
+    expect(pageSource).not.toMatch(/library4\s*=\s*css\(\{[^}]*bg:\s*'app'/s);
+    expect(pageSource).not.toMatch(
+      /library3\s*=\s*css\(\{[^}]*borderRadius:\s*'panel'/s
+    );
+  });
+
+  it('gives the rail the darker canvas wash and 12px/8px padding', () => {
+    expect(pageSource).toMatch(/railBody\s*=\s*css\(\{[^}]*px:\s*'8px'/s);
+    expect(pageSource).toMatch(/railBody\s*=\s*css\(\{[^}]*py:\s*'12px'/s);
+    expect(pageSource).toMatch(
+      /railBody\s*=\s*css\(\{[^}]*bg:\s*'canvas\/72'/s
+    );
+  });
+
+  it('gives column headers 10px/12px padding, 42px min height, and panel/45 wash', () => {
+    expect(pageSource).toMatch(/columnHead\s*=\s*css\(\{[^}]*px:\s*'12px'/s);
+    expect(pageSource).toMatch(/columnHead\s*=\s*css\(\{[^}]*py:\s*'10px'/s);
+    expect(pageSource).toMatch(/columnHead\s*=\s*css\(\{[^}]*minH:\s*'42px'/s);
+    expect(pageSource).toMatch(
+      /columnHead\s*=\s*css\(\{[^}]*bg:\s*'panel\/45'/s
+    );
+  });
+
+  it('gives the preview body 14px padding', () => {
+    expect(pageSource).toMatch(/previewBody\s*=\s*css\(\{[^}]*p:\s*'14px'/s);
+  });
+});
 
 describe('ToolLibraryPage', () => {
   it('renders the Tool library region with three headed columns and their empty bodies', () => {

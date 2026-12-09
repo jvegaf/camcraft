@@ -6,10 +6,7 @@ import {
   openSettings,
   workbenchState
 } from '../workbench/workbench.svelte';
-import SettingsDialog, {
-  DIALOG_SIZE_STANDARD,
-  DIALOG_SIZE_WIDE
-} from './SettingsDialog.svelte';
+import SettingsDialog, { DIALOG_SIZE_STANDARD } from './SettingsDialog.svelte';
 
 // Coverage for the shared settings surface (095 T5 follow-up, risk item 6). The dialog is shared by
 // the start screen and the workbench shell, and it is the surface that stores the theme preference,
@@ -172,7 +169,7 @@ describe('SettingsDialog', () => {
 
   // --- Real settings only (tasks 090/091) -------------------------------------------------------
 
-  it('renders one page per real surface: the theme and the tool library', async () => {
+  it('renders one page per real surface: only Appearance (tool library has its own window)', async () => {
     render(SettingsDialog);
     openSettings();
 
@@ -181,19 +178,14 @@ describe('SettingsDialog', () => {
     });
     const pages = within(nav).getAllByRole('button');
 
-    // `SettingsDto` persists `theme` and the CAM library has its own commands, so those are the two
-    // pages. The artboard's remaining placeholder pages (Layout, Canvas, Manufacturing, Import and
-    // the `General` entry) must still not be rendered.
-    expect(pages.map(page => page.textContent?.trim())).toEqual([
-      'Appearance',
-      'Tool library'
-    ]);
+    // `SettingsDto` persists `theme`, so Appearance is the only preferences page. The tool
+    // library was extracted to its own window (041 T1, S1/S7) and must not appear here.
+    expect(pages.map(page => page.textContent?.trim())).toEqual(['Appearance']);
     expect(pages[0].getAttribute('aria-current')).toBe('page');
-    expect(pages[1].getAttribute('aria-current')).toBeNull();
     expect(nav.textContent).toContain('General');
-    expect(nav.textContent).toContain('CAM');
+    expect(nav.textContent).not.toContain('CAM');
     for (const absent of [
-      'General',
+      'Tool library',
       'Layout',
       'Canvas',
       'Manufacturing',
@@ -201,7 +193,6 @@ describe('SettingsDialog', () => {
     ]) {
       expect(within(nav).queryByRole('button', { name: absent })).toBeNull();
     }
-    // No fake toggle from the artboard survived either.
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
@@ -225,130 +216,11 @@ describe('SettingsDialog', () => {
     );
   });
 
-  // --- Tool library page (107 T3, S5 + S6) ------------------------------------------------------
-
-  /**
-   * The dialog's published size variant. jsdom computes no layout, so the width/height pair a variant
-   * stands for is not observable here; what is observable — and what this file owns — is which
-   * variant the active page applies. It is read from the dialog's own `data-dialog-size` and named by
-   * the constants the dialog exports, so this test never restates the geometry and never depends on a
-   * generated class name.
-   */
-  function dialogSize(dialog: HTMLElement): string | null {
-    return dialog.getAttribute('data-dialog-size');
-  }
-
-  it('mounts the tool library page when its entry is selected', async () => {
-    const user = userEvent.setup();
+  it('keeps the Appearance page at standard size (no tool-library wide variant)', async () => {
     render(SettingsDialog);
     openSettings();
-
-    const nav = await screen.findByRole('navigation', {
-      name: 'Preferences pages'
-    });
-    await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
-
-    // The body is the real organism (107 T4 shell): a page heading with the artboard's copy and
-    // three headed columns, with no invented rows.
-    expect(
-      screen.getByRole('heading', { level: 3, name: 'Tool library' })
-    ).toBeTruthy();
-    expect(screen.getByText(/Tools available for CAM operations/)).toBeTruthy();
-    for (const column of ['Tools', 'Detail', 'Preview']) {
-      expect(screen.getByRole('region', { name: column })).toBeTruthy();
-    }
-
-    // The nav marks the selected page with `aria-current`, and only it.
-    expect(
-      within(nav)
-        .getByRole('button', { name: 'Tool library' })
-        .getAttribute('aria-current')
-    ).toBe('page');
-    expect(
-      within(nav)
-        .getByRole('button', { name: 'Appearance' })
-        .getAttribute('aria-current')
-    ).toBeNull();
-    // Nothing from the theme page bleeds into the library page.
-    expect(
-      screen.queryByRole('group', { name: 'Interface appearance' })
-    ).toBeNull();
-  });
-
-  it('sizes the dialog as each artboard draws it', async () => {
-    const user = userEvent.setup();
-    render(SettingsDialog);
-    openSettings();
-
     const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
-    const nav = screen.getByRole('navigation', { name: 'Preferences pages' });
-
-    // Artboard 04 keeps its standard geometry for the settings pages…
-    expect(dialogSize(dialog)).toBe(DIALOG_SIZE_STANDARD);
-
-    // …and artboard 05's library page applies the wide variant so the three columns fit (S6).
-    await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
-    expect(dialogSize(dialog)).toBe(DIALOG_SIZE_WIDE);
-
-    // The size follows the page, it is not a one-way switch.
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-    expect(dialogSize(dialog)).toBe(DIALOG_SIZE_STANDARD);
-  });
-
-  it('keeps Appearance working after visiting the tool library', async () => {
-    const user = userEvent.setup();
-    render(SettingsDialog);
-    openSettings();
-    await waitFor(() => expect(selectedTheme()).toBe('Light'));
-
-    const nav = screen.getByRole('navigation', { name: 'Preferences pages' });
-    await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-
-    expect(screen.getByText('Interface appearance')).toBeTruthy();
-    expect(selectedTheme()).toBe('Light');
-
-    await user.click(
-      within(themeGroup()).getByRole('button', { name: 'Dark' })
-    );
-    await user.click(
-      footerButton(
-        screen.getByRole('dialog', { name: 'Preferences' }),
-        'Save changes'
-      )
-    );
-
-    await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
-        settings: { theme: 'dark' }
-      })
-    );
-  });
-
-  it('keeps the library page while the search has no matching row', async () => {
-    const user = userEvent.setup();
-    render(SettingsDialog);
-    openSettings();
-
-    const nav = await screen.findByRole('navigation', {
-      name: 'Preferences pages'
-    });
-    await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
-
-    const search = screen.getByRole('searchbox', { name: 'Search settings' });
-    await user.type(search, 'drill');
-
-    // The search filters setting rows only; the library page has none, so it keeps rendering
-    // instead of being replaced by the empty state or by invented rows.
-    expect(screen.getByRole('region', { name: 'Tools' })).toBeTruthy();
-    expect(screen.queryByText(/No results for/)).toBeNull();
-
-    // The filter itself still works where the active page has rows.
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-    expect(screen.queryByText('Interface appearance')).toBeNull();
-    expect(screen.getByText(/No results for “drill”/)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(screen.getByText('Interface appearance')).toBeTruthy();
+    expect(dialog.getAttribute('data-dialog-size')).toBe(DIALOG_SIZE_STANDARD);
   });
 
   it('filters setting rows by label and hint, and shows a no-results state', async () => {

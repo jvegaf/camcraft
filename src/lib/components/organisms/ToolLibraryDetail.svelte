@@ -97,9 +97,10 @@ const badge = badgeRecipe();
 const section = css({
   pb: '16px',
   mb: '16px',
-  borderBottom: '1px solid',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
   borderColor: 'hairline',
-  _last: { pb: '0', mb: '0', borderBottom: '0' }
+  _last: { pb: '0', mb: '0', borderBottomWidth: '0', borderBottomStyle: 'none' }
 });
 const sectionTitle = css({
   m: '0 0 10px',
@@ -118,7 +119,7 @@ const fieldLabel = css({ fontSize: '11px', color: 'textDim' });
 // S10's `<input>`: the artboard's `.field input`, drawn from tokens on top of the shared recipe.
 const inputBox = css({
   h: '30px',
-  px: '10px',
+  px: '9px',
   py: '0',
   bg: 'panel',
   borderColor: 'border',
@@ -127,13 +128,14 @@ const inputBox = css({
 // S10's `.ro`: a text row, not a disabled input, so its value stays readable and copyable.
 const readonlyBox = css({
   h: '30px',
-  px: '10px',
+  px: '9px',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
   gap: '8px',
   borderRadius: 'control',
-  border: '1px solid',
+  borderWidth: '1px',
+  borderStyle: 'solid',
   borderColor: 'hairline',
   bg: 'app',
   color: 'textDim',
@@ -162,8 +164,8 @@ const inputClass = cx(inputRecipe(), inputBox);
     <span class={badge} data-tool-number>{badgeText(detail.number)}</span>
   </div>
 
-  <section class={section} aria-labelledby={`${uid}-geometry`}>
-    <h5 class={sectionTitle} id={`${uid}-geometry`}>Geometry</h5>
+  <section class={section} aria-labelledby={`${uid}-identification`}>
+    <h5 class={sectionTitle} id={`${uid}-identification`}>Identification</h5>
     <div class={fields}>
       <div class={cx(field, fieldFull)} data-field="name">
         <label class={fieldLabel} for={`${uid}-name`}>Name</label>
@@ -176,16 +178,8 @@ const inputClass = cx(inputRecipe(), inputBox);
         />
       </div>
 
-      <div class={field} data-field="type">
-        <span class={fieldLabel}>Type</span>
-        <div class={readonlyBox}>
-          <span class={readonlyValue}>{detail.kindLabel}</span>
-          <span class={unit}>{UNKNOWN}</span>
-        </div>
-      </div>
-
       <div class={field} data-field="number">
-        <label class={fieldLabel} for={`${uid}-number`}>Number</label>
+        <label class={fieldLabel} for={`${uid}-number`}>Tool number</label>
         <input
           class={inputClass}
           id={`${uid}-number`}
@@ -196,6 +190,19 @@ const inputClass = cx(inputRecipe(), inputBox);
           oninput={event =>
             onedit?.({ number: wholeOrNull(event.currentTarget.value) })}
         />
+      </div>
+    </div>
+  </section>
+
+  <section class={section} aria-labelledby={`${uid}-geometry`}>
+    <h5 class={sectionTitle} id={`${uid}-geometry`}>Geometry</h5>
+    <div class={fields}>
+      <div class={field} data-field="type">
+        <span class={fieldLabel}>Type</span>
+        <div class={readonlyBox}>
+          <span class={readonlyValue}>{detail.kindLabel}</span>
+          <span class={unit}>{UNKNOWN}</span>
+        </div>
       </div>
 
       <div class={field} data-field="diameter">
@@ -243,11 +250,31 @@ const inputClass = cx(inputRecipe(), inputBox);
           <span class={unit}>mm</span>
         </div>
       </div>
+
+      {#if detail.includedAngleDeg !== null}
+        <div class={field} data-field="included-angle">
+          <span class={fieldLabel}>Included angle</span>
+          <div class={readonlyBox}>
+            <span class={readonlyValue}>{numberText(detail.includedAngleDeg, 0)}</span>
+            <span class={unit}>°</span>
+          </div>
+        </div>
+      {/if}
+
+      {#if detail.flatDiameterMm !== null}
+        <div class={field} data-field="flat-diameter">
+          <span class={fieldLabel}>Flat diameter</span>
+          <div class={readonlyBox}>
+            <span class={readonlyValue}>{lengthText(detail.flatDiameterMm)}</span>
+            <span class={unit}>mm</span>
+          </div>
+        </div>
+      {/if}
     </div>
   </section>
 
-  <section class={section} aria-labelledby={`${uid}-feeds`}>
-    <h5 class={sectionTitle} id={`${uid}-feeds`}>Feeds &amp; speeds</h5>
+  <section class={section} aria-labelledby={`${uid}-cutting-data`}>
+    <h5 class={sectionTitle} id={`${uid}-cutting-data`}>Cutting data</h5>
     <div class={fields}>
       <div class={field} data-field="spindle">
         <span class={fieldLabel}>Spindle</span>
@@ -276,8 +303,8 @@ const inputClass = cx(inputRecipe(), inputBox);
       <div class={field} data-field="stepover">
         <span class={fieldLabel}>Stepover</span>
         <div class={readonlyBox}>
-          <span class={readonlyValue}>{percentText(detail.stepoverPercent)}</span>
-          <span class={unit}>%</span>
+          <span class={readonlyValue}>{lengthText(detail.stepoverMm)}</span>
+          <span class={unit}>mm</span>
         </div>
       </div>
     </div>

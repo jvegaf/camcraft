@@ -3,10 +3,12 @@ import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   addToolpath,
   applyCamContext,
+  closeToolLibrary,
   deleteToolpath,
   normalizeCamContext,
   normalizeCommandRefusal,
   normalizeOperationsPayload,
+  openToolLibrary,
   refreshCamContext,
   refreshOperations,
   renameToolpath,
@@ -122,6 +124,24 @@ describe('workbench CAM object presentation state', () => {
 
     setOperations([]);
     expect(workbenchState.selectedOperationId).toBeNull();
+  });
+});
+
+// The tool library window mirrors the settings window: it is just presentation state the
+// workbench store owns, so the layout can mount it once and any route/command can open it.
+describe('workbench tool library window state', () => {
+  beforeEach(() => {
+    closeToolLibrary();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.toolLibraryOpen).toBe(false);
+
+    openToolLibrary();
+    expect(workbenchState.toolLibraryOpen).toBe(true);
+
+    closeToolLibrary();
+    expect(workbenchState.toolLibraryOpen).toBe(false);
   });
 });
 

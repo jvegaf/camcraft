@@ -4,9 +4,9 @@ owner: TBD
 sources:
   - src-tauri/src/lib.rs
   - src-tauri/crates/cam-store/src/tool_edit.rs
+  - src/lib/components/organisms/ToolLibraryWindow.svelte
   - src/lib/components/organisms/ToolLibraryPanel.svelte
-  - src/lib/components/organisms/SettingsDialog.svelte
-verified: 4b193bf
+verified: 53974f4
 status: current
 ---
 
@@ -14,7 +14,9 @@ status: current
 
 Los dos flujos que escriben la biblioteca comparten el mismo cerrojo del proceso y el mismo escritor
 del store. La diferencia es de dónde sale la identidad de la herramienta: en un guardado, de la fila
-que ya existe; en una creación, de una derivada de la biblioteca tal como está ahora.
+que ya existe; en una creación, de una derivada de la biblioteca tal como está ahora. Ambos se
+disparan desde la ventana `Tool library` (`ToolLibraryWindow`), que hospeda el panel; ya no forman
+parte de Preferencias.
 
 ## Guardar una herramienta
 
@@ -22,14 +24,14 @@ que ya existe; en una creación, de una derivada de la biblioteca tal como está
 sequenceDiagram
     autonumber
     actor P as Persona
-    participant Dlg as SettingsDialog
+    participant Win as ToolLibraryWindow
     participant Panel as ToolLibraryPanel
     participant Host as "tool_library_save"
     participant Store as "cam_store::ToolLibrary"
 
     P->>Panel: edita nombre, número o filos (borrador, sin escribir)
-    P->>Dlg: Save changes
-    Dlg->>Panel: save()
+    P->>Win: Save changes
+    Win->>Panel: save()
     Panel->>Host: invoke tool_library_save { request: { id, name, number, flutes } }
     Host->>Host: toma TOOL_LIBRARY_WRITE
     alt el cerrojo está envenenado
@@ -54,9 +56,9 @@ sequenceDiagram
         end
     end
     alt el guardado falló
-        Panel-->>Dlg: false, el diálogo no se cierra
+        Panel-->>Win: false, la ventana no se cierra
     else se escribió
-        Panel-->>Dlg: true, el diálogo puede cerrarse
+        Panel-->>Win: true, la ventana puede cerrarse
     end
 ```
 

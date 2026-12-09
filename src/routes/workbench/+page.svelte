@@ -16,6 +16,7 @@ import {
   bumpBoardRevision,
   clearProject,
   openSettings,
+  openToolLibrary,
   refreshCamContext,
   refreshDocumentStatus,
   refreshOperations,
@@ -182,6 +183,10 @@ function handleSettings() {
   openSettings();
 }
 
+function handleToolLibrary() {
+  openToolLibrary();
+}
+
 // 131 T1 (S12): `Back` closes the project where it is. The ribbon keeps its command, and the
 // workbench falls back to its empty state without navigating anywhere.
 function handleBack() {
@@ -220,6 +225,7 @@ function handleBack() {
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
         onSettings={handleSettings}
+        onToolLibrary={handleToolLibrary}
         onBack={handleBack}
       />
     {/snippet}

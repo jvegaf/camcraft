@@ -16,7 +16,8 @@ export type IconName =
   | 'save-as'
   | 'search'
   | 'settings'
-  | 'theme';
+  | 'theme'
+  | 'tool-library';
 
 type PathShape = { tag: 'path'; d: string };
 type CircleShape = { tag: 'circle'; cx: number; cy: number; r: number };
@@ -80,5 +81,13 @@ export const ICONS: Record<IconName, IconShape[]> = {
       d: 'M19 12a7 7 0 0 0-.1-1l2-1.5-1.8-3.1-2.3.8a7 7 0 0 0-1.7-1l-.3-2.4h-3.6l-.3 2.4a7 7 0 0 0-1.7 1l-2.3-.8L4.1 9.5 6.1 11a7 7 0 0 0 0 2l-2 1.5 1.8 3.1 2.3-.8a7 7 0 0 0 1.7 1l.3 2.4h3.6l.3-2.4a7 7 0 0 0 1.7-1l2.3.8 1.8-3.1-2-1.5c.1-.3.1-.7.1-1z'
     }
   ],
-  theme: [{ tag: 'path', d: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z' }]
+  theme: [{ tag: 'path', d: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z' }],
+  // 041 T2 (S2): library mark from design/tool-library-window/01-window-master-detail.html.
+  // Same drawing as the window's own appmark so ribbon and window share one glyph.
+  'tool-library': [
+    {
+      tag: 'path',
+      d: 'M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z'
+    }
+  ]
 };

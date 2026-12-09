@@ -1,6 +1,6 @@
 <script lang="ts">
 import { invoke } from '@tauri-apps/api/core';
-import { css } from 'styled-system/css';
+import { css, cx } from 'styled-system/css';
 import { onMount } from 'svelte';
 import ToolLibraryDetail from './ToolLibraryDetail.svelte';
 import ToolLibraryPage from './ToolLibraryPage.svelte';
@@ -58,14 +58,74 @@ type ToolDetailEdit = {
   flutes?: number | null;
 };
 
+export type ToolLibrarySource = {
+  tree: () => Promise<ToolTree>;
+  detail: (id: string) => Promise<ToolDetail | null>;
+  save: (request: ToolSaveRequest) => Promise<ToolDetail>;
+  create: (request: { name: string }) => Promise<ToolDetail>;
+};
+
 type Props = {
   /** Reports a command failure to the settings dialog's existing error line. */
   onerror?: (message: string) => void;
+  /** Reports the loaded tool count (null on load failure). */
+  ontoolcount?: (count: number | null) => void;
+  /** Filter text from the window search field. */
+  query?: string;
+  /**
+   * Injectable library source (041 S10). Defaults to the real Tauri commands so the app behaves
+   * exactly as before when absent; the design sheet supplies DS-only fixtures through this seam.
+   */
+  source?: ToolLibrarySource;
 };
 
-let { onerror }: Props = $props();
+const tauriSource: ToolLibrarySource = {
+  tree: () => invoke<ToolTree>('tool_library_tree'),
+  detail: id => invoke<ToolDetail | null>('tool_detail', { id }),
+  save: request => invoke<ToolDetail>('tool_library_save', { request }),
+  create: request => invoke<ToolDetail>('tool_library_create', { request })
+};
+
+let {
+  onerror,
+  ontoolcount,
+  query = '',
+  source = tauriSource
+}: Props = $props();
 
 let groups = $state<ToolGroup[]>([]);
+let selectedKind = $state<string>('all');
+
+const totalCount = $derived(groups.reduce((sum, g) => sum + g.count, 0));
+
+const kindOptions = $derived.by(() => {
+  const opts: { kind: string; label: string; count: number }[] = [
+    { kind: 'all', label: 'All tools', count: totalCount }
+  ];
+  for (const g of groups) {
+    opts.push({ kind: g.kind, label: g.label, count: g.count });
+  }
+  return opts;
+});
+
+const filteredGroups = $derived.by((): ToolGroup[] => {
+  const q = query.trim().toLowerCase();
+  const base =
+    selectedKind === 'all'
+      ? groups
+      : groups.filter(g => g.kind === selectedKind);
+  if (!q) return base;
+  const out: ToolGroup[] = [];
+  for (const group of base) {
+    const tools = group.tools.filter(tool => {
+      const hay =
+        `${tool.name} ${tool.number ?? ''} ${tool.meta} ${group.label} ${group.kind}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (tools.length > 0) out.push({ ...group, count: tools.length, tools });
+  }
+  return out;
+});
 // `treeLoaded` is true only after a read that answered. A failed read leaves it false and raises
 // `treeFailed`, so the Tools column shows a failure instead of the empty state: an unknown library is
 // not an empty one. A failed refresh of a library already loaded keeps the rows it already has.
@@ -100,6 +160,7 @@ const shownDetail = $derived.by((): ToolDetail | null =>
 const valid = $derived(
   detail !== null && (draft.name ?? detail.name).trim() !== ''
 );
+const dirty = $derived(detail !== null && Object.keys(draft).length > 0);
 
 function formatError(e: unknown): string {
   if (typeof e === 'string') return e;
@@ -112,15 +173,17 @@ function formatError(e: unknown): string {
 
 async function loadTree() {
   try {
-    const tree = await invoke<ToolTree>('tool_library_tree');
+    const tree = await source.tree();
     groups = tree.groups;
     treeLoaded = true;
     treeFailed = false;
+    ontoolcount?.(tree.groups.reduce((sum, group) => sum + group.count, 0));
   } catch (e) {
     // Never swallowed: the failure reaches the dialog's error line and, when nothing has ever been
     // read, the column state below. A refresh that fails after a successful read keeps the rows it
     // already has, because those rows are real data rather than a claim about an empty library.
     treeFailed = true;
+    ontoolcount?.(null);
     onerror?.(formatError(e));
   }
 }
@@ -128,7 +191,7 @@ async function loadTree() {
 async function loadDetail(id: string) {
   const token = ++readToken;
   try {
-    const loaded = await invoke<ToolDetail | null>('tool_detail', { id });
+    const loaded = await source.detail(id);
     if (token !== readToken || selectedId !== id) return;
     detail = loaded;
     draft = {};
@@ -152,9 +215,7 @@ function selectTool(id: string) {
  */
 async function createTool() {
   try {
-    const created = await invoke<ToolDetail>('tool_library_create', {
-      request: { name: NEW_TOOL_NAME }
-    });
+    const created = await source.create({ name: NEW_TOOL_NAME });
     // Invalidate any detail read still in flight: it belongs to the previous selection.
     readToken += 1;
     selectedId = created.id;
@@ -197,7 +258,7 @@ export async function save(): Promise<boolean> {
 
   let written: ToolDetail;
   try {
-    written = await invoke<ToolDetail>('tool_library_save', { request: body });
+    written = await source.save(body);
   } catch (e) {
     onerror?.(formatError(e));
     return false;
@@ -210,9 +271,7 @@ export async function save(): Promise<boolean> {
   // The store is the authority: read the record back instead of trusting the typed draft.
   const token = ++readToken;
   try {
-    const stored = await invoke<ToolDetail | null>('tool_detail', {
-      id: body.id
-    });
+    const stored = await source.detail(body.id);
     // The guard is the selection, not the read count: a reselect of the same tool during the write
     // or its re-read does not make this authoritative read stale, while a response for a tool that is
     // no longer selected is discarded. The bump cancels any same-tool read issued before this one,
@@ -252,9 +311,74 @@ const emptyState = css({
   textStyle: 'small',
   color: 'textDim'
 });
+const railGroup = css({
+  m: '10px 8px 6px',
+  textStyle: 'caption',
+  color: 'textDim',
+  _first: { mt: '0' }
+});
+const railItem = css({
+  w: '100%',
+  display: 'flex',
+  alignItems: 'center',
+  gap: '9px',
+  px: '10px',
+  py: '8px',
+  borderRadius: '6px',
+  textAlign: 'left',
+  fontSize: '13px',
+  color: 'text',
+  bg: 'transparent',
+  border: '0',
+  cursor: 'pointer',
+  _hover: { bg: 'raised' }
+});
+const railItemCurrent = css({
+  bg: 'selSoft',
+  color: 'textHi',
+  boxShadow: 'inset 0 0 0 1px token(colors.sel/18)'
+});
+const railCount = css({
+  ml: 'auto',
+  fontSize: '11px',
+  textStyle: 'mono',
+  color: 'textDim'
+});
+const railWrap = css({
+  display: 'flex',
+  flexDirection: 'column',
+  minH: '100%'
+});
+const railNote = css({
+  m: '0',
+  px: '10px',
+  py: '8px',
+  textStyle: 'small',
+  color: 'textDim'
+});
 </script>
 
-<ToolLibraryPage oncreate={createTool} {valid}>
+<ToolLibraryPage oncreate={createTool} {valid} {dirty}>
+  {#snippet rail()}
+    <div class={railWrap}>
+      <p class={railGroup}>Library</p>
+      {#if !treeLoaded}
+        <p class={railNote}>Loading…</p>
+      {:else}
+        {#each kindOptions as opt (opt.kind)}
+          <button
+            type="button"
+            class={cx(railItem, selectedKind === opt.kind && railItemCurrent)}
+            aria-current={selectedKind === opt.kind ? 'true' : undefined}
+            onclick={() => { selectedKind = opt.kind; }}
+          >
+            <span>{opt.label}</span>
+            <span class={railCount}>{opt.count}</span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {/snippet}
   {#snippet tools()}
     {#if !treeLoaded && treeFailed}
       <p class={emptyState}>The tool library could not be read.</p>
@@ -262,9 +386,11 @@ const emptyState = css({
       <p class={emptyState}>Loading tools…</p>
     {:else if groups.length === 0}
       <p class={emptyState}>No tools in the library yet.</p>
+    {:else if filteredGroups.length === 0}
+      <p class={emptyState}>No tools match “{query.trim()}”.</p>
     {:else}
       <ToolLibraryTree
-        {groups}
+        groups={filteredGroups}
         {selectedId}
         onselect={selectTool}
       />
