@@ -330,14 +330,16 @@ function treeFromStore(
   return { schema: 'tool-tree@1', groups };
 }
 
-/** Builds a fresh source over a copy of the realistic fixture data (mutation stays in-memory). */
-export function makeToolLibraryFixtureSource(): ToolLibrarySource {
-  const store = new Map<string, ToolDetail>(
-    Object.values(DETAILS).map(d => [d.id, { ...d }])
-  );
+// Single store-backed implementation (S13 advisory): both fixture sources share this so detail/
+// save/create (and the default-tool template) cannot drift. Each factory passes its own store,
+// preserving isolation (R3-001).
+function makeStoreBackedToolLibrarySource(
+  store: Map<string, ToolDetail>,
+  baseGroups: ToolGroup[] = defaultTree.groups
+): ToolLibrarySource {
   return {
     async tree() {
-      return treeFromStore(store);
+      return treeFromStore(store, baseGroups);
     },
     async detail(id: string) {
       return store.get(id) ?? null;
@@ -372,6 +374,14 @@ export function makeToolLibraryFixtureSource(): ToolLibrarySource {
   };
 }
 
+/** Builds a fresh source over a copy of the realistic fixture data (mutation stays in-memory). */
+export function makeToolLibraryFixtureSource(): ToolLibrarySource {
+  const store = new Map<string, ToolDetail>(
+    Object.values(DETAILS).map(d => [d.id, { ...d }])
+  );
+  return makeStoreBackedToolLibrarySource(store);
+}
+
 /** Default instance (fresh per module load). Prefer makeToolLibraryFixtureSource() for isolation. */
 export const toolLibraryFixtureSource: ToolLibrarySource =
   makeToolLibraryFixtureSource();
@@ -386,44 +396,7 @@ export function makeFailingToolLibrarySource(
 
 /** A source over an empty library (S10: empty shape). Owns its store (R3-001). */
 export function makeEmptyToolLibrarySource(): ToolLibrarySource {
-  const store = new Map<string, ToolDetail>();
-  return {
-    async tree() {
-      // Empty store => no groups, matching the original empty shape.
-      if (store.size === 0) return toolLibraryFixtureTree([]);
-      return treeFromStore(store, []);
-    },
-    async detail(id: string) {
-      return store.get(id) ?? null;
-    },
-    async save(request) {
-      const current = store.get(request.id);
-      if (!current) throw new Error(`unknown tool: ${request.id}`);
-      const stored = { ...current, ...request, name: `${request.name}` };
-      store.set(request.id, stored);
-      return stored;
-    },
-    async create(request) {
-      const created = detail({
-        id: 'new-tool',
-        name: request.name,
-        kind: 'flat-end-mill',
-        kindLabel: 'Flat end mill',
-        number: 99,
-        diameterMm: 1.0,
-        flutes: 2,
-        cutLengthMm: 8.0,
-        shankMm: 3.175,
-        overallLengthMm: 38.0,
-        spindleRpm: 18000,
-        cutFeedMmPerMin: 800,
-        plungeFeedMmPerMin: 200,
-        stepoverMm: 0.4
-      });
-      store.set(created.id, created);
-      return created;
-    }
-  };
+  return makeStoreBackedToolLibrarySource(new Map(), []);
 }
 
 // Realistic machine/operation defaults named by S10 (DS-only metadata; not tool_detail fields).
