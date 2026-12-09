@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeToolLibrary, openToolLibrary } from '../workbench/workbench.svelte';
@@ -81,5 +81,18 @@ describe('ToolLibraryWindow', () => {
     // sample data with no backing source-selection command.
     expect(screen.queryByRole('button', { name: /Project library/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Fusion archive/i })).toBeNull();
+  });
+
+  it('uses the tool-library artboard mark (not layers) in the title bar', async () => {
+    render(ToolLibraryWindow);
+    openToolLibrary();
+    const dialog = await screen.findByRole('dialog', { name: 'Tool library' });
+    const heading = within(dialog).getByRole('heading', { name: 'Tool library' });
+    // The mark is the decorative icon immediately before the title.
+    const mark = heading.previousElementSibling as HTMLElement | null;
+    const path = mark?.querySelector('path');
+    expect(path?.getAttribute('d')).toBe(
+      'M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z'
+    );
   });
 });

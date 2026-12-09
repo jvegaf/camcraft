@@ -208,7 +208,7 @@ const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
     <div class={dialog} role="dialog" aria-label="Tool library">
       <div class={titlebar}>
         <span class={mark} aria-hidden="true">
-          <Icon name="layers" />
+          <Icon name="tool-library" />
         </span>
         <h2 class={title}>Tool library</h2>
         {#if toolCount !== null}
