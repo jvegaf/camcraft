@@ -145,7 +145,8 @@ describe('ToolLibraryWindow', () => {
       tree: vi.fn().mockResolvedValue(tree),
       detail: vi.fn().mockResolvedValue(null),
       save: vi.fn(),
-      create: vi.fn()
+      create: vi.fn(),
+      duplicate: vi.fn()
     };
     render(ToolLibraryWindow, { props: { source } });
     openToolLibrary();
@@ -166,7 +167,9 @@ describe('ToolLibraryWindow', () => {
 
     // No backend command exists for these artboard affordances.
     expect(screen.queryByRole('button', { name: /Delete tool/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Duplicate/i })).toBeNull();
+    // Duplicate exists (T1) but is disabled with no selection.
+    const dup = screen.getByRole('button', { name: /Duplicate/i });
+    expect((dup as HTMLButtonElement).disabled).toBe(true);
     expect(
       screen.queryByRole('button', { name: /Import library/i })
     ).toBeNull();

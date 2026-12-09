@@ -94,12 +94,19 @@ describe('ToolLibraryPage', () => {
       expect(
         within(column).getByRole('heading', { level: 4, name })
       ).toBeTruthy();
-      // The column also holds its body; the body is the placeholder the later tasks fill and it
-      // starts empty, so no column renders content that is not there yet.
+      // The column also holds its body; the body is the placeholder the later tasks fill.
       const body = bodyOf(name);
       expect(body).not.toBeNull();
-      expect(body?.textContent?.trim()).toBe('');
     }
+
+    // Detail and Preview start empty (no snippet content).
+    expect(bodyOf('Detail')?.textContent?.trim()).toBe('');
+    expect(bodyOf('Preview')?.textContent?.trim()).toBe('');
+    // Tools hosts the library actions row; with no selection Duplicate is disabled.
+    const dup = within(columnOf('Tools')).getByRole('button', {
+      name: 'Duplicate'
+    });
+    expect((dup as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('renders the + New button in the Tools column and the Valid badge in the Detail column', () => {
@@ -143,6 +150,39 @@ describe('ToolLibraryPage', () => {
     expect(create).toHaveBeenCalledTimes(1);
     // The action stays in the Tools header; no other column grew a button.
     expect(within(columnOf('Detail')).queryByRole('button')).toBeNull();
+  });
+
+  it('disables Duplicate without a selection and runs it with a selection', async () => {
+    const user = userEvent.setup();
+    const onduplicate = vi.fn();
+    const { rerender } = render(ToolLibraryPage, {
+      onduplicate,
+      hasSelection: false
+    });
+
+    const dup = within(columnOf('Tools')).getByRole('button', {
+      name: 'Duplicate'
+    });
+    expect((dup as HTMLButtonElement).disabled).toBe(true);
+    await user.click(dup);
+    expect(onduplicate).not.toHaveBeenCalled();
+
+    await rerender({ onduplicate, hasSelection: true });
+    const dupOn = within(columnOf('Tools')).getByRole('button', {
+      name: 'Duplicate'
+    });
+    expect((dupOn as HTMLButtonElement).disabled).toBe(false);
+    await user.click(dupOn);
+    expect(onduplicate).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Duplicate when a tool is selected but no handler is wired', async () => {
+    render(ToolLibraryPage, { hasSelection: true });
+
+    const dup = within(columnOf('Tools')).getByRole('button', {
+      name: 'Duplicate'
+    });
+    expect((dup as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('injects one snippet per column body without reshaping the layout', () => {

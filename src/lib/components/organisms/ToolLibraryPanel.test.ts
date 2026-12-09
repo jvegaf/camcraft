@@ -224,7 +224,8 @@ describe('ToolLibraryPanel', () => {
       tree: vi.fn().mockResolvedValue(tree),
       detail: vi.fn().mockResolvedValue(detail),
       save: vi.fn().mockResolvedValue(detail),
-      create: vi.fn().mockResolvedValue(detail)
+      create: vi.fn().mockResolvedValue(detail),
+      duplicate: vi.fn().mockResolvedValue(detail)
     };
     const user = userEvent.setup();
     render(ToolLibraryPanel, { props: { source } });
@@ -354,6 +355,104 @@ describe('ToolLibraryPanel', () => {
     ).toBeTruthy();
     // …and the left column shows the row the store created, not a stale tree.
     expect(rowOf(/T23\b/).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('duplicates the selected tool, selects the copy, and refreshes the tree', async () => {
+    const created = {
+      ...detail,
+      id: 'flat-99',
+      name: 'End mill 1.0 mm (copy)',
+      number: 23,
+      flutes: 1
+    };
+    const grownTree = {
+      schema: 'tool-tree@1',
+      groups: [
+        {
+          kind: 'flat-end-mill',
+          label: 'Flat end mill',
+          count: 3,
+          tools: [
+            ...tree.groups[0].tools,
+            {
+              id: 'flat-99',
+              number: 23,
+              name: 'End mill 1.0 mm (copy)',
+              meta: '1F'
+            }
+          ]
+        },
+        ...tree.groups.slice(1)
+      ]
+    };
+    let treeReads = 0;
+    bridge(async (command, args) => {
+      if (command === 'tool_library_tree') {
+        treeReads += 1;
+        return treeReads === 1 ? tree : grownTree;
+      }
+      if (command === 'tool_detail') {
+        const { id } = args as { id: string };
+        if (id === created.id) return { ...created };
+        if (id === 'flat-22') return { ...detail };
+        return null;
+      }
+      if (command === 'tool_library_duplicate') return { ...created };
+      throw new Error(`no bridge for ${command}`);
+    });
+
+    const user = userEvent.setup();
+    render(ToolLibraryPanel);
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('tool_library_duplicate', {
+        request: { id: 'flat-22' }
+      })
+    );
+    expect(
+      await screen.findByRole('heading', {
+        level: 4,
+        name: 'End mill 1.0 mm (copy)'
+      })
+    ).toBeTruthy();
+    expect(rowOf(/T23\b/).getAttribute('aria-current')).toBe('true');
+  });
+
+  it('reports a duplicate failure without losing the tree', async () => {
+    const onerror = vi.fn();
+    bridge(async (command, args) => {
+      if (command === 'tool_library_tree') return tree;
+      if (command === 'tool_detail') {
+        const { id } = args as { id: string };
+        return id === 'flat-22' ? { ...detail } : null;
+      }
+      if (command === 'tool_library_duplicate') {
+        throw { code: 'tool_library_unwritable', message: 'read-only' };
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { onerror });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+
+    await waitFor(() =>
+      expect(onerror).toHaveBeenCalledWith('tool_library_unwritable: read-only')
+    );
+    // Tree and selection remain intact.
+    expect(rowOf(/T22\b/).getAttribute('aria-current')).toBe('true');
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'End mill 1.0 mm' })
+    ).toBeTruthy();
   });
 
   it('claims Valid only while a selected tool has a non-empty name', async () => {

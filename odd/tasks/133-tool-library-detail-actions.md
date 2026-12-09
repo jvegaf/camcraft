@@ -1,0 +1,134 @@
+# 133 — Acciones del detalle de la tool library: tipo, duplicar, import/export
+
+Cierra las tres ausencias del panel de librería del workbench Svelte: el selector de tipo de
+geometría (hoy fila de solo lectura), la acción de duplicar una herramienta, y el import/export de
+la librería. La librería egui (`crates/cam-ui`) ya tiene las tres; el port a Svelte/Tauri nunca se
+hizo.
+
+Estado: **en curso** — rama `feat/tool-library-detail-actions`.
+
+## Surfaces
+
+- `src-tauri/src/lib.rs`
+- `src-tauri/crates/cam-store/src/tool_edit.rs`, `src-tauri/crates/cam-store/src/tools.rs`
+- `src/lib/components/organisms/ToolLibraryDetail.svelte`, `ToolLibraryPage.svelte`,
+  `ToolLibraryPanel.svelte`, `ToolLibraryWindow.svelte`, `toolLibrary.ts`
+- tests hermanos: `ToolLibraryDetail.test.ts`, `ToolLibraryPage.test.ts`, `ToolLibraryPanel.test.ts`,
+  `ToolLibraryWindow.test.ts`
+- `docs/api/tauri-ipc.md`
+- `odd/tasks/133-tool-library-detail-actions.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+- **S1 (pedido original, verbatim de L1).** «en el detail de la library tool no tenemos el selector
+  de tipo de geometria, y tampoco tenemos import ni export de la libreria, ni tampoco la opcion de
+  duplicar una herramienta»
+
+- **S2 (diagnóstico medido, funda S1).** Las tres ausencias son cable faltante, no features nuevas:
+  - El backend **ya publica** el tipo: `ToolDetailDto.kind` (slug) y `kind_label`
+    (`src-tauri/src/lib.rs:1450-1481`), derivados en `tool_detail_of` (`:1483-1508`), y el detalle
+    Svelte lo muestra como texto (`ToolLibraryDetail.svelte`, fila `data-field="type"`).
+  - Pero **no es escribible**: `ToolSaveRequest` declara `deny_unknown_fields` con exactamente
+    `id`, `name`, `number`, `flutes` (`src-tauri/src/lib.rs:1585-1600`) y el save asigna sólo
+    `geometry.name_format`, `cutting.tool_number` y `geometry.num_flutes` (`:1681-1685`). Un `kind`
+    enviado desde el frontend hoy se rechaza.
+  - Los tipos son siete, con código estable, slug y etiqueta: `FlatEndMill`=1 `flat-end-mill` «Flat
+    end mill», `BallNose`=2 `ball-nose` «Ball nose», `CornerRadius`=3 `corner-radius` «Corner
+    radius», `VBit`=4 `v-bit` «V-bit», `Engraving`=5 `engraving` «Engraving», `Drill`=6 `drill`
+    «Drill», `IsolationMill`=7 `isolation-mill` «Isolation mill»
+    (`src-tauri/crates/cam-store/src/tools.rs:148-195, 231-269`). `ToolKind::of` usa el código
+    guardado si es conocido y **si no lo infiere de la forma** (`:205-229`): Drill, Engraving e
+    IsolationMill sólo se alcanzan por código guardado. Sólo `VBit` y `Drill` tienen ángulo incluido
+    (`:277-279`).
+  - **Ningún comando Tauri** de import, export, duplicar ni borrar: el handler registra únicamente
+    `tool_library_tree`, `tool_detail`, `tool_library_save`, `tool_library_create`
+    (`src-tauri/src/lib.rs:1816-1819`).
+  - Pero el **formato de archivo ya existe y está versionado**: `campilot-tool-library`, `version 1`,
+    con `ToolFile`/`ToolEntry` y errores de validación propios
+    (`src-tauri/crates/cam-store/src/tool_file.rs:1-120`).
+  - Y la **semántica ya está resuelta en el egui**: importar con reemplazar o agregar salteando
+    duplicados por id/nombre/número y exportar JSON sin cambios (032 S5/S6), duplicar con id nuevo y
+    número libre (`crates/cam-ui/src/tool_library/shell.rs:83`), sobre las primitivas del store
+    `new_tool` | `next_tool_number` | `duplicate_tool`
+    (`src-tauri/crates/cam-store/src/tool_edit.rs:412-433, 751-767`).
+  - El artboard **no dibuja ninguno de los tres controles**: la única acción es `+ New`
+    (`design/camcraft-workbench-v2/05-settings-tool-library.html:137`) y `Type` es una fila `.ro`
+    (`:167`). 032 y 033 figuran entregadas en `odd/tasks/INDEX.md:39-40`, pero su alcance fue
+    `crates/cam-ui`; el workbench Svelte nunca las implementó.
+
+- **S3 (contrato de duplicar).** Un comando Tauri `tool_library_duplicate` que recibe sólo
+  `{ id }`, con la forma de `tool_library_create` (`:1745-1751`) y `deny_unknown_fields` como sus
+  hermanos. Toma la herramienta original, la copia con `duplicate_tool` sobre un id fresco
+  `tool-{n}` (primer `n` libre, misma regla de `fresh_tool_id`, `:1622-1632`) y el número libre
+  `next_tool_number` (menor ≥ 1; `tool_edit.rs:751-764`), persiste y devuelve el `ToolDetailDto` de
+  la copia. El nombre lo decide el store —`duplicate_tool` le agrega el sufijo ` (copy)` al nombre
+  renderizado (`tool_edit.rs:767-774`)—: la UI no inventa nombres ni numeración. Un id inexistente
+  devuelve `tool_not_found` sin escribir nada.
+
+- **S4 (contrato del selector de tipo).** `ToolSaveRequest` suma una clave opcional `kind` con el slug
+  de S2; **ausente significa no cambiar** el tipo, así el draft que hoy manda tres claves sigue
+  funcionando igual. Un slug desconocido se rechaza con código de error propio en vez de degradarse a
+  un tipo por defecto. El save escribe `geometry.tool_type` con el código `raw()` del slug y sigue sin
+  tocar ningún otro campo de geometría: diámetro, largos, feeds y stepover continúan de solo lectura,
+  como declara el artboard.
+
+- **S5 (defaults dependientes, decidido en L2 y calculados en el backend).** Al cambiar de tipo, los
+  campos que ese tipo exige se completan **en el store**, con una tabla explícita por `ToolKind`, y el
+  `ToolDetailDto` devuelto ya los trae: `v-bit` y `drill` necesitan ángulo incluido y `drill` necesita
+  flat diameter (`tools.rs:277-279`). El frontend no envía esos valores ni los inventa: manda el slug
+  y re-renderiza lo que el backend devolvió, así los defaults tienen un solo dueño donde vive
+  `validate_tool` (`cam-store/src/tool_edit.rs:1-19`). Los campos que el detalle hoy oculta cuando son
+  `null` (`included-angle`, `flat-diameter`) tienen que aparecer tras el cambio.
+
+- **S6 (import: reemplazar o agregar, decidido en L2).** Importar abre el selector de archivo nativo y
+  ofrece reemplazar la librería o agregar las herramientas. Agregar **saltea** las que colisionan por
+  id, nombre o número, e informa cuántas se saltearon; reemplazar sustituye la librería entera y pide
+  confirmación explícita nombrando la cantidad que se pierde. El archivo se valida completo **antes**
+  de escribir: un archivo inválido o de formato desconocido no deja la librería a medias ni vacía.
+
+- **S7 (export).** Exportar escribe el JSON `campilot-tool-library` v1 tal cual lo produce el store, sin
+  transformar ni filtrar herramientas, en la ruta que elija el diálogo de guardado.
+
+- **S8 (colocación, derivado de 033 S3/S10).** Las acciones viven en una fila al pie de la columna
+  `Tools` —`Duplicate` primero, luego `Export…` e `Import…`—, no en la cabecera de `Detail`, porque
+  operan sobre la librería y no sobre la herramienta seleccionada. `Duplicate` se deshabilita sin
+  selección; importar y exportar funcionan sin selección.
+
+- **S9 (tests que fijan el comportamiento, derivado de S3-S8).** Vitest: los botones invocan el
+  comando con argumentos exactos, `Duplicate` sin selección no invoca nada, el selector de tipo manda
+  el slug y renderiza el detalle devuelto, agregar informa los salteados y reemplazar pide
+  confirmación, un archivo inválido no invoca el comando de reemplazo. Rust: duplicar crea una
+  herramienta con id y número distintos del original y no altera el original; guardar un `kind`
+  desconocido se rechaza; cambiar de tipo completa los campos exigidos; un import inválido no modifica
+  la librería. RED observado antes de cada GREEN.
+
+- **S10 (límites declarados).** No cambia el formato del documento ni migra datos: sólo agrega una
+  clave opcional al request y campos ya serializados al guardar. **No** incluye `Delete` ni `Restore
+  defaults`, que 033 lista pero este pedido no menciona. Los feeds y el stepover siguen de solo
+  lectura.
+
+## Tasks
+
+| ID  | Tarea                                                                                                                                                                                                                                                          | Specs          | Ruta   | Commit |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
+| T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | —      |
+| T2  | `kind` opcional en `ToolSaveRequest` con slug validado, escritura de `geometry.tool_type`, tabla de defaults dependientes por `ToolKind` en el store, y selector `Type` en el detalle que renderiza lo devuelto.                                                 | S2, S4, S5, S9 | worker | —      |
+| T3  | Comandos `tool_library_import` (reemplazar o agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, con diálogos nativos, confirmación de reemplazo y validación previa del archivo.                                            | S2, S6, S7, S9 | worker | —      |
+
+## Log
+
+- **L1 (pedido original, verbatim).** «en el detail de la library tool no tenemos el selector de tipo
+  de geometria, y tampoco tenemos import ni export de la libreria, ni tampoco la opcion de duplicar
+  una herramienta»
+- **L2 (decisiones del humano).** Selector de tipo: «Tipo + campos dependientes» — al cambiar de tipo
+  se ajustan a valores por defecto válidos los campos que ese tipo exige. Importar: «Reemplazar o
+  agregar (paridad egui)» — pregunta qué hacer y agregar saltea duplicados por id, nombre y número.
+  Orden: «Duplicar → Tipo → Import/Export», tres work units separadas, cada una revisable sola.
+- **L3 (evidencia).** Exploración read-only sobre contratos Rust/TS, artboard y tareas 032/033;
+  las líneas citadas en S2 son las que sostienen el diagnóstico.
+- **L4 (corrección de S3, medida).** S3 decía que duplicar conservaba el nombre; el store no hace eso:
+  `duplicate_tool` escribe `format!("{} (copy)", rendered_name(tool))`
+  (`cam-store/src/tool_edit.rs:767-774`). S3 se corrigió para reflejar la realidad en vez de
+  contradecirla. También quedó medido que el store ya expone `is_duplicate_import`
+  (`tool_edit.rs:791-810`), que compara id, nombre normalizado y número — T3 lo usa en vez de
+  reimplementar la regla de salteo.

@@ -176,6 +176,7 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 | `tool_detail` | `id: String` | `Option<ToolDetailDto>` (`null` si no existe) | `tool_library_path_missing`, `tool_library_unreadable`, `state_poisoned` | `src-tauri/src/lib.rs:1592` |
 | `tool_library_save` | `request: ToolSaveRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_not_found`, `tool_invalid`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:1792` |
 | `tool_library_create` | `request: ToolCreateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1800` |
+| `tool_library_duplicate` | `request: ToolDuplicateRequest` | `ToolDetailDto` | los mismos que `tool_library_save` | `src-tauri/src/lib.rs:1823` |
 
 - `ToolSaveRequest` solo admite los tres campos editables de la página: `id`, `name`, `number`,
   `flutes` (`src-tauri/src/lib.rs:1648-1661`); con `deny_unknown_fields`, un campo de solo lectura
@@ -183,6 +184,9 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 - `ToolCreateRequest` solo lleva `name` (`src-tauri/src/lib.rs:1668-1673`); el id (`tool-1`,
   `tool-2`, …) y el número libre los deriva el comando del snapshot actual
   (`src-tauri/src/lib.rs:1681-1707`).
+- `ToolDuplicateRequest` solo lleva `id` (camelCase, `deny_unknown_fields`); duplica la herramienta
+  con un id fresco y un número libre derivados bajo el mismo lock de escritura. Un `id` inexistente
+  devuelve `tool_not_found` y no escribe nada (`src-tauri/src/lib.rs:1768-1805`).
 - Un archivo de biblioteca que no existe todavía no es un error de lectura: se lee como biblioteca
   vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1361-1382`, `:1612-1624`).
   Toda negativa del store se mapea a `tool_invalid` con la frase del store

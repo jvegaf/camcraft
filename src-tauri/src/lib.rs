@@ -4,7 +4,9 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use cam_app::AppState;
 use cam_model::{Board, Document, OriginCorner};
-use cam_store::tool_edit::{WriteToolError, new_tool, next_tool_number, rendered_name};
+use cam_store::tool_edit::{
+  duplicate_tool, new_tool, next_tool_number, rendered_name, WriteToolError,
+};
 use cam_store::tools::{StoredTool, ToolKind, ToolLibrary, stored_tool_for_id};
 use cam_units::Length;
 use serde::{Deserialize, Serialize};
@@ -1609,6 +1611,14 @@ pub struct ToolCreateRequest {
   pub name: String,
 }
 
+/// Which tool to duplicate: just its id, like the other tool-library requests.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ToolDuplicateRequest {
+  /// The geometry id of the tool to copy.
+  pub id: String,
+}
+
 /// A stable, unused geometry id for a tool the library does not hold yet.
 ///
 /// The store derives its link ids from the geometry id and has no id generator of its own, so the
@@ -1726,6 +1736,40 @@ fn create_tool_under_write_lock(
   Ok(tool_detail_of(&tool))
 }
 
+/// Duplicate a tool, answering with the copied record so the page can select it.
+///
+/// The whole read-modify-write runs under the process-wide write lock, and the snapshot is read
+/// inside it through the same write connection: a missing id is a `tool_not_found` refusal and
+/// writes nothing, and the fresh id/number are derived from the library as it stands now.
+fn tool_library_duplicate_impl(
+  runtime: &AppRuntime,
+  request: ToolDuplicateRequest,
+) -> Result<ToolDetailDto, CommandErrorDto> {
+  with_tool_library_write(|lock| duplicate_tool_under_write_lock(lock, runtime, request))
+}
+
+/// The body of a duplicate: runs only under the library write lock.
+fn duplicate_tool_under_write_lock(
+  _lock: &ToolLibraryWriteGuard,
+  runtime: &AppRuntime,
+  request: ToolDuplicateRequest,
+) -> Result<ToolDetailDto, CommandErrorDto> {
+  let library = open_tool_library_for_write(runtime)?;
+  let tools = library.tools().map_err(tool_library_read_error)?;
+  let original = stored_tool_for_id(&tools, &request.id).ok_or_else(|| {
+    CommandErrorDto::new(
+      "tool_not_found",
+      format!(
+        "the tool library holds no tool with id {}, so nothing was duplicated",
+        request.id
+      ),
+    )
+  })?;
+  let copy = duplicate_tool(original, &fresh_tool_id(&tools), free_tool_number(&tools));
+  library.save_tool(&copy).map_err(tool_write_error)?;
+  Ok(tool_detail_of(&copy))
+}
+
 #[tauri::command]
 fn tool_library_save(
   runtime: State<'_, AppRuntime>,
@@ -1740,6 +1784,14 @@ fn tool_library_create(
   request: ToolCreateRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
   tool_library_create_impl(&runtime, request)
+}
+
+#[tauri::command]
+fn tool_library_duplicate(
+  runtime: State<'_, AppRuntime>,
+  request: ToolDuplicateRequest,
+) -> Result<ToolDetailDto, CommandErrorDto> {
+  tool_library_duplicate_impl(&runtime, request)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1816,7 +1868,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_tree,
     tool_detail,
     tool_library_save,
-    tool_library_create
+    tool_library_create,
+    tool_library_duplicate
   ]
 }
 
@@ -3992,6 +4045,89 @@ mod tests {
       .expect("tool-1 is still there");
     assert_eq!(seeded.number, Some(1));
     assert_eq!(seeded.name, "Flat 1.0 mm");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_duplicate_copies_a_tool_with_a_fresh_id_and_number() {
+    let dir = library_dir("tool-duplicate");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-22",
+        "End mill 1.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(22),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+
+    let copy = tool_library_duplicate_impl(
+      &rt,
+      ToolDuplicateRequest {
+        id: "flat-22".to_string(),
+      },
+    )
+    .expect("the store accepts the duplicate");
+
+    assert_ne!(copy.id, "flat-22");
+    assert_ne!(copy.number, Some(22));
+    assert_eq!(copy.name, "End mill 1.0 mm (copy)");
+    assert_eq!(copy.kind, "flat-end-mill");
+    assert_eq!(copy.diameter_mm, Some(1.0));
+    assert_eq!(copy.flutes, Some(1));
+
+    // The original is unchanged.
+    let original = tool_detail_impl(&rt, "flat-22")
+      .expect("query")
+      .expect("original still there");
+    assert_eq!(original.name, "End mill 1.0 mm");
+    assert_eq!(original.number, Some(22));
+
+    let tree = tool_tree_impl(&rt).expect("tree");
+    assert_eq!(tree.groups[0].count, 2);
+    let ids: Vec<&str> = tree.groups[0].tools.iter().map(|r| r.id.as_str()).collect();
+    assert!(ids.contains(&"flat-22"));
+    assert!(ids.contains(&copy.id.as_str()));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_duplicate_unknown_id_is_not_found_and_writes_nothing() {
+    let dir = library_dir("tool-duplicate-missing");
+    seed_library(
+      &dir,
+      &[library_tool(
+        "flat-22",
+        "End mill 1.0 mm",
+        cam_store::tools::ToolKind::FlatEndMill,
+        Some(22),
+      )],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let path = dir.join("tools.sqlite");
+    let before = fs::read(&path).expect("seeded");
+
+    let err = tool_library_duplicate_impl(
+      &rt,
+      ToolDuplicateRequest {
+        id: "missing".to_string(),
+      },
+    )
+    .expect_err("unknown id must fail");
+    assert_eq!(err.code, "tool_not_found");
+    assert!(
+      err.message.contains("missing"),
+      "the refusal names the id: {}",
+      err.message
+    );
+
+    let after = fs::read(&path).expect("still there");
+    assert_eq!(before, after, "a refused duplicate writes nothing");
+    let tree = tool_tree_impl(&rt).expect("tree");
+    assert_eq!(tree.groups[0].count, 1);
 
     let _ = fs::remove_dir_all(&dir);
   }

@@ -63,6 +63,7 @@ export type ToolLibrarySource = {
   detail: (id: string) => Promise<ToolDetail | null>;
   save: (request: ToolSaveRequest) => Promise<ToolDetail>;
   create: (request: { name: string }) => Promise<ToolDetail>;
+  duplicate?: (request: { id: string }) => Promise<ToolDetail>;
 };
 
 type Props = {
@@ -83,7 +84,9 @@ const tauriSource: ToolLibrarySource = {
   tree: () => invoke<ToolTree>('tool_library_tree'),
   detail: id => invoke<ToolDetail | null>('tool_detail', { id }),
   save: request => invoke<ToolDetail>('tool_library_save', { request }),
-  create: request => invoke<ToolDetail>('tool_library_create', { request })
+  create: request => invoke<ToolDetail>('tool_library_create', { request }),
+  duplicate: request =>
+    invoke<ToolDetail>('tool_library_duplicate', { request })
 };
 
 let {
@@ -161,6 +164,7 @@ const valid = $derived(
   detail !== null && (draft.name ?? detail.name).trim() !== ''
 );
 const dirty = $derived(detail !== null && Object.keys(draft).length > 0);
+const hasSelection = $derived(selectedId !== null);
 
 function formatError(e: unknown): string {
   if (typeof e === 'string') return e;
@@ -217,6 +221,25 @@ async function createTool() {
   try {
     const created = await source.create({ name: NEW_TOOL_NAME });
     // Invalidate any detail read still in flight: it belongs to the previous selection.
+    readToken += 1;
+    selectedId = created.id;
+    detail = created;
+    draft = {};
+    await loadTree();
+  } catch (e) {
+    onerror?.(formatError(e));
+  }
+}
+
+/**
+ * Duplicate the selected tool. The store decides the fresh id and number; the copy becomes the
+ * selection and the tree is refreshed. A failure is reported and the current tree/selection remain.
+ */
+async function duplicateTool() {
+  if (selectedId === null) return;
+  if (!source.duplicate) return;
+  try {
+    const created = await source.duplicate({ id: selectedId });
     readToken += 1;
     selectedId = created.id;
     detail = created;
@@ -358,7 +381,13 @@ const railNote = css({
 });
 </script>
 
-<ToolLibraryPage oncreate={createTool} {valid} {dirty}>
+<ToolLibraryPage
+  oncreate={createTool}
+  onduplicate={duplicateTool}
+  {hasSelection}
+  {valid}
+  {dirty}
+>
   {#snippet rail()}
     <div class={railWrap}>
       <p class={railGroup}>Library</p>

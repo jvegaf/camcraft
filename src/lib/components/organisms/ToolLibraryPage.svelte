@@ -39,6 +39,10 @@ type Props = {
    * create command passes none rather than leaving a button that does nothing.
    */
   oncreate?: () => void;
+  /** Duplicate the selected tool. Disabled when there is no selection. */
+  onduplicate?: () => void;
+  /** Whether a tool is selected (drives the Duplicate affordance). */
+  hasSelection?: boolean;
   /**
    * Whether the selected tool is valid right now. The badge says `Valid` only when this is true, so
    * an empty selection (or a detail form holding invalid data) never advertises validity.
@@ -54,6 +58,8 @@ let {
   detail,
   preview,
   oncreate,
+  onduplicate,
+  hasSelection = false,
   valid = false,
   dirty = false
 }: Props = $props();
@@ -128,7 +134,24 @@ const columnBody = css({
 });
 // Each pane of the artboard pads its body differently; the padding is the only per-column body rule.
 const railBody = css({ px: '8px', py: '12px', bg: 'canvas/72' });
-const listBody = css({ p: '8px' });
+const listBody = css({
+  p: '8px',
+  display: 'flex',
+  flexDirection: 'column',
+  minH: '0'
+});
+const listScroll = css({ flex: '1', minH: '0', overflow: 'auto' });
+const actionsRow = css({
+  flex: 'none',
+  display: 'flex',
+  gap: '8px',
+  px: '4px',
+  pt: '10px',
+  mt: '8px',
+  borderTopWidth: '1px',
+  borderTopStyle: 'solid',
+  borderColor: 'hairline'
+});
 const detailBody = css({ p: '16px' });
 // The clamp of the design comment: clip, and cap whatever the preview task injects.
 const previewBody = css({
@@ -158,7 +181,19 @@ const headingId = (pane: string) => `${uid}-${pane}`;
       <Button size="sm" variant="secondary" onclick={oncreate}>+ New</Button>
     </div>
     <div class={cx(columnBody, listBody)} data-column-body="tools">
-      {#if tools}{@render tools()}{/if}
+      <div class={listScroll}>
+        {#if tools}{@render tools()}{/if}
+      </div>
+      <div class={actionsRow} data-column-actions="tools">
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!hasSelection || !onduplicate}
+          onclick={onduplicate}
+        >
+          Duplicate
+        </Button>
+      </div>
     </div>
   </section>
 
