@@ -98,7 +98,7 @@ const list = css({
 // The artboard's `.tool-row .n`: the mono chip holding `T1`.
 const numberChip = css({
   flex: 'none',
-  w: '22px',
+  w: '24px',
   h: '22px',
   display: 'grid',
   placeItems: 'center',
@@ -116,6 +116,9 @@ const numberChipSelected = css({
 });
 const numberText = (number: number | null) =>
   number === null ? '—' : `T${number}`;
+
+// Artboard row padding is 7px 8px; panelRow recipe defaults to 6px 8px.
+const rowOverride = css({ py: '7px' });
 </script>
 
 <div class={tree} data-tool-library-tree>
@@ -132,7 +135,7 @@ const numberText = (number: number | null) =>
           <li>
             <button
               type="button"
-              class={rowStyles.root}
+              class={cx(rowStyles.root, rowOverride)}
               aria-current={selected ? 'true' : undefined}
               onclick={() => onselect?.(tool.id)}
             >

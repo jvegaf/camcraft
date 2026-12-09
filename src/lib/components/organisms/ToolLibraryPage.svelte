@@ -68,11 +68,7 @@ const library3 = css({
   maxW: '100%',
   display: 'grid',
   gridTemplateColumns: '260px minmax(0, 1fr) 220px',
-  overflow: 'hidden',
-  bg: 'app',
-  border: '1px solid',
-  borderColor: 'border',
-  borderRadius: 'panel'
+  overflow: 'hidden'
 });
 const library4 = css({
   flex: '1',
@@ -82,11 +78,7 @@ const library4 = css({
   maxW: '100%',
   display: 'grid',
   gridTemplateColumns: '196px 292px minmax(0, 1fr) 264px',
-  overflow: 'hidden',
-  bg: 'app',
-  border: '1px solid',
-  borderColor: 'border',
-  borderRadius: 'panel'
+  overflow: 'hidden'
 });
 const column = css({
   minW: '0',
@@ -106,7 +98,8 @@ const columnHead = css({
   alignItems: 'center',
   gap: '8px',
   px: '12px',
-  py: '8px',
+  py: '10px',
+  minH: '42px',
   bg: 'panel/45',
   borderBottom: '1px solid',
   borderColor: 'hairline'
@@ -132,12 +125,12 @@ const columnBody = css({
   overflow: 'auto'
 });
 // Each pane of the artboard pads its body differently; the padding is the only per-column body rule.
-const railBody = css({ p: '8px', bg: 'canvas/0' });
+const railBody = css({ px: '8px', py: '12px', bg: 'canvas/72' });
 const listBody = css({ p: '8px' });
 const detailBody = css({ p: '16px' });
 // The clamp of the design comment: clip, and cap whatever the preview task injects.
 const previewBody = css({
-  p: '16px',
+  p: '14px',
   overflow: 'hidden',
   '& > *': { minW: '0', maxW: '100%' },
   '& svg, & img, & canvas': { display: 'block', maxW: '100%', h: 'auto' }

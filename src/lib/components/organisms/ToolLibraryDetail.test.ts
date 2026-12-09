@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -74,6 +80,21 @@ const fieldOf = (container: HTMLElement, field: string): HTMLElement => {
   }
   return element;
 };
+
+const detailSource = readFileSync(
+  resolve(
+    process.cwd(),
+    'src/lib/components/organisms/ToolLibraryDetail.svelte'
+  ),
+  'utf8'
+);
+
+describe('ToolLibraryDetail S11 artboard geometry', () => {
+  it('uses 9px horizontal padding for inputs and read-only fields', () => {
+    expect(detailSource).toMatch(/inputBox\s*=\s*css\(\{[^}]*px:\s*'9px'/s);
+    expect(detailSource).toMatch(/readonlyBox\s*=\s*css\(\{[^}]*px:\s*'9px'/s);
+  });
+});
 
 describe('ToolLibraryDetail', () => {
   it('renders the tool title, its number badge and the S4 section headings', () => {

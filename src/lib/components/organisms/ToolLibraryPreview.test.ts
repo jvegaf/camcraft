@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
 import ToolLibraryPreview from './ToolLibraryPreview.svelte';
@@ -63,6 +69,20 @@ const numberOf = (element: Element, attribute: string): number => {
 
 const textOf = (element: Element): string =>
   (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+const previewSource = readFileSync(
+  resolve(
+    process.cwd(),
+    'src/lib/components/organisms/ToolLibraryPreview.svelte'
+  ),
+  'utf8'
+);
+
+describe('ToolLibraryPreview S11 artboard geometry', () => {
+  it('uses 190px min-height preview card', () => {
+    expect(previewSource).toMatch(/card\s*=\s*css\(\{[^}]*minH:\s*'190px'/s);
+  });
+});
 
 describe('ToolLibraryPreview', () => {
   it('renders the Preview region and a drawing named after the selected tool cutting zone', () => {

@@ -84,8 +84,8 @@ const overlay = css({
   bg: 'rgba(8,10,14,.45)'
 });
 const dialog = css({
-  w: 'min(1200px, calc(100vw - 48px))',
-  h: 'min(780px, calc(100vh - 48px))',
+  w: 'min(1328px, calc(100vw - 48px))',
+  h: 'min(812px, calc(100vh - 48px))',
   maxW: 'calc(100vw - 48px)',
   maxH: 'calc(100vh - 48px)',
   bg: 'panel',
@@ -107,7 +107,8 @@ const titlebar = css({
   display: 'flex',
   alignItems: 'center',
   gap: '10px',
-  px: '16px',
+  pl: '16px',
+  pr: '12px',
   borderBottom: '1px solid',
   borderColor: 'hairline'
 });
@@ -179,8 +180,7 @@ const body = css({
   minW: '0',
   overflow: 'hidden',
   display: 'flex',
-  flexDirection: 'column',
-  p: '16px'
+  flexDirection: 'column'
 });
 const footer = css({
   display: 'flex',

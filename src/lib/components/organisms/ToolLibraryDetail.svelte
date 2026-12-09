@@ -118,7 +118,7 @@ const fieldLabel = css({ fontSize: '11px', color: 'textDim' });
 // S10's `<input>`: the artboard's `.field input`, drawn from tokens on top of the shared recipe.
 const inputBox = css({
   h: '30px',
-  px: '10px',
+  px: '9px',
   py: '0',
   bg: 'panel',
   borderColor: 'border',
@@ -127,7 +127,7 @@ const inputBox = css({
 // S10's `.ro`: a text row, not a disabled input, so its value stays readable and copyable.
 const readonlyBox = css({
   h: '30px',
-  px: '10px',
+  px: '9px',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',

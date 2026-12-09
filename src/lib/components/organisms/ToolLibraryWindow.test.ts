@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +27,36 @@ const tree = {
     }
   ]
 };
+
+const windowSource = readFileSync(
+  resolve(
+    process.cwd(),
+    'src/lib/components/organisms/ToolLibraryWindow.svelte'
+  ),
+  'utf8'
+);
+
+describe('ToolLibraryWindow S11 artboard geometry', () => {
+  it('keeps the body flush (no padding around the grid)', () => {
+    expect(windowSource).toMatch(
+      /const body = css\(\{[^}]*overflow:\s*'hidden'/s
+    );
+    expect(windowSource).not.toMatch(/const body = css\(\{[^}]*p:\s*'16px'/s);
+  });
+
+  it('uses artboard title bar padding 0 12px 0 16px', () => {
+    expect(windowSource).toMatch(/titlebar\s*=\s*css\(\{[^}]*pl:\s*'16px'/s);
+    expect(windowSource).toMatch(/titlebar\s*=\s*css\(\{[^}]*pr:\s*'12px'/s);
+    expect(windowSource).not.toMatch(
+      /titlebar\s*=\s*css\(\{[^}]*px:\s*'16px'/s
+    );
+  });
+
+  it('caps the window at 1328x812 with viewport guards', () => {
+    expect(windowSource).toContain("w: 'min(1328px, calc(100vw - 48px))'");
+    expect(windowSource).toContain("h: 'min(812px, calc(100vh - 48px))'");
+  });
+});
 
 describe('ToolLibraryWindow', () => {
   beforeEach(() => {

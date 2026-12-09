@@ -1,3 +1,9 @@
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { readFileSync } from 'node:fs';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import { resolve } from 'node:path';
+// @ts-expect-error this repository has no @types/node; Vitest still provides node builtins
+import process from 'node:process';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,6 +57,19 @@ const groupOf = (heading: RegExp): HTMLElement =>
   screen
     .getByRole('heading', { level: 5, name: heading })
     .closest('section') as HTMLElement;
+
+const treeSource = readFileSync(
+  resolve(process.cwd(), 'src/lib/components/organisms/ToolLibraryTree.svelte'),
+  'utf8'
+);
+
+describe('ToolLibraryTree S11 artboard geometry', () => {
+  it('uses a 24px tool number chip and 7px row padding', () => {
+    expect(treeSource).toMatch(/numberChip\s*=\s*css\(\{[^}]*w:\s*'24px'/s);
+    // row padding override (panelRow recipe gives 6px; artboard wants 7px)
+    expect(treeSource).toMatch(/rowOverride\s*=\s*css\(\{[^}]*py:\s*'7px'/s);
+  });
+});
 
 describe('ToolLibraryTree', () => {
   it('renders the three groups with their counts and English plural headings', () => {
