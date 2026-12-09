@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camcraft — Tool library (table)</title>
+<style>
+  :root {
+    --bg-app:#12151a; --bg-canvas:#0d1014; --bg-panel:#171b21; --bg-raised:#1e242b; --bg-overlay:#232a32;
+    --line-hair:#262d36; --line-strong:#35404c;
+    --text-hi:#e7ecf3; --text:#c3ccd8; --text-dim:#8b95a3; --text-off:#6f7a89;
+    --sel:#6fd3e8; --sel-soft:rgba(111,211,232,.13);
+    --cut:#f5a623; --cut-soft:rgba(245,166,35,.13);
+    --ok:#5ec27f; --warn:#f0b429; --danger:#f2635f;
+    --r-control:4px; --r-panel:6px; --r-dialog:10px;
+    --shadow:0 1px 0 rgba(255,255,255,.03), 0 16px 48px rgba(0,0,0,.5);
+    --font: Inter, "Inter UI", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:#0a0c10; color:var(--text); font:13px/1.4 var(--font); }
+  button,input,select { font:inherit; color:inherit; background:none; border:none; } button { cursor:pointer; }
+  .page { padding:24px; display:flex; flex-direction:column; gap:20px; }
+  .intro { max-width:1320px; margin:0 auto; width:100%; }
+  .eyebrow { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-dim); margin:0 0 6px; }
+  h1 { margin:0; font-size:28px; line-height:1.15; font-weight:600; color:var(--text-hi); }
+  .lede { margin:8px 0 0; max-width:860px; color:var(--text-dim); font-size:14px; line-height:1.5; }
+
+  .shell { width:1440px; max-width:100%; height:900px; margin:0 auto; position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line-strong); box-shadow:0 24px 80px rgba(0,0,0,.45); background:var(--bg-canvas); }
+  .canvas-bg { position:absolute; inset:0; background:linear-gradient(90deg, rgba(38,45,54,.22) 1px, transparent 1px) 0 0/80px 80px, linear-gradient(180deg, rgba(38,45,54,.22) 1px, transparent 1px) 0 0/80px 80px, var(--bg-canvas); }
+
+  .window { position:absolute; inset:44px 56px; display:grid; grid-template-rows:52px 48px 1fr 40px; background:var(--bg-panel); border:1px solid var(--line-strong); border-radius:var(--r-dialog); box-shadow:var(--shadow); overflow:hidden; }
+  .titlebar { display:flex; align-items:center; gap:10px; padding:0 12px 0 16px; border-bottom:1px solid var(--line-hair); }
+  .appmark { width:22px; height:22px; border-radius:5px; background:var(--cut-soft); border:1px solid rgba(245,166,35,.28); display:grid; place-items:center; color:var(--cut); flex:none; }
+  .titlebar h2 { margin:0; font-size:15px; font-weight:600; color:var(--text-hi); }
+  .count { font:11px var(--mono); color:var(--text-dim); padding:2px 7px; border-radius:999px; border:1px solid var(--line-hair); background:var(--bg-app); }
+  .winbtns { display:flex; gap:2px; margin-left:auto; padding-left:8px; }
+  .icon-btn { width:30px; height:30px; display:grid; place-items:center; border-radius:6px; color:var(--text-dim); }
+  .icon-btn:hover { background:var(--bg-raised); color:var(--text-hi); }
+
+  .toolbar { display:flex; align-items:center; gap:8px; padding:0 12px 0 16px; border-bottom:1px solid var(--line-hair); background:rgba(13,16,20,.6); }
+  .find { width:250px; height:30px; border-radius:var(--r-control); background:var(--bg-app); border:1px solid var(--line-strong); display:flex; align-items:center; gap:8px; padding:0 9px; color:var(--text-dim); font-size:12px; }
+  .chips { display:flex; gap:5px; }
+  .chip { height:26px; padding:0 10px; border-radius:999px; font-size:11px; color:var(--text-dim); border:1px solid var(--line-hair); background:var(--bg-panel); display:inline-flex; align-items:center; gap:5px; }
+  .chip[aria-pressed="true"] { background:var(--sel-soft); color:var(--sel); border-color:rgba(111,211,232,.28); }
+  .chip .n { font:10px var(--mono); }
+  .toolbar .spacer { flex:1; }
+  .btn { height:30px; padding:0 12px; border-radius:6px; font-size:12px; font-weight:500; border:1px solid var(--line-strong); background:var(--bg-raised); color:var(--text); }
+  .btn:hover { background:#252d36; }
+  .btn.primary { background:var(--cut-soft); color:var(--cut); border-color:rgba(245,166,35,.28); }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--text-dim); }
+  .btn.ghost:hover { background:var(--bg-raised); color:var(--text); }
+
+  .split { display:grid; grid-template-columns:minmax(0,1fr) 344px; min-height:0; }
+  .tablewrap { overflow:auto; min-height:0; }
+  table { width:100%; border-collapse:separate; border-spacing:0; font-size:12px; }
+  caption { text-align:left; padding:12px 16px 8px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); font-weight:600; }
+  thead th { position:sticky; top:0; z-index:1; text-align:left; font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--text-dim); background:var(--bg-app); border-bottom:1px solid var(--line-strong); padding:9px 12px; white-space:nowrap; }
+  thead th.num, tbody td.num { text-align:right; font-family:var(--mono); }
+  thead th .sort { color:var(--sel); font-size:9px; margin-left:4px; }
+  tbody td { padding:8px 12px; border-bottom:1px solid var(--line-hair); color:var(--text); white-space:nowrap; }
+  tbody tr:hover td { background:rgba(30,36,43,.55); }
+  tbody tr[aria-selected="true"] td { background:var(--sel-soft); color:var(--text-hi); box-shadow:inset 0 1px 0 rgba(111,211,232,.12), inset 0 -1px 0 rgba(111,211,232,.12); }
+  tbody tr[aria-selected="true"] td:first-child { box-shadow:inset 2px 0 0 var(--sel), inset 0 1px 0 rgba(111,211,232,.12), inset 0 -1px 0 rgba(111,211,232,.12); }
+  tbody tr[data-group="aside"] td { color:var(--text-dim); }
+  .tno { font-family:var(--mono); font-size:11px; color:var(--text-dim); }
+  tbody tr[aria-selected="true"] .tno { color:var(--sel); }
+  .name { display:flex; align-items:center; gap:8px; }
+  .grp { font-size:10px; padding:1px 7px; border-radius:999px; border:1px solid var(--line-hair); color:var(--text-dim); }
+  .used { display:inline-flex; gap:4px; align-items:center; }
+  .used .d { width:5px; height:5px; border-radius:50%; background:var(--sel); }
+  .used.zero .d { background:var(--text-off); }
+  .box { width:14px; height:14px; border-radius:3px; border:1px solid var(--line-strong); background:var(--bg-app); display:inline-block; }
+  tr[aria-selected="true"] .box { background:var(--sel-soft); border-color:rgba(111,211,232,.45); position:relative; }
+  tr[aria-selected="true"] .box::after { content:""; position:absolute; inset:2px; border-radius:2px; background:var(--sel); opacity:.55; }
+  .flag { font-size:10px; padding:1px 6px; border-radius:3px; border:1px solid rgba(240,180,41,.3); background:rgba(240,180,41,.1); color:var(--warn); }
+
+  .drawer { border-left:1px solid var(--line-strong); background:rgba(23,27,33,.55); display:flex; flex-direction:column; min-height:0; }
+  .drawer-head { padding:12px 16px; border-bottom:1px solid var(--line-hair); display:flex; align-items:center; gap:10px; }
+  .drawer-head .t { height:26px; min-width:34px; padding:0 7px; border-radius:var(--r-control); background:var(--cut-soft); border:1px solid rgba(245,166,35,.28); color:var(--cut); font:11px var(--mono); display:grid; place-items:center; }
+  .drawer-head h3 { margin:0; font-size:14px; font-weight:600; color:var(--text-hi); }
+  .drawer-head .spacer { flex:1; }
+  .drawer-body { padding:14px 16px; overflow:auto; min-height:0; flex:1; display:grid; gap:14px; }
+  .card { border:1px solid var(--line-hair); border-radius:8px; background:var(--bg-canvas); padding:12px; display:flex; justify-content:center; }
+  .card svg { max-height:130px; }
+  .kv { display:grid; gap:6px; font-size:11px; color:var(--text-dim); }
+  .kv .row { display:flex; justify-content:space-between; gap:10px; }
+  .kv .row span:last-child { font-family:var(--mono); color:var(--text); }
+  .h4row { display:flex; align-items:center; gap:8px; margin:0; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); font-weight:600; }
+  .h4row .badge { font-size:10px; padding:1px 7px; border-radius:999px; border:1px solid var(--line-hair); color:var(--text-dim); letter-spacing:0; text-transform:none; }
+  .uses { list-style:none; margin:0; padding:0; display:grid; gap:5px; }
+  .uses li { display:flex; gap:8px; align-items:center; font-size:11px; color:var(--text); }
+  .uses li .d { width:5px; height:5px; border-radius:50%; background:var(--sel); flex:none; }
+  .uses li .m { margin-left:auto; font-family:var(--mono); color:var(--text-dim); }
+  .drawer-foot { padding:10px 16px; border-top:1px solid var(--line-hair); display:flex; gap:8px; }
+  .drawer-foot .btn { flex:1; justify-content:center; }
+
+  .statusbar { display:flex; align-items:center; gap:12px; padding:0 16px; border-top:1px solid var(--line-hair); background:rgba(13,16,20,.6); font-size:11px; color:var(--text-dim); }
+  .statusbar b { color:var(--text); font-weight:500; }
+  .statusbar .spacer { flex:1; }
+  .statusbar .ok { color:var(--ok); }
+
+  :is(.icon-btn,.btn,.chip,.find):focus-visible { outline:2px solid var(--sel); outline-offset:-1px; }
+  tbody tr:focus-visible { outline:2px solid var(--sel); outline-offset:-2px; }
+
+  .note { max-width:1320px; margin:0 auto; color:var(--text-dim); font-size:12px; line-height:1.6; }
+  .note strong { color:var(--text); font-weight:500; }
+  svg.icon { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="intro">
+    <p class="eyebrow">Tool library · Direction 3 · Camcraft Workbench v2</p>
+    <h1>Tool library — library table</h1>
+    <p class="lede">The window treats the library as a collection first and a form second: one sortable table of every tool with its cutting data, bulk selection, and an inspector drawer for the selected row. This is the layout that survives a real library of 60 tools imported from a Fusion archive.</p>
+  </header>
+
+  <div class="shell" role="application" aria-label="Camcraft workbench with the tool library window">
+    <div class="canvas-bg" aria-hidden="true"></div>
+
+    <div class="window" role="region" aria-label="Tool library">
+      <div class="titlebar">
+        <span class="appmark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z"/></svg></span>
+        <h2>Tool library</h2>
+        <span class="count">11 tools · 1 selected</span>
+        <div class="winbtns">
+          <button class="icon-btn" aria-label="Minimize"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button class="icon-btn" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="find" role="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>Search tools…</div>
+        <div class="chips" role="group" aria-label="Filter by type">
+          <button class="chip" aria-pressed="true">All <span class="n">11</span></button>
+          <button class="chip" aria-pressed="false">End mills <span class="n">4</span></button>
+          <button class="chip" aria-pressed="false">Drills <span class="n">5</span></button>
+          <button class="chip" aria-pressed="false">V-bits <span class="n">2</span></button>
+        </div>
+        <span class="spacer"></span>
+        <button class="btn ghost">Import…</button>
+        <button class="btn ghost">Export…</button>
+        <button class="btn primary">+ New tool</button>
+      </div>
+
+      <div class="split">
+        <div class="tablewrap">
+          <table aria-label="Tools in this library">
+            <caption>PCB 2-layer · project library</caption>
+            <thead>
+              <tr>
+                <th scope="col" style="width:38px"></th>
+                <th scope="col">No.</th>
+                <th scope="col">Name</th>
+                <th scope="col">Type</th>
+                <th scope="col" class="num">Ø <span class="sort" aria-label="sorted ascending">▲</span></th>
+                <th scope="col" class="num">Flutes</th>
+                <th scope="col" class="num">Spindle</th>
+                <th scope="col" class="num">Feed</th>
+                <th scope="col" class="num">Plunge</th>
+                <th scope="col">Used by</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T1</td>
+                <td><span class="name">Flat 1.0 mm</span></td>
+                <td><span class="grp">End mill</span></td>
+                <td class="num">1.00</td>
+                <td class="num">1</td>
+                <td class="num">18000</td>
+                <td class="num">800</td>
+                <td class="num">200</td>
+                <td><span class="used"><span class="d"></span>2 ops</span></td>
+              </tr>
+              <tr data-group="main" aria-selected="true">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T22</td>
+                <td><span class="name">End mill 1.0 mm</span></td>
+                <td><span class="grp">End mill</span></td>
+                <td class="num">1.00</td>
+                <td class="num">1</td>
+                <td class="num">18000</td>
+                <td class="num">800</td>
+                <td class="num">200</td>
+                <td><span class="used"><span class="d"></span>3 ops</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T4</td>
+                <td><span class="name">Drill 0.8 mm</span></td>
+                <td><span class="grp">Drill</span></td>
+                <td class="num">0.80</td>
+                <td class="num">2</td>
+                <td class="num">12000</td>
+                <td class="num">300</td>
+                <td class="num">120</td>
+                <td><span class="used"><span class="d"></span>1 op</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T5</td>
+                <td><span class="name">Drill 1.0 mm</span></td>
+                <td><span class="grp">Drill</span></td>
+                <td class="num">1.00</td>
+                <td class="num">2</td>
+                <td class="num">12000</td>
+                <td class="num">300</td>
+                <td class="num">120</td>
+                <td><span class="used zero"><span class="d"></span>—</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T2</td>
+                <td><span class="name">Flat 2.0 mm</span></td>
+                <td><span class="grp">End mill</span></td>
+                <td class="num">2.00</td>
+                <td class="num">2</td>
+                <td class="num">16000</td>
+                <td class="num">900</td>
+                <td class="num">250</td>
+                <td><span class="used"><span class="d"></span>1 op</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T9</td>
+                <td><span class="name">Drill 3.0 mm</span></td>
+                <td><span class="grp">Drill</span></td>
+                <td class="num">3.00</td>
+                <td class="num">2</td>
+                <td class="num">9000</td>
+                <td class="num">220</td>
+                <td class="num">90</td>
+                <td><span class="used"><span class="d"></span>1 op</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T3</td>
+                <td><span class="name">Flat 3.175 mm</span></td>
+                <td><span class="grp">End mill</span></td>
+                <td class="num">3.18</td>
+                <td class="num">2</td>
+                <td class="num">14000</td>
+                <td class="num">1000</td>
+                <td class="num">300</td>
+                <td><span class="used"><span class="d"></span>2 ops</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T7</td>
+                <td><span class="name">Drill 0.6 mm</span></td>
+                <td><span class="grp">Drill</span></td>
+                <td class="num">0.60</td>
+                <td class="num">2</td>
+                <td class="num">14000</td>
+                <td class="num">240</td>
+                <td class="num">100</td>
+                <td><span class="used zero"><span class="d"></span>—</span></td>
+              </tr>
+              <tr data-group="main">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T8</td>
+                <td><span class="name">Drill 1.2 mm</span></td>
+                <td><span class="grp">Drill</span></td>
+                <td class="num">1.20</td>
+                <td class="num">2</td>
+                <td class="num">11000</td>
+                <td class="num">280</td>
+                <td class="num">110</td>
+                <td><span class="used zero"><span class="d"></span>—</span></td>
+              </tr>
+              <tr data-group="aside">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T6</td>
+                <td><span class="name">V-bit 30° <span class="flag">flat 0.10</span></span></td>
+                <td><span class="grp">V-bit</span></td>
+                <td class="num">—</td>
+                <td class="num">1</td>
+                <td class="num">15000</td>
+                <td class="num">600</td>
+                <td class="num">150</td>
+                <td><span class="used"><span class="d"></span>1 op</span></td>
+              </tr>
+              <tr data-group="aside">
+                <td><span class="box" aria-hidden="true"></span></td>
+                <td class="tno">T10</td>
+                <td><span class="name">V-bit 60° <span class="flag">flat 0.10</span></span></td>
+                <td><span class="grp">V-bit</span></td>
+                <td class="num">—</td>
+                <td class="num">1</td>
+                <td class="num">13000</td>
+                <td class="num">550</td>
+                <td class="num">140</td>
+                <td><span class="used zero"><span class="d"></span>—</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <aside class="drawer" aria-label="Selected tool">
+          <div class="drawer-head">
+            <span class="t">T22</span>
+            <h3>End mill 1.0 mm</h3>
+            <span class="spacer"></span>
+            <button class="icon-btn" aria-label="Close inspector"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div class="card">
+              <svg viewBox="0 0 120 150" role="img" aria-label="Selected end mill profile: 3.175 mm shank, Ø1 mm, 8 mm flute length">
+                <g transform="translate(30, 4)">
+                  <rect x="0" y="0" width="40" height="74" fill="#5c6b7d" stroke="#c3ccd8" stroke-width="1"/>
+                  <rect x="13" y="74" width="14" height="58" fill="#d9a441" stroke="#c39a3a" stroke-width="1"/>
+                  <g stroke="#7ea2ff" stroke-width="1.1" fill="none"><line x1="33" y1="74" x2="33" y2="132"/><line x1="30" y1="74" x2="36" y2="74"/><line x1="30" y1="132" x2="36" y2="132"/></g>
+                  <text x="42" y="107" fill="#7ea2ff" font-family="ui-monospace, Menlo, monospace" font-size="9" transform="rotate(-90 42,107)">8.0</text>
+                </g>
+              </svg>
+            </div>
+            <div class="kv">
+              <div class="row"><span>Type</span><span>flat</span></div>
+              <div class="row"><span>Diameter</span><span>1.0 mm</span></div>
+              <div class="row"><span>Shank</span><span>3.175 mm</span></div>
+              <div class="row"><span>Flutes</span><span>1</span></div>
+              <div class="row"><span>Flute length</span><span>8.0 mm</span></div>
+              <div class="row"><span>Shank / overall</span><span>3.175 / 38.0</span></div>
+              <div class="row"><span>Spindle</span><span>18000 rpm</span></div>
+              <div class="row"><span>Feed / plunge</span><span>800 / 200</span></div>
+              <div class="row"><span>Stepdown / stepover</span><span>0.2 / 0.4</span></div>
+            </div>
+            <div>
+              <p class="h4row">Used by <span class="badge">3</span></p>
+              <ul class="uses">
+                <li><span class="d"></span>Isolation · Bottom<span class="m">1</span></li>
+                <li><span class="d"></span>Contour · Board edge<span class="m">2</span></li>
+                <li><span class="d"></span>Drill · Vias<span class="m">1</span></li>
+              </ul>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn">Edit</button>
+            <button class="btn">Duplicate</button>
+            <button class="btn primary">Use in operation</button>
+          </div>
+        </aside>
+      </div>
+
+      <div class="statusbar">
+        <span>Library <b>PCB 2-layer</b> · 11 tools · 4 unused</span>
+        <span>·</span>
+        <span>Machine <b>Genmitsu PROVerXL 4030</b> (GRBL, mm)</span>
+        <span class="spacer"></span>
+        <span>Selected: <b>T22</b> — used by 3 operations</span>
+        <span class="ok">Saved</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="note"><strong>Tradeoff:</strong> the table answers "which tool is where, and what are all the feeds" in one glance, keeps bulk actions and unused-tool cleanup possible, and scales to an imported archive. It pays for that with editing depth: the drawer reads, it does not edit in place, so changing a tool means opening it — and the profile drawing shrinks to a thumbnail.</p>
+</div>
+</body>
+</html>

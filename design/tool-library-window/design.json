@@ -1,0 +1,27 @@
+{
+  "title": "Tool library window",
+  "brief": "Dar entidad propia a la librería de herramientas de Camcraft: sale de Preferences y pasa a ser una ventana de primer nivel. Tres direcciones estructurales con el mismo lenguaje visual de la familia SolidCraft (tokens, bordes jerárquicos, densidad contenida) y el esquema real de tool del store (geometría, cutting data, máquina).",
+  "artboards": [
+    {
+      "file": "01-window-master-detail.html",
+      "title": "Master-detail window",
+      "tradeoff": "La evolución directa de la página de Preferences: rail de tipos + lista + detalle + preview + usos, todo visible a la vez. Gana contexto y acciones propias, pero son cuatro columnas: en anchos chicos hay que colapsar el preview.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-document-editor.html",
+      "title": "Document editor",
+      "tradeoff": "Un orden de lectura y todo el ancho por campo: editar en profundidad es tranquilo y las acciones viajan con la herramienta. Cuenta la comparación: no se ven dos herramientas ni sus feeds lado a lado, y el dibujo del perfil compite con el formulario.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-library-table.html",
+      "title": "Library table + inspector",
+      "tradeoff": "Responde de un vistazo qué herramienta está dónde y todos sus feeds, permite acciones en lote y escala a una librería importada de 60 herramientas. Lo paga con profundidad de edición: el drawer lee, no edita en el lugar.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

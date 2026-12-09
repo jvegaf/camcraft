@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-window-master-detail.html",
+  "handoffs": {
+    "01-window-master-detail.html": {
+      "status": "in_progress",
+      "queued": true,
+      "sentAt": "2026-12-09T15:08:08.724Z",
+      "startedAt": "2026-12-09T15:08:53.687Z",
+      "implementedAt": null,
+      "note": "Mapeando la ventana al stack real: sacar Tool library de Preferences y montarla como ventana de primer nivel."
+    }
+  }
+}

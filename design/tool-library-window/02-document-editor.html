@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camcraft — Tool library (editor)</title>
+<style>
+  :root {
+    --bg-app:#12151a; --bg-canvas:#0d1014; --bg-panel:#171b21; --bg-raised:#1e242b; --bg-overlay:#232a32;
+    --line-hair:#262d36; --line-strong:#35404c;
+    --text-hi:#e7ecf3; --text:#c3ccd8; --text-dim:#8b95a3; --text-off:#6f7a89;
+    --sel:#6fd3e8; --sel-soft:rgba(111,211,232,.13);
+    --cut:#f5a623; --cut-soft:rgba(245,166,35,.13);
+    --ok:#5ec27f; --warn:#f0b429; --danger:#f2635f;
+    --r-control:4px; --r-panel:6px; --r-dialog:10px;
+    --shadow:0 1px 0 rgba(255,255,255,.03), 0 16px 48px rgba(0,0,0,.5);
+    --font: Inter, "Inter UI", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:#0a0c10; color:var(--text); font:13px/1.4 var(--font); }
+  button,input,select,textarea { font:inherit; color:inherit; background:none; border:none; } button { cursor:pointer; }
+  .page { padding:24px; display:flex; flex-direction:column; gap:20px; }
+  .intro { max-width:1320px; margin:0 auto; width:100%; }
+  .eyebrow { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-dim); margin:0 0 6px; }
+  h1 { margin:0; font-size:28px; line-height:1.15; font-weight:600; color:var(--text-hi); }
+  .lede { margin:8px 0 0; max-width:860px; color:var(--text-dim); font-size:14px; line-height:1.5; }
+
+  .shell { width:1440px; max-width:100%; height:900px; margin:0 auto; position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line-strong); box-shadow:0 24px 80px rgba(0,0,0,.45); background:var(--bg-canvas); }
+  .canvas-bg { position:absolute; inset:0; background:linear-gradient(90deg, rgba(38,45,54,.22) 1px, transparent 1px) 0 0/80px 80px, linear-gradient(180deg, rgba(38,45,54,.22) 1px, transparent 1px) 0 0/80px 80px, var(--bg-canvas); }
+
+  .window { position:absolute; inset:44px 56px; display:grid; grid-template-rows:52px 1fr 30px; background:var(--bg-panel); border:1px solid var(--line-strong); border-radius:var(--r-dialog); box-shadow:var(--shadow); overflow:hidden; }
+  .titlebar { display:flex; align-items:center; gap:10px; padding:0 12px 0 16px; border-bottom:1px solid var(--line-hair); }
+  .appmark { width:22px; height:22px; border-radius:5px; background:var(--cut-soft); border:1px solid rgba(245,166,35,.28); display:grid; place-items:center; color:var(--cut); flex:none; }
+  .titlebar h2 { margin:0; font-size:15px; font-weight:600; color:var(--text-hi); }
+  .crumb { font-size:12px; color:var(--text-dim); margin-left:2px; }
+  .search { margin-left:auto; width:230px; height:30px; border-radius:6px; background:var(--bg-app); border:1px solid var(--line-strong); display:flex; align-items:center; gap:8px; padding:0 10px; color:var(--text-dim); font-size:12px; }
+  .search kbd { margin-left:auto; font:11px var(--mono); color:var(--text-dim); padding:1px 5px; border-radius:3px; background:var(--bg-raised); border:1px solid var(--line-hair); }
+  .winbtns { display:flex; gap:2px; margin-left:4px; padding-left:8px; border-left:1px solid var(--line-hair); }
+  .icon-btn { width:30px; height:30px; display:grid; place-items:center; border-radius:6px; color:var(--text-dim); }
+  .icon-btn:hover { background:var(--bg-raised); color:var(--text-hi); }
+
+  .body { display:grid; grid-template-columns:308px minmax(0,1fr); min-height:0; }
+  .col { min-height:0; display:flex; flex-direction:column; }
+  .col + .col { border-left:1px solid var(--line-hair); }
+
+  .browser { background:rgba(13,16,20,.72); }
+  .browser-head { padding:10px 10px 8px; border-bottom:1px solid var(--line-hair); display:grid; gap:8px; }
+  .find { height:30px; border-radius:var(--r-control); background:var(--bg-app); border:1px solid var(--line-strong); display:flex; align-items:center; gap:8px; padding:0 9px; color:var(--text-dim); font-size:12px; }
+  .chips { display:flex; gap:5px; flex-wrap:wrap; }
+  .chip { height:24px; padding:0 9px; border-radius:999px; font-size:11px; color:var(--text-dim); border:1px solid var(--line-hair); background:var(--bg-panel); display:inline-flex; align-items:center; gap:5px; }
+  .chip[aria-pressed="true"] { background:var(--sel-soft); color:var(--sel); border-color:rgba(111,211,232,.28); }
+  .chip .n { font:10px var(--mono); }
+  .browser-list { padding:8px; overflow:auto; min-height:0; flex:1; }
+  .list-group { margin-bottom:10px; }
+  .list-group h3 { margin:0 0 4px; padding:4px 8px; font-size:11px; font-weight:600; color:var(--text-dim); text-transform:uppercase; letter-spacing:.04em; display:flex; justify-content:space-between; }
+  .tool-row { width:100%; display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:8px; padding:7px 8px; border-radius:5px; text-align:left; font-size:12px; color:var(--text); }
+  .tool-row:hover { background:var(--bg-raised); }
+  .tool-row[aria-current="true"] { background:var(--sel-soft); color:var(--text-hi); box-shadow:inset 0 0 0 1px rgba(111,211,232,.12); }
+  .tool-row .t { height:22px; border-radius:4px; background:var(--bg-panel); border:1px solid var(--line-hair); display:grid; place-items:center; font:10px var(--mono); color:var(--text-dim); }
+  .tool-row[aria-current="true"] .t { color:var(--sel); border-color:rgba(111,211,232,.25); }
+  .tool-row .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tool-row .meta { font:11px var(--mono); color:var(--text-dim); }
+  .browser-foot { border-top:1px solid var(--line-hair); padding:8px 10px; display:flex; gap:8px; }
+  .small-btn { height:26px; padding:0 8px; border-radius:4px; font-size:11px; color:var(--text-dim); border:1px solid var(--line-hair); background:var(--bg-raised); display:inline-flex; align-items:center; gap:5px; }
+  .small-btn:hover { color:var(--text); border-color:var(--line-strong); }
+
+  .editor { min-height:0; overflow:auto; }
+  .doc-head { position:sticky; top:0; z-index:2; display:flex; align-items:center; gap:10px; padding:14px 28px; background:rgba(23,27,33,.96); border-bottom:1px solid var(--line-hair); backdrop-filter:blur(2px); }
+  .doc-head .t { height:30px; min-width:38px; padding:0 8px; border-radius:var(--r-control); background:var(--cut-soft); border:1px solid rgba(245,166,35,.28); color:var(--cut); font:12px var(--mono); display:grid; place-items:center; }
+  .doc-head h3 { margin:0; font-size:17px; font-weight:600; color:var(--text-hi); }
+  .badge { font-size:10px; padding:2px 8px; border-radius:999px; border:1px solid var(--line-hair); color:var(--text-dim); }
+  .badge.ok { color:var(--ok); border-color:rgba(94,194,127,.25); background:rgba(94,194,127,.08); }
+  .doc-head .spacer { flex:1; }
+  .doc-body { padding:20px 28px 32px; display:grid; gap:22px; }
+  .section { display:grid; grid-template-columns:180px minmax(0,1fr); gap:20px; padding-top:20px; border-top:1px solid var(--line-hair); }
+  .section:first-child { border-top:0; padding-top:0; }
+  .section > h4 { margin:0; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .section > h4 .sub { display:block; margin-top:6px; font-size:11px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--text-dim); line-height:1.5; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:12px 16px; }
+  .field { display:grid; gap:4px; }
+  .field.wide { grid-column:1/-1; }
+  .field label { font-size:11px; color:var(--text-dim); }
+  .field input, .field select, .field textarea { height:32px; padding:0 10px; border-radius:var(--r-control); background:var(--bg-app); border:1px solid var(--line-strong); color:var(--text); font-size:12px; }
+  .field textarea { height:58px; padding:8px 10px; resize:none; line-height:1.45; }
+  .field input.num, .field textarea.num { font-family:var(--mono); }
+  .field .ro { height:32px; padding:0 10px; border-radius:var(--r-control); background:rgba(23,27,33,.6); border:1px solid var(--line-hair); color:var(--text-dim); font-size:12px; display:flex; align-items:center; justify-content:space-between; }
+  .field .u { font:11px var(--mono); color:var(--text-dim); }
+
+  .profile { display:grid; grid-template-columns:150px minmax(0,1fr); gap:18px; align-items:start; padding:14px; border:1px solid var(--line-hair); border-radius:8px; background:var(--bg-canvas); }
+  .profile svg { display:block; max-width:100%; }
+  .profile .legend { display:grid; gap:8px; font-size:11px; color:var(--text-dim); align-content:start; }
+  .profile .legend .row { display:flex; align-items:baseline; gap:8px; }
+  .profile .legend .sw { width:10px; height:10px; border-radius:2px; flex:none; translate:0 1px; }
+  .profile .legend b { color:var(--text); font-weight:500; font-family:var(--mono); }
+  .profile .legend p { margin:2px 0 0; line-height:1.5; }
+
+  .statusbar { display:flex; align-items:center; gap:12px; padding:0 16px; border-top:1px solid var(--line-hair); background:rgba(13,16,20,.6); font-size:11px; color:var(--text-dim); }
+  .statusbar .path { font-family:var(--mono); }
+  .statusbar .spacer { flex:1; }
+  .statusbar .ok { color:var(--ok); }
+
+  .footer-inline { display:flex; gap:10px; align-items:center; }
+  .btn { height:32px; padding:0 14px; border-radius:6px; font-size:13px; font-weight:500; border:1px solid var(--line-strong); background:var(--bg-raised); color:var(--text); }
+  .btn:hover { background:#252d36; }
+  .btn.primary { background:var(--cut-soft); color:var(--cut); border-color:rgba(245,166,35,.28); }
+  .btn.ghost { background:transparent; border-color:transparent; color:var(--text-dim); }
+  .btn.ghost:hover { background:var(--bg-raised); color:var(--text); }
+
+  :is(.icon-btn,.btn,.chip,.tool-row,.small-btn,.field input,.field textarea,.field select):focus-visible { outline:2px solid var(--sel); outline-offset:-1px; }
+
+  .note { max-width:1320px; margin:0 auto; color:var(--text-dim); font-size:12px; line-height:1.6; }
+  .note strong { color:var(--text); font-weight:500; }
+  svg.icon { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="intro">
+    <p class="eyebrow">Tool library · Direction 2 · Camcraft Workbench v2</p>
+    <h1>Tool library — document editor</h1>
+    <p class="lede">Same window, different weight: the library is a scrollable browser on the left and the selected tool becomes a document on the right, with a sticky identity bar and its own actions. The profile drawing sits inside the Geometry section instead of in a third column, so a tool has one reading order and the whole width for its fields.</p>
+  </header>
+
+  <div class="shell" role="application" aria-label="Camcraft workbench with the tool library window">
+    <div class="canvas-bg" aria-hidden="true"></div>
+
+    <div class="window" role="region" aria-label="Tool library">
+      <div class="titlebar">
+        <span class="appmark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z"/></svg></span>
+        <h2>Tool library</h2>
+        <span class="crumb">PCB 2-layer / tools · 11 entries · 3 types</span>
+        <div class="search" role="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>Search tools… <kbd>⌘F</kbd></div>
+        <div class="winbtns">
+          <button class="icon-btn" aria-label="Minimize"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <button class="icon-btn" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </div>
+
+      <div class="body">
+        <section class="col browser" aria-label="Tools">
+          <div class="browser-head">
+            <div class="find" role="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.2-4.2"/></svg>Filter this list…</div>
+            <div class="chips" role="group" aria-label="Filter by type">
+              <button class="chip" aria-pressed="true">All <span class="n">11</span></button>
+              <button class="chip" aria-pressed="false">End mills <span class="n">4</span></button>
+              <button class="chip" aria-pressed="false">Drills <span class="n">5</span></button>
+              <button class="chip" aria-pressed="false">V-bits <span class="n">2</span></button>
+            </div>
+          </div>
+          <div class="browser-list">
+            <div class="list-group">
+              <h3>End mills <span>4</span></h3>
+              <button class="tool-row"><span class="t">T1</span><span class="nm">Flat 1.0 mm</span><span class="meta">Ø1.0</span></button>
+              <button class="tool-row"><span class="t">T2</span><span class="nm">Flat 2.0 mm</span><span class="meta">Ø2.0</span></button>
+              <button class="tool-row"><span class="t">T3</span><span class="nm">Flat 3.175 mm</span><span class="meta">Ø3.18</span></button>
+              <button class="tool-row" aria-current="true"><span class="t">T22</span><span class="nm">End mill 1.0 mm</span><span class="meta">Ø1.0</span></button>
+            </div>
+            <div class="list-group">
+              <h3>Drills <span>5</span></h3>
+              <button class="tool-row"><span class="t">T4</span><span class="nm">Drill 0.8 mm</span><span class="meta">118°</span></button>
+              <button class="tool-row"><span class="t">T5</span><span class="nm">Drill 1.0 mm</span><span class="meta">118°</span></button>
+              <button class="tool-row"><span class="t">T7</span><span class="nm">Drill 0.6 mm</span><span class="meta">118°</span></button>
+              <button class="tool-row"><span class="t">T8</span><span class="nm">Drill 1.2 mm</span><span class="meta">118°</span></button>
+              <button class="tool-row"><span class="t">T9</span><span class="nm">Drill 3.0 mm</span><span class="meta">118°</span></button>
+            </div>
+            <div class="list-group">
+              <h3>V-bits <span>2</span></h3>
+              <button class="tool-row"><span class="t">T6</span><span class="nm">V-bit 30°</span><span class="meta">0.10</span></button>
+              <button class="tool-row"><span class="t">T10</span><span class="nm">V-bit 60°</span><span class="meta">0.10</span></button>
+            </div>
+          </div>
+          <div class="browser-foot">
+            <button class="small-btn">+ New tool</button>
+            <button class="small-btn">Import…</button>
+            <button class="small-btn">Export…</button>
+          </div>
+        </section>
+
+        <section class="col editor" aria-label="End mill 1.0 mm">
+          <div class="doc-head">
+            <span class="t">T22</span>
+            <h3>End mill 1.0 mm</h3>
+            <span class="badge ok">Valid</span>
+            <span class="badge">Edited</span>
+            <span class="spacer"></span>
+            <div class="footer-inline">
+              <button class="btn ghost">Duplicate</button>
+              <button class="btn danger" style="background:transparent;color:var(--danger)">Delete…</button>
+              <button class="btn">Revert</button>
+              <button class="btn primary">Save</button>
+            </div>
+          </div>
+
+          <div class="doc-body">
+            <div class="section">
+              <h4>Identity<span class="sub">How the tool is numbered and named across Operations and the post.</span></h4>
+              <div class="grid2">
+                <div class="field"><label for="nm">Name</label><input id="nm" value="End mill 1.0 mm"></div>
+                <div class="field"><label for="num">Tool number</label><input id="num" class="num" value="22"></div>
+                <div class="field wide"><label for="fmt">Name format <span class="u">template</span></label><input id="fmt" class="num" value="{n} End mill {d}mm · 3.175 shank"></div>
+              </div>
+            </div>
+
+            <div class="section">
+              <h4>Geometry<span class="sub">Used for gouge checks and the drawn tool path radius.</span></h4>
+              <div class="profile">
+                <svg viewBox="0 0 130 190" role="img" aria-label="Profile of the selected tool: 3.175 mm shank, 8 mm flute length, Ø1 mm cutting diameter">
+                  <g transform="translate(30, 8)">
+                    <rect x="0" y="0" width="46" height="86" fill="#5c6b7d" stroke="#c3ccd8" stroke-width="1"/>
+                    <rect x="15" y="86" width="16" height="70" fill="#d9a441" stroke="#c39a3a" stroke-width="1"/>
+                    <g stroke="#7ea2ff" stroke-width="1.2" fill="none">
+                      <line x1="38" y1="86" x2="38" y2="156"/><line x1="34" y1="86" x2="42" y2="86"/><line x1="34" y1="156" x2="42" y2="156"/>
+                    </g>
+                    <text x="48" y="126" fill="#7ea2ff" font-family="ui-monospace, Menlo, monospace" font-size="10" transform="rotate(-90 48,126)">8.0</text>
+                    <g stroke="#7ea2ff" stroke-width="1.2" fill="none">
+                      <line x1="15" y1="162" x2="15" y2="170"/><line x1="31" y1="162" x2="31" y2="170"/><line x1="15" y1="166" x2="31" y2="166"/>
+                    </g>
+                    <text x="23" y="182" fill="#7ea2ff" font-family="ui-monospace, Menlo, monospace" font-size="10" text-anchor="middle">Ø1.0</text>
+                    <g stroke="#7ea2ff" stroke-width="1" stroke-dasharray="3 3" fill="none">
+                      <line x1="-6" y1="0" x2="52" y2="0"/>
+                    </g>
+                    <text x="54" y="14" fill="#7ea2ff" font-family="ui-monospace, Menlo, monospace" font-size="10">38.0</text>
+                  </g>
+                </svg>
+                <div class="legend">
+                  <div class="row"><span class="sw" style="background:#5c6b7d;border:1px solid #c3ccd8"></span><b>3.175 mm</b> shank</div>
+                  <div class="row"><span class="sw" style="background:#d9a441"></span><b>1.0 mm</b> cutting Ø · <b>8.0 mm</b> flute length</div>
+                  <p>Tip radius 0.0 mm — flat end mill. Gouge radius used by isolation at 40% stepover: <b>0.4 mm</b>.</p>
+                </div>
+              </div>
+              <div class="grid2" style="margin-top:14px">
+                <div class="field"><label>Type</label><div class="ro">End mill <span class="u">flat</span></div></div>
+                <div class="field"><label>Units</label><div class="ro">Metric <span class="u">mm</span></div></div>
+                <div class="field"><label for="d">Diameter</label><input id="d" class="num" value="1.0"></div>
+                <div class="field"><label for="fl">Flutes</label><input id="fl" class="num" value="1"></div>
+                <div class="field"><label for="fll">Flute length</label><input id="fll" class="num" value="8.0"></div>
+                <div class="field"><label for="tr">Tip radius</label><input id="tr" class="num" value="0.0"></div>
+                <div class="field"><label for="sh">Shank diameter</label><input id="sh" class="num" value="3.175"></div>
+                <div class="field"><label for="ol">Overall length</label><input id="ol" class="num" value="38.0"></div>
+              </div>
+            </div>
+
+            <div class="section">
+              <h4>Cutting data<span class="sub">Defaults an Operation copies when this tool is picked.</span></h4>
+              <div class="grid2">
+                <div class="field"><label for="sp">Spindle speed</label><input id="sp" class="num" value="18000"></div>
+                <div class="field"><label>Rate units</label><div class="ro">mm/min <span class="u">metric</span></div></div>
+                <div class="field"><label for="fr">Feed rate</label><input id="fr" class="num" value="800"></div>
+                <div class="field"><label for="pr">Plunge rate</label><input id="pr" class="num" value="200"></div>
+                <div class="field"><label for="sd">Stepdown</label><input id="sd" class="num" value="0.2"></div>
+                <div class="field"><label for="so">Stepover</label><input id="so" class="num" value="0.4"></div>
+                <div class="field"><label for="cs">Clear stepover</label><input id="cs" class="num" value="1.2"></div>
+                <div class="field"><label for="tn">Post tool number</label><input id="tn" class="num" value="22"></div>
+              </div>
+            </div>
+
+            <div class="section">
+              <h4>Notes<span class="sub">Never sent to the post; kept with the tool.</span></h4>
+              <div class="grid2">
+                <div class="field wide"><label for="nt">Notes</label><textarea id="nt" class="num">Keep for isolation only; 0.2 mm depth per pass, 3 passes max on FR4.</textarea></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="statusbar">
+        <span class="path">camcraft / tools / T22</span>
+        <span>·</span>
+        <span>Used by 3 operations: Isolation, Contour, Drill</span>
+        <span class="spacer"></span>
+        <span class="ok">Saved</span>
+        <span>·</span>
+        <span>Machine: Genmitsu PROVerXL 4030 (GRBL)</span>
+      </div>
+    </div>
+  </div>
+
+  <p class="note"><strong>Tradeoff:</strong> one reading order and the full width per field make deep editing calm, and the actions travel with the tool. The cost is comparison: two tools and their feeds can no longer be seen side by side, and the profile drawing competes with the form rather than owning a column.</p>
+</div>
+</body>
+</html>
