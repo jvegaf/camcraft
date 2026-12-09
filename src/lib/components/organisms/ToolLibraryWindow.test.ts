@@ -1,0 +1,53 @@
+import { render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeToolLibrary, openToolLibrary } from '../workbench/workbench.svelte';
+import ToolLibraryWindow from './ToolLibraryWindow.svelte';
+
+const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+
+const tree = {
+  schema: 'tool-tree@1',
+  groups: [
+    {
+      kind: 'flat-end-mill',
+      label: 'Flat end mill',
+      count: 1,
+      tools: [{ id: 'flat-1', number: 1, name: 'Flat 1.0 mm', meta: '1F' }]
+    }
+  ]
+};
+
+describe('ToolLibraryWindow', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    closeToolLibrary();
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'tool_library_tree') return tree;
+      if (command === 'tool_detail') return null;
+      throw new Error(`no bridge for ${command}`);
+    });
+  });
+
+  it('renders nothing when closed', () => {
+    render(ToolLibraryWindow);
+    expect(screen.queryByRole('dialog', { name: 'Tool library' })).toBeNull();
+  });
+
+  it('opens as its own window with the library panel and closes', async () => {
+    const user = userEvent.setup();
+    render(ToolLibraryWindow);
+
+    openToolLibrary();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Tool library' });
+    expect(screen.getByRole('heading', { name: 'Tool library' })).toBeTruthy();
+    // Hosts the existing library panel body (tools column) unchanged.
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    const closeButtons = screen.getAllByRole('button', { name: 'Close' });
+    await user.click(closeButtons[closeButtons.length - 1]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Tool library' })).toBeNull());
+  });
+});

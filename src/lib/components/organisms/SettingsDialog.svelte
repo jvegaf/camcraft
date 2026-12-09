@@ -1,15 +1,10 @@
 <script module lang="ts">
 /**
- * The dialog's per-page geometry variants (107 S6): artboard 04's pages are `standard` (920×680) and
- * artboard 05's tool library is `wide` (1040×720). These two names are the whole vocabulary of the
- * per-page size, they are what the page model below declares, and `standard`/`wide` is what the
- * dialog publishes as `data-dialog-size` — so a contract test can read which variant the active page
- * applies without restating the width/height pair or a generated class name, neither of which jsdom
- * can check.
+ * The dialog's per-page geometry variant (107 S6): artboard 04's pages are `standard` (920×680).
+ * The tool library moved to its own window (041 T1), so only `standard` remains.
  */
 export const DIALOG_SIZE_STANDARD = 'standard';
-export const DIALOG_SIZE_WIDE = 'wide';
-export type DialogSize = typeof DIALOG_SIZE_STANDARD | typeof DIALOG_SIZE_WIDE;
+export type DialogSize = typeof DIALOG_SIZE_STANDARD;
 </script>
 
 <script lang="ts">
@@ -22,7 +17,6 @@ import { loadThemePreference, saveThemePreference } from '$lib/ds/theme';
 import { Button, Glyph, Icon, type IconName } from '../atoms';
 import { CommandSearch } from '../molecules';
 import { closeSettings, workbenchState } from '../workbench/workbench.svelte';
-import ToolLibraryPanel from './ToolLibraryPanel.svelte';
 
 // Preferences dialog of `design/camcraft-workbench-v2/04-settings.html`: titlebar with a real search,
 // a page list on the left, two-column setting rows on the right and the five-action footer of
@@ -61,19 +55,12 @@ type SettingRow = {
 
 type SettingsSection = { id: string; caption: string; rows: SettingRow[] };
 
-/** Which body a page renders: its setting rows, or the tool library organism (107 T3). */
-type PageBody = 'sections' | 'tool-library';
-
-/** The one action the library panel exposes: write its draft when the dialog confirms. */
-type ToolLibraryPanelApi = { save: () => Promise<boolean> };
-
 type SettingsPage = {
   id: string;
   label: string;
   icon: IconName;
   title: string;
   description: string;
-  body: PageBody;
   size: DialogSize;
   sections: SettingsSection[];
 };
@@ -92,7 +79,6 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
         title: 'Appearance',
         description:
           'Camcraft visual configuration. Only the options the backend stores today are shown.',
-        body: 'sections',
         size: DIALOG_SIZE_STANDARD,
         sections: [
           {
@@ -108,25 +94,6 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
             ]
           }
         ]
-      }
-    ]
-  },
-  {
-    id: 'cam',
-    caption: 'CAM',
-    pages: [
-      {
-        id: 'tool-library',
-        label: 'Tool library',
-        icon: 'layers',
-        title: 'Tool library',
-        description:
-          'Tools available for CAM operations. Select a tool to edit its parameters, feeds/speeds and see its preview.',
-        body: 'tool-library',
-        size: DIALOG_SIZE_WIDE,
-        // The library has no configurable row of its own: its tree and detail form belong to the
-        // page organism (107 T5/T6), so the search below keeps filtering `sections` only.
-        sections: []
       }
     ]
   }
@@ -153,12 +120,7 @@ let settings = $state<Settings>({ ...DEFAULTS });
 let error = $state('');
 let query = $state('');
 let activePageId = $state(FIRST_PAGE.id);
-// The library panel is mounted on its first visit and stays mounted while the dialog is open, so
-// switching pages cannot destroy an unconfirmed draft (finding R3-001). It is hidden, not destroyed,
-// while another page is active.
-let toolLibraryMounted = $state(false);
 let searchSlot: HTMLDivElement | undefined = $state();
-let toolLibraryPanel: ToolLibraryPanelApi | undefined = $state();
 
 const uid = $props.id();
 const pageRow = panelRowRecipe({ interactive: true });
@@ -217,14 +179,6 @@ async function loadSettings() {
 async function saveSettings() {
   error = '';
   try {
-    // The library's draft is confirmed by the same `Save changes` that confirms the theme. Its
-    // save reports a failure through the shared error line and returns false, so nothing closes on
-    // a false success. The panel stays mounted after its first visit, so this reaches its draft
-    // even when another preferences page is active.
-    if (toolLibraryPanel) {
-      const saved = await toolLibraryPanel.save();
-      if (saved === false) return;
-    }
     const theme = await saveThemePreference(settings.theme);
     stored = { theme };
     settings = { theme };
@@ -278,7 +232,6 @@ $effect(() => {
     error = '';
     query = '';
     activePageId = FIRST_PAGE.id;
-    toolLibraryMounted = false;
     stored = { ...DEFAULTS };
     settings = { ...DEFAULTS };
     void loadSettings();
@@ -313,13 +266,8 @@ const dialog = css({
     '& *': { transition: 'none', animation: 'none' }
   }
 });
-// The width/height pairs of the two artboards (04: 920×680, 05: 1040×720). Kept as two static
-// objects, not a computed value, so Panda extracts both and the page picks one by class. Which one a
-// page applies is also published on the dialog as `data-dialog-size`, so a contract test can read the
-// applied variant instead of restating these numbers or a generated class name.
 const DIALOG_SIZES: Record<DialogSize, string> = {
-  standard: css({ w: '920px', h: '680px' }),
-  wide: css({ w: '1040px', h: '720px' })
+  standard: css({ w: '920px', h: '680px' })
 };
 const titlebar = css({
   display: 'flex',
@@ -366,21 +314,6 @@ const pageIconTone = css({
   '&[aria-current="page"] svg': { color: 'sel' }
 });
 const main = css({ p: '24px 28px', overflow: 'auto', minH: '0' });
-// The library page fills its pane instead of scrolling as a column of rows, so its main becomes the
-// flex column the page organism expects (`flex: 1`); `Appearance` keeps the block `main` above.
-const mainPane = css({
-  display: 'flex',
-  flexDirection: 'column',
-  overflow: 'hidden',
-  '& > h3, & > p': { flex: 'none' }
-});
-const pageBody = css({
-  display: 'flex',
-  flexDirection: 'column',
-  flex: '1',
-  minH: '0',
-  minW: '0'
-});
 const pageTitle = css({ m: '0', textStyle: 'dialog', color: 'textHi' });
 const pageDescription = css({
   m: '6px 0 20px',
@@ -531,7 +464,6 @@ const noteText = css({
                 aria-current={activePageId === page.id ? 'page' : undefined}
                 onclick={() => {
                   activePageId = page.id;
-                  if (page.body === 'tool-library') toolLibraryMounted = true;
                 }}
               >
                 <Icon name={page.icon} />
@@ -541,79 +473,55 @@ const noteText = css({
           {/each}
         </nav>
 
-        <section
-          class={cx(main, activePage.body === 'tool-library' && mainPane)}
-          aria-labelledby={`${uid}-page-title`}
-        >
+        <section class={main} aria-labelledby={`${uid}-page-title`}>
           <h3 class={pageTitle} id={`${uid}-page-title`}>{activePage.title}</h3>
           <p class={pageDescription}>{activePage.description}</p>
 
-          {#if toolLibraryMounted}
-            <!-- The panel owns the library commands and fills the page's three snippet props with
-                 the tree, the detail form and the preview (107 T5/T6/T7 + wiring). It stays mounted
-                 after the first visit and is hidden rather than destroyed when another page is
-                 active, so its draft survives navigation and `Save changes` can still reach it. -->
-            <div
-              class={pageBody}
-              hidden={activePage.body !== 'tool-library'}
-              style:display={activePage.body === 'tool-library' ? undefined : 'none'}
-            >
-              <ToolLibraryPanel
-                bind:this={toolLibraryPanel}
-                onerror={message => {
-                  error = message;
-                }}
-              />
+          {#if noResults}
+            <div class={emptyState} role="status">
+              <p class={emptyTitle}>
+                No results for “{query.trim()}”
+              </p>
+              <p class={emptyHint}>
+                Try another word or clear the search to see all the options.
+              </p>
+              <Button variant="ghost" size="sm" onclick={clearSearch}>
+                Clear search
+              </Button>
             </div>
-          {/if}
-
-          {#if activePage.body !== 'tool-library'}
-            {#if noResults}
-              <div class={emptyState} role="status">
-                <p class={emptyTitle}>
-                  No results for “{query.trim()}”
-                </p>
-                <p class={emptyHint}>
-                  Try another word or clear the search to see all the options.
-                </p>
-                <Button variant="ghost" size="sm" onclick={clearSearch}>
-                  Clear search
-                </Button>
-              </div>
-            {:else}
-              {#each visibleSections as sectionData (sectionData.id)}
-                <div class={section}>
-                  <h4 class={sectionCaption}>{sectionData.caption}</h4>
-                  {#each sectionData.rows as row (row.id)}
-                    <div class={setting}>
-                      <div>
-                        <div class={settingLabel}>{row.label}</div>
-                        <div class={settingHint} id={`${uid}-${row.id}-hint`}>
-                          {row.hint}
-                        </div>
-                      </div>
-                      <div>
-                        {#if row.control === 'theme'}
-                          <div class={seg} role="group" aria-label={row.label}>
-                            {#each THEME_OPTIONS as option (option.value)}
-                              <button
-                                type="button"
-                                class={segOption}
-                                aria-pressed={settings.theme === option.value}
-                                aria-describedby={`${uid}-${row.id}-hint`}
-                                onclick={() => selectTheme(option.value)}
-                              >
-                                {option.label}
-                              </button>
-                            {/each}
-                          </div>
-                        {/if}
+          {:else}
+            {#each visibleSections as sectionData (sectionData.id)}
+              <div class={section}>
+                <h4 class={sectionCaption}>{sectionData.caption}</h4>
+                {#each sectionData.rows as row (row.id)}
+                  <div class={setting}>
+                    <div>
+                      <div class={settingLabel}>{row.label}</div>
+                      <div class={settingHint} id={`${uid}-${row.id}-hint`}>
+                        {row.hint}
                       </div>
                     </div>
-                  {/each}
-                </div>
-              {/each}
-            {/if}
+                    <div>
+                      {#if row.control === 'theme'}
+                        <div class={seg} role="group" aria-label={row.label}>
+                          {#each THEME_OPTIONS as option (option.value)}
+                            <button
+                              type="button"
+                              class={segOption}
+                              aria-pressed={settings.theme === option.value}
+                              aria-describedby={`${uid}-${row.id}-hint`}
+                              onclick={() => selectTheme(option.value)}
+                            >
+                              {option.label}
+                            </button>
+                          {/each}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/each}
           {/if}
         </section>
       </div>

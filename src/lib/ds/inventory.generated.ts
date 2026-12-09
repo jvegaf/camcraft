@@ -14,7 +14,8 @@ export const inventory: ComponentEntry[] = [
       'src/lib/components/organisms/BoardEmptyState.svelte',
       'src/lib/components/organisms/OperationInspector.svelte',
       'src/lib/components/organisms/SettingsDialog.svelte',
-      'src/lib/components/organisms/ToolLibraryPage.svelte'
+      'src/lib/components/organisms/ToolLibraryPage.svelte',
+      'src/lib/components/organisms/ToolLibraryWindow.svelte'
     ]
   },
   {
@@ -22,7 +23,10 @@ export const inventory: ComponentEntry[] = [
     name: 'Glyph',
     layer: 'atom',
     test: null,
-    consumers: ['src/lib/components/organisms/SettingsDialog.svelte']
+    consumers: [
+      'src/lib/components/organisms/SettingsDialog.svelte',
+      'src/lib/components/organisms/ToolLibraryWindow.svelte'
+    ]
   },
   {
     path: 'src/lib/components/atoms/Icon.svelte',
@@ -35,7 +39,8 @@ export const inventory: ComponentEntry[] = [
       'src/lib/components/molecules/CommandSearch.svelte',
       'src/lib/components/molecules/PanelRow.svelte',
       'src/lib/components/organisms/RibbonToolbar.svelte',
-      'src/lib/components/organisms/SettingsDialog.svelte'
+      'src/lib/components/organisms/SettingsDialog.svelte',
+      'src/lib/components/organisms/ToolLibraryWindow.svelte'
     ]
   },
   {
@@ -189,7 +194,7 @@ export const inventory: ComponentEntry[] = [
     name: 'ToolLibraryPanel',
     layer: 'organism',
     test: 'src/lib/components/organisms/ToolLibraryPanel.test.ts',
-    consumers: ['src/lib/components/organisms/SettingsDialog.svelte']
+    consumers: ['src/lib/components/organisms/ToolLibraryWindow.svelte']
   },
   {
     path: 'src/lib/components/organisms/ToolLibraryPreview.svelte',
@@ -204,6 +209,13 @@ export const inventory: ComponentEntry[] = [
     layer: 'organism',
     test: 'src/lib/components/organisms/ToolLibraryTree.test.ts',
     consumers: ['src/lib/components/organisms/ToolLibraryPanel.svelte']
+  },
+  {
+    path: 'src/lib/components/organisms/ToolLibraryWindow.svelte',
+    name: 'ToolLibraryWindow',
+    layer: 'organism',
+    test: 'src/lib/components/organisms/ToolLibraryWindow.test.ts',
+    consumers: ['src/routes/+layout.svelte']
   },
   {
     path: 'src/lib/components/organisms/ViewportHud.svelte',

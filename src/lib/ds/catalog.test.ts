@@ -53,6 +53,7 @@ describe('catalog manifest', () => {
       'settings-dialog',
       'status-bar',
       'tool-library-panel',
+      'tool-library-window',
       'viewport-hud'
     ]);
     for (const entry of notRenderable) {
@@ -83,16 +84,18 @@ describe('catalog manifest', () => {
         'BoardEmptyState.svelte',
         'OperationInspector.svelte',
         'SettingsDialog.svelte',
-        'ToolLibraryPage.svelte'
+        'ToolLibraryPage.svelte',
+        'ToolLibraryWindow.svelte'
       ],
-      Glyph: ['SettingsDialog.svelte'],
+      Glyph: ['SettingsDialog.svelte', 'ToolLibraryWindow.svelte'],
       Icon: [
         'IconButton.svelte',
         'RibbonCommand.svelte',
         'CommandSearch.svelte',
         'PanelRow.svelte',
         'RibbonToolbar.svelte',
-        'SettingsDialog.svelte'
+        'SettingsDialog.svelte',
+        'ToolLibraryWindow.svelte'
       ],
       IconButton: ['RibbonToolbar.svelte'],
       KeyHint: ['CommandSearch.svelte'],
@@ -177,8 +180,9 @@ describe('catalog manifest', () => {
     // molecules delivered as one unit (L7), which makes 29. 124 T3 swaps `TopBar` for
     // `RibbonToolbar`, so the count stays 29: one organism out, one in. 124 T5 folds `ToolRail`
     // into the ribbon and deletes it, so the derived count drops to 28. 131 T1 removes
-    // `StartScreen` and adds `BoardEmptyState`, so the count stays 28.
-    expect(inventory).toHaveLength(28);
+    // `StartScreen` and adds `BoardEmptyState`, so the count stays 28. 041 T1 extracts the tool
+    // library into its own window, adding `ToolLibraryWindow` (count 29).
+    expect(inventory).toHaveLength(29);
     expect(
       inventory.some(component => component.name === 'WorkbenchShell')
     ).toBe(false);

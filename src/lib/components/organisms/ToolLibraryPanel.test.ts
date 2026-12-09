@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeSettings, openSettings } from '../workbench/workbench.svelte';
-import SettingsDialog from './SettingsDialog.svelte';
+import { closeToolLibrary, openToolLibrary as openToolLibraryState } from '../workbench/workbench.svelte';
+import ToolLibraryWindow from './ToolLibraryWindow.svelte';
 import ToolLibraryPanel from './ToolLibraryPanel.svelte';
 
 // Wiring contract (107 S9, S10, S11, S13 + 096 draft semantics): the panel is the only place that
@@ -129,12 +129,9 @@ const rowOf = (text: RegExp) => screen.getByRole('button', { name: text });
 
 async function openToolLibrary() {
   const user = userEvent.setup();
-  render(SettingsDialog);
-  openSettings();
-  const nav = await screen.findByRole('navigation', {
-    name: 'Preferences pages'
-  });
-  await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
+  render(ToolLibraryWindow);
+  openToolLibraryState();
+  await screen.findByRole('dialog', { name: 'Tool library' });
   return user;
 }
 
@@ -150,7 +147,7 @@ async function selectFlat22(user: ReturnType<typeof userEvent.setup>) {
 describe('ToolLibraryPanel', () => {
   beforeEach(() => {
     invokeMock.mockReset();
-    closeSettings();
+    closeToolLibrary();
     document.documentElement.removeAttribute('data-theme');
     bridge(libraryBridge().handler);
   });
@@ -331,7 +328,8 @@ describe('ToolLibraryPanel', () => {
       expect.anything()
     );
 
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const saveButtons = screen.getAllByRole('button', { name: 'Save changes' });
+    await user.click(saveButtons[saveButtons.length - 1]);
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('tool_library_save', {
@@ -373,34 +371,23 @@ describe('ToolLibraryPanel', () => {
     expect(detailCalls.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('keeps an unconfirmed library edit when the operator navigates to another preferences page', async () => {
+  it('keeps an unconfirmed edit and saves it when Save changes is pressed in the window', async () => {
     const user = await openToolLibrary();
     await selectFlat22(user);
 
     const name = screen.getByRole('textbox', { name: 'Name' });
     await user.clear(name);
-    await user.type(name, 'End mill kept across pages');
+    await user.type(name, 'End mill kept');
 
-    const nav = screen.getByRole('navigation', {
-      name: 'Preferences pages'
-    });
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-
-    // Coming back shows the same unconfirmed draft: navigation did not destroy it.
-    await user.click(within(nav).getByRole('button', { name: 'Tool library' }));
-    expect(
-      (screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value
-    ).toBe('End mill kept across pages');
-
-    // Confirming from another page still reaches the panel's draft and saves it.
-    await user.click(within(nav).getByRole('button', { name: 'Appearance' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    // Confirming from the window saves the draft.
+    const saveButtons = screen.getAllByRole('button', { name: 'Save changes' });
+    await user.click(saveButtons[saveButtons.length - 1]);
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('tool_library_save', {
         request: {
           id: 'flat-22',
-          name: 'End mill kept across pages',
+          name: 'End mill kept',
           number: 22,
           flutes: 1
         }
@@ -588,7 +575,7 @@ describe('ToolLibraryPanel', () => {
     );
   });
 
-  it('surfaces a structured save error and leaves the dialog open without a false success', async () => {
+  it('surfaces a structured save error and leaves the window open without a false success', async () => {
     bridge(async (command, args) => {
       if (command === 'tool_library_tree') return tree;
       if (command === 'tool_detail') return { ...detail };
@@ -597,10 +584,6 @@ describe('ToolLibraryPanel', () => {
           code: 'tool_library_unwritable',
           message: 'the library file is read-only'
         };
-      }
-      if (command === 'get_settings') return { theme: 'dark' };
-      if (command === 'update_settings') {
-        return (args as { settings: unknown }).settings;
       }
       throw new Error(`no bridge for ${command}`);
     });
@@ -611,25 +594,21 @@ describe('ToolLibraryPanel', () => {
     const name = screen.getByRole('textbox', { name: 'Name' });
     await user.clear(name);
     await user.type(name, 'End mill 2.0 mm');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const saveButtons = screen.getAllByRole('button', { name: 'Save changes' });
+    await user.click(saveButtons[saveButtons.length - 1]);
 
     const error = await screen.findByText(
       'tool_library_unwritable: the library file is read-only'
     );
     expect(error.getAttribute('aria-live')).toBe('assertive');
-    expect(screen.getByRole('dialog', { name: 'Preferences' })).toBeTruthy();
-    // The library write failed, so the dialog must not go on to confirm a theme save or close.
-    expect(invokeMock).not.toHaveBeenCalledWith(
-      'update_settings',
-      expect.anything()
-    );
+    expect(screen.getByRole('dialog', { name: 'Tool library' })).toBeTruthy();
   });
 });
 
 describe('ToolLibraryPanel tree refresh after save', () => {
   beforeEach(() => {
     invokeMock.mockReset();
-    closeSettings();
+    closeToolLibrary();
     document.documentElement.removeAttribute('data-theme');
   });
 

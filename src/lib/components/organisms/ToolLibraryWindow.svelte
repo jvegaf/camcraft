@@ -1,0 +1,203 @@
+<script lang="ts">
+import { invoke } from '@tauri-apps/api/core';
+import { css } from 'styled-system/css';
+import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
+import { Glyph, Icon } from '../atoms';
+import Button from '../atoms/Button.svelte';
+import { closeToolLibrary, workbenchState } from '../workbench/workbench.svelte';
+import ToolLibraryPanel from './ToolLibraryPanel.svelte';
+
+type ToolLibraryPanelApi = { save: () => Promise<boolean> };
+type ToolGroup = { count: number };
+type ToolTree = { groups: ToolGroup[] };
+
+let panel: ToolLibraryPanelApi | undefined = $state();
+let error = $state('');
+let toolCount = $state<number | null>(null);
+
+const closeButton = iconButtonRecipe({ size: 'md' });
+
+function handleKeydown(ev: KeyboardEvent) {
+  if (!workbenchState.toolLibraryOpen) return;
+  if (ev.code === 'Escape') {
+    ev.preventDefault();
+    closeToolLibrary();
+  }
+}
+
+async function loadCount() {
+  try {
+    const tree = await invoke<ToolTree>('tool_library_tree');
+    toolCount = tree.groups.reduce((sum, group) => sum + group.count, 0);
+  } catch {
+    // The panel reports the real load failure; the count is only a header hint.
+    toolCount = null;
+  }
+}
+
+async function saveAndClose() {
+  error = '';
+  if (panel) {
+    const saved = await panel.save();
+    if (saved === false) return;
+  }
+  closeToolLibrary();
+}
+
+$effect(() => {
+  if (workbenchState.toolLibraryOpen) {
+    error = '';
+    toolCount = null;
+    void loadCount();
+  }
+});
+
+const overlay = css({
+  position: 'fixed',
+  inset: '0',
+  zIndex: '100',
+  display: 'grid',
+  placeItems: 'center',
+  bg: 'rgba(8,10,14,.45)'
+});
+const dialog = css({
+  w: 'min(1200px, calc(100vw - 48px))',
+  h: 'min(780px, calc(100vh - 48px))',
+  maxW: 'calc(100vw - 48px)',
+  maxH: 'calc(100vh - 48px)',
+  bg: 'panel',
+  border: '1px solid',
+  borderColor: 'border',
+  borderRadius: 'dialog',
+  boxShadow: '0 1px 0 rgba(255,255,255,.03), 0 16px 48px rgba(0,0,0,.5)',
+  display: 'grid',
+  gridTemplateRows: '52px 1fr 56px',
+  overflow: 'hidden',
+  color: 'text',
+  fontFamily: 'sans',
+  textStyle: 'body',
+  _motionReduce: {
+    '& *': { transition: 'none', animation: 'none' }
+  }
+});
+const titlebar = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '10px',
+  px: '16px',
+  borderBottom: '1px solid',
+  borderColor: 'hairline'
+});
+const mark = css({
+  w: '22px',
+  h: '22px',
+  borderRadius: '5px',
+  bg: 'cutSoft',
+  border: '1px solid',
+  borderColor: 'cut/28',
+  display: 'grid',
+  placeItems: 'center',
+  color: 'cut',
+  flex: 'none'
+});
+const title = css({ m: '0', textStyle: 'title', color: 'textHi' });
+const count = css({
+  fontSize: '11px',
+  textStyle: 'mono',
+  color: 'textDim',
+  px: '7px',
+  py: '2px',
+  borderRadius: 'full',
+  border: '1px solid',
+  borderColor: 'hairline',
+  bg: 'app'
+});
+const spacer = css({ flex: '1' });
+const body = css({
+  minH: '0',
+  minW: '0',
+  overflow: 'hidden',
+  display: 'flex',
+  flexDirection: 'column',
+  p: '16px'
+});
+const footer = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '10px',
+  px: '16px',
+  borderTop: '1px solid',
+  borderColor: 'hairline',
+  bg: 'app/50'
+});
+const footerStatus = css({
+  flex: '1',
+  minW: '0',
+  display: 'flex',
+  alignItems: 'center',
+  overflow: 'hidden'
+});
+const errorText = css({
+  m: '0',
+  textStyle: 'small',
+  color: 'danger',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap'
+});
+const hint = css({ m: '0', textStyle: 'small', color: 'textDim' });
+</script>
+
+<svelte:window onkeydown={handleKeydown} />
+
+{#if workbenchState.toolLibraryOpen}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class={overlay}
+    onclick={event => {
+      if (event.target === event.currentTarget) closeToolLibrary();
+    }}
+  >
+    <div class={dialog} role="dialog" aria-label="Tool library">
+      <div class={titlebar}>
+        <span class={mark} aria-hidden="true">
+          <Icon name="layers" />
+        </span>
+        <h2 class={title}>Tool library</h2>
+        {#if toolCount !== null}
+          <span class={count}>{toolCount} tools</span>
+        {/if}
+        <span class={spacer}></span>
+        <button
+          type="button"
+          class={closeButton}
+          aria-label="Close"
+          onclick={closeToolLibrary}
+        >
+          <Glyph name="close" />
+        </button>
+      </div>
+
+      <div class={body}>
+        <ToolLibraryPanel
+          bind:this={panel}
+          onerror={message => {
+            error = message;
+          }}
+        />
+      </div>
+
+      <div class={footer}>
+        <p class={hint}>Library · Machine</p>
+        <div class={footerStatus}>
+          {#if error}
+            <p class={errorText} aria-live="assertive">{error}</p>
+          {/if}
+        </div>
+        <Button onclick={closeToolLibrary}>Close</Button>
+        <Button variant="primary" onclick={saveAndClose}>Save changes</Button>
+      </div>
+    </div>
+  </div>
+{/if}
