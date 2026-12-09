@@ -91,3 +91,5 @@ L12 — Read-only comparison of the artboard CSS against the implemented Panda s
 
 L13 — «de momento parece que visualmente esta bien excepto que hay algunos bordes que se ven diferentes (casi blancos, o blancos) a los demas» → S12, task T7. Diagnosis to confirm: a `border: '1px solid'` without `borderColor` falls back to `currentColor`, which is the light body text in the dark theme, so a hairline renders near-white instead of the token grey.
 
+L14 — Root cause of S12, measured in the browser by the human: the offending borders compute to `rgb(195,204,216)` (`#c3ccd8`, the `colors.text` token) instead of `rgb(38,45,54)` (`#262d36`, `hairline`). A side shorthand (`borderLeft: '1px solid'`, `borderBottom: '1px solid'`) resets that side's colour to `currentColor`, and the separate `borderColor` utility is a second class of equal specificity whose winner depends on stylesheet order — so the shorthand won and the divider inherited the text colour. The fix is to stop splitting the border across a shorthand and a colour utility.
+
