@@ -39,6 +39,8 @@ S10 — The `/ds` component sheet must render the real window with realistic moc
 
 Concretely: the window takes its library data from an injectable source that defaults to the real Tauri commands, so the app's behaviour does not change; the fixtures live under `src/lib/ds/` only; and a test proves no file under `src/lib/components` imports them, so mock data cannot leak into the running product.
 
+S11 — The sheet is the comparison bench, so the measurable gaps it exposes are closed against the artboard: the four-track body sits flush in the window instead of inside a padded card, the type rail keeps its darker wash, column headers keep their 42px height and 10px padding, the preview body and card use the artboard's padding and 190px card, tool rows keep their 7px padding and the chip its 24px width, the title bar keeps the artboard's asymmetric padding, detail inputs keep 9px, and the window cap grows to the artboard's 1328×812 so a 1440×900 sheet shows the frame the artboard draws. The tracks stay `196 / 292 / minmax(0, 1fr) / 264`, every value is a token, and the parts with no backing command stay undrawn.
+
 ## Tasks
 
 | ID  | Spec           | Route           | Work                                                                                                                                                                                                                                                              | Commit                                               |
@@ -49,6 +51,8 @@ Concretely: the window takes its library data from an injectable source that def
 | T4  | S7, S9         | writer → verify | Docs that describe Settings pages and ribbon commands, then the full check set and the feature close                                                                                                                                                              | `docs: document the tool library window`             |
 
 | T5 | S10 | writer → verify | Design-sheet preview: injectable library source on the panel and window, DS-only fixtures with realistic PCB-CAM content, preview wrapper, catalog entry renderable, boundary test proving the mocks stay in `src/lib/ds/` | `feat(ds): render the tool library window in the component sheet` |
+
+| T6 | S11 | writer → verify | Artboard parity pass driven by the sheet: flush body, rail wash, header and row geometry, preview paddings, title bar padding, detail input padding, window cap | `fix(ui): align the tool library window with the artboard` |
 
 T2 and T3 touch disjoint surfaces and may run together once T1 is merged into the branch.
 
@@ -77,4 +81,6 @@ L9 — Native review (RDD): the first candidate, the whole branch range `7817c87
 L10 — Two advisory findings from that review, both non-blocking and explicitly not a reason to re-run it: `R2-001` the type rail keeps showing "Loading…" after a failed library read while the tools pane shows the failure, so the two panes disagree about the state; `R2-002` the dirty flag is derived from draft key presence instead of a value difference against the stored record, so restoring an original value leaves "Unsaved" showing. Both are later work on a new candidate, not corrections to this one.
 
 L11 — «vamos a hacer una cosa, tenemos /ds dentro de la url que te da pnpm dev. pues vamos a aprovecharla. necesito que para que compares y arregles la ui metas datos mock para que se vean solo en la visualizacion del sheet. asi de esa manera podemos arreglar la ui.» → S10, task T5. The sheet is the comparison bench for the remaining UI work.
+
+L12 — Read-only comparison of the artboard CSS against the implemented Panda styles produced eight deltas (body inset, rail wash, column-header height, preview paddings, tool-row and chip geometry, title-bar padding, detail input padding, window cap). All eight are closed in T6. The sheet at `/ds/tool-library-window` is the bench; the pixel comparison itself is the human's, because this environment has no browser or screenshot tool.
 
