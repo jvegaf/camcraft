@@ -90,7 +90,7 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
 | T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                                         | S2, S6                 | worker | —      |
 | T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                                          | S3, S5, S7             | worker | —      |
 | T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                                             | S8                     | parent | —      |
-| T7  | Deltas de diseño: `Settings` pasa a comando del grupo `App` (banda) y a comando mini (colapsado); se borra la píldora pasiva `Floating layout` | S5 | worker | — |
+| T7  | Deltas de diseño: `Settings` pasa a comando del grupo `App` (banda) y a comando mini (colapsado); se borra la píldora pasiva `Floating layout` | S5 | worker | `c00a9ea` |
 
 ## Log
 
