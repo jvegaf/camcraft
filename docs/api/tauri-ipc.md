@@ -182,10 +182,18 @@ por un lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1281-1292`).
 | `tool_library_export` | `request: ToolExportRequest` | `ToolLibraryExportDto` | `tool_export_serialize_failed`, `tool_export_write_failed`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs` |
 | `tool_kinds` | — | `Vec<ToolKindDto>` | — | `src-tauri/src/lib.rs` |
 
-- `ToolSaveRequest` admite los campos editables de la página: `id`, `name`, `number`, `flutes`
-  y el `kind` opcional (slug). `kind` ausente significa "no cambiar el tipo" (compat con drafts de
-  tres claves). Un slug desconocido responde `tool_kind_unknown` y no escribe nada. Con
-  `deny_unknown_fields`, cualquier otro campo se rechaza (`src-tauri/src/lib.rs`).
+- `ToolSaveRequest` admite los campos editables de la página: `id`, `name`, `number`, `flutes`,
+  `kind` opcional (slug) y las siete claves geométricas opcionales `diameterMm`, `cutLengthMm`,
+  `shankMm`, `overallLengthMm`, `includedAngleDeg`, `flatDiameterMm`, `tipRadiusMm` (S12). Las
+  claves geométricas son **tri-state**: una clave ausente significa "no cambiar"; un `null` explícito
+  significa "limpiar el campo"; un número significa "establecer este valor". (Un `Option<f64>`
+  colapsaría ausente y `null`, haciendo imposible limpiar a propósito.) `kind` ausente significa "no
+  cambiar el tipo" (compat con drafts de tres claves). Cuando el mismo guardado trae `kind` nuevo y
+  valores geométricos explícitos, se aplica primero el cambio de tipo (que completa sólo
+  dependientes faltantes, S5) y luego se escriben encima los valores explícitos del request: el
+  valor de la persona manda (S13). Un slug desconocido responde `tool_kind_unknown`; un resultado
+  inválido responde `tool_invalid` y no escribe nada. Con `deny_unknown_fields`, cualquier otro
+  campo se rechaza (`src-tauri/src/lib.rs`).
 - `ToolCreateRequest` solo lleva `name` (`src-tauri/src/lib.rs:1668-1673`); el id (`tool-1`,
   `tool-2`, …) y el número libre los deriva el comando del snapshot actual
   (`src-tauri/src/lib.rs:1681-1707`).

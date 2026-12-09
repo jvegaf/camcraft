@@ -8,7 +8,7 @@ use cam_store::tool_edit::{
   duplicate_tool, new_tool, next_tool_number, rendered_name, WriteToolError,
 };
 use cam_store::tools::{StoredTool, ToolKind, ToolLibrary, stored_tool_for_id};
-use cam_units::Length;
+use cam_units::{Angle, Length};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
@@ -1602,14 +1602,21 @@ fn tool_write_error(err: WriteToolError) -> CommandErrorDto {
   }
 }
 
-/// The fields of a tool the page lets an operator edit, and nothing else.
+/// Tri-state f64 for tool geometry: absent = do not touch, `null` = clear, number = set (S12/S13).
+fn deserialize_tri_state_f64<'de, D>(deserializer: D) -> Result<Option<Option<f64>>, D::Error>
+where
+  D: serde::Deserializer<'de>,
+{
+  Ok(Some(Option::<f64>::deserialize(deserializer)?))
+}
+
+/// The fields of a tool the page lets an operator edit.
 ///
-/// S10 reads the editable set off the artboard: `Name`, `Number` and `Flutes` are `<input>`s, the rest
-/// of `Geometry` is `.ro`, and all of `Feeds & speeds` is read-only. The payload is built out of exactly
-/// those three plus the optional `kind` slug (S4): a save **cannot** express a change to a read-only
-/// field — a diameter, a feed, or S10's `stepoverPercent`, which the model does not hold and T1 already
-/// publishes as an absence. `deny_unknown_fields` turns an attempt into a rejected payload instead of a
-/// silently ignored key.
+/// S10 originally limited edits to name/number/flutes/kind; S12 extends Geometry to be editable.
+/// Geometry keys are tri-state: an absent key means "do not change"; an explicit `null` means
+/// "clear the field"; a number means "set this value". (`Option<f64>` would collapse absent and
+/// null, making a deliberate clear impossible.) `deny_unknown_fields` turns an unknown key into a
+/// rejected payload instead of a silently ignored one.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ToolSaveRequest {
@@ -1626,6 +1633,27 @@ pub struct ToolSaveRequest {
   /// Kind slug. Absent means "do not change the type" (S4) so existing three-key drafts keep working.
   #[serde(default)]
   pub kind: Option<String>,
+  /// Diameter in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub diameter_mm: Option<Option<f64>>,
+  /// Cut/flute length in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub cut_length_mm: Option<Option<f64>>,
+  /// Shank diameter in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub shank_mm: Option<Option<f64>>,
+  /// Overall length in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub overall_length_mm: Option<Option<f64>>,
+  /// Included angle in degrees. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub included_angle_deg: Option<Option<f64>>,
+  /// Flat diameter (tip flat) in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub flat_diameter_mm: Option<Option<f64>>,
+  /// Tip radius in mm. Absent = no change; null = clear; value = set.
+  #[serde(default, deserialize_with = "deserialize_tri_state_f64")]
+  pub tip_radius_mm: Option<Option<f64>>,
 }
 
 /// What a `+ New` tool starts as: a name, and nothing the store already decides.
@@ -1723,6 +1751,8 @@ fn save_tool_under_write_lock(
   tool.cutting.tool_number = request.number;
   tool.geometry.num_flutes = request.flutes;
 
+  // S13: apply kind change first (it fills only missing dependents), then explicit geometry
+  // values on top so a person's value always beats a computed default.
   if let Some(kind_slug) = request.kind.as_deref() {
     let kind = ToolKind::from_slug(kind_slug).ok_or_else(|| {
       CommandErrorDto::new(
@@ -1732,6 +1762,28 @@ fn save_tool_under_write_lock(
     })?;
     cam_store::tool_edit::apply_kind_change(&mut tool, kind)
       .map_err(|problem| CommandErrorDto::new("tool_invalid", problem.sentence()))?;
+  }
+  // S12: geometry keys are tri-state — absent = no change, explicit null = clear, value = set.
+  if let Some(value) = request.diameter_mm {
+    tool.geometry.diameter = value.map(Length::from_mm);
+  }
+  if let Some(value) = request.cut_length_mm {
+    tool.geometry.flute_length = value.map(Length::from_mm);
+  }
+  if let Some(value) = request.shank_mm {
+    tool.geometry.shank_diameter = value.map(Length::from_mm);
+  }
+  if let Some(value) = request.overall_length_mm {
+    tool.geometry.overall_length = value.map(Length::from_mm);
+  }
+  if let Some(value) = request.included_angle_deg {
+    tool.geometry.included_angle = value.map(Angle::from_degrees);
+  }
+  if let Some(value) = request.flat_diameter_mm {
+    tool.geometry.flat_diameter = value.map(Length::from_mm);
+  }
+  if let Some(value) = request.tip_radius_mm {
+    tool.geometry.tip_radius = value.map(Length::from_mm);
   }
 
   // The store's own writer runs the store's own validation and refuses the whole tool atomically, so
@@ -3793,6 +3845,13 @@ mod tests {
         number: Some(7),
         flutes: Some(3),
         kind: None,
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("the store accepts an edited tool");
@@ -3960,6 +4019,13 @@ mod tests {
         number: Some(0),
         flutes: Some(1),
         kind: None,
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("T0 is refused by the store");
@@ -3981,6 +4047,13 @@ mod tests {
         number: Some(22),
         flutes: Some(0),
         kind: None,
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("a tool with no cuts is refused by the store");
@@ -4043,6 +4116,13 @@ mod tests {
         number: Some(1),
         flutes: Some(1),
         kind: None,
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("a save names a tool the library holds");
@@ -4116,6 +4196,13 @@ mod tests {
           number: Some(7),
           flutes: Some(3),
                 kind: None,
+                diameter_mm: None,
+                cut_length_mm: None,
+                shank_mm: None,
+                overall_length_mm: None,
+                included_angle_deg: None,
+                flat_diameter_mm: None,
+                tip_radius_mm: None,
       },
       )
     })
@@ -4417,6 +4504,13 @@ mod tests {
         number: Some(1),
         flutes: Some(1),
         kind: Some("ball-nose".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("ball-nose derives radius from diameter");
@@ -4445,6 +4539,13 @@ mod tests {
         number: Some(2),
         flutes: Some(1),
         kind: Some("ball-nose".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("ball-nose without diameter must be refused");
@@ -4478,6 +4579,13 @@ mod tests {
         number: Some(1),
         flutes: Some(1),
         kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("v-bit flat diameter >= diameter must be refused");
@@ -4510,6 +4618,13 @@ mod tests {
         number: Some(3),
         flutes: Some(1),
         kind: Some("corner-radius".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("catalogue corner radius exceeds half diameter for 0.3mm tool");
@@ -4543,6 +4658,13 @@ mod tests {
         number: Some(7),
         flutes: Some(1),
         kind: Some("flat-end-mill".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("switch to flat-end-mill");
@@ -4558,6 +4680,13 @@ mod tests {
         number: Some(7),
         flutes: Some(1),
         kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("switch to v-bit");
@@ -4574,6 +4703,13 @@ mod tests {
         number: Some(7),
         flutes: Some(1),
         kind: Some("drill".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("switch back to drill");
@@ -4607,6 +4743,13 @@ mod tests {
         number: Some(1),
         flutes: Some(1),
         kind: Some("ball-nose".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("ball-nose derives tip radius from diameter");
@@ -4649,6 +4792,13 @@ mod tests {
         number: Some(5),
         flutes: Some(0),
         kind: Some("drill".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("invalid kind-changed tool must be refused");
@@ -4659,6 +4809,192 @@ mod tests {
     let read_back = tool_detail_impl(&rt, "flat-2").expect("query").expect("exists");
     assert_eq!(read_back.kind, "flat-end-mill");
     assert_eq!(read_back.flutes, Some(1));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_geometry_round_trips_and_absent_key_preserves() {
+    let dir = library_dir("tool-save-geom-roundtrip");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.flute_length = Some(Length::from_mm(5.0));
+    flat.geometry.shank_diameter = Some(Length::from_mm(3.175));
+    flat.geometry.overall_length = Some(Length::from_mm(38.0));
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    // Set some geometry keys; omit others (absent = no change).
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(2),
+        kind: None,
+        diameter_mm: Some(Some(2.0)),
+        cut_length_mm: Some(Some(10.0)),
+        shank_mm: None,          // absent: keep existing
+        overall_length_mm: None, // absent: keep existing
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
+      },
+    )
+    .expect("geometry save");
+
+    assert_eq!(saved.diameter_mm, Some(2.0));
+    assert_eq!(saved.cut_length_mm, Some(10.0));
+    assert_eq!(saved.shank_mm, Some(3.175), "absent key must leave shank untouched");
+    assert_eq!(saved.overall_length_mm, Some(38.0), "absent key must leave overall untouched");
+    assert_eq!(saved.flutes, Some(2));
+
+    // Persisted.
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.diameter_mm, Some(2.0));
+    assert_eq!(read_back.cut_length_mm, Some(10.0));
+    assert_eq!(read_back.shank_mm, Some(3.175));
+    assert_eq!(read_back.overall_length_mm, Some(38.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_geometry_explicit_null_clears_optional_field() {
+    let dir = library_dir("tool-save-geom-clear");
+    let mut vbit = library_tool(
+      "vbit-1",
+      "V-bit 30",
+      cam_store::tools::ToolKind::VBit,
+      Some(1),
+    );
+    vbit.geometry.diameter = Some(Length::from_mm(3.175));
+    vbit.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
+    vbit.geometry.flat_diameter = Some(Length::from_mm(0.2));
+    seed_library(&dir, &[vbit]);
+    let rt = runtime_with_data_dir(&dir);
+
+    // Explicit null clears flat_diameter (tri-state: null != absent).
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "vbit-1".to_string(),
+        name: "V-bit 30".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: None,
+        diameter_mm: None,       // absent
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None, // absent: keep 30
+        flat_diameter_mm: Some(None), // explicit null: clear
+        tip_radius_mm: None,
+      },
+    )
+    .expect("clear flat diameter");
+
+    assert_eq!(saved.flat_diameter_mm, None, "explicit null must clear flat_diameter");
+    assert_eq!(saved.included_angle_deg, Some(30.0), "absent must not clear included_angle");
+    assert_eq!(saved.diameter_mm, Some(3.175));
+
+    let read_back = tool_detail_impl(&rt, "vbit-1").expect("query").expect("exists");
+    assert_eq!(read_back.flat_diameter_mm, None);
+    assert_eq!(read_back.included_angle_deg, Some(30.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_explicit_geometry_wins_over_defaults() {
+    let dir = library_dir("tool-save-geom-precedence");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    flat.geometry.included_angle = None;
+    flat.geometry.flat_diameter = None;
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+
+    // Change to v-bit AND provide explicit angle + flat_diameter. S13: explicit values win over
+    // kind defaults (catalogue would give a different angle/flat_diameter).
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None, // absent, keep 1.0
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: Some(Some(90.0)),  // explicit beats catalogue default
+        flat_diameter_mm: Some(Some(0.1)),     // explicit beats catalogue default
+        tip_radius_mm: None,
+      },
+    )
+    .expect("kind change + explicit geometry");
+
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(saved.included_angle_deg, Some(90.0), "explicit angle must beat kind default");
+    assert_eq!(saved.flat_diameter_mm, Some(0.1), "explicit flat diameter must beat kind default");
+    assert_eq!(saved.diameter_mm, Some(1.0), "absent diameter preserved");
+
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.included_angle_deg, Some(90.0));
+    assert_eq!(read_back.flat_diameter_mm, Some(0.1));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_invalid_geometry_refused_and_writes_nothing() {
+    let dir = library_dir("tool-save-geom-invalid");
+    let mut flat = library_tool(
+      "flat-1",
+      "Flat 1.0 mm",
+      cam_store::tools::ToolKind::FlatEndMill,
+      Some(1),
+    );
+    flat.geometry.diameter = Some(Length::from_mm(1.0));
+    seed_library(&dir, &[flat]);
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+
+    // Negative diameter is invalid; validate_tool must refuse and write nothing.
+    let err = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "flat-1".to_string(),
+        name: "Flat 1.0 mm".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: None,
+        diameter_mm: Some(Some(-1.0)),
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
+      },
+    )
+    .expect_err("negative diameter must be refused");
+    assert_eq!(err.code, "tool_invalid");
+
+    let after = fs::read(dir.join("tools.sqlite")).expect("still there");
+    assert_eq!(before, after, "refused invalid geometry writes nothing");
+    let read_back = tool_detail_impl(&rt, "flat-1").expect("query").expect("exists");
+    assert_eq!(read_back.diameter_mm, Some(1.0), "original diameter preserved");
+
     let _ = fs::remove_dir_all(&dir);
   }
 
@@ -4691,6 +5027,13 @@ mod tests {
         number: Some(22),
         flutes: Some(1),
         kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("kind change is accepted");
@@ -4743,6 +5086,13 @@ mod tests {
         number: Some(4),
         flutes: Some(1),
         kind: None,
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect("save without kind works");
@@ -4788,6 +5138,13 @@ mod tests {
         number: Some(22),
         flutes: Some(1),
         kind: Some("laser".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
       },
     )
     .expect_err("unknown kind must fail");
