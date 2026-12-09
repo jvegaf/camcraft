@@ -136,13 +136,34 @@ Gate final sobre la rama entera: `pnpm test` → **398 tests en 44 archivos, ver
   defaults`, que 033 lista pero este pedido no menciona. Los feeds y el stepover siguen de solo
   lectura.
 
-## Tasks
+- **S11 (combos y átomo, pedido en L9).** Un combo no es markup suelto dentro de un organism: es un
+  **átomo `Select`** del design system, como `Button` o `IconButton`. Tiene que renderizar oscuro de
+  verdad —un `<select>` nativo conserva el fondo y la flecha del navegador si no se los reemplaza—,
+  tomar forma, borde, tipografía y foco de los mismos tokens que las filas de input para que un combo
+  y un input convivan en la misma línea, y seguir siendo un `<select>` nativo por dentro (nunca un div
+  que imita uno). Todos los combos del producto pasan por él.
+
+- **S12 (Geometry editable, decidido en L9).** Todo el bloque `Geometry` del detalle pasa a ser
+  editable y guardable: diámetro, cut length, shank, overall length, ángulo incluido, flat diameter y
+  tip radius. `ToolSaveRequest` suma esas claves como opcionales (`diameterMm`, `cutLengthMm`,
+  `shankMm`, `overallLengthMm`, `includedAngleDeg`, `flatDiameterMm`, `tipRadiusMm`), **ausentes
+  significan no cambiar**, igual que `kind`, para que ningún otro llamador se rompa. Una caja vacía es
+  una ausencia (`null`), nunca un cero, y `validate_tool` sigue siendo la última palabra: si el
+  resultado no es un tool válido, el guardado se rechaza entero y no se escribe nada. Cutting data
+  —spindle, cut feed, plunge feed, stepover— sigue de solo lectura.
+
+- **S13 (precedencia, derivado de S12 + S5).** Cuando el mismo guardado trae un `kind` nuevo y valores
+  geométricos explícitos, **manda el valor de la persona**: el tipo se aplica primero, sus defaults
+  dependientes completan sólo lo que falta (S5), y los valores explícitos del request se escriben
+  encima. Un default calculado nunca pisa lo que alguien tipeó en la misma operación.
 
 | ID  | Tarea                                                                                                                                                                                                                                                          | Specs          | Ruta   | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
 | T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | `d9bf27b` |
 | T2  | `kind` opcional en `ToolSaveRequest` con slug validado, escritura de `geometry.tool_type`, tabla de defaults dependientes por `ToolKind` en el store, y selector `Type` en el detalle que renderiza lo devuelto.                                                 | S2, S4, S5, S9 | worker | `3e9ba41` |
 | T3  | Comandos `tool_library_import` (agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, más la acción explícita `Replace…`, con diálogos nativos, confirmación del reemplazo y validación previa del archivo.                    | S2, S6-S9      | worker | `4de24aa` |
+| T4  | Átomo `Select` del design system, oscuro de verdad, con su test, exportado desde `atoms/index.ts`, registrado en el inventario del DS, y todo `<select>` del producto ruteado por él.                                                                          | S11            | worker | —      |
+| T5  | Las siete claves geométricas opcionales en `ToolSaveRequest` con precedencia explícita sobre los defaults de tipo, inputs editables en el bloque `Geometry`, y tests de contrato, de guardado y de rechazo.                                                      | S12, S13, S9   | worker | —      |
 
 **Límite de slice.** Las tres work units suman **2897 líneas autoradas** desde `origin/master`, siete
 veces el slice de ~400. No se parte lo ya commiteado: el límite se resuelve en la forma de entrega, no
@@ -201,3 +222,10 @@ testean por separado.
   contenido, con rechazo `tool_import_changed_since_confirm` antes de cualquier escritura. La
   re-verificación pasó con una advisory menor (un stub con forma vieja), también cerrada. Lección
   operativa: **un GREEN que no cubre los archivos que se tocaron es peor que no tener GREEN**.
+- **L9 (revisión del humano en la app, verbatim).** «he estado probandolo y hay varios problemas, por un
+  lado, ya no solo a nivel de la tool library, sino en general, los combos no se ven bien, el fondo se
+  ve claro en vez oscuro, estuve revisando el ds y no tiene atomo por ningun lado. Por otro lado, no se
+  puede editar ningun campo porque son todos read only.»
+  Decisión sobre la pregunta de alcance: **«Toda la sección Geometry»** — diámetro, cut length, shank,
+  overall length, ángulo incluido, flat diameter y tip radius editables; feeds y stepover siguen de solo
+  lectura. De ahí salen S11, S12 y T4/T5.
