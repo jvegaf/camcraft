@@ -34,6 +34,11 @@ S8 — The new window enters the design-system catalog and the generated invento
 
 S9 — Anchors: the observable effects are the ones the project already tests — a mounted window after the ribbon command, a Settings dialog without the page, an icon that renders, and `vitest` / `svelte-check` / `biome` green. Checks a task cannot run are reported as unavailable, never claimed.
 
+S10 — The `/ds` component sheet must render the real window with realistic mock data, and that mock data must exist only for the sheet:
+> «tenemos /ds dentro de la url que te da pnpm dev. pues vamos a aprovecharla. necesito que para que compares y arregles la ui metas datos mock para que se vean solo en la visualizacion del sheet. asi de esa manera podemos arreglar la ui.»
+
+Concretely: the window takes its library data from an injectable source that defaults to the real Tauri commands, so the app's behaviour does not change; the fixtures live under `src/lib/ds/` only; and a test proves no file under `src/lib/components` imports them, so mock data cannot leak into the running product.
+
 ## Tasks
 
 | ID  | Spec           | Route           | Work                                                                                                                                                                                                                                                              | Commit                                               |
@@ -42,6 +47,8 @@ S9 — Anchors: the observable effects are the ones the project already tests �
 | T2  | S2             | writer → verify | Ribbon entry point: `tool-library` icon drawn as the artboard draws it, `onToolLibrary` prop, command in the full and mini bands, wired from the workbench page, tests                                                                                            | `feat(ui): add tool library ribbon command`          |
 | T3  | S3, S4, S5, S6 | writer → verify | Artboard parity inside the window: four tracks, type rail with counts, grouped list, detail sections, preview + `Used by`, footer actions — real data only                                                                                                        | `feat(ui): lay out the tool library window`          |
 | T4  | S7, S9         | writer → verify | Docs that describe Settings pages and ribbon commands, then the full check set and the feature close                                                                                                                                                              | `docs: document the tool library window`             |
+
+| T5 | S10 | writer → verify | Design-sheet preview: injectable library source on the panel and window, DS-only fixtures with realistic PCB-CAM content, preview wrapper, catalog entry renderable, boundary test proving the mocks stay in `src/lib/ds/` | `feat(ds): render the tool library window in the component sheet` |
 
 T2 and T3 touch disjoint surfaces and may run together once T1 is merged into the branch.
 
@@ -68,4 +75,6 @@ L8 — Checks observed with the feature complete: `npm run test` → `42 files p
 L9 — Native review (RDD): the first candidate, the whole branch range `7817c87..9ef7e80` (31 paths), was refused at preflight with `lens_context_budget_exceeded`; no authority was created (`mutation_outcome: not_started`). Reviewed instead the reduced committed range `3e36904..9ef7e80` (18 paths, 757 changed lines, tier medium) with lenses `risk`, `readability`, `reliability`, lineage `review-6ff2a159bd9c28fd`: **approved** on three host-relayed reviewer runs and acknowledged (authority burned). The artboards stayed outside the reviewed range because they are what pushed the full candidate over the lens budget; they are design artifacts, not executable code.
 
 L10 — Two advisory findings from that review, both non-blocking and explicitly not a reason to re-run it: `R2-001` the type rail keeps showing "Loading…" after a failed library read while the tools pane shows the failure, so the two panes disagree about the state; `R2-002` the dirty flag is derived from draft key presence instead of a value difference against the stored record, so restoring an original value leaves "Unsaved" showing. Both are later work on a new candidate, not corrections to this one.
+
+L11 — «vamos a hacer una cosa, tenemos /ds dentro de la url que te da pnpm dev. pues vamos a aprovecharla. necesito que para que compares y arregles la ui metas datos mock para que se vean solo en la visualizacion del sheet. asi de esa manera podemos arreglar la ui.» → S10, task T5. The sheet is the comparison bench for the remaining UI work.
 
