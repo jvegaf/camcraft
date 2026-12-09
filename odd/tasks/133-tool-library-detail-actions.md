@@ -229,3 +229,12 @@ testean por separado.
   Decisión sobre la pregunta de alcance: **«Toda la sección Geometry»** — diámetro, cut length, shank,
   overall length, ángulo incluido, flat diameter y tip radius editables; feeds y stepover siguen de solo
   lectura. De ahí salen S11, S12 y T4/T5.
+- **L10 (incidentes de infraestructura durante T4/T5).** La tanda de T4/T5 coincidió con inestabilidad del
+  proveedor: **cuatro ETIMEDOUT** y dos stalls de arranque en subagentes. Uno de esos cortes dejó
+  `src-tauri/src/lib.rs` sin compilar (campos declarados dos veces, `None` donde iba un tipo, 68 errores);
+  se diagnosticó en vez de rescatarse y se revirtió el archivo a HEAD antes de relanzar la unidad. Ningún
+  corte se contó como intento fallido de trabajo: se verificó el árbol antes de cada relanzamiento. La
+  respuesta estructural fue **partir T5 en dos unidades con superficies disjuntas** (contrato de guardado
+  por un lado, inputs del detalle por otro), porque un proceso que se cae no debe llevarse el pedido
+  entero. Criterio para el futuro: ante un corte, primero estado del árbol; después reintentar; nunca
+  reintentar a ciegas sobre un archivo que puede estar a medio escribir.
