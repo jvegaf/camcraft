@@ -38,7 +38,8 @@ const handlers = () => ({
   onSave: vi.fn(),
   onSaveAs: vi.fn(),
   onImport: vi.fn(),
-  onSettings: vi.fn()
+  onSettings: vi.fn(),
+  onToolLibrary: vi.fn()
 });
 
 const commandLabels = (root: HTMLElement) =>

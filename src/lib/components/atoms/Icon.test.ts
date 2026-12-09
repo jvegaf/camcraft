@@ -57,4 +57,35 @@ describe('Icon', () => {
     expect(drawn(saveAs).length).toBeGreaterThan(0);
     expect(drawn(save)).not.toEqual(drawn(saveAs));
   });
+
+  // 041 T2 (S2): the tool library window's mark is the artboard's appmark glyph. The same drawing
+  // is used for the ribbon command and the window, so the icon set must expose it by name with that
+  // exact path.
+  it('draws the tool-library mark with the artboard path', () => {
+    render(Icon, { name: 'tool-library' });
+
+    const svg = document.querySelector('svg');
+    expect(svg?.getAttribute('data-icon')).toBe('tool-library');
+    expect(svg?.querySelectorAll('path, circle, rect').length).toBe(1);
+    expect(svg?.querySelector('path')?.getAttribute('d')).toBe(
+      'M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z'
+    );
+  });
+
+  // Shape validity: every named icon renders a non-empty drawing.
+  it('renders a non-empty shape for every icon name', async () => {
+    const { ICONS } = await import('./icons');
+    const names = Object.keys(ICONS) as Array<keyof typeof ICONS>;
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const { container, unmount } = render(Icon, { name });
+      const svg = container.querySelector('svg');
+      expect(svg?.getAttribute('data-icon')).toBe(name);
+      expect(
+        svg?.querySelectorAll('path, circle, rect').length,
+        `${name} has no shapes`
+      ).toBeGreaterThan(0);
+      unmount();
+    }
+  });
 });

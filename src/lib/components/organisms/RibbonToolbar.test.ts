@@ -303,6 +303,56 @@ describe('RibbonToolbar', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
   });
 
+  // 041 T2 (S2): the tool library is its own window, reachable from the ribbon through its own
+  // icon in the same App group as Settings. A caller with no handler gets no dead button (same as
+  // Save as / Open board sources).
+  it('renders a Tool library command in the App group when a handler is provided', async () => {
+    const user = userEvent.setup();
+    const onToolLibrary = vi.fn();
+    render(RibbonToolbar, { onToolLibrary });
+
+    const app = screen.getByRole('group', { name: 'App' });
+    const button = within(app).getByRole('button', { name: 'Tool library' });
+    expect(button.querySelector('svg')?.getAttribute('data-icon')).toBe(
+      'tool-library'
+    );
+    await user.click(button);
+    expect(onToolLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Tool library on a page that has no such handler', () => {
+    render(RibbonToolbar, { onSettings: vi.fn() });
+
+    expect(screen.queryByRole('button', { name: 'Tool library' })).toBeNull();
+    // The App group keeps rendering its other commands.
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('renders the Tool library command in the collapsed mini row when a handler is provided', async () => {
+    const user = userEvent.setup();
+    const onToolLibrary = vi.fn();
+    render(RibbonToolbar, { collapsed: true, onToolLibrary });
+
+    const row = screen.getByRole('group', {
+      name: 'Home commands, collapsed'
+    });
+    const button = within(row).getByRole('button', { name: 'Tool library' });
+    expect(button.querySelector('svg')?.getAttribute('data-icon')).toBe(
+      'tool-library'
+    );
+    await user.click(button);
+    expect(onToolLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Tool library from the collapsed mini row on a page that has no such handler', () => {
+    render(RibbonToolbar, { collapsed: true, onSettings: vi.fn() });
+
+    const row = screen.getByRole('group', {
+      name: 'Home commands, collapsed'
+    });
+    expect(within(row).queryByRole('button', { name: 'Tool library' })).toBeNull();
+  });
+
   it('renders no collapse control when the page passes no handler', () => {
     render(RibbonToolbar, {});
 
