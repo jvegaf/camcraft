@@ -56,8 +56,10 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   archivos reales). Se reconcilia en T0, antes de agregar nada.
 - **S5 (la copia exacta que ya existe, sin inventar).** `New`, `Open`, `Save`, `Save as`, `Import`,
   `Layers`, `Origin`, `Generate plan`, `Theme`, `Settings`, `Home`, `Camcraft`, `Current project`,
-  `Floating layout`, `Search command`, `Search command, layer or operation…`, `Collapse ribbon`,
-  `Expand ribbon`. Razones, verbatim: `— not available yet: the layer tree is not wired.`,
+  `Search command`, `Search command, layer or operation…`, `Collapse ribbon`,
+  `Expand ribbon`. `Settings` ahora vive como comando con label del grupo `App` en la banda y como
+  comando mini de la fila colapsada. Razones, verbatim:
+  `— not available yet: the layer tree is not wired.`,
   `— not available yet: the setup origin is not wired.`,
   `— not available yet: the backend does not expose plan generation.`, `Search not available yet`.
 - **S6 (una sola fuente para la altura del cromo).** Hoy `TopBar.svelte` fija `h: '48px'` y **cuatro**
@@ -88,6 +90,7 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
 | T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                                         | S2, S6                 | worker | —      |
 | T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                                          | S3, S5, S7             | worker | —      |
 | T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                                             | S8                     | parent | —      |
+| T7  | Deltas de diseño: `Settings` pasa a comando del grupo `App` (banda) y a comando mini (colapsado); se borra la píldora pasiva `Floating layout` | S5 | worker | — |
 
 ## Log
 
@@ -167,3 +170,22 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   arranca a la primera; la primera corrida falló por una razón distinta — `cargo run` seguía compilando
   cuando venció la espera de 30 s de la ventana (`floating-shell.app.log` termina en medio del build, en
   `Compiling cam-cli`). Un prebuild (`cargo build -p cam-desktop`) antes de correr el script resuelve eso.
+- **L10 (dos deltas de diseño en el ribbon, T7).** Pedido del owner, verbatim: «perfect. pues ahora hay
+  que implementar esos cambios». Comentarios del canvas: «vamos a moverlo a la ribbon para que tenga
+  entidad propia» (`cpkafu68`) y «esto lo quitamos por que no sirve para nada» (`sux70mee`).
+  **Delta A:** `Settings` deja de ser `IconButton` de la franja de pestañas y pasa a ser el único
+  `RibbonCommand` con label del nuevo grupo `App`, último de la banda (File, Board, Job, App); colapsado,
+  es el último comando mini tras un separador (File, Board, Job, sep, Settings). `Theme` queda intacto en
+  los dos estados y `Settings` sigue siendo alcanzable y clickeable en ambos, con un solo control por
+  estado. **Delta B:** se borra la píldora pasiva `Floating layout` con su recipe `layoutPill` y se quita
+  el `gap` muerto de `bandRight`; el botón de colapso conserva geometría, posición y nombre accesible
+  `Collapse ribbon`.
+  **Evidencia observada:** RED con 5 tests fallando —`renders the band groups by their accessible labels`,
+  `drops the layout pill and hosts settings in the App band group`, `keeps the Board commands in the
+  collapsed mini row`, `orders the collapsed row as commands, Settings, search, Theme, expand` y `keeps
+  Settings out of the tab strip in either state`— y GREEN con 39 tests pasando en las cuatro suites
+  enfocadas. `pnpm check` en verde y `pnpm test` en verde (41 archivos, 342 tests). `pnpm lint` (biome 2.6.8)
+  reporta **74 errores de formato**, todos preexistentes y ajenos a esta ficha: 73 markdown de
+  `docs/**` y `odd/**` que este biome reflowea y `OperationInspector.test.ts`, ya commiteado; ninguno en
+  los archivos que toca T7 (el pin nuevo se dejó con el formato del formateador). `catalog.ts` actualiza
+  la descripción de `RibbonToolbar` para nombrar el grupo `App` en vez de «theme/settings actions».
