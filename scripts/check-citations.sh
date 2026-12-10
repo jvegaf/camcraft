@@ -23,7 +23,9 @@
 #   * a bare `:items` span attaches to the file named by the nearest preceding `path:items` citation
 #     **on the same line**. A bare citation with no such anchor on its line is `unattributable`: printed
 #     on stdout and counted as skipped, never as a defect, because the gate cannot see which file it
-#     means.
+#     means. A bare citation whose anchor is not a claim about this repository — an absolute path, a URL,
+#     a name that matches no tracked file — is `unanchored`: printed and counted the same way, because
+#     the file it continues is not one this gate can read.
 #
 # A path resolves to the one tracked file whose path ends with it, because the docs cite a crate from
 # the crate's own root (`cam-store/src/document.rs`) while the file lives under `src-tauri/crates/`.
@@ -54,10 +56,11 @@
 # page and then by line. The count in the summary is the number of lines printed: a citation repeated
 # on one line is one line and one defect. Skips print on stdout as `unattributable  <where>: <span>`
 # and `ambiguous  <where>: <span>`. With no defect it prints
-# `citations ok: <v> verified, <s> skipped (<b> bare with no anchor, <a> ambiguous), <f> file(s)
-# judged, <x> excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say`
+# `citations ok: <v> verified, <s> skipped (<b> bare with no anchor, <a> ambiguous, <u> unanchored),
+# <f> file(s) judged, <x> excluded (odd/, docs/old/) — paths and line numbers only, not what the lines
+# say`
 # and exits 0. Every citation-shaped span on a judged page lands in exactly one of those classes:
-# verified, skipped, or a defect.
+# verified, skipped (`unattributable`, `ambiguous` or `unanchored`) or a defect.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -168,8 +171,10 @@ def main():
     verified = 0
     bare_skips = 0
     ambiguous_skips = 0
+    unanchored_skips = 0
     unattributable = []
     ambiguous = []
+    unanchored = []
     defects = []
 
     for page in judged:
@@ -231,6 +236,11 @@ def main():
                     ambiguous.append(f"{where}: {span}")
                 elif why == "missing":
                     defects.append(("missing", where, f"`{span}` names no tracked file"))
+                elif why == "not-a-claim" and not full:
+                    # A bare span that continues a path this gate cannot read. A full `path:N` that is
+                    # not a claim of this repository is not a citation at all, and is not counted.
+                    unanchored_skips += len(items)
+                    unanchored.append(f"{where}: {span}")
                 elif why is None:
                     for item in items:
                         first, _, last = item.partition("-")
@@ -243,12 +253,15 @@ def main():
 
     # The same citation twice on one line is one line and one defect, so the count is the lines printed.
     printed = sorted(set(defects), key=defect_key)
-    skipped = bare_skips + ambiguous_skips
-    skipped_detail = f" ({bare_skips} bare with no anchor, {ambiguous_skips} ambiguous)"
+    skipped = bare_skips + ambiguous_skips + unanchored_skips
+    skipped_detail = (f" ({bare_skips} bare with no anchor, {ambiguous_skips} ambiguous, "
+                      f"{unanchored_skips} unanchored)")
     for item in sorted(unattributable):
         print(f"unattributable  {item}")
     for item in sorted(ambiguous):
         print(f"ambiguous  {item}")
+    for item in sorted(unanchored):
+        print(f"unanchored  {item}")
     if printed:
         for rule, where, detail in printed:
             print(f"{rule}  {where}  {detail}", file=sys.stderr)

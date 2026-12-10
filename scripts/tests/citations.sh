@@ -65,7 +65,7 @@ gate() {
 # the files they cite, so the fixture really is a repository.
 build_fixture() {
   rm -rf "$MAIN"
-  mkdir -p "$MAIN/scripts" "$MAIN/docs" "$MAIN/src" \
+  mkdir -p "$MAIN/scripts" "$MAIN/docs" "$MAIN/src" "$MAIN/prev" \
     "$MAIN/src-tauri/crates/cam-store/src" "$MAIN/other/src"
   cp "$REPO_ROOT/scripts/check-citations.sh" "$MAIN/scripts/"
   chmod +x "$MAIN/scripts/check-citations.sh"
@@ -109,7 +109,7 @@ git -C "$MAIN" add -A
 git -C "$MAIN" -c user.email=t@t -c user.name=t commit -qm historical
 expect_exit "a broken citation in a historical record does not fail" 0 gate
 expect_contains "the excluded pages are counted in the summary" "$WORK/out" \
-  "0 verified, 0 skipped (0 bare with no anchor, 0 ambiguous), 1 file(s) judged, 2 excluded (odd/, docs/old/)"
+  "0 verified, 0 skipped (0 bare with no anchor, 0 ambiguous, 0 unanchored), 1 file(s) judged, 2 excluded (odd/, docs/old/)"
 expect_empty "a historical record prints no defect" "$WORK/err"
 
 # The docs cite a crate from the crate's own root (`cam-store/src/document.rs`) while the file lives
@@ -188,7 +188,7 @@ page 'Ambigua: `src/util.rs:1`.'
 expect_exit "an ambiguous suffix does not fail" 0 gate
 expect_contains "an ambiguous suffix is printed" "$WORK/out" "ambiguous  docs/page.md:1: src/util.rs:1"
 expect_contains "an ambiguous suffix is counted as such" "$WORK/out" \
-  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous)"
+  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous, 0 unanchored)"
 expect_empty "an ambiguous suffix is not a defect" "$WORK/err"
 
 # A name without a directory resolves to the root file of that name when there is one — `prev/justfile`
@@ -207,8 +207,20 @@ expect_exit "a no-directory name that ends two files does not fail" 0 gate
 expect_contains "the no-directory ambiguous name is printed" "$WORK/out" \
   "ambiguous  docs/page.md:1: document.rs:1"
 expect_contains "the no-directory ambiguous name is counted" "$WORK/out" \
-  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous)"
+  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous, 0 unanchored)"
 expect_empty "the no-directory ambiguous name is not a defect" "$WORK/err"
+
+# A bare span whose anchor is not a claim about this tree (`outland.py` names no tracked file, so the
+# `path:N` before it is not a citation) has no file to be checked against — but it is still a
+# citation-shaped span, so it gets its own printed and counted class instead of falling out of the
+# accounting between "not a claim" and the other skips.
+build_fixture
+page 'Fuera del árbol: `outland.py:5` y `:2`.'
+expect_exit "a bare span on a foreign anchor does not fail" 0 gate
+expect_contains "a bare span on a foreign anchor is printed" "$WORK/out" "unanchored  docs/page.md:1: :2"
+expect_contains "a bare span on a foreign anchor is counted" "$WORK/out" \
+  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 0 ambiguous, 1 unanchored)"
+expect_empty "a bare span on a foreign anchor is not a defect" "$WORK/err"
 
 # A comma-separated list is several citations of the same file, not one opaque span: every number is
 # checked, and one bad number fails on its own.

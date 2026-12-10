@@ -792,19 +792,20 @@ job_block() { # job
   ' "$CI"
 }
 
-# The step that carries <needle>, from its `- name:` to the line before the next step. A
-# `continue-on-error` on any *other* step is none of that step's business, so the assertion about a
-# gate's own step is made against this excerpt and not against the whole job.
+# The whole step that carries <needle>, from its `- name:` to the line before the next step (or the end
+# of the job block). It buffers the step and keeps going after the match, because the key that matters —
+# `continue-on-error: true` — may be written below the line that was matched. A `continue-on-error` on
+# any *other* step is none of that step's business, so the assertion about a gate's own step is made
+# against this excerpt and not against the whole job.
 step_block() { # file needle
   awk -v needle="$2" '
     /^      - name: / {
-      if (shown) exit
-      buffer = $0 "\n"; pending = 1; next
+      if (matched) { printf "%s", buffer; matched = 0; exit }
+      buffer = $0 "\n"; matched = 0; next
     }
-    pending {
-      buffer = buffer $0 "\n"
-      if (index($0, needle)) { printf "%s", buffer; shown = 1 }
-    }
+    { buffer = buffer $0 "\n" }
+    index($0, needle) { matched = 1 }
+    END { if (matched) printf "%s", buffer }
   ' "$1"
 }
 
@@ -855,6 +856,23 @@ else
       "$WORK/policy-citations-step.txt" "check-gaps-states.sh"
   fi
 fi
+
+# `step_block` is only worth having if it yields the whole step. A key written *after* the line it
+# matched is exactly the one that matters — `continue-on-error: true` under the run line is the gate
+# swallowing its own failure — so an excerpt that stopped at the needle would hide it while the
+# assertion above kept passing.
+echo "== step_block yields the step's text past the line it matched =="
+cat >"$WORK/synthetic-job.txt" <<'JOB'
+      - name: Check live docs citations resolve
+        run: bash scripts/check-citations.sh
+        continue-on-error: true
+      - name: Check something else
+        run: bash scripts/check-gaps-states.sh
+JOB
+step_block "$WORK/synthetic-job.txt" "check-citations.sh" >"$WORK/synthetic-step.txt"
+expect_contains "the step keeps the key written after the run line" \
+  "$WORK/synthetic-step.txt" "continue-on-error: true"
+expect_missing "the step stops before the next step" "$WORK/synthetic-step.txt" "Check something else"
 
 # `parity` y `bench` son dispatch-only y no son el lugar de un chequeo barato: el paso no se cuela ahí.
 #
