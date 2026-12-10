@@ -183,8 +183,13 @@ async function handleNew() {
 // 129 T6 (S4 + S9): the program write the IPC exposes, reached from the page. Both paths are the
 // ones the host's dialogs returned — the post-processor from an open dialog, the destination from a
 // save dialog — which is exactly what `ProgramWriteRequest` asks for; nothing is derived here. A
-// cancelled picker invokes nothing and changes nothing, and the refusal rules (`no_toolpaths`,
-// `post_not_selected`, …) stay the command's: the page repeats them, it does not restate them.
+// cancelled picker invokes nothing and changes nothing, and the page does not restate the command's
+// rules: it repeats the code and the message the command answered with. The refusals this path can
+// meet are the command's own — `no_toolpaths` for a document with no toolpath, `post_unreadable`
+// and `post_invalid` for a file that is not a usable dialect, `toolpath_generate_failed`,
+// `program_emit_failed`, `program_write_failed`, and the tool-library and poisoned-state codes. It
+// is not the whole catalogue: `post_not_selected` is not reachable from here, because the open
+// dialog below answers a path or a cancel and never "none selected".
 type ProgramFile = {
   schema: string;
   path: string;

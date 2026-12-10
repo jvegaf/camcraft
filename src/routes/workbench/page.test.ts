@@ -379,6 +379,59 @@ describe('workbench page', () => {
     expect(workbenchState.statusKind).toBe('error');
   });
 
+  // 129 T6: the dialogs are host code and can fail. Both pickers live inside the handler's `try`, so
+  // a rejection lands on the page's error status with the dialog's own message — no command is
+  // invoked, and nothing claims a program was written.
+  it('reports a failing post-processor picker without invoking the command', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockRejectedValue(new Error('permission denied'));
+    bridgeWithProgramFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() => expect(dialog.open).toHaveBeenCalled());
+
+    expect(dialog.save).not.toHaveBeenCalled();
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'cam_program_write'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+    expect(workbenchState.statusMessage).not.toBe('Ready');
+    expect(workbenchState.statusMessage).not.toMatch(/Program written/);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(/permission denied/)
+    ).toBeTruthy();
+  });
+
+  it('reports a failing output picker without invoking the command', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockRejectedValue(
+      new Error('the save dialog could not be opened')
+    );
+    bridgeWithProgramFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() => expect(dialog.save).toHaveBeenCalled());
+
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'cam_program_write'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+    expect(workbenchState.statusMessage).not.toBe('Ready');
+    expect(workbenchState.statusMessage).not.toMatch(/Program written/);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /the save dialog could not be opened/
+      )
+    ).toBeTruthy();
+  });
+
   // 131 T1 (S2): `New project` no longer creates an empty document that the viewport answers with a
   // made-up scene. It asks for the Gerber/Excellon folder and imports it, exactly like the ribbon's
   // folder action.

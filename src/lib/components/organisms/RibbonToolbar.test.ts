@@ -221,6 +221,23 @@ describe('RibbonToolbar', () => {
     expect(screen.getByRole('button', { name: 'Generate plan' })).toBeTruthy();
   });
 
+  // 129 T6: the collapsed row is the state that drops the visible labels, so a dead command there
+  // has nothing but its glyph to be judged by. The guard is the handler, not the collapse state.
+  it('omits Export G-code from the collapsed row on a page that has no such handler', () => {
+    render(RibbonToolbar, { collapsed: true, onSettings: vi.fn() });
+
+    const row = screen.getByRole('group', {
+      name: 'Home commands, collapsed'
+    });
+    expect(
+      within(row).queryByRole('button', { name: 'Export G-code' })
+    ).toBeNull();
+    // The Job group's own command stays reachable in the collapsed row.
+    expect(
+      within(row).getByRole('button', { name: 'Generate plan' })
+    ).toBeTruthy();
+  });
+
   // 095 T5 follow-up: the bar passes no query handler, so the search renders the artboard
   // placeholder in an honest disabled state instead of accepting text nobody consumes.
   it('renders the command search with the artboard placeholder', () => {
