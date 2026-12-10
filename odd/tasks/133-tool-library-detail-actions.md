@@ -307,3 +307,9 @@ tarea agrega comandos y sus tests; cada corte compila y testea por separado.
   si el casquete se lee como punta esférica, si trazos y colores coinciden con el artboard—. Eso lo
   decide el ojo humano; seguir iterando sobre texto sería ceremonia.
   Gate final: `pnpm test` 424 tests en 45 archivos, `pnpm check` 0 errores, `cargo test` 111 tests.
+- **L16 (cierre del humano).** «he estado probandolo, y todo guay, asi que cerramos». Aceptado por el
+  humano en la app: combo oscuro, Geometry editable, V-bits con su forma. La rama queda **entregada y
+  sin publicar**; push, PRs y merge son decisión suya.
+  **Follow-up abierto, no bloqueante** (advisory de la última verificación): un `drill` que conserva un
+  flat diameter heredado de un `v-bit` lo ignora al dibujarse como punta, sin avisar. Pre-existente y
+  fuera del pedido; queda anotado para una tarea aparte, no para reabrir 133.
