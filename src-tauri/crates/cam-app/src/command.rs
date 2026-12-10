@@ -353,6 +353,8 @@ pub enum Command {
   /// The chain is built by [`cam_geom::join::join`] and is refused, naming why, when the group is
   /// ambiguous (three or more ends at one point) or does not form exactly one chain. All of it is
   /// one undo step, so a join is undone in one press rather than one per removed entity (M2 A12).
+  /// An entity a toolpath cites is refused by name before anything is replaced or removed, exactly
+  /// as [`Command::DeleteEntities`] does.
   JoinEntities {
     /// Entities to join, in selection order; the joined contour takes the first one's id and layer.
     entity_ids: Vec<String>,
@@ -365,7 +367,9 @@ pub enum Command {
   /// removed span is discarded. The target is replaced by those pieces: one entity per kept piece,
   /// each minted from `first_entity_index` in the kernel's order along the original contour, so a
   /// closed target opened by one cut becomes exactly one entity and an open target cut in the
-  /// middle becomes two. The target id is freed, and the cutter is never touched.
+  /// middle becomes two. The target id is freed, and the cutter is never touched. The pieces keep
+  /// the target's provenance, so trimming an imported entity does not erase where it came from. A
+  /// cited target is refused by name, exactly as [`Command::DeleteEntities`] does.
   TrimEntity {
     /// Entity to trim; it must cross the cutter at exactly two usable points.
     target_id: String,
@@ -1624,6 +1628,9 @@ fn join_entities(
     .iter()
     .map(|site| contour_at(document, *site).cloned())
     .collect::<Result<Vec<_>, _>>()?;
+  // The first selected entity keeps its id and its provenance; every other one is removed, so the
+  // same guard that protects a delete protects a join: an entity a toolpath cites cannot vanish.
+  ensure_entities_uncited(document, &entity_ids[1..])?;
 
   // The kernel builds and validates the whole chain before anything is written, so an ambiguous
   // group refuses with nothing removed and nothing replaced.
@@ -1649,6 +1656,9 @@ fn trim_entity(
   let cutter_site = resolve_site(document, cutter_id)?;
   let target = contour_at(document, target_site)?.clone();
   let cutter = contour_at(document, cutter_site)?.clone();
+  // The trim removes the target and stores its pieces, so an entity a toolpath cites would be
+  // dropped silently. The cutter is never touched and needs no guard.
+  ensure_entities_uncited(document, &[target_id.to_owned()])?;
 
   let trimmed = trim(&target, &cutter, tolerance).map_err(geometry_error)?;
 
@@ -1662,9 +1672,22 @@ fn trim_entity(
   }
 
   let layer_id = document.layers[target_site.0].id.clone();
+  // The pieces are the imported entity's own geometry, so they carry its provenance: minting them
+  // through `push_entity` would store the default and erase where the shape came from (S5). The
+  // source is taken before the target is removed, because removing it shifts the layer's entities.
+  let source = document.layers[target_site.0].entities[target_site.1]
+    .source
+    .clone();
+
   remove_entity(document, target_id)?;
   for (id, piece) in ids.iter().zip(trimmed.kept) {
-    push_entity(document, &layer_id, id, piece)?;
+    push_entity_kind_with_source(
+      document,
+      &layer_id,
+      id,
+      EntityKind::Contour { contour: piece },
+      source.clone(),
+    )?;
   }
   Ok(CommandOutcome {
     created_entities: ids,

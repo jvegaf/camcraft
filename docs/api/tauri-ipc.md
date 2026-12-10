@@ -13,16 +13,16 @@ status: current
 
 > **Documento mantenido a mano.** No lo genera ninguna herramienta: no hay OpenAPI, AsyncAPI ni
 > esquema de IPC que generar. Su fuente real es el registro de handlers de
-> `src-tauri/src/lib.rs:invoke_handler` (líneas 2182-2220) y el cuerpo de cada `#[tauri::command]`
+> `src-tauri/src/lib.rs:invoke_handler` (líneas 2264-2304) y el cuerpo de cada `#[tauri::command]`
 > con los DTO que declara. Si el registro cambia y este documento no, este documento está obsoleto.
 
 ## Cómo se publica una respuesta
 
 Cada comando devuelve `Result<T, CommandErrorDto>` —salvo `tool_kinds`, que devuelve el valor
 directo (`src-tauri/src/lib.rs:tool_kinds`)— y vive en un `invoke_handler` único
-(`src-tauri/src/lib.rs:2172`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
+(`src-tauri/src/lib.rs:2264`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
 invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés de prueba está en
-`src-tauri/src/lib.rs:toolpath_app`, línea 5903). Un `Ok` llega al frontend como el valor de `T`; un
+`src-tauri/src/lib.rs:toolpath_app`, línea 6136). Un `Ok` llega al frontend como el valor de `T`; un
 `Err` rechaza la promesa con el objeto serializado de `CommandErrorDto`:
 
 ```json
@@ -37,9 +37,10 @@ frase propia del crate que rechazó la operación, sin parafrasear (por ejemplo
 Los DTO de entrada y salida usan `#[serde(rename_all = "camelCase")]`. Los DTO de entrada que
 declaran además `deny_unknown_fields` son `AddToolpathRequestDto`, `SetToolpathSelectionRequestDto`,
 `GeometryMoveRequestDto`, `GeometryDeleteRequestDto`, `GeometryCombineRequestDto`,
-`GeometrySubtractRequestDto`, `ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`,
-`ToolImportRequest`, `ToolExportRequest` (`src-tauri/src/lib.rs:426`, `:461`, `:475`, `:487`,
-`:495`, `:507`, `:1624`, `:1668`, `:1676`, `:1916`, `:1926`) y `program::ProgramRequest` /
+`GeometrySubtractRequestDto`, `GeometryJoinRequestDto`, `GeometryTrimRequestDto`,
+`ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`, `ToolImportRequest`,
+`ToolExportRequest` (`src-tauri/src/lib.rs:436`, `:471`, `:485`, `:497`, `:505`, `:517`, `:531`,
+`:541`, `:1707`, `:1751`, `:1759`, `:1998`, `:2010`) y `program::ProgramRequest` /
 `program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
 en vez de ignorarse. `SettingsDto` es entrada de `update_settings` y **no** declara
 `deny_unknown_fields` (`src-tauri/src/lib.rs:SettingsDto`), así que ahí una clave desconocida se
@@ -172,13 +173,14 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
 
 ## Mutaciones de autoría
 
-Las once mutaciones viven en el mismo registro. Seis —`toolpath_add`, `toolpath_set_selection`,
+Las trece mutaciones viven en el mismo registro. Seis —`toolpath_add`, `toolpath_set_selection`,
 `toolpath_set_operation`, `toolpath_set_name`, `toolpath_set_tool`, `toolpath_delete`— responden el
 mismo payload que publica `cam_operations` (la lista entera de toolpaths,
-`src-tauri/src/lib.rs:operations`). Cinco —`geometry_move`, `geometry_delete`, `geometry_combine`,
-`geometry_subtract`, `layer_set_visible`— responden `GeometryEditDto`, el estado del documento tras
+`src-tauri/src/lib.rs:operations`). Siete —`geometry_move`, `geometry_delete`,
+`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`,
+`layer_set_visible`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:672`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:736`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -206,33 +208,44 @@ código estable (`authoring_error`, `src-tauri/src/lib.rs:672`):
 | `geometry_delete` | `request: GeometryDeleteRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:geometry_delete` |
 | `geometry_combine` | `request: GeometryCombineRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:geometry_combine` |
 | `geometry_subtract` | `request: GeometrySubtractRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:geometry_subtract` |
+| `geometry_join` | `request: GeometryJoinRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:geometry_join` |
+| `geometry_trim` | `request: GeometryTrimRequestDto` | `GeometryEditDto` | los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:geometry_trim` |
 | `layer_set_visible` | `layer_id: String`, `visible: bool` | `GeometryEditDto` | `layer_unknown`, los de `geometry_error`, `state_poisoned` | `src-tauri/src/lib.rs:layer_set_visible` |
 
 Forma de los payloads (`src-tauri/src/lib.rs`):
 
 | DTO | Campos | Línea |
 |---|---|---|
-| `AddToolpathRequestDto` | `toolpathId`, `name`, `entityIds?`, `layerId?`, `toolId`, `toolNumber`, `operation` | 427 |
-| `SetToolpathSelectionRequestDto` | `toolpathId`, `entityIds?`, `layerId?` | 462 |
-| `GeometryMoveRequestDto` | `entityIds`, `dx`, `dy` | 476 |
-| `GeometryDeleteRequestDto` | `entityIds` | 488 |
-| `GeometryCombineRequestDto` | `entityIds`, `toleranceMm`, `firstEntityIndex` | 496 |
-| `GeometrySubtractRequestDto` | `minuendId`, `subtrahendId`, `toleranceMm`, `firstEntityIndex` | 508 |
-| `GeometryEditDto` (salida) | `schema` (`"cam-geometry@1"`), `document`, `historyDepth`, `canUndo`, `canRedo`, `createdEntities`, `removedEntities` | 522 |
+| `AddToolpathRequestDto` | `toolpathId`, `name`, `entityIds?`, `layerId?`, `toolId`, `toolNumber`, `operation` | 436 |
+| `SetToolpathSelectionRequestDto` | `toolpathId`, `entityIds?`, `layerId?` | 471 |
+| `GeometryMoveRequestDto` | `entityIds`, `dx`, `dy` | 485 |
+| `GeometryDeleteRequestDto` | `entityIds` | 497 |
+| `GeometryCombineRequestDto` | `entityIds`, `toleranceMm`, `firstEntityIndex` | 505 |
+| `GeometrySubtractRequestDto` | `minuendId`, `subtrahendId`, `toleranceMm`, `firstEntityIndex` | 517 |
+| `GeometryJoinRequestDto` | `entityIds`, `toleranceMm` | 531 |
+| `GeometryTrimRequestDto` | `targetId`, `cutterId`, `toleranceMm`, `firstEntityIndex` | 541 |
+| `GeometryEditDto` (salida) | `schema` (`"cam-geometry@1"`), `document`, `historyDepth`, `canUndo`, `canRedo`, `createdEntities`, `removedEntities` | 555 |
 
 Reglas que el payload mismo impone: exactamente uno de `entityIds` y `layerId` (la ausencia es
 `null`, nunca `[]`; una lista vacía es el rechazo de selección vacía), y `toolId` es opcional
 mientras `toolNumber` es obligatorio (`src-tauri/src/lib.rs:AddToolpathRequestDto`). En
-`GeometryEditDto`, `createdEntities` son las entidades que la operación creó, en orden de creación,
-y `removedEntities` las que consumió, en orden de request: las del request en `geometry_delete`,
-todas menos la primera en `geometry_combine`, la subtrahenda en `geometry_subtract`, y vacía en
-`geometry_move` y `layer_set_visible` (`src-tauri/src/lib.rs:geometry_delete_impl`,
-`:geometry_combine_impl`, `:geometry_subtract_impl`, `:geometry_move_impl`,
-`:layer_set_visible_impl`). `layer_set_visible` solo cambia el flag `visible`: la geometría sigue en
+`GeometryEditDto`, `createdEntities` son las entidades que la operación creó, en orden de creación
+—en `geometry_trim` una por pieza conservada, en el orden del kernel a lo largo del contorno— y
+`removedEntities` las que consumió, en orden de request: las del request en `geometry_delete`,
+todas menos la primera en `geometry_combine` y en `geometry_join`, la subtrahenda en
+`geometry_subtract`, el target en `geometry_trim`, y vacía en `geometry_move` y `layer_set_visible`
+(`src-tauri/src/lib.rs:geometry_delete_impl`, `:geometry_combine_impl`, `:geometry_join_impl`,
+`:geometry_subtract_impl`, `:geometry_trim_impl`, `:geometry_move_impl`,
+`:layer_set_visible_impl`). El id del target de un recorte se libera y el cutter nunca se toca. La
+guarda de citación de `delete`/`combine`/`subtract` también cubre lo que consumen `geometry_join`
+(toda la selección menos la primera, que conserva id y procedencia) y `geometry_trim` (el target):
+un `EntityCitedByToolpath` sale como `geometry_entity_cited` y el documento no cambia
+(`src-tauri/crates/cam-app/src/command.rs:ensure_entities_uncited`).
+`layer_set_visible` solo cambia el flag `visible`: la geometría sigue en
 el documento y sigue contando para los bounds del board (comentario de
 `src-tauri/src/lib.rs:layer_set_visible`).
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:538`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:571`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -242,14 +255,14 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:646`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:710`).
 
 ## Biblioteca de herramientas
 
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
-directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1218`). Las escrituras pasan por un
-lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1231`, tomado por
-`with_tool_library_write`, `:1264`).
+directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1300`). Las escrituras pasan por un
+lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1313`, tomado por
+`with_tool_library_write`, `:1346`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -267,17 +280,17 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 | DTO | Campos | Línea |
 |---|---|---|
-| `ToolTreeDto` | `schema` (`"tool-tree@1"`), `groups` (cada grupo con `kind`, `label`, `count` y `tools`; cada tool con `id`, `number`, `name`, `meta`) | 1362 |
-| `ToolDetailDto` | `schema` (`"tool-detail@1"`), `id`, `name`, `kind`, `kindLabel`, `number`, `diameterMm`, `flutes`, `cutLengthMm`, `shankMm`, `overallLengthMm`, `includedAngleDeg`, `flatDiameterMm`, `tipRadiusMm`, `spindleRpm`, `cutFeedMmPerMin`, `plungeFeedMmPerMin`, `stepoverMm`, `stepoverPercent` | 1452 |
-| `ToolKindDto` | `schema` (`"tool-kind@1"`), `slug`, `label` | 1545 |
-| `ToolSaveRequest` | `id`, `name`, `number`, `flutes`, `kind?` y las siete claves geométricas tri-state | 1625 |
-| `ToolCreateRequest` | `name` | 1669 |
-| `ToolDuplicateRequest` | `id` | 1677 |
-| `ToolImportRequest` | `path`, `mode` (`"add"` \| `"replace"`), `expectedFingerprint?` (obligatorio al reemplazar una biblioteca que ya tiene herramientas) | 1916 |
-| `ToolExportRequest` | `path` | 1926 |
-| `ToolLibraryImportDto` | `schema` (`"tool-library-import@1"`), `added`, `skipped`, `replaced` | 1932 |
-| `ToolLibraryExportDto` | `schema` (`"tool-library-export@1"`), `count` | 1942 |
-| `ToolLibraryImportPeekDto` | `schema` (`"tool-library-import-peek@1"`), `count`, `fingerprint` | 1951 |
+| `ToolTreeDto` | `schema` (`"tool-tree@1"`), `groups` (cada grupo con `kind`, `label`, `count` y `tools`; cada tool con `id`, `number`, `name`, `meta`) | 1444 |
+| `ToolDetailDto` | `schema` (`"tool-detail@1"`), `id`, `name`, `kind`, `kindLabel`, `number`, `diameterMm`, `flutes`, `cutLengthMm`, `shankMm`, `overallLengthMm`, `includedAngleDeg`, `flatDiameterMm`, `tipRadiusMm`, `spindleRpm`, `cutFeedMmPerMin`, `plungeFeedMmPerMin`, `stepoverMm`, `stepoverPercent` | 1534 |
+| `ToolKindDto` | `schema` (`"tool-kind@1"`), `slug`, `label` | 1627 |
+| `ToolSaveRequest` | `id`, `name`, `number`, `flutes`, `kind?` y las siete claves geométricas tri-state | 1707 |
+| `ToolCreateRequest` | `name` | 1751 |
+| `ToolDuplicateRequest` | `id` | 1759 |
+| `ToolImportRequest` | `path`, `mode` (`"add"` \| `"replace"`), `expectedFingerprint?` (obligatorio al reemplazar una biblioteca que ya tiene herramientas) | 1998 |
+| `ToolExportRequest` | `path` | 2010 |
+| `ToolLibraryImportDto` | `schema` (`"tool-library-import@1"`), `added`, `skipped`, `replaced` | 2016 |
+| `ToolLibraryExportDto` | `schema` (`"tool-library-export@1"`), `count` | 2026 |
+| `ToolLibraryImportPeekDto` | `schema` (`"tool-library-import-peek@1"`), `count`, `fingerprint` | 2035 |
 
 - `ToolSaveRequest` admite los campos editables de la página: `id`, `name`, `number`, `flutes`,
   `kind` opcional (slug) y las siete claves geométricas opcionales `diameterMm`, `cutLengthMm`,
@@ -338,27 +351,27 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
   `campilot-tool-library` v1) y la escribe en la ruta dada; responde `{ count }`
   (`src-tauri/src/lib.rs:tool_export_impl`).
 - Un archivo de biblioteca que no existe todavía no es un error de lectura: se lee como biblioteca
-  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1310`, `:1589`). Toda
+  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1382`, `:1669`). Toda
   negativa del store se mapea a `tool_invalid` con la frase del store
   (`src-tauri/src/lib.rs:tool_write_error`).
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 2182-2220) enumera
-**34** comandos, y hay exactamente 34 atributos `#[tauri::command]` en el archivo, uno por entrada
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 2264-2304) enumera
+**36** comandos, y hay exactamente 36 atributos `#[tauri::command]` en el archivo, uno por entrada
 de la lista:
 
 - Documento y archivos: 8.
 - Estado CAM: 6.
-- Mutaciones de autoría: 11.
+- Mutaciones de autoría: 13.
 - Biblioteca de herramientas: 9.
 
-Total: **34**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **36**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:toolpath_app`).
 
 Un segundo `invoke_handler` aparece en las pruebas de `cam_operations`
-(`src-tauri/src/lib.rs:app_with_one_command`, línea 5914); es un arnés de prueba de un solo comando,
+(`src-tauri/src/lib.rs:app_with_one_command`, línea 6147); es un arnés de prueba de un solo comando,
 no un registro adicional de la aplicación.
 
 ## Open questions

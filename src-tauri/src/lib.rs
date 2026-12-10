@@ -525,6 +525,30 @@ pub struct GeometrySubtractRequestDto {
   pub first_entity_index: u32,
 }
 
+/// One request to join a selection into one contour.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryJoinRequestDto {
+  /// Entities to join, in selection order; the first one keeps its id and layer.
+  pub entity_ids: Vec<String>,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+}
+
+/// One request to trim one entity with another.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryTrimRequestDto {
+  /// The entity the surviving pieces replace.
+  pub target_id: String,
+  /// The cutting contour; it is never modified.
+  pub cutter_id: String,
+  /// Comparison tolerance handed to the kernel, in millimetres.
+  pub tolerance_mm: f64,
+  /// Number in the first minted entity id.
+  pub first_entity_index: u32,
+}
+
 /// The answer to a geometry edit: the document's state after the one undoable step.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -645,6 +669,37 @@ fn geometry_subtract_impl(
       first_entity_index: request.first_entity_index,
     },
     vec![request.subtrahend_id],
+  )
+}
+
+fn geometry_join_impl(
+  runtime: &AppRuntime,
+  request: GeometryJoinRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let removed_entities = request.entity_ids.iter().skip(1).cloned().collect();
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::JoinEntities {
+      entity_ids: request.entity_ids,
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+    },
+    removed_entities,
+  )
+}
+
+fn geometry_trim_impl(
+  runtime: &AppRuntime,
+  request: GeometryTrimRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::TrimEntity {
+      target_id: request.target_id.clone(),
+      cutter_id: request.cutter_id,
+      tolerance: cam_geom::TolerancePolicy::uniform(request.tolerance_mm),
+      first_entity_index: request.first_entity_index,
+    },
+    vec![request.target_id],
   )
 }
 
@@ -1176,6 +1231,24 @@ fn geometry_subtract(
   request: GeometrySubtractRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   geometry_subtract_impl(&runtime, request)
+}
+
+/// Join a selection into one contour, replacing the first and removing the rest.
+#[tauri::command]
+fn geometry_join(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryJoinRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_join_impl(&runtime, request)
+}
+
+/// Trim one entity with another, replacing the target with the pieces that survive.
+#[tauri::command]
+fn geometry_trim(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryTrimRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_trim_impl(&runtime, request)
 }
 
 /// Hide or show one source layer as one undoable document step.
@@ -2212,6 +2285,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     geometry_delete,
     geometry_combine,
     geometry_subtract,
+    geometry_join,
+    geometry_trim,
     layer_set_visible,
     cam_output,
     cam_program,
@@ -6708,6 +6783,17 @@ mod tests {
     let _ = fs::remove_dir_all(&dir);
   }
 
+  fn line_entity(id: &str, from: cam_geom::Point2, to: cam_geom::Point2) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour {
+        contour: cam_geom::Contour::from_points(&[from, to], false)
+          .expect("the line is a valid contour"),
+      },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
   fn rectangle_entity(id: &str, x: f64, y: f64, width: f64, height: f64) -> cam_model::Entity {
     cam_model::Entity {
       id: id.to_string(),
@@ -6821,6 +6907,100 @@ mod tests {
     };
     assert_eq!(subtracted["schema"], "cam-geometry@1");
     assert_eq!(subtracted["removedEntities"], serde_json::json!(["E2"]));
+  }
+
+  #[test]
+  fn geometry_join_is_registered_and_answers_over_ipc() {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![
+        line_entity(
+          "E1",
+          cam_geom::Point2::new(0.0, 0.0),
+          cam_geom::Point2::new(10.0, 0.0),
+        ),
+        line_entity(
+          "E2",
+          cam_geom::Point2::new(10.0, 0.0),
+          cam_geom::Point2::new(10.0, 10.0),
+        ),
+      ],
+    )];
+    let rt = runtime_with(doc);
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let joined = invoke(
+      &webview,
+      "geometry_join",
+      request_body(serde_json::json!({
+        "entityIds": ["E1", "E2"],
+        "toleranceMm": 0.000001,
+      })),
+    )
+    .expect("geometry_join answers");
+
+    assert_eq!(joined["schema"], "cam-geometry@1");
+    assert_eq!(joined["historyDepth"], 1);
+    assert_eq!(joined["canUndo"], true);
+    assert_eq!(
+      joined["removedEntities"],
+      serde_json::json!(["E2"]),
+      "the answer names every selected entity but the first"
+    );
+    assert_eq!(
+      joined["createdEntities"],
+      serde_json::json!([]),
+      "a join mints nothing: the first selected entity keeps its id"
+    );
+  }
+
+  #[test]
+  fn geometry_trim_is_registered_and_answers_over_ipc() {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![
+        line_entity(
+          "E1",
+          cam_geom::Point2::new(0.0, 0.0),
+          cam_geom::Point2::new(10.0, 0.0),
+        ),
+        rectangle_entity("E2", 4.0, -1.0, 2.0, 2.0),
+      ],
+    )];
+    let rt = runtime_with(doc);
+    let app = toolpath_app(rt);
+    let webview = mock_webview(&app);
+
+    let trimmed = invoke(
+      &webview,
+      "geometry_trim",
+      request_body(serde_json::json!({
+        "targetId": "E1",
+        "cutterId": "E2",
+        "toleranceMm": 0.000001,
+        "firstEntityIndex": 5,
+      })),
+    )
+    .expect("geometry_trim answers");
+
+    assert_eq!(trimmed["schema"], "cam-geometry@1");
+    assert_eq!(trimmed["historyDepth"], 1);
+    assert_eq!(trimmed["canUndo"], true);
+    assert_eq!(
+      trimmed["removedEntities"],
+      serde_json::json!(["E1"]),
+      "the answer names the target it replaced"
+    );
+    assert_eq!(
+      trimmed["createdEntities"],
+      serde_json::json!(["E5", "E6"]),
+      "the pieces are minted from firstEntityIndex, one per kept piece"
+    );
   }
 
   #[test]

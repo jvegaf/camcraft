@@ -395,3 +395,297 @@ fn subtract_naming_an_entity_that_is_not_a_contour_is_refused_naming_it() {
     "the refusal does not name the entity and what it is: {message}"
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Join and trim (T7): the two verbs the IPC surface was missing.
+// ---------------------------------------------------------------------------------------------
+
+fn panelize_op() -> Operation {
+  Operation::Panelize(cam_model::PanelizeParams {
+    rows: 1,
+    columns: 1,
+    spacing_x: Length::ZERO,
+    spacing_y: Length::ZERO,
+    constrain_x: None,
+    constrain_y: None,
+  })
+}
+
+/// Cite `entity_id` from a toolpath whose operation tolerates an open contour.
+///
+/// A join is meaningful on open entities, and a cutting operation refuses one (`cam-model`'s
+/// `OpenContourNotCuttable`), so the toolpath that cites them is a panelize.
+fn cite_with_panelize_toolpath(app: &mut AppState, entity_id: &str) {
+  app
+    .execute(Command::AddToolpath {
+      toolpath_id: "TP1".to_owned(),
+      name: "TP1".to_owned(),
+      entity_ids: vec![entity_id.to_owned()],
+      tool_id: None,
+      tool_number: 1,
+      operation: panelize_op(),
+    })
+    .expect("the panelize toolpath is added");
+}
+
+#[test]
+fn joining_open_entities_keeps_the_first_and_removes_the_rest_in_one_undo_step() {
+  let mut app = state_with_layer();
+  let first = draw_line(&mut app, Point2::ORIGIN, Point2::new(10.0, 0.0));
+  let second = draw_line(&mut app, Point2::new(10.0, 0.0), Point2::new(10.0, 10.0));
+  let before = document_text(&app);
+  let depth = app.history_depth();
+
+  let outcome = app
+    .execute_with_outcome(Command::JoinEntities {
+      entity_ids: vec![first.clone(), second.clone()],
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+    })
+    .expect("the two lines join");
+
+  assert!(
+    app.document().entity(&first).is_some(),
+    "the first selected entity keeps its id"
+  );
+  assert!(
+    app.document().entity(&second).is_none(),
+    "every other selected entity is removed"
+  );
+  assert_eq!(
+    app.document().entities().count(),
+    1,
+    "the join replaces the selection instead of adding to it"
+  );
+  assert!(
+    outcome.created_entities.is_empty(),
+    "a join mints nothing: it reuses the first id"
+  );
+  assert_eq!(contour_bounds(&app, &first).max.x, 10.0);
+  assert_eq!(contour_bounds(&app, &first).max.y, 10.0);
+  assert_eq!(app.history_depth(), depth + 1, "a join is one undo step");
+  assert!(app.undo(), "one undo must be available");
+  assert_eq!(before, document_text(&app));
+}
+
+#[test]
+fn trimming_a_target_replaces_it_with_its_pieces_in_one_undo_step() {
+  let mut app = state_with_layer();
+  let target = draw_rectangle(&mut app, Point2::ORIGIN, 20.0, 10.0);
+  let cutter = draw_line(&mut app, Point2::new(10.0, -5.0), Point2::new(10.0, 15.0));
+  let before = document_text(&app);
+  let depth = app.history_depth();
+
+  let outcome = app
+    .execute_with_outcome(Command::TrimEntity {
+      target_id: target.clone(),
+      cutter_id: cutter.clone(),
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+      first_entity_index: 3,
+    })
+    .expect("the rectangle is trimmed");
+
+  assert!(
+    app.document().entity(&target).is_none(),
+    "the target is removed and replaced by its pieces"
+  );
+  assert_eq!(
+    outcome.created_entities,
+    vec!["E3".to_owned()],
+    "one entity per kept piece, minted from firstEntityIndex"
+  );
+  for id in &outcome.created_entities {
+    assert!(
+      app.document().entity(id).is_some(),
+      "the piece {id} is stored"
+    );
+  }
+  assert!(
+    app.document().entity(&cutter).is_some(),
+    "the cutter is never touched"
+  );
+  assert_eq!(app.history_depth(), depth + 1, "a trim is one undo step");
+  assert!(app.undo(), "one undo must be available");
+  assert_eq!(before, document_text(&app));
+}
+
+#[test]
+fn trimming_an_imported_entity_mints_pieces_that_keep_its_provenance() {
+  let source = Provenance {
+    file: Some("top.gbr".to_owned()),
+    format: Some("gerber".to_owned()),
+    date: Some("2024-01-01".to_owned()),
+    hash: None,
+  };
+  let mut document = Document::new(Job::default_sheet());
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: cam_model::Side::Top,
+    color: "#000000".to_owned(),
+    visible: true,
+    source: source.clone(),
+    entities: vec![
+      Entity {
+        id: "E1".to_owned(),
+        kind: EntityKind::Contour {
+          contour: cam_geom::Contour::from_points(
+            &[Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)],
+            false,
+          )
+          .expect("the line is a valid contour"),
+        },
+        source: source.clone(),
+      },
+      Entity {
+        id: "E2".to_owned(),
+        kind: EntityKind::Contour {
+          contour: cam_geom::Contour::from_points(
+            &[
+              Point2::new(4.0, -1.0),
+              Point2::new(6.0, -1.0),
+              Point2::new(6.0, 1.0),
+              Point2::new(4.0, 1.0),
+            ],
+            true,
+          )
+          .expect("the cutter is a valid contour"),
+        },
+        source: Provenance::default(),
+      },
+    ],
+  });
+  let mut app = AppState::new(document);
+
+  let outcome = app
+    .execute_with_outcome(Command::TrimEntity {
+      target_id: "E1".to_owned(),
+      cutter_id: "E2".to_owned(),
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+      first_entity_index: 3,
+    })
+    .expect("the imported line is trimmed");
+
+  assert_eq!(
+    outcome.created_entities,
+    vec!["E3".to_owned(), "E4".to_owned()],
+    "the line is cut in the middle, so both ends survive"
+  );
+  for id in &outcome.created_entities {
+    let piece = app.document().entity(id).expect("the piece is stored");
+    assert_eq!(
+      piece.source, source,
+      "the piece {id} is the imported entity's geometry, so it carries its provenance"
+    );
+  }
+  assert_eq!(
+    app.document().entity("E2").expect("the cutter stays").source,
+    Provenance::default(),
+    "the cutter keeps its own provenance"
+  );
+}
+
+#[test]
+fn joining_an_entity_a_toolpath_cites_is_refused_naming_the_toolpaths() {
+  let mut app = state_with_layer();
+  let first = draw_line(&mut app, Point2::ORIGIN, Point2::new(10.0, 0.0));
+  let second = draw_line(&mut app, Point2::new(10.0, 0.0), Point2::new(10.0, 10.0));
+  cite_with_panelize_toolpath(&mut app, &second);
+
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::JoinEntities {
+      entity_ids: vec![first.clone(), second.clone()],
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+    },
+  );
+
+  assert_eq!(
+    error,
+    CommandError::EntityCitedByToolpath {
+      entity: second.clone(),
+      toolpaths: vec!["TP1".to_owned()],
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    format!(
+      "entity {second:?} is cited by toolpath [\"TP1\"]; re-point or delete the toolpath first"
+    )
+  );
+  assert!(
+    app.document().entity(&second).is_some(),
+    "the cited entity stays"
+  );
+  assert_eq!(
+    app.document().entities().count(),
+    2,
+    "a refused join removes nothing"
+  );
+}
+
+#[test]
+fn trimming_an_entity_a_toolpath_cites_is_refused_naming_the_toolpaths() {
+  let mut app = state_with_layer();
+  let target = draw_rectangle(&mut app, Point2::ORIGIN, 20.0, 10.0);
+  let cutter = draw_line(&mut app, Point2::new(10.0, -5.0), Point2::new(10.0, 15.0));
+  cite_with_toolpath(&mut app, &target);
+
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::TrimEntity {
+      target_id: target.clone(),
+      cutter_id: cutter,
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+      first_entity_index: 3,
+    },
+  );
+
+  assert_eq!(
+    error,
+    CommandError::EntityCitedByToolpath {
+      entity: target.clone(),
+      toolpaths: vec!["TP1".to_owned()],
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    format!(
+      "entity {target:?} is cited by toolpath [\"TP1\"]; re-point or delete the toolpath first"
+    )
+  );
+  assert!(
+    app.document().entity(&target).is_some(),
+    "the cited target stays"
+  );
+  assert!(
+    app.document().entity("E3").is_none(),
+    "a refused trim mints nothing"
+  );
+}
+
+#[test]
+fn an_offset_still_stores_a_fresh_entity_without_provenance() {
+  let mut app = state_with_layer();
+  let source = draw_rectangle(&mut app, Point2::ORIGIN, 10.0, 10.0);
+
+  let outcome = app
+    .execute_with_outcome(Command::OffsetContour {
+      entity_id: source,
+      distance: 1.0,
+      first_entity_index: 2,
+    })
+    .expect("the rectangle is offset");
+
+  let created = app
+    .document()
+    .entity(&outcome.created_entities[0])
+    .expect("the offset entity is stored");
+  assert_eq!(
+    created.source,
+    Provenance::default(),
+    "offset shares trim's storage path but is not part of T7: it keeps minting without provenance"
+  );
+}
