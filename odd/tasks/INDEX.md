@@ -126,7 +126,7 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 126 | [ci-gate-latency](126-ci-gate-latency.md)                                           | delivered                                                                     | 2026-12-06 | `a8ba029`     |
 | 127 | [cam-geom-bench-blind](127-cam-geom-bench-blind.md)                                 | delivered                                                                     | 2026-12-06 | `16ef3d4`     |
 | 128 | [bench-gate-invariants](128-bench-gate-invariants.md)                               | delivered                                                                     | 2026-12-06 | `b145592`     |
-| 129 | [pcb-workflow-spine](129-pcb-workflow-spine.md)                                     | en curso (T1/T2a/T2b/T3/T3b/T4/T5/T6/T8 entregados; T7 abierto)              | 2026-12-08 | `e201104`     |
+| 129 | [pcb-workflow-spine](129-pcb-workflow-spine.md)                                     | delivered (T1/T2a/T2b/T3/T3b/T4/T5/T6/T7/T8; dos pendientes declarados en la ficha) | 2026-12-08 | `b12c58a`     |
 | 130 | [architecture-docs](130-architecture-docs.md)                                       | delivered                                                                     | 2026-12-08 | `a8e271c`     |
 | 131 | [board-2d-view](131-board-2d-view.md)                                               | delivered (PR #40 y #41 mergeadas; R3-002 corregido)                          | 2026-12-08 | `0eaca7f`     |
 | 132 | [layer-visibility-toggle](132-layer-visibility-toggle.md)                           | delivered                                                                     | 2026-12-08 | `9092da1`     |
