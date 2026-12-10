@@ -111,15 +111,27 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   `ToolLibraryWindow.svelte` dibuja un overlay con `role="dialog"`, `src-tauri/capabilities/default.json`
   declara solo `windows: ["main"]`), T3 volvió sobre su propio README y flows y unificó el encuadre a
   «modal». `grep -rn "primer nivel" docs` ya no encuentra la afirmación en `docs/features/tool-library/`.
-- **L7 (hallazgo de código, fuera de alcance).** `docs/security/threat-model.md` deja anotada una
-  discrepancia real: `ToolLibraryPanel.svelte:156` llama a `ask()` de `@tauri-apps/plugin-dialog`,
-  y `dialog:default` —la única capacidad del plugin que la capability concede
-  (`src-tauri/capabilities/default.json`)— otorga `allow-message`, `allow-save` y `allow-open`, no
-  `allow-ask` (`src-tauri/gen/schemas/acl-manifests.json`). La confirmación del reemplazo de la
-  biblioteca podría ser rechazada por la ACL en tiempo de ejecución. No se corrigió: esta tarea no
-  toca código y la decisión (añadir `dialog:allow-ask` o cambiar el diálogo) no es de la unidad de
-  documentación.
-- **L8 (forma de entrega).** Los siete commits suman 2.300 líneas cambiadas sobre `origin/master`,
-  por encima del corte de ~400 que usa el repositorio para revisar; el corte por unidad deja el
-  mayor (`docs/api/tauri-ipc.md`, 350 líneas) en su propio commit y los demás entre 60 y 250. Empujar
-  la rama o partirla en PRs encadenadas queda como decisión del humano.
+- **L7 (hallazgo revisado dos veces, y la segunda lo refutó).** La primera lectura del modelo de
+  amenaza anotó una discrepancia: `ToolLibraryPanel.svelte:156` llama a `ask()` de
+  `@tauri-apps/plugin-dialog` y `dialog:default` no lista `allow-ask`. El verificador independiente
+  encontró además que la cita de esa afirmación (`src-tauri/gen/schemas/acl-manifests.json`) es un
+  artefacto de `tauri-build` ignorado por git (`src-tauri/.gitignore:7`), así que no se puede abrir
+  en un clon limpio. Al ir a la fuente fijada, `tauri-plugin-dialog` 2.8.4, su `permissions/ask.toml`
+  dice que `allow-ask` es un alias **deprecado** de `allow-message` y que `ask` ejecuta el comando
+  `message`, que `dialog:default` sí concede: **no hay defecto de ACL**. La afirmación falsa se
+  retiró y el modelo de amenaza cita ahora la dependencia fijada y la capability en lugar del
+  manifiesto generado. Queda el hueco real, que era otro: `tool_library_import` acepta
+  `mode: "replace"` sin `expected_fingerprint` (`src-tauri/src/lib.rs:2031-2036`, `:2085`), así que
+  la confirmación del reemplazo vive solo en la interfaz.
+- **L8 (forma de entrega).** Los siete commits de contenido suman 2.331 líneas cambiadas sobre
+  `origin/master`, por encima del corte de ~400 que usa el repositorio para revisar; el corte por
+  unidad deja el mayor (`docs/api/tauri-ipc.md`, 350 líneas) en su propio commit y los demás entre
+  60 y 250. Empujar la rama o partirla en PRs encadenadas queda como decisión del humano.
+- **L9 (ronda de corrección tras el verificador independiente).** Un `gentle-ai-verify` muestreó 43
+  citas en los 29 documentos. Resultado: una afirmación falsa (el diagrama de
+  `docs/features/simulation-preview/flows.md` atribuía `buildLayerPaths` a `boardView.ts`, donde no
+  existe: vive en `BoardCanvas.svelte:90`, `:277`), cuatro citas desalineadas por una línea y las
+  tres del manifiesto generado. Las tres unidades implicadas volvieron sobre sus archivos y el
+  commit de corrección arregla 20 citas más que el barrido encontró por el camino. Gate tras la
+  ronda: `docs-check.mjs` 13 hallazgos, los 13 de `docs/old/`, y `scripts/check-docs.sh` →
+  `markdown links ok: 234 files`.
