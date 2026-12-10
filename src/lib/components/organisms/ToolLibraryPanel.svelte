@@ -348,30 +348,33 @@ async function importTools() {
 }
 
 async function replaceLibrary() {
-  if (!source.import || !source.pickImportFile || !source.confirmReplace)
+  const { import: importLibrary, pickImportFile, peekFile, confirmReplace } =
+    source;
+  if (!importLibrary || !pickImportFile || !peekFile || !confirmReplace)
     return;
   try {
-    const path = await source.pickImportFile();
+    const path = await pickImportFile();
     if (path === null) return;
     const currentCount = groups.reduce((sum, g) => sum + g.count, 0);
-    let fileCount: number | null = null;
-    let fingerprint: string | undefined;
-    if (source.peekFile) {
-      const peek = await source.peekFile(path);
-      fileCount = peek.count;
-      fingerprint = peek.fingerprint;
+    const peek = await peekFile(path);
+    const fileCount = peek.count;
+    const fingerprint = peek.fingerprint;
+    // A replace destroys the library, so it is only sent bound to the bytes the operator reviewed.
+    // A peek that answers no fingerprint leaves nothing to confirm against: abort through the
+    // dialog's error line instead of importing unconfirmed content (135 S5).
+    if (!fingerprint) {
+      throw new Error(
+        'the file could not be fingerprinted, so nothing was replaced; pick the file again'
+      );
     }
-    const fileLabel =
-      fileCount === null
-        ? 'the selected file'
-        : `${fileCount} tool${fileCount === 1 ? '' : 's'}`;
+    const fileLabel = `${fileCount} tool${fileCount === 1 ? '' : 's'}`;
     const message = `Replace the current library (${currentCount} tool${currentCount === 1 ? '' : 's'}) with ${fileLabel}? This removes the current tools.`;
-    const confirmed = await source.confirmReplace(message);
+    const confirmed = await confirmReplace(message);
     if (!confirmed) return;
-    const result = await source.import({
+    const result = await importLibrary({
       path,
       mode: 'replace',
-      ...(fingerprint ? { expectedFingerprint: fingerprint } : {})
+      expectedFingerprint: fingerprint
     });
     // Selection may point at a tool that no longer exists (S6).
     clearSelection();
@@ -563,7 +566,7 @@ const railNote = css({
   onduplicate={duplicateTool}
   onimport={source.import && source.pickImportFile ? importTools : undefined}
   onexport={source.export && source.pickExportFile ? exportTools : undefined}
-  onreplace={source.import && source.pickImportFile && source.confirmReplace ? replaceLibrary : undefined}
+  onreplace={source.import && source.pickImportFile && source.confirmReplace && source.peekFile ? replaceLibrary : undefined}
   {hasSelection}
   {valid}
   {dirty}

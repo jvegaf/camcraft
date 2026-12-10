@@ -1916,7 +1916,9 @@ pub enum ToolImportMode {
 pub struct ToolImportRequest {
   pub path: String,
   pub mode: ToolImportMode,
-  /// When set (replace confirmation), the import refuses if the file no longer matches.
+  /// The fingerprint the operator confirmed when the replace mode is used; a replace over a
+  /// non-empty library is refused without it (`tool_import_fingerprint_required`).
+  /// When set, the import also refuses if the file no longer matches.
   #[serde(default)]
   pub expected_fingerprint: Option<String>,
 }
@@ -2031,6 +2033,19 @@ fn tool_import_impl(
     ToolImportMode::Replace => with_tool_library_write(|_lock| {
       let library = open_tool_library_for_write(runtime)?;
       let existing = library.tools().map_err(tool_library_read_error)?;
+      // A replace that would destroy tools needs the fingerprint the operator reviewed. Without it
+      // the destructive confirmation would live only in the interface, so a caller that skips the
+      // peek could erase a library nobody reviewed. An empty or absent library has nothing to lose
+      // and keeps importing without one (S3). The count is read under this same write lock, so it
+      // cannot go stale between the check and the write, and the refusal writes nothing (S4).
+      if !existing.is_empty() && request.expected_fingerprint.is_none() {
+        return Err(CommandErrorDto::new(
+          "tool_import_fingerprint_required",
+          "this replace would destroy the tools the library already holds, but the request carries \
+           no fingerprint; peek the file first with tool_library_import_peek and send the \
+           fingerprint that was confirmed",
+        ));
+      }
       let replaced = existing.len();
       library.replace_tools(&imported).map_err(tool_write_error)?;
       Ok(ToolLibraryImportDto {
@@ -6886,12 +6901,19 @@ mod tests {
     )];
     let file = write_import_file(&dir, "replace.json", &replacement);
 
+    // A replace that destroys tools carries the fingerprint the operator reviewed (135 S3).
+    let peek = tool_import_peek_impl(&ToolImportRequest {
+      path: file.to_string_lossy().into_owned(),
+      mode: ToolImportMode::Replace,
+      expected_fingerprint: None,
+    })
+    .expect("peek");
     let result = tool_import_impl(
       &rt,
       ToolImportRequest {
         path: file.to_string_lossy().into_owned(),
         mode: ToolImportMode::Replace,
-        expected_fingerprint: None,
+        expected_fingerprint: Some(peek.fingerprint),
       },
     )
     .expect("replace");
@@ -6904,6 +6926,57 @@ mod tests {
     assert_eq!(tree.groups.len(), 1);
     assert_eq!(tree.groups[0].kind, "v-bit");
     assert_eq!(tree.groups[0].tools[0].id, "c");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_replace_without_fingerprint_is_refused_over_a_library_with_tools() {
+    let dir = library_dir("tool-import-fingerprint-required");
+    seed_library(
+      &dir,
+      &[
+        library_tool("a", "A", cam_store::tools::ToolKind::FlatEndMill, Some(1)),
+        library_tool("b", "B", cam_store::tools::ToolKind::Drill, Some(2)),
+      ],
+    );
+    let rt = runtime_with_data_dir(&dir);
+    let before = fs::read(dir.join("tools.sqlite")).expect("seeded");
+    let file = write_import_file(
+      &dir,
+      "replace.json",
+      &[library_tool(
+        "c",
+        "C",
+        cam_store::tools::ToolKind::VBit,
+        Some(5),
+      )],
+    );
+
+    // The confirmation of a destructive replace lives in the interface; a caller that skips the
+    // peek cannot erase the library it never reviewed (135 S3/S4).
+    let err = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: file.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: None,
+      },
+    )
+    .expect_err("a replace without a fingerprint must not destroy tools");
+    assert_eq!(err.code, "tool_import_fingerprint_required");
+    assert!(err.message.contains("no fingerprint"));
+    assert!(err.message.contains("tool_library_import_peek"));
+
+    // Refused before writing: not a byte of the library changed and the tools are still the old ones.
+    assert_eq!(fs::read(dir.join("tools.sqlite")).expect("after refusal"), before);
+    let tree = tool_tree_impl(&rt).expect("tree");
+    let ids: Vec<String> = tree
+      .groups
+      .iter()
+      .flat_map(|g| g.tools.iter().map(|t| t.id.clone()))
+      .collect();
+    assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
 
     let _ = fs::remove_dir_all(&dir);
   }

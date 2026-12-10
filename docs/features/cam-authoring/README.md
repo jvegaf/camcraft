@@ -66,7 +66,7 @@ flowchart TB
 | `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:207` |
 | `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1341` |
 | `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1076-1185` |
-| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2169-2204` |
+| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2184-2219` |
 
 Las formas de los payloads y los códigos de error de cada comando están en
 [docs/api/tauri-ipc.md](../../api/tauri-ipc.md), y las variantes que los producen en el
@@ -106,7 +106,7 @@ geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:522-5
 
 La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la búsqueda de `undo` en
 `src/` no devuelve más que comentarios (`workbench.svelte.ts:525`, `SettingsDialog.svelte:114`,
-`ToolLibraryPanel.svelte:487`), así que las instantáneas existen y ninguna página las recorre.
+`ToolLibraryPanel.svelte:490`), así que las instantáneas existen y ninguna página las recorre.
 
 ## Lo que el modelo sigue comprobando
 

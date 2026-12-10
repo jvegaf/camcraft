@@ -13,14 +13,14 @@ status: current
 
 > **Documento mantenido a mano.** No lo genera ninguna herramienta: no hay OpenAPI, AsyncAPI ni
 > esquema de IPC que generar. Su fuente real es el registro de handlers de
-> `src-tauri/src/lib.rs:invoke_handler` (líneas 2167-2205) y el cuerpo de cada `#[tauri::command]`
+> `src-tauri/src/lib.rs:invoke_handler` (líneas 2182-2220) y el cuerpo de cada `#[tauri::command]`
 > con los DTO que declara. Si el registro cambia y este documento no, este documento está obsoleto.
 
 ## Cómo se publica una respuesta
 
 Cada comando devuelve `Result<T, CommandErrorDto>` —salvo `tool_kinds`, que devuelve el valor
 directo (`src-tauri/src/lib.rs:tool_kinds`)— y vive en un `invoke_handler` único
-(`src-tauri/src/lib.rs:2157`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
+(`src-tauri/src/lib.rs:2172`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
 invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés de prueba está en
 `src-tauri/src/lib.rs:toolpath_app`, línea 5903). Un `Ok` llega al frontend como el valor de `T`; un
 `Err` rechaza la promesa con el objeto serializado de `CommandErrorDto`:
@@ -39,7 +39,7 @@ declaran además `deny_unknown_fields` son `AddToolpathRequestDto`, `SetToolpath
 `GeometryMoveRequestDto`, `GeometryDeleteRequestDto`, `GeometryCombineRequestDto`,
 `GeometrySubtractRequestDto`, `ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`,
 `ToolImportRequest`, `ToolExportRequest` (`src-tauri/src/lib.rs:426`, `:461`, `:475`, `:487`,
-`:495`, `:507`, `:1624`, `:1668`, `:1676`, `:1915`, `:1925`) y `program::ProgramRequest` /
+`:495`, `:507`, `:1624`, `:1668`, `:1676`, `:1916`, `:1926`) y `program::ProgramRequest` /
 `program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
 en vez de ignorarse. `SettingsDto` es entrada de `update_settings` y **no** declara
 `deny_unknown_fields` (`src-tauri/src/lib.rs:SettingsDto`), así que ahí una clave desconocida se
@@ -242,7 +242,7 @@ lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1231`, tomado por
 | `tool_library_save` | `request: ToolSaveRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_not_found`, `tool_kind_unknown`, `tool_invalid`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:tool_library_save` |
 | `tool_library_create` | `request: ToolCreateRequest` | `ToolDetailDto` | `tool_library_write_poisoned`, `tool_library_path_missing`, `tool_library_unwritable`, `tool_library_unreadable`, `tool_invalid`, `state_poisoned` | `src-tauri/src/lib.rs:tool_library_create` |
 | `tool_library_duplicate` | `request: ToolDuplicateRequest` | `ToolDetailDto` | los de `tool_library_create` más `tool_not_found` | `src-tauri/src/lib.rs:tool_library_duplicate` |
-| `tool_library_import` | `request: ToolImportRequest` | `ToolLibraryImportDto` | `tool_import_unreadable`, `tool_import_malformed_json`, `tool_import_not_library`, `tool_import_unsupported_version`, `tool_import_unknown_kind`, `tool_import_invalid_tool`, `tool_import_changed_since_confirm`, `tool_library_write_poisoned`, `tool_library_unreadable`, `tool_library_unwritable`, `tool_library_path_missing`, `tool_invalid`, `state_poisoned` | `src-tauri/src/lib.rs:tool_library_import` |
+| `tool_library_import` | `request: ToolImportRequest` | `ToolLibraryImportDto` | `tool_import_unreadable`, `tool_import_malformed_json`, `tool_import_not_library`, `tool_import_unsupported_version`, `tool_import_unknown_kind`, `tool_import_invalid_tool`, `tool_import_fingerprint_required`, `tool_import_changed_since_confirm`, `tool_library_write_poisoned`, `tool_library_unreadable`, `tool_library_unwritable`, `tool_library_path_missing`, `tool_invalid`, `state_poisoned` | `src-tauri/src/lib.rs:tool_library_import` |
 | `tool_library_import_peek` | `request: ToolImportRequest` | `ToolLibraryImportPeekDto` | `tool_import_unreadable`, `tool_import_malformed_json`, `tool_import_not_library`, `tool_import_unsupported_version`, `tool_import_unknown_kind`, `tool_import_invalid_tool` | `src-tauri/src/lib.rs:tool_library_import_peek` |
 | `tool_library_export` | `request: ToolExportRequest` | `ToolLibraryExportDto` | `tool_export_serialize_failed`, `tool_export_write_failed`, `tool_library_unreadable`, `tool_library_path_missing`, `state_poisoned` | `src-tauri/src/lib.rs:tool_library_export` |
 | `tool_kinds` | — | `Vec<ToolKindDto>` | — (no devuelve `Result`) | `src-tauri/src/lib.rs:tool_kinds` |
@@ -257,7 +257,7 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 | `ToolSaveRequest` | `id`, `name`, `number`, `flutes`, `kind?` y las siete claves geométricas tri-state | 1625 |
 | `ToolCreateRequest` | `name` | 1669 |
 | `ToolDuplicateRequest` | `id` | 1677 |
-| `ToolImportRequest` | `path`, `mode` (`"add"` \| `"replace"`), `expectedFingerprint?` | 1916 |
+| `ToolImportRequest` | `path`, `mode` (`"add"` \| `"replace"`), `expectedFingerprint?` (obligatorio al reemplazar una biblioteca que ya tiene herramientas) | 1916 |
 | `ToolExportRequest` | `path` | 1926 |
 | `ToolLibraryImportDto` | `schema` (`"tool-library-import@1"`), `added`, `skipped`, `replaced` | 1932 |
 | `ToolLibraryExportDto` | `schema` (`"tool-library-export@1"`), `count` | 1942 |
@@ -298,7 +298,16 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
   `replaced` es la cantidad de herramientas que la librería tenía antes. Si el request lleva
   `expectedFingerprint` (confirmación de reemplazo), el comando compara la huella del archivo leído
   con la confirmada y, si no coincide, rechaza con `tool_import_changed_since_confirm` sin escribir
-  nada: el archivo cambió desde que se revisó y hay que revisarlo otra vez. Un archivo inválido o
+  nada: el archivo cambió desde que se revisó y hay que revisarlo otra vez. `mode: "replace"` sobre
+  una librería que ya tiene al menos una herramienta **exige** esa huella: sin
+  `expectedFingerprint` el comando rechaza con `tool_import_fingerprint_required` sin escribir nada,
+  porque el reemplazo destruiría herramientas que nadie confirmó. El conteo se lee dentro del mismo
+  lock de escritura que hace el reemplazo, así que no puede quedar viejo entre la comprobación y la
+  escritura. Un reemplazo sobre una librería vacía o inexistente sigue sin exigirla: no hay nada que
+  perder, y es el flujo de exportar e importar en una instalación nueva. Los dos códigos no se
+  confunden a propósito: `tool_import_fingerprint_required` significa «no confirmaste» y
+  `tool_import_changed_since_confirm`, «el archivo cambió después de confirmarlo». `mode: "add"` no
+  cambia: una huella presente se compara igual que antes. Un archivo inválido o
   ilegible devuelve un código `tool_import_*` propio y no modifica la librería
   (`src-tauri/src/lib.rs:tool_import_impl`, `:tool_import_parse_error`). La huella es un FNV-1a de
   64 bits del texto del archivo, en hex (`src-tauri/src/lib.rs:tool_file_fingerprint`).
@@ -316,7 +325,7 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 2167-2205) enumera
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 2182-2220) enumera
 **34** comandos, y hay exactamente 34 atributos `#[tauri::command]` en el archivo, uno por entrada
 de la lista:
 

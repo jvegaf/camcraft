@@ -1299,6 +1299,58 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     expect(onnotice).toHaveBeenCalledWith('Replaced library with 2 tools.');
   });
 
+  it('does not offer replace when the source cannot peek the file (135 S5)', async () => {
+    // Without a peek there is no fingerprint to bind the destructive replace to, so the action is
+    // not offered at all rather than importing unconfirmed bytes.
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn(),
+      pickImportFile: vi.fn(),
+      confirmReplace: vi.fn()
+    };
+    render(ToolLibraryPanel, { props: { source } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    const replace = screen.getByRole('button', { name: 'Replace…' });
+    expect((replace as HTMLButtonElement).disabled).toBe(true);
+    expect(source.pickImportFile).not.toHaveBeenCalled();
+    expect(source.confirmReplace).not.toHaveBeenCalled();
+    expect(source.import).not.toHaveBeenCalled();
+  });
+
+  it('aborts through the error line when the peek yields no fingerprint (135 S5)', async () => {
+    const onerror = vi.fn();
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(null),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn(),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
+      // A peek that answers a count but no fingerprint: nothing to confirm the replace against.
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 2
+      }),
+      confirmReplace: vi.fn()
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onerror } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+
+    await user.click(screen.getByRole('button', { name: 'Replace…' }));
+
+    await waitFor(() =>
+      expect(source.peekFile).toHaveBeenCalledWith('/tmp/repl.json')
+    );
+    await waitFor(() => expect(onerror).toHaveBeenCalled());
+    expect(source.confirmReplace).not.toHaveBeenCalled();
+    expect(source.import).not.toHaveBeenCalled();
+  });
+
   it('declined replace or cancelled dialog invokes nothing destructive', async () => {
     const sourceDeclined = {
       tree: vi.fn().mockResolvedValue(tree),
@@ -1308,7 +1360,11 @@ describe('ToolLibraryPanel tree refresh after save', () => {
       import: vi.fn(),
       pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
       confirmReplace: vi.fn().mockResolvedValue(false),
-      peekFile: vi.fn().mockResolvedValue(5)
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 1,
+        fingerprint: 'abc123'
+      })
     };
     const user = userEvent.setup();
     const { unmount } = render(ToolLibraryPanel, {
@@ -1329,7 +1385,12 @@ describe('ToolLibraryPanel tree refresh after save', () => {
       create: vi.fn(),
       import: vi.fn(),
       pickImportFile: vi.fn().mockResolvedValue(null),
-      confirmReplace: vi.fn()
+      confirmReplace: vi.fn(),
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 1,
+        fingerprint: 'abc123'
+      })
     };
     render(ToolLibraryPanel, { props: { source: sourceCancelled } });
     await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });

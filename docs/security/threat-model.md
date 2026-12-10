@@ -61,13 +61,13 @@ Las fronteras, y la línea que las prueba:
 
 | # | Frontera | Qué la cruza | Prueba en código |
 |---|---|---|---|
-| B1 | Diálogo nativo → ruta | una ruta absoluta elegida por la persona | `src/routes/workbench/+page.svelte:73`, `:97`, `:160`; `src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:147`, `:156`; plugin en `src-tauri/src/lib.rs:2156` |
-| B2 | Webview → Rust (IPC) | el nombre de un comando y sus argumentos, entre ellos rutas e ids | `src-tauri/src/lib.rs:1019`–`1042` (comandos con `path`/`id`), `:2085`, `:2093`, `:2118`; registro en `:2169`–`:2205` |
-| B3 | Comando → sistema de archivos | rutas que llegan como `String` y se convierten en `Path` | `src-tauri/src/lib.rs:874`, `:912`, `:954`, `:2077`; `cam-store/src/document.rs:29`, `:176`; `src-tauri/src/program.rs:143`, `:181` |
-| B4 | Webview → `tauri-plugin-opener` | una URL o una ruta para revelar en el explorador | plugin en `src-tauri/src/lib.rs:2155`; permiso `opener:default` en `src-tauri/capabilities/default.json`; dependencia JS en `package.json` |
+| B1 | Diálogo nativo → ruta | una ruta absoluta elegida por la persona | `src/routes/workbench/+page.svelte:73`, `:97`, `:160`; `src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:147`, `:156`; plugin en `src-tauri/src/lib.rs:2171` |
+| B2 | Webview → Rust (IPC) | el nombre de un comando y sus argumentos, entre ellos rutas e ids | `src-tauri/src/lib.rs:1019`–`1042` (comandos con `path`/`id`), `:2100`, `:2108`, `:2133`; registro en `:2182`–`:2220` |
+| B3 | Comando → sistema de archivos | rutas que llegan como `String` y se convierten en `Path` | `src-tauri/src/lib.rs:874`, `:912`, `:954`, `:2092`; `cam-store/src/document.rs:29`, `:176`; `src-tauri/src/program.rs:143`, `:181` |
+| B4 | Webview → `tauri-plugin-opener` | una URL o una ruta para revelar en el explorador | plugin en `src-tauri/src/lib.rs:2170`; permiso `opener:default` en `src-tauri/capabilities/default.json`; dependencia JS en `package.json` |
 | B5 | Ventana → ACL de Tauri | el conjunto de permisos que la ventana `main` puede usar | `src-tauri/capabilities/default.json`; `Cargo.lock` (versión fijada de cada plugin, cuyo `permissions/default.toml` define el conjunto); `src-tauri/tauri.conf.json:21` |
 | B6 | Entrada no confiable → parsers | `.cmc` (ZIP + JSON), Gerber, Excellon, DXF, SVG, `.pp`, JSON de herramientas | `cam-store/src/document.rs:29`; `cam-gerber/src/lib.rs:2354`; `cam-excellon/src/lib.rs:146`; `cam-import/src/folder.rs:112`; `cam-post/src/parser.rs:13`; `cam-store/src/tool_file.rs:136` |
-| B7 | Comando → directorio de datos de la app | `recents.json`, `settings.json`, `tools.sqlite` | `src-tauri/src/lib.rs:2137`, `:49`, `:113`, `:1218`, `:1271` |
+| B7 | Comando → directorio de datos de la app | `recents.json`, `settings.json`, `tools.sqlite` | `src-tauri/src/lib.rs:2152`, `:49`, `:113`, `:1218`, `:1271` |
 
 ## B1 · Diálogo nativo → ruta
 
@@ -88,12 +88,13 @@ garantía.
 La elección de un fichero de biblioteca de herramientas pasa por el mismo diálogo del plugin, con
 filtro `json` (`src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:147`), y el contenido se
 valida con `from_json` en el host antes de tocar `tools.sqlite` (ver B6). La confirmación previa a un
-reemplazo es un `ask` del plugin (`ToolLibraryPanel.svelte:156`), es decir, una frontera de B1 y no
-una comprobación del comando; ver B5.
+reemplazo es un `ask` del plugin (`ToolLibraryPanel.svelte:156`), una frontera de B1, pero ya no es
+la única garantía: el comando exige la huella del contenido revisado cuando el reemplazo destruiría
+herramientas (ver B5).
 
 ## B2 · Webview → Rust (IPC)
 
-La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:2169`–`:2205`): esos son los comandos que
+La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:2182`–`:2220`): esos son los comandos que
 la página puede llamar, y ninguna otra cosa existe. Los que aceptan una ruta o un id del frontend:
 
 | Comando | Argumento de confianza | Qué hace con él |
@@ -107,14 +108,14 @@ la página puede llamar, y ninguna otra cosa existe. Los que aceptan una ruta o 
 | `layer_set_visible` (`lib.rs:1177`) | `layer_id`, `visible` | cambia un booleano del documento como paso de historial (`lib.rs:655`) |
 | `tool_detail` (`lib.rs:1535`) | `id: String` | busca la herramienta en la biblioteca; no toca el sistema de archivos |
 | `tool_library_save` / `_create` / `_duplicate` (`lib.rs:1881`, `:1889`, `:1897`) | `id` y los campos de la herramienta | escriben en `tools.sqlite`, cuya ruta **no** viene del frontend (`lib.rs:1271`) |
-| `tool_library_import` (`lib.rs:2085`) | `path: String` y `mode` (`add` o `replace`) | **lee** ese fichero y escribe la biblioteca; el modo `replace` borra las herramientas actuales (`lib.rs:2035`) |
-| `tool_library_import_peek` (`lib.rs:2118`) | `path: String` | lee y valida el fichero y responde recuento y huella, sin escribir nada (`lib.rs:2103`) |
-| `tool_library_export` (`lib.rs:2093`) | `path: String` | serializa la biblioteca y **escribe** ese fichero con `fs::write` (`lib.rs:2077`) |
+| `tool_library_import` (`lib.rs:2100`) | `path: String` y `mode` (`add` o `replace`) | **lee** ese fichero y escribe la biblioteca; el modo `replace` borra las herramientas actuales (`lib.rs:2050`) |
+| `tool_library_import_peek` (`lib.rs:2133`) | `path: String` | lee y valida el fichero y responde recuento y huella, sin escribir nada (`lib.rs:2118`) |
+| `tool_library_export` (`lib.rs:2108`) | `path: String` | serializa la biblioteca y **escribe** ese fichero con `fs::write` (`lib.rs:2092`) |
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
-| **S** Spoofing | la página llama a un comando que no debería | solo existen los comandos registrados en `invoke_handler` (`lib.rs:2169`); no hay comodín ni comando genérico de sistema de archivos | la identidad de quien llama no se comprueba: cualquier contenido que corra en la ventana `main` es, a efectos de IPC, la aplicación |
-| **T** Tampering | se guarda un documento inválido o se pisa un fichero ajeno | `save_document` valida antes de escribir y escribe a un temporal hermano + `rename` (`cam-store/src/document.rs:156`, `:176`) | el destino puede ser cualquier ruta, incluida la de un fichero que la app no creó: no hay comprobación de que el destino sea un `.cmc` ni de que la ruta venga de un diálogo. La exportación de la biblioteca es peor: `fs::write` directo, sin temporal (`lib.rs:2077`) |
+| **S** Spoofing | la página llama a un comando que no debería | solo existen los comandos registrados en `invoke_handler` (`lib.rs:2182`); no hay comodín ni comando genérico de sistema de archivos | la identidad de quien llama no se comprueba: cualquier contenido que corra en la ventana `main` es, a efectos de IPC, la aplicación |
+| **T** Tampering | se guarda un documento inválido o se pisa un fichero ajeno | `save_document` valida antes de escribir y escribe a un temporal hermano + `rename` (`cam-store/src/document.rs:156`, `:176`) | el destino puede ser cualquier ruta, incluida la de un fichero que la app no creó: no hay comprobación de que el destino sea un `.cmc` ni de que la ruta venga de un diálogo. La exportación de la biblioteca es peor: `fs::write` directo, sin temporal (`lib.rs:2092`) |
 | **R** Repudiation | dos escrituras del mismo documento | no hay versión ni bloqueo entre procesos para el `.cmc` | ninguna traza de quién guardó qué. La biblioteca sí tiene un lock de proceso (`TOOL_LIBRARY_WRITE`, `lib.rs:1231`), pero no deja traza |
 | **I** Information disclosure | `open_document` sobre una ruta arbitraria | el contenido tiene que ser un ZIP con `document.json` válido; el mensaje de error nombra la ruta y el motivo (`StoreError`, `cam-store/src/lib.rs:22`–`75`) | la app acepta **cualquier** ruta que la página nombre, no solo las que devolvió un diálogo: lectura de ficheros ajenos con forma de `.cmc`, de `.json` de biblioteca (`tool_library_import`, `tool_library_import_peek`) y el error confirma si la ruta existe |
 | **D** Denial of service | `open_board_sources` sobre una carpeta enorme, o un `.cmc` comprimido que expande mucho | ningún límite de tamaño, número de entradas ni tiempo (ver B6) | sin límites |
@@ -128,14 +129,14 @@ la página puede llamar, y ninguna otra cosa existe. Los que aceptan una ruta o 
 `save_document_impl` (`lib.rs:954`) hace lo mismo con `save_document`, y `write_atomically` **crea
 los directorios padre que falten** (`document.rs:176`–`186`) antes de escribir el temporal y
 renombrarlo. `program_write_impl` (`program.rs:96`) escribe con `write_whole` (`program.rs:181`),
-que crea un temporal exclusivo junto al destino y renombra. `tool_export_impl` (`lib.rs:2069`) **no**
+que crea un temporal exclusivo junto al destino y renombra. `tool_export_impl` (`lib.rs:2084`) **no**
 hace nada de eso: `fs::write` sobre la ruta recibida, sin temporal, sin crear el directorio padre y
-truncando lo que hubiera (`lib.rs:2077`).
+truncando lo que hubiera (`lib.rs:2092`).
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
 | **S** Spoofing | un path con `..` o un enlace simbólico que apunta a otro sitio | ninguna resolución de ruta canónica, ningún rechazo de `..` | el path se usa tal cual. *Es la decisión de diseño actual*, no un olvido: la ruta la elige la persona en el diálogo. Pero el código no puede distinguir una ruta del diálogo de una escrita por la página |
-| **T** Tampering | escritura parcial que deja un `.cmc` truncado | temporal hermano + `rename`, y borrado del temporal si el `rename` falla (`document.rs:176`–`203`); lo mismo para el G-code (`program.rs:181`–`194`) | el temporal es `.nombre.tmp` en el mismo directorio (`document.rs:206`–`212`): predecible, y en un directorio compartido otro usuario podría crearlo antes. La exportación de la biblioteca no es atómica en absoluto (`lib.rs:2077`) |
+| **T** Tampering | escritura parcial que deja un `.cmc` truncado | temporal hermano + `rename`, y borrado del temporal si el `rename` falla (`document.rs:176`–`203`); lo mismo para el G-code (`program.rs:181`–`194`) | el temporal es `.nombre.tmp` en el mismo directorio (`document.rs:206`–`212`): predecible, y en un directorio compartido otro usuario podría crearlo antes. La exportación de la biblioteca no es atómica en absoluto (`lib.rs:2092`) |
 | **R** Repudiation | — | — | no hay ninguno; la app no audita |
 | **I** Information disclosure | `cam_program` sobre un `.pp` ajeno; `open_board_sources` sobre una carpeta que no es de tableros | el post tiene que parsear como dialecto (`cam-post/src/parser.rs:13`) y el error nombra la ruta (`program.rs:144`); de la carpeta solo se leen ficheros que se reconocen por nombre o contenido (`cam-import/src/folder.rs:141`–`151`) | `import_folder` **lee el contenido de todos los ficheros de la carpeta** antes de decidir si los reconoce (`folder.rs:133`), y `path.is_file()` sigue enlaces simbólicos (`folder.rs:125`) |
 | **D** Denial of service | un fichero de varios GB | ninguno | sin límite de tamaño ni de tiempo en ninguna lectura |
@@ -143,7 +144,7 @@ truncando lo que hubiera (`lib.rs:2077`).
 
 ## B4 · `tauri-plugin-opener`
 
-El plugin se registra (`src-tauri/src/lib.rs:2155`), la ventana `main` recibe `opener:default`
+El plugin se registra (`src-tauri/src/lib.rs:2170`), la ventana `main` recibe `opener:default`
 (`src-tauri/capabilities/default.json`) y `@tauri-apps/plugin-opener` está en `package.json`. Lo que
 ese permiso concede lo fija la dependencia fijada, `tauri-plugin-opener` 2.7.3 (`Cargo.lock`), en su
 `permissions/default.toml`: `allow-open-url`, `allow-reveal-item-in-dir` y `allow-default-urls`; los
@@ -191,13 +192,18 @@ que `dialog:default` lo cubre. El conjunto ya resuelto que Tauri aplica se puede
 | **D** Denial of service | — | — | — |
 | **E** Elevation of privilege | la página obtiene capacidades que la interfaz no necesita | permisos al mínimo por plugin, una sola ventana | `opener:default` se concede sin uso (B4) y `core:default` es amplio por definición. Con `csp: null`, un XSS en la página es control del IPC |
 
-La conclusión que importa sigue en pie y no depende del manifiesto generado: la confirmación de un
-reemplazo vive solo en la interfaz (`ask` en
-`src/lib/components/organisms/ToolLibraryPanel.svelte:156`), y el comando no la exige. La huella del
-fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:1916`–`1922`) es opcional y su ausencia no
-refusa la importación, así que un llamante del IPC que llame a `tool_library_import` con
-`mode: "replace"` y sin huella reemplaza la biblioteca entera sin ninguna revisión previa
-(`src-tauri/src/lib.rs:2031`–`2036`, `:2085`).
+La conclusión que importa sigue en pie y no depende del manifiesto generado: el diálogo de
+confirmación de un reemplazo lo pone la interfaz (`ask` en
+`src/lib/components/organisms/ToolLibraryPanel.svelte:156`), pero el host ya no confía en ella. La
+huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:1916`) es obligatoria cuando el
+reemplazo destruiría herramientas: si la biblioteca ya tiene al menos una y el request de
+`tool_library_import` con `mode: "replace"` no la lleva, el comando rechaza con
+`tool_import_fingerprint_required` sin escribir nada, con el conteo leído bajo el mismo lock de
+escritura que hace el reemplazo (`src-tauri/src/lib.rs:2035`–`2048`). Un llamante del IPC que se
+saltee el `peek` ya no puede vaciar la biblioteca que nadie revisó. Lo único que sigue sin exigirla
+es un reemplazo sobre una biblioteca vacía o inexistente, donde no hay nada que perder. La huella
+sigue siendo detección de cambios y no criptografía: ata el import a los bytes revisados, no al
+autor (B6).
 
 ## B6 · Parsers de entrada no confiable
 
@@ -214,16 +220,16 @@ pueden llegar por correo desde un tercero. Los puntos de entrada son:
 | DXF | `cam_import::dxf::import` (`cam-import/src/dxf.rs:45`) | `MAX_FLATTEN_DEPTH = 12` acota la recursión de aplanado (`dxf.rs:36`) | sin cota de tamaño ni de número de entidades |
 | SVG | `cam_import::svg::import` (`cam-import/src/svg.rs:80`) | `MAX_SUBDIVISION_DEPTH = 32` (`svg.rs:77`) y un presupuesto de teselación que se agota (`svg.rs:1851`) | sin cota de tamaño de entrada |
 | `.pp` post-procesador | `parse_post` (`cam-post/src/parser.rs:13`) | bloques y variables desconocidos se rechazan con línea y columna; se parsea **antes** de generar movimiento (`program.rs:121`–`146`) | sin cota de tamaño. El texto es una plantilla: se emite, no se ejecuta |
-| JSON de biblioteca de herramientas | `from_json` (`cam-store/src/tool_file.rs:136`) | `format` y `version` se comprueban por nombre (`tool_file.rs:26`, `:29`); un `kind` desconocido es un rechazo, nunca un valor por defecto; **cada** herramienta valida con la misma regla que el almacén antes de instalar ninguna (`tool_file.rs:136`–`160`) | sin cota de tamaño ni de número de herramientas: `fs::read_to_string` del fichero entero (`src-tauri/src/lib.rs:2013`). La escritura de la biblioteca va en una sola transacción (`tool_edit.rs:310`), pero ella sí sustituye el contenido anterior |
+| JSON de biblioteca de herramientas | `from_json` (`cam-store/src/tool_file.rs:136`) | `format` y `version` se comprueban por nombre (`tool_file.rs:26`, `:29`); un `kind` desconocido es un rechazo, nunca un valor por defecto; **cada** herramienta valida con la misma regla que el almacén antes de instalar ninguna (`tool_file.rs:136`–`160`) | sin cota de tamaño ni de número de herramientas: `fs::read_to_string` del fichero entero (`src-tauri/src/lib.rs:2015`). La escritura de la biblioteca va en una sola transacción (`tool_edit.rs:310`), pero ella sí sustituye el contenido anterior |
 | `tools.sqlite` | `ToolLibrary::open` / `open_read_only` (`cam-store/src/tools.rs:458`, `:500`; llamados desde `src-tauri/src/lib.rs:1587`, `:1300`) | las lecturas abren en solo lectura y no crean ni migran nada; un fichero que no es una biblioteca o una versión futura se rechaza con el motivo; una biblioteca en modo WAL se rechaza | la app es el único escritor previsto: no hay bloqueo entre procesos ni columna de versión en `cam-store` (comentario en `lib.rs:1220`–`1230`) |
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
-| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:1957`) |
-| **T** Tampering | un `.cmc` manipulado con ids duplicados, dimensiones no finitas o entidades solapadas; un JSON de biblioteca manipulado | `Document::validate` rechaza esquema distinto, dimensiones no positivas o no finitas, ids duplicados por capa y por entidad (`cam-model/src/lib.rs:1341`–`1433`) y se ejecuta al cargar **y** antes de guardar (`document.rs:78`, `:90`–`96`, `:159`); la importación de biblioteca valida el fichero entero antes de escribir (`src-tauri/src/lib.rs:2029`) | `Provenance::hash` existe (`cam-model/src/lib.rs:271`) pero no se verifica contra el contenido: es un dato informativo, no una comprobación. Un fichero de biblioteca puede llevar cualquier herramienta válida, incluidas herramientas que sobrescriban el número de otra (`replace_tools`, `tool_edit.rs:310`) |
+| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:1959`) |
+| **T** Tampering | un `.cmc` manipulado con ids duplicados, dimensiones no finitas o entidades solapadas; un JSON de biblioteca manipulado | `Document::validate` rechaza esquema distinto, dimensiones no positivas o no finitas, ids duplicados por capa y por entidad (`cam-model/src/lib.rs:1341`–`1433`) y se ejecuta al cargar **y** antes de guardar (`document.rs:78`, `:90`–`96`, `:159`); la importación de biblioteca valida el fichero entero antes de escribir (`src-tauri/src/lib.rs:2031`) | `Provenance::hash` existe (`cam-model/src/lib.rs:271`) pero no se verifica contra el contenido: es un dato informativo, no una comprobación. Un fichero de biblioteca puede llevar cualquier herramienta válida, incluidas herramientas que sobrescriban el número de otra (`replace_tools`, `tool_edit.rs:310`) |
 | **R** Repudiation | — | — | la importación informa de lo que reconoció y de lo que no (`BoardSourcesDto`, `lib.rs:171`–`177`) y de cuántas herramientas entraron o se omitieron, pero no se persiste |
 | **I** Information disclosure | un SVG o un Gerber que consigue que la app lea otro fichero | los parsers reciben el texto ya leído; no hay rutas dentro de ningún formato que la app siga | un DXF/SVG con referencias externas no se resuelve: no se sigue ninguna ruta declarada dentro del fichero |
-| **D** Denial of service | ZIP que expande, carpeta con miles de ficheros, SVG con subdivisiones, JSON de biblioteca de cientos de MB | profundidades acotadas en DXF y SVG (`dxf.rs:36`, `svg.rs:77`) y presupuesto de teselación (`svg.rs:1851`) | **el hueco mayor**: ninguna cota de bytes, de número de entradas, de ficheros por carpeta ni de tiempo total. Un `.cmc` es el caso más directo (`document.rs:57`) y el JSON de biblioteca el más nuevo (`lib.rs:2013`) |
+| **D** Denial of service | ZIP que expande, carpeta con miles de ficheros, SVG con subdivisiones, JSON de biblioteca de cientos de MB | profundidades acotadas en DXF y SVG (`dxf.rs:36`, `svg.rs:77`) y presupuesto de teselación (`svg.rs:1851`) | **el hueco mayor**: ninguna cota de bytes, de número de entradas, de ficheros por carpeta ni de tiempo total. Un `.cmc` es el caso más directo (`document.rs:57`) y el JSON de biblioteca el más nuevo (`lib.rs:2015`) |
 | **E** Elevation of privilege | contenido de un fichero que se interpreta como código | ningún parser evalúa: el post es una plantilla de texto, el G-code se escribe, el SVG se convierte en geometría, el JSON de biblioteca se convierte en filas de SQLite | no aplica por diseño; conviene mantenerlo así |
 
 ## Resumen de huecos
@@ -239,11 +245,13 @@ Lo que hoy no tiene mitigación, dicho sin rodeos:
 3. **No hay CSP** (`tauri.conf.json:21`): el webview no tiene segunda barrera contra inyección, y
    con `core:default` y los comandos de la app, un XSS sería control del IPC (B5).
 4. **`opener:default` se concede a un plugin que la aplicación no usa** (B4).
-5. **Un reemplazo de la biblioteca destruye la anterior** y la confirmación vive solo en la
-   interfaz: el comando acepta el modo `replace` sin huella (`lib.rs:2035`), y la huella opcional es
-   solo detección de cambios (B2, B6).
+5. **Un reemplazo de la biblioteca destruye la anterior** y la confirmación de la persona la ofrece
+   solo la interfaz: el host ya exige la huella cuando la biblioteca tiene herramientas
+   (`tool_import_fingerprint_required`, `lib.rs:2035`–`2048`), pero la huella sigue siendo un FNV-1a
+   de 64 bits, detección de cambios y no criptografía: ata el import a los bytes revisados, no al
+   autor del fichero (B2, B6).
 6. **La exportación de la biblioteca no es atómica**: `fs::write` directo sobre la ruta elegida
-   (`lib.rs:2077`) (B3).
+   (`lib.rs:2092`) (B3).
 7. **`recents.json` guarda rutas absolutas y `lastOpened` siempre vacío**; no hay traza de
    auditoría de aperturas ni guardados (B1, B2).
 8. **El temporal de guardado tiene nombre predecible** (`.nombre.tmp`, `document.rs:206`) en el
@@ -267,5 +275,6 @@ Lo que hoy no tiene mitigación, dicho sin rodeos:
   persona un fichero que la aplicación va a abrir. No hay escenario de red, ni multiinquilino, ni
   elevación de privilegios del sistema operativo. Confirmarlo o corregirlo es del owner.
   `TBD (owner: …)`.
-- **¿Quién confirma un reemplazo de la biblioteca?** Hoy la confirmación y la huella son opcionales
-  en el comando y las pone la interfaz. ¿Debe exigirlas el host? `TBD (owner: …)`.
+- **¿Quién confirma un reemplazo de la biblioteca?** Hoy lo decide la interfaz con un `ask` y el
+  host solo exige la huella de lo revisado; no hay una política de quién puede confirmar ni un
+  registro de la confirmación. Si debe haberla es del owner. `TBD (owner: …)`.

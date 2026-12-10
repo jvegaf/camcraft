@@ -81,7 +81,7 @@ Detalles del diagrama que cuestan un bug si se cambian:
 - **La geometría es tri-estado.** Una clave ausente significa «no lo cambies», un `null` explícito
   significa «bórralo» y un número significa «ponlo» (`deserialize_tri_state_f64`,
   `src-tauri/src/lib.rs:1609`). El panel solo envía las claves que el borrador cambió
-  (`ToolLibraryPanel.svelte:417`).
+  (`ToolLibraryPanel.svelte:420`).
 - **El tipo se aplica antes que la geometría explícita.** `apply_kind_change` deriva, re-siembra y
   rellena dependientes del tipo; después la superposición explícita gana, y después
   `check_kind_invariants` se re-verifica sobre la herramienta final, de modo que un valor explícito no
@@ -90,7 +90,7 @@ Detalles del diagrama que cuestan un bug si se cambian:
 - **Después del guardado, la lectura de confirmación es un resultado aparte.** Si `tool_detail` falla
   tras una escritura que sí se hizo, el panel muestra el registro que devolvió el guardado, informa del
   error de lectura, refresca el árbol y **no** vuelve a ofrecer el borrador para reintentar
-  (`ToolLibraryPanel.svelte:444-490`): reintentar escribiría otra vez lo que ya está.
+  (`ToolLibraryPanel.svelte:447-493`): reintentar escribiría otra vez lo que ya está.
 
 ## Crear una herramienta
 
@@ -198,6 +198,9 @@ sequenceDiagram
         alt el archivo no es válido
             Host-->>Panel: tool_import_malformed_json, _not_library, _unsupported_version, _unknown_kind o _invalid_tool
         else válido
+            opt el modo es replace, la biblioteca ya tiene herramientas y no hay expectedFingerprint
+                Host-->>Panel: tool_import_fingerprint_required (bajo el cerrojo, sin escribir)
+            end
             Host->>Store: replace_tools (replace) o fusión con is_duplicate_import (add)
             Host-->>Panel: { added, skipped, replaced }
             Panel->>Panel: relee el árbol; un replace limpia la selección
@@ -210,15 +213,22 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
 - **`add`** lee la biblioteca, recorre el archivo en su orden y descarta como duplicada toda herramienta
   que colisione por id, nombre (recortado, sin distinguir mayúsculas) o número
   (`is_duplicate_import`, `tool_edit.rs:950`). El resultado lleva `added` y `skipped`, y `replaced` es
-  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2008`).
+  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2010`).
 - **`replace`** valida **todo** el archivo antes de borrar nada y escribe el conjunto en una sola
   transacción que empieza vaciando `tool_entity`, `tool_cutting_data` y `tool_geometry`
   (`replace_tools`, `tool_edit.rs:310`). El resultado trae `added` = tamaño del archivo, `skipped` = `0`
   y `replaced` = herramientas que había antes.
 - **La confirmación se ata a los bytes revisados**: `import_peek` devuelve un FNV-1a de 64 bits del
-  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:1957`) y el import lo compara antes de
+  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:1959`) y el import lo compara antes de
   escribir, de modo que un reemplazo destructivo no puede aplicarse a un archivo que cambió después de
   la confirmación.
+- **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
+  (la biblioteca ya tiene al menos una), un request sin `expectedFingerprint` se rechaza con
+  `tool_import_fingerprint_required` sin escribir nada, y el conteo se lee dentro del mismo cerrojo
+  que hace el reemplazo (`tool_import_impl`, `:2035`–`:2048`). La confirmación deja de vivir solo en la
+  interfaz. `mode: "add"` no cambia, y un reemplazo sobre una biblioteca vacía o inexistente sigue
+  sin exigir la huella: es el flujo de exportar e importar en una instalación nueva, donde no hay
+  nada que perder.
 
 ## Exportar
 
@@ -258,15 +268,16 @@ y el `fs::write`, el archivo exportado es la instantánea que se leyó, no una m
 | la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `:1601`; `apply_kind_change`/`check_kind_invariants`, `:1767`, `:1802` |
 | la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `:1590`; `tool_write_error`, `:1603` |
 | la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `:1290`; `read_tool_library`, `:1313` |
-| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `:1969` |
-| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `:1978` |
-| el archivo declara otro `format` | `tool_import_not_library` | ídem, `:1982` |
-| el archivo declara otra `version` | `tool_import_unsupported_version` | ídem, `:1986` |
-| el archivo nombra un tipo desconocido | `tool_import_unknown_kind` | ídem, `:1990` |
-| alguna herramienta del archivo no valida | `tool_import_invalid_tool` | ídem, `:1994` |
-| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `:2020` |
-| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `:2075` |
-| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `:2003` |
+| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `:1971` |
+| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `:1980` |
+| el archivo declara otro `format` | `tool_import_not_library` | ídem, `:1984` |
+| el archivo declara otra `version` | `tool_import_unsupported_version` | ídem, `:1988` |
+| el archivo nombra un tipo desconocido | `tool_import_unknown_kind` | ídem, `:1992` |
+| alguna herramienta del archivo no valida | `tool_import_invalid_tool` | ídem, `:1996` |
+| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `:2022` |
+| el reemplazo destruiría herramientas y no trae huella | `tool_import_fingerprint_required` | `tool_import_impl`, `:2043` |
+| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `:2090` |
+| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `:2005` |
 
 La frase de cada negativa de validación es la del store (`ToolProblem::sentence`,
 `cam-store/src/tool_edit.rs:76`), no una paráfrasis del adaptador: la regla y su redacción viven en un

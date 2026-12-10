@@ -11,6 +11,8 @@ Estado: **en curso**.
 - `src-tauri/src/lib.rs`
 - `src/lib/components/organisms/ToolLibraryPanel.svelte`, `src/lib/components/organisms/ToolLibraryPanel.test.ts`
 - `docs/api/tauri-ipc.md`, `docs/security/threat-model.md`, `docs/features/tool-library/flows.md`
+- `docs/features/tool-library/README.md`, `docs/features/cam-authoring/README.md`,
+  `docs/security/data-classification.md` (citas de línea desplazadas por el propio diff, ver L7)
 - `odd/tasks/135-replace-fingerprint-required.md`, `odd/tasks/INDEX.md`
 
 ## Specs
@@ -94,3 +96,29 @@ sin la guarda de la interfaz dejaría la app rompiendo importaciones legítimas.
   incondicional: el único caso que la exigencia total agregaría es el reemplazo de una biblioteca
   vacía, que no destruye nada y es justamente el flujo `7067` de export→import en instalación nueva.
 - **L5 (rama).** `feat/replace-fingerprint-required`, abierta desde `master` en `99e729c`.
+- **L6 (verificación observada por el parent, no reportada).** `cargo test --manifest-path
+  src-tauri/Cargo.toml` → 112 passed, 0 failed, exit 0. `pnpm test` → 45 archivos, 426 tests, exit 0.
+  `pnpm check` → svelte-check 0 errores, 0 warnings, exit 0. Spot check del cable:
+  `src-tauri/src/lib.rs:2033-2051` —la guarda lee el conteo dentro del mismo lock, decide antes de
+  `replace_tools` y el rechazo no escribe— y `ToolLibraryPanel.svelte:350-383` —ningún camino manda
+  `mode: 'replace'` sin huella, y la huella ausente aborta por la línea de error que el panel ya
+  tenía—. La reconciliación de los tres pines viejos quedó como el writer la declaró: `:6871` pasó a
+  pecar de huella para fijar el reemplazo confirmado, `:6912` y `:7067` no cambian porque el parseo y
+  la biblioteca vacía siguen exentos.
+- **L7 (dieciséis citas de línea que el propio diff desplazó, barridas).** El cambio movió números
+  dentro de `lib.rs` y de `ToolLibraryPanel.svelte`, y con ellos quedaron mintiendo citas en páginas
+  fuera de las superficies declaradas: `docs/features/tool-library/README.md`,
+  `docs/features/cam-authoring/README.md` y `docs/security/data-classification.md`. Cada número se
+  resolvió abriendo la línea destino y confirmando que dice lo que la prosa afirma, nunca por
+  aritmética del desplazamiento; el parent verificó por muestreo `lib.rs:2100`, `:2050`, `:2092` y
+  `ToolLibraryPanel.svelte:390`, `:595`. No se tocó prosa ni citas a otros archivos.
+- **L8 (límite declarado: la migración ocurre antes de la guarda).** El rechazo vive dentro de
+  `with_tool_library_write`, después de `open_tool_library_for_write`, así que una biblioteca con
+  esquema viejo se migra antes de que la guarda decida. Contar las herramientas sin abrir para
+  escritura obligaría a rechazar bibliotecas que hoy se reemplazan, y el store migra en cualquier
+  lectura: se acepta el límite en vez de inventar una lectura que el store no ofrece. Para una
+  biblioteca con el esquema al día —el caso que fija el test— la biblioteca queda byte-idéntica.
+  Ocultarlo habría sido peor que declararlo.
+- **L9 (línea de riesgo).** `Risk: item 2 (la guarda es de seguridad) y item 3 (agrega un rechazo a
+  un comando IPC que el frontend ya consume)` — por eso T3 corre verificador independiente antes de
+  la revisión nativa.

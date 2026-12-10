@@ -51,8 +51,8 @@ Casos de uso, uno por línea:
 - **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1889`).
 - **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1897`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
-  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2085`; `tool_library_import_peek`, `:2118`;
-  `tool_library_export`, `:2093`).
+  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2100`; `tool_library_import_peek`, `:2133`;
+  `tool_library_export`, `:2108`).
 - **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:1563`).
 
 ## Componentes (C4 nivel 3)
@@ -136,7 +136,7 @@ Son tres capas con una responsabilidad cada una:
 
 El estado de la lectura distingue «cargado y vacío» de «no se pudo leer»: `treeLoaded` solo pasa a
 `true` tras una lectura que respondió, y una lectura fallida deja la columna `Tools` con
-`The tool library could not be read.` en vez de un estado vacío (`ToolLibraryPanel.svelte:253`, `:592`).
+`The tool library could not be read.` en vez de un estado vacío (`ToolLibraryPanel.svelte:253`, `:595`).
 Una recarga fallida de una biblioteca ya cargada conserva las filas que ya tenía.
 
 ## El modal y el detalle que muestra
@@ -200,16 +200,16 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
   devuelve `count` y `fingerprint`), pide confirmación con un `ask` de `@tauri-apps/plugin-dialog`
   (`ToolLibraryPanel.svelte:155`) y luego importa con `mode: 'replace'` y `expectedFingerprint`. El host
   rechaza el archivo si cambió desde la confirmación
-  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2020`). Tras reemplazar, la selección se
-  limpia porque puede apuntar a una herramienta que ya no existe (`:376`).
+  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2022`). Tras reemplazar, la selección se
+  limpia porque puede apuntar a una herramienta que ya no existe (`:379`).
 - **Exportar…** pide una ruta con el nombre por defecto `tool-library.json`, llama a
-  `tool_library_export` y avisa cuántas herramientas escribió (`ToolLibraryPanel.svelte:387`).
+  `tool_library_export` y avisa cuántas herramientas escribió (`ToolLibraryPanel.svelte:390`).
 
 ## Qué no existe a propósito
 
 El modal solo dibuja lo que respalda un comando. Siguen sin existir: **borrar** una herramienta (el
 store tiene `remove_tool`, `cam-store/src/tool_edit.rs:265`, pero ningún comando lo expone — la lista de
-`invoke_handler`, `src-tauri/src/lib.rs:2167`, no lo registra), el panel `Used by`, el selector de fuente
+`invoke_handler`, `src-tauri/src/lib.rs:2182`, no lo registra), el panel `Used by`, el selector de fuente
 de biblioteca y la edición de los avances o de `spindle_dir`.
 
 Tampoco hay confirmación al cerrar: `Close`, `Escape` y el clic en el fondo cierran el modal
