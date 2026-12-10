@@ -4,7 +4,7 @@ Hace obligatoria la huella del archivo importado cuando un reemplazo destruiría
 cierra el agujero que la revisión de la tarea 134 dejó abierto: hoy la confirmación del reemplazo
 vive sólo en la interfaz y un llamante del IPC la saltea.
 
-Estado: **en curso**.
+Estado: **entregado sin publicar** — en la rama `feat/replace-fingerprint-required`, unidad en `4507b05`, revisión nativa **aprobada** (`review-475f15f18f298a64`, lentes riesgo/resiliencia/legibilidad/confiabilidad, autoridad quemada) con cinco hallazgos no bloqueantes registrados como trabajo posterior (L12).
 
 ## Surfaces
 
@@ -67,9 +67,9 @@ Estado: **en curso**.
 
 | ID  | Tarea                                                                                                                                                                                                                                                                                                            | Specs          | Ruta   | Commit |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
-| T1  | Guarda en `tool_import_impl` (rechazo por huella ausente sólo cuando la biblioteca destino tiene herramientas, con el código nuevo), guarda en `replaceLibrary`, tests de Rust y Vitest de las tres ramas, y las tres páginas de documentación.                                                                   | S2, S3, S4, S5, S6, S7 | worker | —      |
-| T2  | Verificación del parent: `cargo test --manifest-path src-tauri/Cargo.toml`, `pnpm test`, `pnpm check`, spot check del rechazo por IPC, línea de riesgo y commit de la unidad.                                                                                                                                       | S6             | inline | —      |
-| T3  | Verificación independiente (riesgo item 2: la guarda es de seguridad; item 3: agrega un rechazo a un comando IPC que el frontend ya consume).                                                                                                                                                                      | S3, S4, S6     | verify | —      |
+| T1  | Guarda en `tool_import_impl` (rechazo por huella ausente sólo cuando la biblioteca destino tiene herramientas, con el código nuevo), guarda en `replaceLibrary`, tests de Rust y Vitest de las tres ramas, y las tres páginas de documentación.                                                                   | S2, S3, S4, S5, S6, S7 | worker | 4507b05 |
+| T2  | Verificación del parent: `cargo test --manifest-path src-tauri/Cargo.toml`, `pnpm test`, `pnpm check`, spot check del rechazo por IPC, línea de riesgo y commit de la unidad.                                                                                                                                       | S6             | inline | 4507b05 |
+| T3  | Verificación independiente (riesgo item 2: la guarda es de seguridad; item 3: agrega un rechazo a un comando IPC que el frontend ya consume).                                                                                                                                                                      | S3, S4, S6     | verify | — (no commit propio: no escribió nada) |
 
 T1 es una sola unidad de comportamiento —guarda, control y tests— y no se parte: publicar el rechazo
 sin la guarda de la interfaz dejaría la app rompiendo importaciones legítimas.
@@ -122,3 +122,51 @@ sin la guarda de la interfaz dejaría la app rompiendo importaciones legítimas.
 - **L9 (línea de riesgo).** `Risk: item 2 (la guarda es de seguridad) y item 3 (agrega un rechazo a
   un comando IPC que el frontend ya consume)` — por eso T3 corre verificador independiente antes de
   la revisión nativa.
+- **L10 (frontera de la rebanada, medida).** La rama acumula 477 líneas autoradas en 2 commits desde
+  `master` (`99e729c`), por encima de las ~400 de una rebanada cómoda. No se parte: la guarda del
+  comando, la de la interfaz y los tests son un mismo comportamiento, y publicar el rechazo sin la
+  guarda de la interfaz rompería importaciones legítimas en el punto intermedio. La forma de
+  entrega —una PR o una cadena— se decide al publicar.
+- **L11 (verificación independiente, observada).** `gentle-ai-verify` sobre `4507b05` contra el
+  baseline `a5c571a`: los seis puntos revisados pasaron —contrato viejo intacto (`add` y los rechazos
+  de parseo sin cambios, `lib.rs:2019-2028`, `:2058-2079`), código nuevo confinado
+  (`tool_import_fingerprint_required` en un solo sitio de código, `lib.rs:2043`), sin ventana entre el
+  chequeo y `replace_tools` (ambos bajo el mismo `with_tool_library_write`, `:2033-2056`), la exención
+  se apoya en la ausencia de herramientas y no en la del archivo (probado con una biblioteca existente
+  y vacía: reemplaza y da `added=1`, `replaced=0`), la interfaz no puede mentir (sin `peekFile` no hay
+  botón ni import, y una huella ausente aborta por la línea de error existente), y los tests nuevos
+  fallarían con la guarda borrada—. Declaró **honesto** el límite de L8: la migración de esquema
+  ocurre antes de la guarda, no toca filas de herramientas, y no hay API del store que permita
+  contarlas sin migrar. Cuatro avisos, ninguno bloqueante: el test de rechazo no afirma contadores (un
+  `Err` no los tiene por construcción), no hay test de Vitest para el código de error enviado por el
+  host, no hay test de Rust para la biblioteca existente y vacía, y el modelo de amenaza no dice que
+  la guarda no achica lo que un XSS puede hacer dentro de un reemplazo legítimamente confirmado.
+- **L12 (revisión nativa, observada).** Informe: **aprobada**. Linaje `review-475f15f18f298a64`,
+  tier `high`, lentes riesgo, resiliencia, legibilidad y confiabilidad, cuatro corridas de revisor,
+  autoridad quemada (`gentle-ai.review-acknowledged/v1`). Cinco hallazgos **no bloqueantes**, ninguno
+  reabre el candidato: R1-001, R2-001, R2-002, R3-001 y R4-001. Tres de ellos (R2-002, R3-001, R4-001)
+  nombran el mismo defecto real: el texto nuevo de la API y el comentario de la guarda prometen que el
+  rechazo no escribe nada, y una biblioteca con esquema viejo se migra dentro de
+  `open_tool_library_for_write` antes de que la guarda decida; el límite está declarado en L8, pero la
+  documentación de cara al usuario lo niega. R2-001: el diagrama de `flows.md` deja el `replace_tools`
+  incondicional, así que dibuja un reemplazo rechazado que igual reemplaza. R1-001: la guarda comprueba
+  que la huella esté presente, no que un humano la haya confirmado, y un llamante del IPC puede pedir
+  el peek y reemplazar con esa huella, así que el modelo de amenaza exagera la protección. Quedan como
+  trabajo posterior, no como corrección de este candidato.
+- **L13 (estado).** `cargo test` 112 passed, `pnpm test` 45 archivos / 426 tests, `pnpm check` 0
+  errores, verificador independiente seis de seis, revisión nativa aprobada. Entregada en la rama, sin
+  publicar: push, PR y merge son decisiones del humano.
+
+## Pendiente
+
+- R2-002, R3-001, R4-001: calificar la promesa de «no escribe nada» en `docs/api/tauri-ipc.md` y en el
+  comentario de la guarda (`src-tauri/src/lib.rs:2040-2041`): la migración de esquema de L8 la
+  contradice.
+- R2-001: cerrar el `opt` del diagrama en `docs/features/tool-library/flows.md:201-203` para que el
+  reemplazo rechazado no siga a `replace_tools`.
+- R1-001: el modelo de amenaza no debe presentar la guarda como prueba de confirmación humana; un
+  llamante del IPC puede pedir el peek y reemplazar con la huella devuelta.
+- Falta un test de Rust para la exención de la biblioteca existente y vacía (sólo probada en un clon de
+  trabajo por el verificador).
+- Falta un test de Vitest para el código `tool_import_fingerprint_required` enviado por el host: la
+  reacción de la interfaz está verificada leyendo el código, no ejecutando.
