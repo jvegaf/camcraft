@@ -295,3 +295,15 @@ tarea agrega comandos y sus tests; cada corte compila y testea por separado.
   (aviso en la etiqueta, pendiente real, sin deformar la pendiente). De paso: un edit mío anterior había
   borrado el encabezado `## Tasks` del propio documento y S5 seguía contradiciendo a S15; ambos
   reparados.
+- **L15 (tercera vuelta sobre la silueta, y por qué se corta el ciclo).** La verificación del ball-nose
+  devolvió dos defectos de dibujo reales: el recorte **encogía** la esfera en vez de truncarla (una
+  esfera de radio 2.5 en una zona de 2 mm se dibujaba como otra esfera más chica, no como el casquete de
+  la real), y un ajuste exacto se anunciaba como recortado por falta de tolerancia. Corregidos en
+  `86e9826`. El writer además **corrigió una instrucción mía equivocada**: el test que pedí afirmaba
+  `2.0 mm` porque venía del comportamiento viejo; con el casquete real el radio dibujado es `2.5 mm`, y
+  fijar 2.0 habría congelado el error. Se aceptó su versión.
+  **Se corta acá el ciclo de verificación automática**: cinco defectos reales salieron de las vueltas,
+  pero lo que queda es lo que ningún test puede juzgar —si el trapecio truncado se lee como V recortado,
+  si el casquete se lee como punta esférica, si trazos y colores coinciden con el artboard—. Eso lo
+  decide el ojo humano; seguir iterando sobre texto sería ceremonia.
+  Gate final: `pnpm test` 424 tests en 45 archivos, `pnpm check` 0 errores, `cargo test` 111 tests.
