@@ -69,12 +69,6 @@ Estado: **entregado y publicado** — en la rama `fix/fingerprint-guard-record`,
 - **L7 (corrección posterior al hallazgo, observada).** `ca4dc85` cambia el rótulo a «bajo el cerrojo, sin borrar ni modificar herramientas», que es lo que el código hace. El barrido de las dos páginas no dejó ninguna otra frase que afirme que el rechazo por huella ausente no escribe: `tauri-ipc.md:300` conserva su «sin escribir» porque ese rechazo es el de la huella desalineada, que ocurre antes de abrir la biblioteca para escritura, y por eso es verdadero. `assess` sobre esa corrección sola (`d9e8b18..ca4dc85`, 1 path, 2 líneas) → `passive`, `non_executable_only`, `reviewDue: false`: no corresponde una tercera revisión.
 - **L8 (línea de riesgo).** `Risk: none` — el único cambio en un archivo de código es un comentario (`src-tauri/src/lib.rs:2036-2040`), y el resto es documentación y dos tests nuevos. Nada ejecutable cambia de comportamiento.
 - **L9 (estado).** Los cinco hallazgos de la 135 quedaron cerrados y la revisión nativa aprobó el candidato. Entregado en la rama, sin publicar: push, PR y merge son decisiones del humano.
-
-## Pendiente
-
-_(vacío — el ítem anterior quedó cerrado en L10)_
-
-- El diagrama de `docs/features/tool-library/flows.md` no dibuja la rama del peek que falla: está declarada en L4 como rama que el dibujo nunca tuvo, no como afirmación falsa. Tampoco lo menciona la prosa de la sección. **Cerrado en L10.**
 - **L10 (el pendiente de L4, cerrado y medido).** En la rama `docs/truth-sweep` el diagrama de
   import ya dibuja la rama del peek que falla —el panel lo lleva a su línea de error y **no** invoca
   `tool_library_import`— y la prosa de la sección la nombra. Balance del archivo: 18 aperturas / 18
@@ -85,3 +79,9 @@ _(vacío — el ítem anterior quedó cerrado en L10)_
   `src-tauri/src/lib.rs:<función>` que quedan en `docs/api/tauri-ipc.md` son la convención de esa
   página —citar la función por nombre para que no se pudra el número—, no una deuda; la nota que las
   llamó defecto estaba equivocada y no se convierten.
+
+## Pendiente
+
+_(vacío — el ítem anterior quedó cerrado en L10)_
+
+- El diagrama de `docs/features/tool-library/flows.md` no dibuja la rama del peek que falla: está declarada en L4 como rama que el dibujo nunca tuvo, no como afirmación falsa. Tampoco lo menciona la prosa de la sección. **Cerrado en L10.**

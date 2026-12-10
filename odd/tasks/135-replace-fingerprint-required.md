@@ -159,14 +159,4 @@ sin la guarda de la interfaz dejaría la app rompiendo importaciones legítimas.
 
 ## Pendiente
 
-- R2-002, R3-001, R4-001: calificar la promesa de «no escribe nada» en `docs/api/tauri-ipc.md` y en el
-  comentario de la guarda (`src-tauri/src/lib.rs:2040-2041`): la migración de esquema de L8 la
-  contradice.
-- R2-001: cerrar el `opt` del diagrama en `docs/features/tool-library/flows.md:201-203` para que el
-  reemplazo rechazado no siga a `replace_tools`.
-- R1-001: el modelo de amenaza no debe presentar la guarda como prueba de confirmación humana; un
-  llamante del IPC puede pedir el peek y reemplazar con la huella devuelta.
-- Falta un test de Rust para la exención de la biblioteca existente y vacía (sólo probada en un clon de
-  trabajo por el verificador).
-- Falta un test de Vitest para el código `tool_import_fingerprint_required` enviado por el host: la
-  reacción de la interfaz está verificada leyendo el código, no ejecutando.
+_(vacío — los cinco hallazgos de L12 quedaron cerrados por la tarea 136 (`136-fingerprint-guard-followups.md`), en `d9e8b18` y `ca4dc85`.)_
