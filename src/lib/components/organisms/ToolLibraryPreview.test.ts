@@ -114,8 +114,12 @@ const engraving = (
     tipRadiusMm: null
   });
 
-/** A ball nose at the artboard's 6 mm body and 8 mm cut length. */
-const ballNose = (tipRadiusMm: number | null, diameterMm = 6.0): ToolDetail =>
+/** A ball nose at the artboard's 6 mm body, its 8 mm cut length unless a test needs another. */
+const ballNose = (
+  tipRadiusMm: number | null,
+  diameterMm = 6.0,
+  cutLengthMm = 8.0
+): ToolDetail =>
   as({
     id: 'ball-1',
     name: 'Ball nose 6 mm',
@@ -123,7 +127,7 @@ const ballNose = (tipRadiusMm: number | null, diameterMm = 6.0): ToolDetail =>
     kindLabel: 'Ball nose',
     diameterMm,
     shankMm: diameterMm,
-    cutLengthMm: 8.0,
+    cutLengthMm,
     includedAngleDeg: null,
     flatDiameterMm: null,
     tipRadiusMm
@@ -555,6 +559,76 @@ describe('ToolLibraryPreview', () => {
       3
     );
     expect(halfTurnLowestY({ ...arc, sweep: 0 })).toBeCloseTo(arc.to[1], 6);
+  });
+
+  it('sweeps the stepped ball arc down to the zone bottom too', () => {
+    // A narrower ball takes the stepped path: the cylinder keeps the published diameter and the
+    // hemisphere steps in to the tool's own radius. That second arc needs the same direction as
+    // the full-width one, and this is the only check that would notice a flip nobody asked for.
+    const ball = render(ToolLibraryPreview, { detail: ballNose(1.5, 6.0) });
+    const arcs = arcsOf(silhouetteOf(ball.container));
+    expect(arcs).toHaveLength(1);
+    const [arc] = arcs;
+
+    // It really is the stepped path: the brim sits inside the body's own width.
+    expect(arc.radius).toBeCloseTo(1.5 * (100 / 8.0), 3);
+    expect(arc.radius).toBeLessThan(
+      bodyWidthOf(silhouetteOf(ball.container)) / 2
+    );
+    // `sweep` 1 hangs the hemisphere a whole radius below its brim; a 0 would draw it concave.
+    expect(arc.sweep).toBe(1);
+    expect(arc.large).toBe(0);
+    expect(halfTurnLowestY(arc)).toBeCloseTo(
+      numberOf(partOf(ball.container, 'cut-dimension'), 'y2'),
+      3
+    );
+  });
+
+  it('draws a narrower ball clipped and says so when it is taller than the zone', () => {
+    // A legacy row: a 2.5 mm tip radius on a Ø6 tool cut 2 mm long. 2.5 mm is 125 units at this
+    // drawing's scale and the whole cutting zone is only 100 units tall, so the ball is clipped
+    // to the zone (2.0 mm drawn) instead of being drawn at the published radius.
+    const ball = render(ToolLibraryPreview, {
+      detail: ballNose(2.5, 6.0, 2.0)
+    });
+    const cutLine = partOf(ball.container, 'cut-dimension');
+    const zoneHeight = numberOf(cutLine, 'y2') - numberOf(cutLine, 'y1');
+    const unitsPerMm = zoneHeight / 2.0;
+    const arcs = arcsOf(silhouetteOf(ball.container));
+
+    expect(arcs).toHaveLength(1);
+
+    expect(arcs[0].radius).toBeCloseTo(zoneHeight, 3);
+    expect(arcs[0].radius).toBeLessThan(2.5 * unitsPerMm);
+    // Clipping does not turn the dome concave either.
+    expect(arcs[0].sweep).toBe(1);
+    expect(arcs[0].large).toBe(0);
+    expect(halfTurnLowestY(arcs[0])).toBeCloseTo(numberOf(cutLine, 'y2'), 3);
+    // Two facts are true at once here: the radius disagrees with the diameter *and* the ball was
+    // clipped. The label has to report both, not whichever one the chain tests first.
+    expect(imageLabel(ball.container)).toContain(
+      'not half the cutting diameter'
+    );
+    expect(imageLabel(ball.container)).toContain('clipped');
+  });
+
+  it('says a ball clipped by the zone is clipped, whatever its stored radius', () => {
+    // Above half the diameter and with no radius at all, the chain used to claim a tip at half the
+    // diameter while the arc was drawn clipped. Both are the same fact: the zone, not the radius,
+    // is what limits the drawn ball.
+    for (const tipRadiusMm of [4.0, null]) {
+      const ball = render(ToolLibraryPreview, {
+        detail: ballNose(tipRadiusMm, 6.0, 2.0)
+      });
+      const cutLine = partOf(ball.container, 'cut-dimension');
+      const zoneHeight = numberOf(cutLine, 'y2') - numberOf(cutLine, 'y1');
+
+      expect(imageLabel(ball.container)).toContain('clipped');
+      expect(arcsOf(silhouetteOf(ball.container))[0].radius).toBeCloseTo(
+        zoneHeight,
+        3
+      );
+    }
   });
 
   it('draws a ball-nose body at its published diameter when the stored radius disagrees', () => {

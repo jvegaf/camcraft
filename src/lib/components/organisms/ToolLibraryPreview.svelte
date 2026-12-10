@@ -284,7 +284,9 @@ function radiusedBody(
  * engraving bit that declares an angle is a cone, exactly like a V-bit; `drill` is a point at its
  * own included angle; `ball-nose` is a body at the published diameter ending in a hemisphere at its
  * tip radius (half the published diameter when the payload holds no radius, which is what a
- * ball-nose *is*); `corner-radius` is a square end with the radius the tool carries;
+ * ball-nose *is*), clipped to the zone when the ball is taller than the cut, with both that and any
+ * disagreement between the radius and the diameter disclosed; `corner-radius` is a square end with
+ * the radius the tool carries;
  * `flat-end-mill` and `isolation-mill` keep the straight body. A kind whose needed dimension is
  * absent falls back to the straight body and says why in the accessible label instead of drawing a
  * fabricated angle, flat or radius.
@@ -391,23 +393,41 @@ function silhouetteOf(
     const radiusMm = published === null || published > half ? half : published;
     // A ball taller than the cutting zone cannot be drawn whole; it is clipped, and said so.
     const radius = Math.min(radiusMm * unitsPerMm, height);
+    const clipped = radius < radiusMm * unitsPerMm;
     // The body stays the published diameter, so the picture and the `Ø` callout always agree; only
-    // the tip follows the tool's own radius.
-    const gap =
+    // the tip follows the tool's own radius. A radius that disagrees with the diameter and a ball
+    // clipped by the zone are independent facts — a legacy row can hold both — so each applicable
+    // one is disclosed instead of the first the chain happens to match.
+    const clipping = clipped
+      ? 'the ball is taller than the cutting zone, so it is drawn clipped to the zone'
+      : null;
+    const radiusDisclosure =
       published === null
-        ? 'the library holds no tip radius, so the ball is drawn at half the published diameter'
+        ? clipped
+          ? 'the library holds no tip radius, so the ball is taken as half the published diameter'
+          : 'the library holds no tip radius, so the ball is drawn at half the published diameter'
         : published > half
-          ? 'the published tip radius exceeds half the cutting diameter, so the ball is drawn at half the diameter'
+          ? clipped
+            ? `the published tip radius of ${lengthText(published)} mm exceeds half the cutting diameter, so the ball is taken as half the diameter`
+            : `the published tip radius of ${lengthText(published)} mm exceeds half the cutting diameter, so the ball is drawn at half the diameter`
           : published < half
-            ? 'the published tip radius is not half the cutting diameter, so the body is drawn at the published diameter and the tip at its published radius'
-            : radius < radiusMm * unitsPerMm
-              ? 'the ball is taller than the cutting zone, so it is drawn clipped to the zone'
-              : null;
+            ? clipped
+              ? `the published tip radius of ${lengthText(published)} mm is not half the cutting diameter, so the body keeps the published diameter`
+              : `the published tip radius of ${lengthText(published)} mm is not half the cutting diameter, so the body is drawn at the published diameter and the tip at its published radius`
+            : null;
+    const gap =
+      radiusDisclosure === null
+        ? clipping
+        : clipping === null
+          ? radiusDisclosure
+          : `${radiusDisclosure}, and ${clipping}`;
     return {
       bodyShape: 'path',
       bodyPoints: null,
       bodyPath: ballBody(cutX, cutWidth, cutY, height, radius),
-      label: `rounded tip of radius ${lengthText(radiusMm)} mm`,
+      // The label names the radius the drawing actually carries: a clipped ball is drawn at the
+      // zone's own height, not at the radius the library published.
+      label: `rounded tip of radius ${lengthText(radius / unitsPerMm)} mm`,
       gap
     };
   }

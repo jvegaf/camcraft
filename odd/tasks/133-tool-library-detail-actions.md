@@ -89,8 +89,9 @@ Gate final sobre la rama entera: `pnpm test` → **406 tests en 45 archivos, ver
     fresa de punta esférica. Sin diámetro, el cambio se rechaza.
   - **Elegido por la persona.** El ángulo incluido de `v-bit`/`drill`, el flat diameter del `v-bit` y el
     tip radius del `corner-radius` son parámetros libres: si la herramienta ya los trae **se
-    respetan** —nunca se borran ni se pisan entre tipos— y si faltan se toman de la entrada de fábrica
-    del mismo tipo. `drill` no necesita flat diameter: ni `validate_tool` lo exige ni el catálogo lo
+    respetan** y si faltan se toman de la entrada de fábrica del mismo tipo. **Excepción declarada en
+    S15**: al cambiar de tipo, el ángulo incluido se re-siembra desde el tipo destino en vez de
+    arrastrarse; el resto de los dependientes libres sí se conservan entre tipos. `drill` no necesita flat diameter: ni `validate_tool` lo exige ni el catálogo lo
     trae (`tools.rs:277-279`, `tool_edit.rs:173`).
   - **Restringido por el diámetro.** Ningún valor puede violar la coherencia geométrica: tip radius
     `> 0` y `≤ diámetro/2`, flat diameter `< diámetro`. Si el valor disponible la viola, el cambio se
