@@ -178,3 +178,18 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   persona haya confirmado—, así que no se toca ni una línea de esa zona. `ca4dc85`, el otro commit
   de 136, solo toca `docs/features/tool-library/flows.md`. La corrección de R2-002 queda en el
   árbol, sin commit.
+- **L12 (revisión nativa del cierre de R2, observada).** Informe: **aprobada**. Linaje
+  `review-259d0b5561f2c92e`, tier `high`, lentes riesgo y legibilidad sobre 2 archivos y 137
+  líneas, dos corridas de revisor, autoridad quemada. Un hallazgo **no bloqueante** de legibilidad
+  (R2-001, `docs/security/threat-model.md:97-103`): la regla de selección de la tabla B2 no declara
+  de forma reproducible por qué `toolpath_*` y `geometry_*` quedan fuera aunque reciban ids y
+  valores; la frase da la razón —solo mueven estado en memoria— pero no la enuncia como criterio.
+  Queda como trabajo posterior: corregirlo exige reabrir la página de seguridad y su revisión por un
+  matiz de redacción, y el parent decidió no hacerlo en esta unidad. Se registra aquí en vez de
+  perderse.
+
+## Pendiente
+
+- R2-001 de L12: declarar en `docs/security/threat-model.md:97-103` el criterio de inclusión de la
+  tabla B2 de forma que un mantenedor pueda decidir si un comando nuevo pertenece, nombrando
+  explícitamente que los comandos que solo mueven estado en memoria quedan fuera.
