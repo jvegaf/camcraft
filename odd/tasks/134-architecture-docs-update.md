@@ -4,7 +4,11 @@ Trae el árbol de `docs/` al día con los 72 commits que entraron desde que se v
 `docs-check.mjs` acusa 21 documentos `stale` con lista `changed`, cuatro que declaran un `verified`
 (`7a02ad1`) que no es un commit de este repositorio, y un `sources` que nombra un archivo de código
 ya borrado. El trabajo es del comando `update` de la skill `architecture-docs`.
-Estado: **en curso**.
+Estado: **entregado, sin publicar** — rama `docs/134-architecture-docs-update`, siete commits:
+`f9ab1c7` (esta tarea), `a9c3ae3` (T1), `12eabe1` (T2), `e75dbfa` (T3), `4e7c5f9` (T4),
+`6540cee` (T5), `5b287ac` (T6). Gate final: `docs-check.mjs` cierra con **13 hallazgos, los 13
+`stale / Marked stale.` de `docs/old/`**, exit 0, sobre 53 documentos. Push, PR y merge quedan como
+decisión del humano.
 
 ## Surfaces
 
@@ -65,12 +69,12 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
 
 | ID  | Tarea                                                                                                                                                    | Specs    | Ruta      | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------- | ------ |
-| T1  | `docs/architecture/` (contexto, contenedores, despliegue, NFR) y `docs/operations/{deploy-and-rollback,local-setup}.md`: ruta `/tool-library`, `board_geometry.rs`, `cam-store::tool_edit`, `StartScreen` borrado, y el `verified` inexistente. | S1-S10   | pendiente | —      |
-| T2  | `docs/api/tauri-ipc.md`: los `#[tauri::command]` que entraron y cambiaron en `src-tauri/src/lib.rs`.                                                      | S1-S10   | pendiente | —      |
-| T3  | `docs/features/tool-library/`: la ventana de librería, las acciones del detalle (tipo, duplicar, import/export) y la edición de geometría.                | S1-S10   | pendiente | —      |
-| T4  | `docs/features/document-workspace/` y `docs/features/board-import/`: flujo import-first, vista 2D por capa, visibilidad de capa y la fuente inexistente.   | S1-S10   | pendiente | —      |
-| T5  | `docs/features/{cam-authoring,simulation-preview,toolpath-generation-post}/` y `docs/operations/config.md`.                                                | S1-S10   | pendiente | —      |
-| T6  | `docs/security/{data-classification,threat-model}.md`, `docs/glossary.md` y `docs/README.md`.                                                              | S1-S10   | pendiente | —      |
+| T1  | `docs/architecture/` (contexto, contenedores, despliegue, NFR) y `docs/operations/{deploy-and-rollback,local-setup}.md`: ruta `/tool-library`, `board_geometry.rs`, `cam-store::tool_edit`, `StartScreen` borrado, y el `verified` inexistente. | S1-S10   | entregado | `a9c3ae3` |
+| T2  | `docs/api/tauri-ipc.md`: los `#[tauri::command]` que entraron y cambiaron en `src-tauri/src/lib.rs`.                                                      | S1-S10   | entregado | `12eabe1` |
+| T3  | `docs/features/tool-library/`: la ventana de librería, las acciones del detalle (tipo, duplicar, import/export) y la edición de geometría.                | S1-S10   | entregado | `e75dbfa` |
+| T4  | `docs/features/document-workspace/` y `docs/features/board-import/`: flujo import-first, vista 2D por capa, visibilidad de capa y la fuente inexistente.   | S1-S10   | entregado | `4e7c5f9` |
+| T5  | `docs/features/{cam-authoring,simulation-preview,toolpath-generation-post}/` y `docs/operations/config.md`.                                                | S1-S10   | entregado | `6540cee` |
+| T6  | `docs/security/{data-classification,threat-model}.md`, `docs/glossary.md` y `docs/README.md`.                                                              | S1-S10   | entregado | `5b287ac` |
 
 ## Log
 
@@ -92,3 +96,30 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
 - **L4 (reparto, decidido antes de escribir).** Seis unidades con superficies disjuntas por carpeta
   de `docs/`, una por fila de `## Tasks`, cada una en un `gentle-ai-worker` propio. Ninguna unidad
   toca `docs/old/`, `docs/planning/` ni el código.
+- **L5 (resultado medido, cierre de T1-T6).** `git diff --shortstat master..HEAD -- docs` da 29
+  archivos, 1.605 inserciones y 601 borrados, repartidos en siete commits (el de esta tarea más uno
+  por unidad). `docs-check.mjs` pasa de 39 hallazgos (34 `stale`, 4 `unverified`, 1 `source`) a 13,
+  todos `stale / Marked stale.` sobre `docs/old/`, con exit 0. Por unidad, medido por cada writer en
+  su propia entrega: T1 seis documentos a cero hallazgos, T2 un documento a cero con auditoría de
+  los 34 comandos del `invoke_handler` (faltantes: ninguno), T3 tres documentos a cero, T4 siete a
+  cero, T5 siete a cero, T6 cuatro a cero.
+- **L6 (contradicción detectada y corregida antes del commit).** T6 documentó que `/tool-library` no
+  abre una ventana del sistema y que `ToolLibraryWindow` es una capa `position: fixed` dentro de la
+  ventana `main`; T3 había escrito lo contrario («ventana de primer nivel») y lo repetía en la tabla
+  de componentes. Verificado en el código (`src/routes/tool-library/+page.svelte` abre el estado y
+  redirige a `/`, `src/routes/+layout.svelte:24` monta el componente una vez,
+  `ToolLibraryWindow.svelte` dibuja un overlay con `role="dialog"`, `src-tauri/capabilities/default.json`
+  declara solo `windows: ["main"]`), T3 volvió sobre su propio README y flows y unificó el encuadre a
+  «modal». `grep -rn "primer nivel" docs` ya no encuentra la afirmación en `docs/features/tool-library/`.
+- **L7 (hallazgo de código, fuera de alcance).** `docs/security/threat-model.md` deja anotada una
+  discrepancia real: `ToolLibraryPanel.svelte:156` llama a `ask()` de `@tauri-apps/plugin-dialog`,
+  y `dialog:default` —la única capacidad del plugin que la capability concede
+  (`src-tauri/capabilities/default.json`)— otorga `allow-message`, `allow-save` y `allow-open`, no
+  `allow-ask` (`src-tauri/gen/schemas/acl-manifests.json`). La confirmación del reemplazo de la
+  biblioteca podría ser rechazada por la ACL en tiempo de ejecución. No se corrigió: esta tarea no
+  toca código y la decisión (añadir `dialog:allow-ask` o cambiar el diálogo) no es de la unidad de
+  documentación.
+- **L8 (forma de entrega).** Los siete commits suman 2.300 líneas cambiadas sobre `origin/master`,
+  por encima del corte de ~400 que usa el repositorio para revisar; el corte por unidad deja el
+  mayor (`docs/api/tauri-ipc.md`, 350 líneas) en su propio commit y los demás entre 60 y 250. Empujar
+  la rama o partirla en PRs encadenadas queda como decisión del humano.
