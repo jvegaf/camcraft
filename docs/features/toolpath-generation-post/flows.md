@@ -30,6 +30,7 @@ sequenceDiagram
     participant P as cam_post::emit
     participant FS as disco
     FE->>IPC: {postPath, outPath}
+    Note over FE: Export G-code: diálogo del .pp, luego del destino; cancelar no invoca nada
     IPC->>R: render(runtime, postPath)
     R->>L: leer la biblioteca por la vía de solo lectura
     L-->>R: StoredTool[]
@@ -58,11 +59,16 @@ Lo que este diagrama fija además:
   antes y después de su primer guardado (`program.rs:162-167`).
 - La escritura va por `write_whole`: un temporal hermano creado con `create_new` y un `rename`; toda
   falla borra el temporal que creó, así que el destino es entero o no existe (`program.rs:174-229`).
-- La superficie que hoy recorre este camino no es la interfaz: ninguna página Svelte invoca
-  `cam_program` ni `cam_program_write` (la búsqueda sobre `src/` de `cam_program` no devuelve
-  llamadas), así que las dos secuencias describen el contrato de IPC y la CLI, no una pantalla. Los
-  comandos están registrados y probados contra la misma lista que sirve la ventana
-  (`src-tauri/src/lib.rs:2169-2204`).
+- La pantalla que hoy recorre este camino es `Export G-code` (129 T6): el comando del ribbon
+  (`Job`, `src/lib/components/organisms/RibbonToolbar.svelte`) llama `handleExportGcode`
+  (`src/routes/workbench/+page.svelte`), que pide el `.pp` en un diálogo de apertura y el destino en
+  un diálogo de guardado (`.gcode`/`.nc`) y sólo entonces invoca `cam_program_write` con
+  `{ request: { postPath, outPath } }`. Cerrar cualquiera de los dos diálogos no invoca nada, y las
+  negativas de la tabla de abajo son las del comando: la página las repite con su código y su
+  mensaje, no las vuelve a decidir. `cam_program` sigue sin consumidor en `src/` (la búsqueda de
+  `cam_program` sólo encuentra el sufijo `_write`), así que la segunda secuencia describe el contrato
+  de IPC y la CLI, no una pantalla. Los comandos están registrados y probados contra la misma lista
+  que sirve la ventana (`src-tauri/src/lib.rs:2169-2204`).
 
 Determinismo: el emisor no lee reloj ni ordena por hash, y `ProgramMeta::default()` deja nombre y ruta
 vacíos, así que la misma entrada produce el mismo texto (`cam-post/src/emit.rs:12-16`). No hay

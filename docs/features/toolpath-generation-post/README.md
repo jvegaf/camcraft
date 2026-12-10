@@ -31,10 +31,14 @@ Casos de uso, uno por línea:
   que llama al **mismo** emisor (`src-tauri/crates/cam-post/src/emit.rs:79`).
 
 Los tres comandos IPC están registrados en la lista única del host
-(`src-tauri/src/lib.rs:2169-2204`) y los tres están probados contra ella, pero hoy **ninguna página
-Svelte los invoca**: la búsqueda de `cam_program`, `cam_program_write` y `cam_output` sobre `src/` no
-devuelve llamadas. La superficie que hoy usa este camino es la CLI y el contrato de IPC, no la
-interfaz.
+(`src-tauri/src/lib.rs:2169-2204`) y los tres están probados contra ella. **`cam_program_write` ya lo
+invoca la interfaz**: el comando `Export G-code` del ribbon (`Job`) llama `handleExportGcode`
+(`src/routes/workbench/+page.svelte`), que pide el `.pp` con un diálogo de apertura y el destino con
+un diálogo de guardado filtrado a `.gcode`/`.nc` —las dos rutas que `ProgramWriteRequest` espera— y
+sólo entonces invoca el comando con `{ request: { postPath, outPath } }`; cerrar cualquiera de los dos
+diálogos no invoca nada. `cam_program` y `cam_output` siguen sin consumidor en `src/`: la búsqueda
+de esos dos nombres sobre la carpeta sólo encuentra el sufijo `_write`. El camino compartido sigue
+siendo la CLI y el contrato de IPC; para el documento abierto, la acción del ribbon.
 
 ## Componentes (C4 nivel 3)
 
@@ -139,7 +143,8 @@ y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
 
 - **Usa**: [documento y modelo](../../architecture/c4-containers.md), `cam-ops`, `cam-geom`,
   `cam-move`, `cam-store` (biblioteca de herramientas), `cam-units`.
-- **Lo usan**: el shell Tauri (`cam_program`, `cam_program_write`), la CLI headless
+- **Lo usan**: el shell Tauri (`cam_program`, `cam_program_write`), la acción `Export G-code` del
+  workbench (`cam_program_write` con las rutas de los diálogos del host), la CLI headless
   ([workflow](../../api/cli.md#flujo-headless-de-trabajo)) y la simulación, que consume el
   `MoveStream` que el emisor escribiría ([simulación](../simulation-preview/README.md)).
 - Las formas de los argumentos de los tres comandos IPC están en

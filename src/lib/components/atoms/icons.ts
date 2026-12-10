@@ -7,6 +7,7 @@
 // `import` glyph. They are distinct drawings, not a relabelled copy of the same shape.
 export type IconName =
   | 'arrow-right'
+  | 'export-file'
   | 'folder'
   | 'import'
   | 'layers'
@@ -34,6 +35,17 @@ export type IconShape = PathShape | CircleShape | RectShape;
 
 export const ICONS: Record<IconName, IconShape[]> = {
   'arrow-right': [{ tag: 'path', d: 'M5 12h14M13 6l6 6-6 6' }],
+  // 129 T6 (S4 + S9): `Export G-code` writes the program to a file the operator picked, so it
+  // draws a document with an arrow going into it — the same rule as `save`/`save-as`: two commands
+  // of one band group are two drawings, never one shape relabelled.
+  'export-file': [
+    {
+      tag: 'path',
+      d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'
+    },
+    { tag: 'path', d: 'M14 3v5h5' },
+    { tag: 'path', d: 'M12 10v7M9 14l3 3 3-3' }
+  ],
   folder: [
     {
       tag: 'path',

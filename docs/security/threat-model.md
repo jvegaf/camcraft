@@ -112,6 +112,14 @@ la página puede llamar, y ninguna otra cosa existe. Los que aceptan una ruta o 
 | `tool_library_import_peek` (`lib.rs:2133`) | `path: String` | lee y valida el fichero y responde recuento y huella, sin escribir nada (`lib.rs:2118`) |
 | `tool_library_export` (`lib.rs:2108`) | `path: String` | serializa la biblioteca y **escribe** ese fichero con `fs::write` (`lib.rs:2092`) |
 
+El único de estos comandos que la aplicación ya recorrió desde su propia interfaz es
+`cam_program_write`: `Export G-code` (129 T6) llama `handleExportGcode`
+(`src/routes/workbench/+page.svelte`), que pide `post_path` en un diálogo de apertura filtrado a `.pp`
+y `out_path` en un diálogo de guardado filtrado a `.gcode`/`.nc`, y no invoca nada si cualquiera de
+los dos se cancela. Que la ruta *venga* de un diálogo no lo puede comprobar el comando —el argumento
+sigue siendo una cadena—, así que el hueco 1 del resumen no cambia: la diferencia es que ahora el
+camino previsto también es el que la aplicación recorre.
+
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
 | **S** Spoofing | la página llama a un comando que no debería | solo existen los comandos registrados en `invoke_handler` (`lib.rs:2182`); no hay comodín ni comando genérico de sistema de archivos | la identidad de quien llama no se comprueba: cualquier contenido que corra en la ventana `main` es, a efectos de IPC, la aplicación |

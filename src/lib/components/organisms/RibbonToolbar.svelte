@@ -11,7 +11,9 @@ import { setStatus, workbenchState } from '../workbench/workbench.svelte';
 // collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
 // change the import and the tag. 124 T5 folds the old viewport `ToolRail` into the `Board` group:
 // `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` are the rail's disabled
-// commands with their exact reasons. `Generate plan` already lives in `Job`.
+// commands with their exact reasons. `Generate plan` already lives in `Job`; 129 T6 puts
+// `Export G-code` beside it, carrying the page's handler for `cam_program_write` and its own
+// save-to-file glyph.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
 // state and `collapsed` is a prop because the page root carries the geometry attribute. The theme
@@ -28,6 +30,7 @@ interface Props {
   onSave?: () => void;
   onSaveAs?: () => void;
   onImport?: () => void;
+  onExportGcode?: () => void;
   onSettings?: () => void;
   onToolLibrary?: () => void;
   onBack?: () => void;
@@ -42,6 +45,7 @@ let {
   onSave,
   onSaveAs,
   onImport,
+  onExportGcode,
   onSettings,
   onToolLibrary,
   onBack,
@@ -229,6 +233,14 @@ async function handleTheme() {
           disabled
           reason="— not available yet: the backend does not expose plan generation."
         />
+        {#if onExportGcode}
+          <RibbonCommand
+            icon="export-file"
+            label="Export G-code"
+            size="mini"
+            onclick={onExportGcode}
+          />
+        {/if}
         <div class={miniSep} aria-hidden="true"></div>
         {#if onToolLibrary}
           <RibbonCommand
@@ -312,6 +324,13 @@ async function handleTheme() {
           disabled
           reason="— not available yet: the backend does not expose plan generation."
         />
+        {#if onExportGcode}
+          <RibbonCommand
+            icon="export-file"
+            label="Export G-code"
+            onclick={onExportGcode}
+          />
+        {/if}
       </RibbonGroup>
       <RibbonGroup label="App">
         {#if onToolLibrary}

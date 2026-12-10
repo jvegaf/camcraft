@@ -165,6 +165,62 @@ describe('RibbonToolbar', () => {
     );
   });
 
+  // 129 T6 (S4 + S9): `Export G-code` is the Job command that reaches `cam_program_write` through
+  // the page's dialogs. It is enabled because the command behind it exists; the refusal rules
+  // (`no_toolpaths`, `post_not_selected`) are the command's, not this button's.
+  it('renders Export G-code in the Job group next to Generate plan and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onExportGcode = vi.fn();
+    render(RibbonToolbar, { onExportGcode });
+
+    const job = screen.getByRole('group', { name: 'Job' });
+    expect(
+      within(job)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['Generate plan', 'Export G-code']);
+
+    const button = within(job).getByRole('button', { name: 'Export G-code' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onExportGcode).toHaveBeenCalledTimes(1);
+  });
+
+  // 129 T6 (S4 + S9): two commands of the same band group must not look identical. The `Job` group
+  // is where the collapsed row drops both labels and leaves only the glyphs side by side, so the
+  // export command gets a save-to-file drawing of its own instead of the run arrow of `Generate
+  // plan` — a different drawing, not the same shape relabelled.
+  it('draws Generate plan and Export G-code as two different glyphs', () => {
+    render(RibbonToolbar, { onExportGcode: vi.fn() });
+
+    const buttonOf = (name: string) =>
+      screen.getByRole('button', { name });
+
+    expect(buttonOf('Generate plan').querySelector('svg')?.getAttribute('data-icon')).toBe(
+      'arrow-right'
+    );
+    expect(buttonOf('Export G-code').querySelector('svg')?.getAttribute('data-icon')).toBe(
+      'export-file'
+    );
+
+    const drawn = (name: string) =>
+      Array.from(buttonOf(name).querySelectorAll('path, circle, rect')).map(
+        shape => shape.getAttribute('d') ?? shape.tagName
+      );
+
+    expect(drawn('Generate plan').length).toBeGreaterThan(0);
+    expect(drawn('Export G-code').length).toBeGreaterThan(0);
+    expect(drawn('Generate plan')).not.toEqual(drawn('Export G-code'));
+  });
+
+  it('omits Export G-code on a page that has no such handler', () => {
+    render(RibbonToolbar, { onSettings: vi.fn() });
+
+    expect(screen.queryByRole('button', { name: 'Export G-code' })).toBeNull();
+    // The Job group keeps its own command.
+    expect(screen.getByRole('button', { name: 'Generate plan' })).toBeTruthy();
+  });
+
   // 095 T5 follow-up: the bar passes no query handler, so the search renders the artboard
   // placeholder in an honest disabled state instead of accepting text nobody consumes.
   it('renders the command search with the artboard placeholder', () => {
@@ -393,11 +449,13 @@ describe('RibbonToolbar', () => {
     expect(screen.queryByRole('group', { name: 'File' })).toBeNull();
   });
 
-  // 124 T5: the mini row keeps the same commands in the same group order as the band.
+  // 124 T5: the mini row keeps the same commands in the same group order as the band. 129 T6 adds
+  // `Export G-code` to that order, right after `Generate plan` in the Job group.
   it('keeps the Board commands in the collapsed mini row', async () => {
     const user = userEvent.setup();
     const onImport = vi.fn();
-    render(RibbonToolbar, { collapsed: true, onImport });
+    const onExportGcode = vi.fn();
+    render(RibbonToolbar, { collapsed: true, onImport, onExportGcode });
 
     const row = screen.getByRole('group', {
       name: 'Home commands, collapsed'
@@ -414,6 +472,7 @@ describe('RibbonToolbar', () => {
       'Layers',
       'Origin',
       'Generate plan',
+      'Export G-code',
       'Settings'
     ]);
 
@@ -421,6 +480,10 @@ describe('RibbonToolbar', () => {
       within(row).getByRole('button', { name: 'Open board sources' })
     );
     expect(onImport).toHaveBeenCalledTimes(1);
+    await user.click(
+      within(row).getByRole('button', { name: 'Export G-code' })
+    );
+    expect(onExportGcode).toHaveBeenCalledTimes(1);
     expect(
       (within(row).getByRole('button', { name: 'Layers' }) as HTMLButtonElement)
         .disabled

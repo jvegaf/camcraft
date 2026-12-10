@@ -15,6 +15,7 @@ import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   bumpBoardRevision,
   clearProject,
+  normalizeCommandRefusal,
   openSettings,
   openToolLibrary,
   refreshCamContext,
@@ -179,6 +180,42 @@ async function handleNew() {
   await handleOpenBoardSources();
 }
 
+// 129 T6 (S4 + S9): the program write the IPC exposes, reached from the page. Both paths are the
+// ones the host's dialogs returned — the post-processor from an open dialog, the destination from a
+// save dialog — which is exactly what `ProgramWriteRequest` asks for; nothing is derived here. A
+// cancelled picker invokes nothing and changes nothing, and the refusal rules (`no_toolpaths`,
+// `post_not_selected`, …) stay the command's: the page repeats them, it does not restate them.
+type ProgramFile = {
+  schema: string;
+  path: string;
+  lines: number;
+  blocks: number;
+};
+
+async function handleExportGcode() {
+  try {
+    const post = await open({
+      multiple: false,
+      filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+    });
+    if (typeof post !== 'string') return;
+    const target = await save({
+      filters: [{ name: 'G-code program', extensions: ['gcode', 'nc'] }]
+    });
+    if (!target) return;
+    const written = await invoke<ProgramFile>('cam_program_write', {
+      request: { postPath: post, outPath: target }
+    });
+    setStatus(
+      `Program written: ${written.path} · ${written.lines} lines · ${written.blocks} blocks`,
+      'ok'
+    );
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
 function handleSettings() {
   openSettings();
 }
@@ -224,6 +261,7 @@ function handleBack() {
         onSave={handleSave}
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
+        onExportGcode={handleExportGcode}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}
         onBack={handleBack}

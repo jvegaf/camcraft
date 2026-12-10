@@ -164,6 +164,11 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   inválido `post_invalid`, toolpath que no genera `toolpath_generate_failed`, dialecto que no puede
   emitir `program_emit_failed` (`src-tauri/src/program.rs:render`). `program_write_failed` solo
   aparece en la escritura, que ocurre después de que el programa exista como texto.
+- `cam_program_write` **es el único de los dos que el frontend invoca**: `Export G-code` (grupo `Job`
+  del ribbon) llama `handleExportGcode` (`src/routes/workbench/+page.svelte`), que toma `postPath` de
+  un diálogo de apertura filtrado a `.pp` y `outPath` de un diálogo de guardado filtrado a `.gcode` y
+  `.nc`, y sólo entonces invoca el comando con `{ request: { postPath, outPath } }`. Una cancelación
+  en cualquiera de los dos diálogos no invoca nada. `cam_program` sigue sin consumidor en `src/`.
 
 ## Mutaciones de autoría
 

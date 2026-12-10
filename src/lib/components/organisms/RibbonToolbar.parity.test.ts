@@ -38,6 +38,7 @@ const handlers = () => ({
   onSave: vi.fn(),
   onSaveAs: vi.fn(),
   onImport: vi.fn(),
+  onExportGcode: vi.fn(),
   onSettings: vi.fn(),
   onToolLibrary: vi.fn()
 });
@@ -133,6 +134,9 @@ describe('RibbonToolbar parity', () => {
     expect(collapsed).toEqual(expanded);
     expect(collapsed.filter(label => !expanded.includes(label))).toEqual([]);
     expect(expanded.filter(label => !collapsed.includes(label))).toEqual([]);
+    // 129 T6: the equality above holds even when both states drop a command, so the export command
+    // entering the set is named here instead of being inferred from it.
+    expect(expanded).toContain('Export G-code');
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {
@@ -219,6 +223,9 @@ describe('RibbonToolbar parity', () => {
       );
 
     expect(primaryLabels()).toEqual(['Generate plan']);
+    // 129 T6: the new Job command is not a second primary action; the single `cut` accent stays the
+    // plan's, so adding a command cannot turn the accent into decoration.
+    expect(primaryLabels()).not.toContain('Export G-code');
 
     await rerender({
       ...handlers(),

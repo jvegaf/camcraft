@@ -241,6 +241,144 @@ describe('workbench page', () => {
     );
   });
 
+  // 129 T6 (S4 + S9): the G-code emission the IPC already exposes becomes reachable from the page.
+  // Both paths are the ones the host's dialogs returned — the post-processor from an open dialog and
+  // the destination from a save dialog — so nothing is derived here and the command keeps its own
+  // refusals (`post_not_selected`, `no_toolpaths`, …).
+  const programFile = {
+    schema: 'cam-program-file@1',
+    path: '/tmp/board.gcode',
+    lines: 412,
+    blocks: 87
+  };
+
+  function bridgeWithProgramFile() {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'cam_program_write':
+          return Promise.resolve(programFile);
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+  }
+
+  it('exports G-code through the post and output dialogs and reports the write', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        multiple: false,
+        filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+      })
+    );
+    await waitFor(() =>
+      expect(dialog.save).toHaveBeenCalledWith({
+        filters: [{ name: 'G-code program', extensions: ['gcode', 'nc'] }]
+      })
+    );
+    // The request shape is the Rust `ProgramWriteRequest`: `{ request: { postPath, outPath } }`,
+    // camelCase by its `serde(rename_all = "camelCase")`.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/grbl.pp', outPath: '/tmp/board.gcode' }
+      })
+    );
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/\/tmp\/board\.gcode/)).toBeTruthy());
+    expect(status.getByText(/412 lines/)).toBeTruthy();
+    expect(status.getByText(/87 blocks/)).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('does nothing at all when the post-processor picker is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue(null);
+    bridgeWithProgramFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() => expect(dialog.open).toHaveBeenCalled());
+
+    expect(dialog.save).not.toHaveBeenCalled();
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'cam_program_write'
+    );
+    expect(workbenchState.statusMessage).toBe('Ready');
+  });
+
+  it('does nothing at all when the output picker is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue(null);
+    bridgeWithProgramFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() =>
+      expect(dialog.save).toHaveBeenCalledWith({
+        filters: [{ name: 'G-code program', extensions: ['gcode', 'nc'] }]
+      })
+    );
+
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'cam_program_write'
+    );
+    expect(workbenchState.statusMessage).toBe('Ready');
+  });
+
+  // The page repeats the command's refusal; it does not restate the rule that produced it.
+  it('reports a refused write with the command code and message verbatim', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    const refusal = {
+      code: 'no_toolpaths',
+      message: 'the document holds no toolpath, so there is no program to emit'
+    };
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations') return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'cam_program_write') return Promise.reject(refusal);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/no_toolpaths/)).toBeTruthy());
+    expect(
+      status.getByText(
+        /the document holds no toolpath, so there is no program to emit/
+      )
+    ).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
   // 131 T1 (S2): `New project` no longer creates an empty document that the viewport answers with a
   // made-up scene. It asks for the Gerber/Excellon folder and imports it, exactly like the ribbon's
   // folder action.
