@@ -10,7 +10,7 @@ sources:
   - src-tauri/crates/cam-import/tests/folder.rs
   - src-tauri/crates/cam-geom/benches/check_regression.sh
   - src-tauri/crates/cam-ops/benches/check_regression.sh
-verified: 7a02ad1
+verified: 0c19419
 status: current
 ---
 

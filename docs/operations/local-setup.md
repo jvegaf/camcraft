@@ -8,7 +8,9 @@ sources:
   - src-tauri/tauri.conf.json
   - scripts/check.sh
   - vite.config.js
-verified: 7a02ad1
+  - Cargo.toml
+  - src-tauri/Cargo.toml
+verified: 0c19419
 status: current
 ---
 
@@ -108,10 +110,12 @@ just dev
 
 ## Comprobar que funciona
 
-- **Navegador:** `http://127.0.0.1:1420` carga el workbench Svelte.
+- **Navegador:** `http://127.0.0.1:1420` carga el workbench Svelte; `/tool-library` abre la ventana de
+  la librería de herramientas (`src/routes/tool-library/+page.svelte:6-9`).
 - **Escritorio:** `just tauri-dev` abre una ventana titulada `camcraft` de 800x600
-  (`src-tauri/tauri.conf.json:13-16`) en la pantalla de inicio, sin proyecto abierto
-  (`src-tauri/crates/cam-desktop/src/main.rs:1-10`).
+  (`src-tauri/tauri.conf.json:13-18`) en el workbench, sin documento abierto: `/` monta
+  `src/routes/workbench/+page.svelte` (`src/routes/+page.svelte:2-8`) sobre el documento vacío con el
+  que arranca el host (`src-tauri/src/lib.rs:2126-2132`). La pantalla de inicio ya no existe.
 - **Gate completo:** `just check` (`justfile:11-12`) ejecuta `./scripts/check.sh`, que corre en
   orden: gate de worktree (`scripts/check.sh:6-7`), `check-docs.sh` (`:9-10`), `check-gaps-states.sh`
   (`:12-13`), `check-records.sh` (`:15-16`), el arnés de tooling (`:18-25`), `pnpm lint` (`:27-32`),
@@ -131,7 +135,7 @@ Recetas sueltas del mismo gate, para correr una sola cosa:
 | `just test` | `pnpm test` (`vitest run`) | `justfile:66-67`, `package.json:18` |
 
 La primera compilación del workspace es la parte lenta: el perfil `test` compila todo con
-`opt-level = 2` a propósito (`Cargo.toml:52-58`), lo que cuesta una recompilación inicial del grafo.
+`opt-level = 2` a propósito (`Cargo.toml:68-72`), lo que cuesta una recompilación inicial del grafo.
 El repositorio no mide ni declara el tiempo total de la puesta en marcha.
 
 ## Problemas frecuentes
@@ -145,7 +149,7 @@ Solo fallos cuya causa está en el repositorio.
 | `just dev` sale con error de puerto en uso | `strictPort: true` en `vite.config.js:19` | liberar el 1420; `scripts/free-port.sh 1420` lo hace para un Vite anterior (`scripts/ds-dev.sh:11-12`) |
 | `just tauri-dev` falla al compilar `webkit2gtk` / `gtk` / `libsoup` | faltan las bibliotecas de sistema | instalar la lista de `.github/workflows/ci.yml:257-266` |
 | Los commits no disparan lint ni el chequeo de docs | nunca se corrió `just hooks`, así que `core.hooksPath` no apunta a `.githooks` | `just hooks` (`justfile:124-127`) |
-| `cargo test` tarda mucho más de lo esperado la primera vez | el perfil `test` compila con `opt-level = 2` (`Cargo.toml:52-58`) | es esperado; la segunda corrida reusa `target/` |
+| `cargo test` tarda mucho más de lo esperado la primera vez | el perfil `test` compila con `opt-level = 2` (`Cargo.toml:68-72`) | es esperado; la segunda corrida reusa `target/` |
 
 ## Preguntas abiertas
 

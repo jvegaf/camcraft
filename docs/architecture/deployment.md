@@ -8,7 +8,10 @@ sources:
   - justfile
   - src-tauri/tauri.conf.json
   - package.json
-verified: 7a02ad1
+  - vite.config.js
+  - svelte.config.js
+  - src/routes/**
+verified: 0c19419
 status: current
 ---
 
@@ -61,9 +64,9 @@ flowchart TB
 
 | Entorno | Dónde corre | Lo despliega | Datos |
 |---|---|---|---|
-| Máquina del desarrollador | Local: `pnpm tauri dev` levanta Vite en `:1420` (`vite.config.js:17-20`) y el host Tauri apunta a esa URL (`src-tauri/tauri.conf.json:8`) | El propio desarrollador, con `just tauri-dev` o `just run` (`justfile`) | Los del usuario, en su disco |
+| Máquina del desarrollador | Local: `pnpm tauri dev` levanta Vite en `:1420` (`vite.config.js:17-20`) y el host Tauri apunta a esa URL (`src-tauri/tauri.conf.json:8`) | El propio desarrollador, con `just tauri-dev` o `just run` (`justfile:41-46`) | Los del usuario, en su disco |
 | Bundle de escritorio | Local: la máquina que ejecuta `pnpm tauri build` (`just tauri-build`) | El propio desarrollador | Los del usuario, en su disco |
-| CI (verificación, no despliegue) | Runners `ubuntu-latest` de GitHub Actions (`.github/workflows/ci.yml:46,132,155,183,246`) | Push o pull request a `master`, y `workflow_dispatch` | Corpus y fixtures del repositorio |
+| CI (verificación, no despliegue) | Runners `ubuntu-latest` de GitHub Actions (`.github/workflows/ci.yml:45,131,154,182,245`) | Push o pull request a `master`, y `workflow_dispatch` | Corpus y fixtures del repositorio |
 
 ## Flujo de CI
 
@@ -88,13 +91,33 @@ chequeos baratos —forma del workflow (`:57-59`) y estados de GAPS (`:63-65`)�
 A pedido, nunca por push:
 
 - `perf` (`.github/workflows/ci.yml:473-504`): corre `scripts/perf-board-compose.sh`, el mismo gate
-  de `just perf` (`justfile`, receta `perf`). Tres mediciones en release: composición por capa de
+  de `just perf` (`justfile:82-83`, receta `perf`). Tres mediciones en release: composición por capa de
   cobre, importación completa de la placa y la capa recuperada (`scripts/perf-board-compose.sh:4-21`).
   Tarda ~35 s después del build y no entra en `just check` (`:28-31`).
 - `bench` (`:415-471`): los dos arneses de `src-tauri/crates/*/benches/check_regression.sh`. Se niega
   a comparar en un host que no sea el de referencia, porque los baselines son tiempos absolutos.
 - `parity` (`:352-413`): el corpus de `cam-geom/tests/parity.rs`, cuyos cuatro tests están
   `#[ignore]`d en la suite por defecto.
+
+## Qué rutas viajan en el bundle
+
+El bundle no empaqueta una página por ruta: `adapter-static` emite un único `index.html` de fallback
+(`svelte.config.js:12-14`) y `ssr = false` (`src/routes/+layout.ts:5`) resuelve cada ruta en el
+WebView (el comentario de `src/routes/ds/+layout.ts:6-9` dice lo mismo). Las rutas que la aplicación
+sirve son todas las de `src/routes/`:
+
+| Ruta | Pantalla |
+|---|---|
+| `/` | Workbench; monta `src/routes/workbench/+page.svelte` (`src/routes/+page.svelte:2-8`) |
+| `/workbench` | Workbench |
+| `/workspace` | Workbench, misma página |
+| `/settings` | Abre `SettingsDialog` y vuelve a `/` (`src/routes/settings/+page.svelte:6-9`) |
+| `/tool-library` | Abre `ToolLibraryWindow` y vuelve a `/` (`src/routes/tool-library/+page.svelte:6-9`) |
+
+`ToolLibraryWindow` y `SettingsDialog` no son rutas: el layout raíz los monta una vez
+(`src/routes/+layout.svelte:22-24`), así que existen en todas las pantallas. `/ds` y `/ds/[slug]` son
+el catálogo del design system y **no** viajan en el bundle: `prerender = false` y su `load` responde
+404 fuera de `pnpm dev` (`src/routes/ds/+layout.ts:11-16`).
 
 ## Distribución, versionado y rollback
 

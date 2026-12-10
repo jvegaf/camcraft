@@ -8,7 +8,8 @@ sources:
   - package.json
   - justfile
   - .github/workflows/ci.yml
-verified: 7a02ad1
+  - src-tauri/src/lib.rs
+verified: 0c19419
 status: current
 ---
 
@@ -28,8 +29,8 @@ publica paquetes: `.github/workflows/ci.yml` corre el gate (`gate`, `frontend`, 
    `pnpm tauri build`.
 
 2. **Lo que Tauri hace antes de empaquetar.** Corre `beforeBuildCommand`, que es `pnpm build`
-   (`src-tauri/tauri.conf.json:10`), es decir `vite build` (`package.json:9`), y toma como frontend el
-   directorio `../build` (`src-tauri/tauri.conf.json:11`; ese `build/` es salida de Vite y está en
+   (`src-tauri/tauri.conf.json:9`), es decir `vite build` (`package.json:9`), y toma como frontend el
+   directorio `../build` (`src-tauri/tauri.conf.json:10`; ese `build/` es salida de Vite y está en
    `.gitignore:3`, no se versiona).
 
 3. **Qué se empaqueta.** `bundle.active = true` y `bundle.targets = "all"`
@@ -48,7 +49,7 @@ publica paquetes: `.github/workflows/ci.yml` corre el gate (`gate`, `frontend`, 
 ## Ajustes del perfil de release
 
 El perfil de release vive en la raíz del workspace, porque el workspace controla los perfiles
-(`Cargo.toml:60-66`):
+(`Cargo.toml:61-66`):
 
 | Ajuste | Valor | Efecto |
 |---|---|---|
@@ -83,8 +84,10 @@ es, hoy, editar a mano cada lugar que deba coincidir.
 No hay health check ni smoke test automatizado del paquete: la ventana "se verifica compilándola, no
 por automatización", y el comportamiento que expone se prueba sin pantalla en `cam-app`, `cam-view` y
 `cam-ui` (`src-tauri/crates/cam-desktop/src/main.rs:6-8`). La comprobación honesta es abrir el paquete
-instalado y confirmar que la ventana arranca en la pantalla de inicio y que la app puede abrir un
-`.cmc`.
+instalado y confirmar que la ventana arranca en el workbench, sin documento abierto —la pantalla de
+inicio ya no existe— y que la app puede abrir un `.cmc` (`/` monta `src/routes/workbench/+page.svelte`,
+`src/routes/+page.svelte:2-8`; el estado inicial del host es un documento nuevo vacío,
+`src-tauri/src/lib.rs:2126-2132`).
 
 ## Volver atrás
 
@@ -99,15 +102,17 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    anterior y `pnpm tauri build` produce un paquete equivalente al que se publicó entonces. Nada del
    proceso depende de un estado remoto.
 
-3. **Los datos del usuario no vuelven atrás con el binario.** `recents.json` y `settings.json` viven
-   en el directorio de datos de la aplicación (`src-tauri/src/lib.rs:1821`) y `tools.sqlite` en el suyo
-   (`cam-ui/src/tool_library/library.rs:36-71`); reinstalar una versión anterior no los toca. La
-   biblioteca de herramientas, además, solo se siembra cuando el archivo no existe
-   (`library.rs:16-19`), así que un downgrade sobre una biblioteca existente la deja como está.
+3. **Los datos del usuario no vuelven atrás con el binario.** `recents.json`
+   (`src-tauri/src/lib.rs:48-49`) y `settings.json` (`:112-113`) viven bajo `app_data_dir()/camcraft`
+   (`:2137`) y `tools.sqlite` en el mismo directorio (`:1218`, `:1275`). Reinstalar una versión anterior
+   no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
+   (`ToolLibrary::open`, `src-tauri/src/lib.rs:1589`), así que un downgrade sobre una biblioteca
+   existente la deja como está. El shell egui heredado sí la siembra, y sólo cuando el archivo no
+   existe (`cam-ui/src/tool_library/library.rs:98-106`).
 
 4. **Los documentos sí pueden volverse ilegibles.** Un `.cmc` guardado por un build más nuevo lleva la
    etiqueta `camcraft/document@1` (`cam-model/src/lib.rs:27`) y un build que no la soporte lo rechaza
-   con `ModelError::UnsupportedSchema` en vez de abrirlo a medias (`cam-model/src/lib.rs:1341-1347`).
+   con `ModelError::UnsupportedSchema` en vez de abrirlo a medias (`cam-model/src/lib.rs:1341-1348`).
    Antes de bajar de versión hay que saber si el esquema cambió: si cambió, los documentos guardados
    con el build nuevo no abren con el viejo, y no hay conversión hacia atrás en el repositorio.
 

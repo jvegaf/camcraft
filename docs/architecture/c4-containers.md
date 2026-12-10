@@ -10,7 +10,7 @@ sources:
   - src/routes/**
   - svelte.config.js
   - vite.config.js
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -49,11 +49,29 @@ flowchart LR
 
 | Contenedor | Tecnología | Responsabilidad | Código | Desplegado como |
 |---|---|---|---|---|
-| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log` | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:1809`, `src-tauri/Cargo.toml:20-38` | Proceso del bundle `pnpm tauri build` |
-| SPA SvelteKit | Svelte 5, SvelteKit, adapter-static, Panda CSS | Interfaz: workspace, workbench, settings, catálogo del design system | `src/routes/**`, `svelte.config.js:11-18` | Estático embebido en el bundle (`frontendDist: "../build"`, `src-tauri/tauri.conf.json:10`) |
-| CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `postp`, `tools`, `script` | `src-tauri/crates/cam-cli/src/main.rs:7-15`, `src-tauri/crates/cam-cli/src/lib.rs:1-12` | Binario del workspace |
+| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa) y `program` (G-code) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2125`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/Cargo.toml:20-36` | Proceso del bundle `pnpm tauri build` |
+| SPA SvelteKit | Svelte 5, SvelteKit, adapter-static, Panda CSS | Interfaz: workbench (`/`, `/workbench`, `/workspace`), ajustes (`/settings`), librería de herramientas (`/tool-library`) y catálogo del design system (`/ds`, sólo desarrollo); `ToolLibraryWindow` y `SettingsDialog` se montan una vez en el layout | `src/routes/**`, `src/routes/+layout.svelte:22-24`, `svelte.config.js:11-19` | Estático embebido en el bundle (`frontendDist: "../build"`, `src-tauri/tauri.conf.json:10`) |
+| CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `program`, `postp validate`, `tools`, `parts`, `cutlist`, `report` y `script` | `src-tauri/crates/cam-cli/src/lib.rs:1-2` (comandos), `:7-9` (códigos de salida), `src-tauri/crates/cam-cli/src/main.rs:8-15` | Binario del workspace |
 | Shell egui heredado | `eframe`/`egui` 0.37, `cam-ui` | Editor CAD de documento único; **deprecated**, no recibe trabajo nuevo | `src-tauri/crates/cam-desktop/Cargo.toml:16`, `src-tauri/crates/cam-ui/` | Binario del workspace; su retiro queda atado a la cadena del workflow nuevo (`odd/tasks/129-pcb-workflow-spine.md:3,18`) |
 | Servidor de desarrollo Vite | Vite + plugin SvelteKit | Sirve la SPA con HMR en el puerto 1420; sólo desarrollo, `devUrl: http://localhost:1420` | `vite.config.js:17-35`, `src-tauri/tauri.conf.json:8` | Proceso local (`pnpm dev`), nunca empaquetado |
+
+## Rutas de la SPA
+
+Una sola ventana Tauri carga todas las rutas; ninguna es un proceso aparte. Las rutas de abajo se
+resuelven en el navegador porque el build es SPA (`src/routes/+layout.ts:5`, `ssr = false`).
+
+| Ruta | Archivo | Qué hace |
+|---|---|---|
+| `/` | `src/routes/+page.svelte` | Monta `workbench/+page.svelte`: la aplicación abre directo en el workbench, sin pantalla de inicio |
+| `/workbench` | `src/routes/workbench/+page.svelte` | El workbench: handlers de los diálogos Tauri, puente de datos al montar y estado del documento |
+| `/workspace` | `src/routes/workspace/+page.svelte` | Alias que monta la misma página del workbench |
+| `/settings` | `src/routes/settings/+page.svelte` | Abre el diálogo de ajustes y vuelve a `/` con `goto('/', { replaceState: true })` |
+| `/tool-library` | `src/routes/tool-library/+page.svelte` | Ventana de librería de herramientas: llama a `openToolLibrary()` y vuelve a `/`; el overlay lo dibuja `ToolLibraryWindow.svelte`, montado en `src/routes/+layout.svelte:24` |
+| `/ds` y `/ds/[slug]` | `src/routes/ds/+page.svelte`, `src/routes/ds/[slug]/+page.svelte` | Catálogo del design system, sólo desarrollo: `prerender = false` y `load` responde 404 fuera de `pnpm dev` (`src/routes/ds/+layout.ts:11-16`) |
+
+> Inferred: `/settings` y `/tool-library` existen como rutas para que la ventana se pueda abrir por
+> URL o por enlace y quede un historial limpio, pero la interfaz que muestran no es una página: es un
+> overlay montado en el layout, así que la ruta vuelve a `/` en el mismo tick.
 
 ## Capas del workspace (18 crates)
 
@@ -110,7 +128,7 @@ flowchart TB
 | Aplicación | `cam-cli` | `cam-units` (`cam-cli/Cargo.toml:10`), `cam-geom` (`:11`), `cam-move` (`:12`), `cam-model` (`:13`), `cam-store` (`:14`), `cam-post` (`:15`), `cam-import` (`:16`), `cam-export` (`:17`), `cam-excellon` (`:18`), `cam-ops` (`:19`), `cam-app` (`:21`) |
 | Aplicación | `cam-ui` | `cam-app` (`cam-ui/Cargo.toml:11`), `cam-cli` (`:15`), `cam-geom` (`:16`), `cam-import` (`:17`), `cam-model` (`:18`), `cam-move` (`:19`), `cam-ops` (`:20`), `cam-post` (`:21`), `cam-sim` (`:22`), `cam-store` (`:23`), `cam-units` (`:24`), `cam-view` (`:25`) |
 | Aplicación | `cam-desktop` | `cam-app` (`cam-desktop/Cargo.toml:10`), `cam-ui` (`:11`), `cam-model` (`:12`), `cam-geom` (`:13`), `cam-ops` (`:14`), `cam-units` (`:15`) |
-| Host | `camcraft` | `cam-app` (`src-tauri/Cargo.toml:29`), `cam-import` (`:30`), `cam-model` (`:31`), `cam-post` (`:32`), `cam-store` (`:33`), `cam-units` (`:34`), `cam-view` (`:35`), `cam-sim` (`:36`), `cam-geom` (`:37`), `cam-move` (`:38`) |
+| Host | `camcraft` | `cam-app` (`src-tauri/Cargo.toml:29`), `cam-import` (`:30`), `cam-model` (`:31`), `cam-post` (`:32`), `cam-store` (`:33`), `cam-units` (`:34`), `cam-geom` (`:35`), `cam-move` (`:36`). El host **no** enlaza `cam-view` ni `cam-sim` (`:29-36`): hoy `cam-view` sólo lo usa `cam-ui` (`cam-ui/Cargo.toml:25`) y `cam-sim` aparece en `cam-ui` (`:22`) y como `dev-dependency` de `cam-cli` (`cam-cli/Cargo.toml:27`) y `cam-ops` (`cam-ops/Cargo.toml:20`) |
 
 > Inferred: que `cam-ops` dependa de `cam-excellon` parece deliberado — las operaciones de taladrado
 > necesitan el modelo de agujeros del lector en vez de una copia propia —, pero ningún comentario del
