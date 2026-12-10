@@ -205,7 +205,7 @@ sequenceDiagram
                         Host-->>Panel: tool_import_malformed_json, _not_library, _unsupported_version, _unknown_kind o _invalid_tool
                     else válido
                         alt el modo es replace, la biblioteca ya tiene herramientas y no hay expectedFingerprint
-                            Host-->>Panel: tool_import_fingerprint_required (bajo el cerrojo, sin escribir)
+                            Host-->>Panel: tool_import_fingerprint_required (bajo el cerrojo, sin borrar ni modificar herramientas)
                         else
                             Host->>Store: replace_tools (replace) o fusión con is_duplicate_import (add)
                             Host-->>Panel: { added, skipped, replaced }
