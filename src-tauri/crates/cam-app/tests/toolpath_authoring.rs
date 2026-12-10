@@ -304,8 +304,15 @@ fn a_toolpath_with_an_empty_name_is_refused() {
   assert_eq!(error.to_string(), "a toolpath's name must not be empty");
 }
 
+/// The `Panelize` half of the pair `consumes` answers with a name and a reason for: the refusal
+/// carries the operation's own name and the exact sentence the guard writes for it.
+///
+/// The selection is the closed copper contour `E1`, which a cutting operation is authored over by the
+/// first test in this file, so nothing else in the guard would stop this toolpath: the refusal is the
+/// operation's, not the selection's. That is what makes this a pin of the sentence rather than of a
+/// neighbouring rule.
 #[test]
-fn an_operation_the_generator_cannot_compute_is_refused() {
+fn a_panelize_operation_the_generator_cannot_compute_is_refused() {
   let mut app = state();
   let mut request = request("TP1", &["E1"], isolation());
   request.operation = Operation::Panelize(cam_model::PanelizeParams {
