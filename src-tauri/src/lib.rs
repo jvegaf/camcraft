@@ -1754,8 +1754,8 @@ fn save_tool_under_write_lock(
   tool.cutting.tool_number = request.number;
   tool.geometry.num_flutes = request.flutes;
 
-  // S13: apply kind change first (it fills only missing dependents), then explicit geometry
-  // values on top so a person's value always beats a computed default.
+  // S13: apply kind change first (it derives, re-seeds and fills dependents), then explicit
+  // geometry values on top so a person's value always beats a computed default.
   if let Some(kind_slug) = request.kind.as_deref() {
     let kind = ToolKind::from_slug(kind_slug).ok_or_else(|| {
       CommandErrorDto::new(
@@ -4705,7 +4705,7 @@ mod tests {
   }
 
   #[test]
-  fn tool_library_save_kind_change_preserves_free_dependents_across_round_trip() {
+  fn tool_library_save_kind_change_reseeds_angle_across_round_trip() {
     let dir = library_dir("tool-save-kind-round-trip");
     let mut drill = library_tool(
       "drill-1",
@@ -4741,7 +4741,8 @@ mod tests {
     assert_eq!(saved.kind, "flat-end-mill");
     assert_eq!(saved.included_angle_deg, Some(118.0));
 
-    // flat-end-mill -> v-bit: preserved 118° kept, missing flat diameter filled from catalogue
+    // flat-end-mill -> v-bit: the angle is re-seeded from the target kind (S15), and the missing
+    // flat diameter is filled from the catalogue.
     let saved = tool_library_save_impl(
       &rt,
       ToolSaveRequest {
@@ -4761,10 +4762,10 @@ mod tests {
     )
     .expect("switch to v-bit");
     assert_eq!(saved.kind, "v-bit");
-    assert_eq!(saved.included_angle_deg, Some(118.0), "free dependent preserved");
+    assert_eq!(saved.included_angle_deg, Some(90.0), "v-bit angle comes from the target kind");
     assert_eq!(saved.flat_diameter_mm, Some(0.2), "missing v-bit flat diameter filled from catalogue");
 
-    // round trip back to drill keeps free params
+    // round trip back to drill re-seeds the drill's angle
     let saved = tool_library_save_impl(
       &rt,
       ToolSaveRequest {
@@ -4785,6 +4786,135 @@ mod tests {
     .expect("switch back to drill");
     assert_eq!(saved.kind, "drill");
     assert_eq!(saved.included_angle_deg, Some(118.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_reseeds_vbit_angle_from_target_kind() {
+    let dir = library_dir("tool-save-vbit-angle-reseed");
+    let mut drill = library_tool(
+      "drill-1",
+      "Drill 1.0 mm",
+      cam_store::tools::ToolKind::Drill,
+      Some(7),
+    );
+    drill.geometry.diameter = Some(Length::from_mm(1.0));
+    drill.geometry.included_angle = Some(cam_units::Angle::from_degrees(118.0));
+    drill.geometry.flat_diameter = None;
+    seed_library(&dir, &[drill]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-1".to_string(),
+        name: "Drill 1.0 mm".to_string(),
+        number: Some(7),
+        flutes: Some(2),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
+      },
+    )
+    .expect("switch drill to v-bit");
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(
+      saved.included_angle_deg,
+      Some(90.0),
+      "a v-bit takes the v-bit catalogue angle, not the drill's 118°"
+    );
+
+    let read_back = tool_detail_impl(&rt, "drill-1").expect("query").expect("exists");
+    assert_eq!(read_back.included_angle_deg, Some(90.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_kind_change_explicit_angle_wins_over_reseed() {
+    let dir = library_dir("tool-save-vbit-angle-explicit");
+    let mut drill = library_tool(
+      "drill-1",
+      "Drill 1.0 mm",
+      cam_store::tools::ToolKind::Drill,
+      Some(7),
+    );
+    drill.geometry.diameter = Some(Length::from_mm(1.0));
+    drill.geometry.included_angle = Some(cam_units::Angle::from_degrees(118.0));
+    drill.geometry.flat_diameter = None;
+    seed_library(&dir, &[drill]);
+    let rt = runtime_with_data_dir(&dir);
+
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "drill-1".to_string(),
+        name: "Drill 1.0 mm".to_string(),
+        number: Some(7),
+        flutes: Some(2),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: Some(Some(45.0)),
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
+      },
+    )
+    .expect("explicit angle beats the re-seeded default");
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(saved.included_angle_deg, Some(45.0));
+
+    let read_back = tool_detail_impl(&rt, "drill-1").expect("query").expect("exists");
+    assert_eq!(read_back.included_angle_deg, Some(45.0));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_save_same_kind_keeps_a_persons_angle() {
+    let dir = library_dir("tool-save-same-kind-angle");
+    let mut vbit = library_tool(
+      "vbit-1",
+      "V-bit 60",
+      cam_store::tools::ToolKind::VBit,
+      Some(1),
+    );
+    vbit.geometry.diameter = Some(Length::from_mm(3.175));
+    vbit.geometry.included_angle = Some(cam_units::Angle::from_degrees(60.0));
+    vbit.geometry.flat_diameter = Some(Length::from_mm(0.2));
+    seed_library(&dir, &[vbit]);
+    let rt = runtime_with_data_dir(&dir);
+
+    // The save path applies the kind it was sent on every save. Naming the kind the tool already
+    // has must not re-seed the person's angle.
+    let saved = tool_library_save_impl(
+      &rt,
+      ToolSaveRequest {
+        id: "vbit-1".to_string(),
+        name: "V-bit 60 renamed".to_string(),
+        number: Some(1),
+        flutes: Some(1),
+        kind: Some("v-bit".to_string()),
+        diameter_mm: None,
+        cut_length_mm: None,
+        shank_mm: None,
+        overall_length_mm: None,
+        included_angle_deg: None,
+        flat_diameter_mm: None,
+        tip_radius_mm: None,
+      },
+    )
+    .expect("save without changing the kind");
+    assert_eq!(saved.kind, "v-bit");
+    assert_eq!(saved.included_angle_deg, Some(60.0), "same kind must not reset the angle");
+
+    let read_back = tool_detail_impl(&rt, "vbit-1").expect("query").expect("exists");
+    assert_eq!(read_back.included_angle_deg, Some(60.0));
     let _ = fs::remove_dir_all(&dir);
   }
 

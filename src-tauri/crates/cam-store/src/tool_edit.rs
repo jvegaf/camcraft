@@ -841,11 +841,18 @@ pub fn check_kind_invariants(tool: &StoredTool, kind: ToolKind) -> Result<(), To
 
 /// Apply a kind change. S5: diameter-determined dependents are derived and overwrite; free
 /// dependents are kept when present else filled from the factory catalogue; constrained values
-/// are validated against the tool diameter and never clamped or invented. No other geometry
-/// field, no feeds, and no stepover are changed.
+/// are validated against the tool diameter and never clamped or invented. S15: the included angle
+/// is the exception among free dependents — a drill's 118° point is not a V-bit's angle — so an
+/// actual change of kind re-seeds it from the target kind instead of carrying the old one over.
+/// No other geometry field, no feeds, and no stepover are changed.
+///
+/// This is also the save path's kind apply, which runs on every save, so the re-seed is tied to
+/// `kind_changed` and not to being called: a save that names the kind a tool already has must leave
+/// a person's angle alone.
 pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), ToolProblem> {
   let defaults = kind_geometry_defaults(kind);
   let mut next = tool.clone();
+  let kind_changed = ToolKind::of(&next.geometry) != kind;
   next.geometry.tool_type = kind.raw();
 
   if kind == ToolKind::BallNose {
@@ -862,7 +869,7 @@ pub fn apply_kind_change(tool: &mut StoredTool, kind: ToolKind) -> Result<(), To
     next.geometry.tip_radius = Some(Length::from_mm(radius));
   }
 
-  if kind.has_included_angle() && next.geometry.included_angle.is_none() {
+  if kind.has_included_angle() && (kind_changed || next.geometry.included_angle.is_none()) {
     let angle = defaults
       .included_angle
       .ok_or(ToolProblem::MissingKindDefault("included angle"))?;
@@ -1044,33 +1051,46 @@ mod tests {
   }
 
   #[test]
-  fn vbit_keeps_existing_angle_and_fills_missing_flat_diameter() {
+  fn changing_kind_reseeds_included_angle_from_target_kind() {
     let mut drill = tool(ToolKind::Drill, Some(1.0));
     drill.geometry.included_angle = Some(Angle::from_degrees(118.0));
     drill.geometry.flat_diameter = None;
-    apply_kind_change(&mut drill, ToolKind::FlatEndMill).expect("flat");
-    let angle = drill
-      .geometry
-      .included_angle
-      .map(|a| a.degrees())
-      .expect("angle");
-    assert!((angle - 118.0).abs() < 1e-9);
     apply_kind_change(&mut drill, ToolKind::VBit).expect("vbit");
     let angle = drill
       .geometry
       .included_angle
       .map(|a| a.degrees())
       .expect("angle");
-    assert!((angle - 118.0).abs() < 1e-9);
+    assert!((angle - 90.0).abs() < 1e-9, "v-bit angle comes from the target kind, not the drill");
     assert_eq!(drill.geometry.flat_diameter.map(|v| v.mm()), Some(0.2));
   }
 
   #[test]
-  fn round_trip_preserves_free_dependents() {
+  fn applying_the_same_kind_keeps_a_persons_angle() {
+    let mut vbit = tool(ToolKind::VBit, Some(1.0));
+    vbit.geometry.included_angle = Some(Angle::from_degrees(60.0));
+    vbit.geometry.flat_diameter = Some(Length::from_mm(0.1));
+    apply_kind_change(&mut vbit, ToolKind::VBit).expect("same kind");
+    let angle = vbit
+      .geometry
+      .included_angle
+      .map(|a| a.degrees())
+      .expect("angle");
+    assert!((angle - 60.0).abs() < 1e-9, "same kind must not reset the angle");
+    assert_eq!(vbit.geometry.flat_diameter.map(|v| v.mm()), Some(0.1));
+  }
+
+  #[test]
+  fn round_trip_reseeds_angle_from_each_target_kind() {
     let mut drill = tool(ToolKind::Drill, Some(1.0));
     drill.geometry.included_angle = Some(Angle::from_degrees(118.0));
     apply_kind_change(&mut drill, ToolKind::FlatEndMill).expect("flat");
+    // A flat end mill carries no angle, so the old one is left alone while the kind has none.
+    let kept = drill.geometry.included_angle.map(|a| a.degrees()).expect("angle");
+    assert!((kept - 118.0).abs() < 1e-9);
     apply_kind_change(&mut drill, ToolKind::VBit).expect("vbit");
+    let reseeded = drill.geometry.included_angle.map(|a| a.degrees()).expect("angle");
+    assert!((reseeded - 90.0).abs() < 1e-9);
     apply_kind_change(&mut drill, ToolKind::Drill).expect("drill");
     let angle = drill
       .geometry
