@@ -3,7 +3,7 @@
 Hoy la barra superior es una fila pasiva de 48 px: marca, nombre del proyecto, el buscador de comandos
 al medio y acciones sueltas a la derecha. El pedido del owner es convertirla en un **ribbon toolbar** que
 exponga los comandos reales del workbench agrupados. Dirección elegida en el canvas: **02 · Ribbon con
-pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). Estado: `in_progress`.
+pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). Estado: `delivered`.
 
 - `src/lib/components/atoms/RibbonCommand.svelte`
 - `src/lib/components/atoms/RibbonTab.svelte`
@@ -81,16 +81,16 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
 
 ## Tasks
 
-| ID  | Tarea                                                                                                                                                       | Specs                  | Ruta   | Commit |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------ | ------ |
-| T0  | Desbloqueo: registrar en `catalog.ts` y en el inventario los cinco `ToolLibrary*` ya commiteados y ajustar la aserción de largo                             | S4                     | worker | —      |
-| T1  | Átomos `RibbonCommand` y `RibbonTab`: recipes, tests, barrels, catálogo                                                                                     | S3, S5                 | worker | —      |
-| T2  | Moléculas `RibbonGroup` y `RibbonTabs`: recipes, tests, barrels, catálogo                                                                                   | S3, S5                 | worker | —      |
-| T3  | Organismo `RibbonToolbar` (identidad, pestaña Home, grupos File/Job/Workspace, buscador, tema y settings) reemplazando `TopBar` en las dos rutas, expandido | S1, S2, S3, S5, S6, S7 | worker | —      |
-| T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                                         | S2, S6                 | worker | —      |
-| T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                                          | S3, S5, S7             | worker | —      |
-| T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                                             | S8                     | parent | —      |
-| T7  | Deltas de diseño: `Settings` pasa a comando del grupo `App` (banda) y a comando mini (colapsado); se borra la píldora pasiva `Floating layout` | S5 | worker | `c00a9ea` |
+| ID  | Tarea                                                                                                                                                       | Specs                  | Ruta   | Commit              |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ------ | ------------------- |
+| T0  | Desbloqueo: registrar en `catalog.ts` y en el inventario los cinco `ToolLibrary*` ya commiteados y ajustar la aserción de largo                             | S4                     | worker | `25f924b`           |
+| T1  | Átomos `RibbonCommand` y `RibbonTab`: recipes, tests, barrels, catálogo                                                                                     | S3, S5                 | worker | `f885b63`           |
+| T2  | Moléculas `RibbonGroup` y `RibbonTabs`: recipes, tests, barrels, catálogo                                                                                   | S3, S5                 | worker | `f885b63`           |
+| T3  | Organismo `RibbonToolbar` (identidad, pestaña Home, grupos File/Job/Workspace, buscador, tema y settings) reemplazando `TopBar` en las dos rutas, expandido | S1, S2, S3, S5, S6, S7 | worker | `9a07f63`           |
+| T4  | Colapso 96 → 34 px: `--ribbon-h` en `app.css`, atributo en la raíz del workbench y todos los consumidores siguiendo                                         | S2, S6                 | worker | `9a07f63`           |
+| T5  | Absorber la tool rail en el ribbon (`Import`, `Layers`, `Origin`, `Generate plan`) y borrar `ToolRail` con su test                                          | S3, S5, S7             | worker | `b38e911`           |
+| T6  | Cierre: fixtures visuales, `design/system.md`, INDEX, verificador independiente                                                                             | S8                     | parent | `42700e1`, `11c577c` |
+| T7  | Deltas de diseño: `Settings` pasa a comando del grupo `App` (banda) y a comando mini (colapsado); se borra la píldora pasiva `Floating layout` | S5 | worker | `c00a9ea`            |
 
 ## Log
 
@@ -189,3 +189,17 @@ pestañas, 96 px colapsable** (`design/ribbon-toolbar/02-tabbed-ribbon.html`). E
   `docs/**` y `odd/**` que este biome reflowea y `OperationInspector.test.ts`, ya commiteado; ninguno en
   los archivos que toca T7 (el pin nuevo se dejó con el formato del formateador). `catalog.ts` actualiza
   la descripción de `RibbonToolbar` para nombrar el grupo `App` en vez de «theme/settings actions».
+- **L11 (cierre).** Pedido del owner, verbatim: «si no hay ningun hallazgo pendiente de resolver la
+  podemos cerrar». No queda ningún hallazgo bloqueante: la revisión nativa sobre el linaje
+  `review-999113db4f1a1426` terminó `approved` con su ack consumido, y los cuatro defectos del verificador
+  quedaron arreglados en `42700e1` y pineados en `RibbonToolbar.parity.test.ts` (ver L8).
+  **Los dos hallazgos no bloqueantes, con su disposición en el árbol actual:** `R2-001` —la banda
+  (`RibbonToolbar.svelte:277-344`) y la fila mini (`:188-247`) del mismo organismo repiten hoy el mismo set
+  de comandos (New, Open, Save, Save as, Open board sources, Layers, Origin, Generate plan, Tool library,
+  Settings), así que pueden derivar— queda registrado como follow-up declarado no bloqueante. `R2-002` —la
+  start screen declaraba `collapsed` y `data-ribbon` sin pasar nunca `ontogglecollapse`— ya no aplica:
+  `data-ribbon` vive sólo en `src/routes/workbench/+page.svelte:203` y en las aserciones de
+  `src/routes/workbench/page.test.ts:447,451,452,456` y `src/lib/components/organisms/RibbonToolbar.parity.test.ts:283,299,301`
+  (más el selector de `src/app.css:41`), y `src/routes/+page.svelte` no lo menciona ni pasa
+  `ontogglecollapse`. Esta ficha cierra sin escribir código: L10 dejó `pnpm lint` con errores de formato
+  preexistentes y ajenos a la ficha, y este cierre no los toca.
