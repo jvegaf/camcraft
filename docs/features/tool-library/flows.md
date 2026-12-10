@@ -185,9 +185,14 @@ sequenceDiagram
     else hay ruta
         opt Replace
             Panel->>Peek: invoke { path }
-            Peek-->>Panel: { count, fingerprint }
-            Panel->>Dlg: ask(mensaje con el conteo actual y el del archivo)
-            Dlg-->>Panel: true o false
+            alt el peek falla
+                Peek-->>Panel: rechazo; el panel lo lleva a su línea de error
+                Panel->>Panel: no se invoca tool_library_import; la biblioteca queda como estaba
+            else el peek responde
+                Peek-->>Panel: { count, fingerprint }
+                Panel->>Dlg: ask(mensaje con el conteo actual y el del archivo)
+                Dlg-->>Panel: true o false
+            end
         end
         alt el modo es replace y el ask responde false
             Panel->>Panel: no se invoca nada; la biblioteca queda como estaba
@@ -217,6 +222,11 @@ sequenceDiagram
         end
     end
 ```
+
+La confirmación de un reemplazo existe solo si el `peek` responde: el panel envuelve el `peek` y la
+pregunta en el mismo `try` (`replaceLibrary`, `ToolLibraryPanel.svelte:350`), así que un `peek` que
+falla —o que responde sin huella— va a la línea de error del modal y **no** invoca
+`tool_library_import`: la biblioteca queda como estaba, y el reemplazo ni siquiera llega a preguntar.
 
 Qué distingue a los dos modos, ambos dentro del cerrojo:
 

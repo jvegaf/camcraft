@@ -4,7 +4,7 @@ Trae el árbol de `docs/` al día con los 72 commits que entraron desde que se v
 `docs-check.mjs` acusa 21 documentos `stale` con lista `changed`, cuatro que declaran un `verified`
 (`7a02ad1`) que no es un commit de este repositorio, y un `sources` que nombra un archivo de código
 ya borrado. El trabajo es del comando `update` de la skill `architecture-docs`.
-Estado: **entregado, sin publicar** — rama `docs/134-architecture-docs-update`, diez commits:
+Estado: **entregado y publicado** — rama `docs/134-architecture-docs-update`, diez commits:
 `f9ab1c7` (esta tarea), `a9c3ae3` (T1), `12eabe1` (T2), `e75dbfa` (T3), `4e7c5f9` (T4),
 `6540cee` (T5), `5b287ac` (T6), `11d48ea` (cierre), `6d1d17e` (corrección del verificador) y
 `b29ff5e` (registro de esa ronda). Gate final: `docs-check.mjs` cierra con **13 hallazgos, los 13

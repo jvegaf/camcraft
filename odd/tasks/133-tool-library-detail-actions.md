@@ -5,7 +5,7 @@ geometría (hoy fila de solo lectura), la acción de duplicar una herramienta, y
 la librería. La librería egui (`crates/cam-ui`) ya tiene las tres; el port a Svelte/Tauri nunca se
 hizo.
 
-Estado: **entregado, sin publicar** — rama `feat/tool-library-detail-actions`, cinco work units en 13
+Estado: **entregado y publicado** — rama `feat/tool-library-detail-actions`, cinco work units en 13
 commits (`d9bf27b` duplicar, `3e9ba41` tipo, `4de24aa` import/export/replace, `bb1a56d`+`67e109e` design
 system, `03902d6`+`22ece63`+`d65b4b3` Geometry editable). Cada unidad pasó verificador independiente
 antes de darse por cerrada; dos de ellas volvieron **fail** la primera vez. Push, PR y merge quedan como

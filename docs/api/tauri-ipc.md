@@ -322,9 +322,9 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
   `campilot-tool-library` v1) y la escribe en la ruta dada; responde `{ count }`
   (`src-tauri/src/lib.rs:tool_export_impl`).
 - Un archivo de biblioteca que no existe todavía no es un error de lectura: se lee como biblioteca
-  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:read_tool_library`,
-  `:open_tool_library_for_write`). Toda negativa del store se mapea a `tool_invalid` con la frase
-  del store (`src-tauri/src/lib.rs:tool_write_error`).
+  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1310`, `:1589`). Toda
+  negativa del store se mapea a `tool_invalid` con la frase del store
+  (`src-tauri/src/lib.rs:tool_write_error`).
 
 ## Conteo y verificación del registro
 

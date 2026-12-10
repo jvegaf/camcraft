@@ -72,4 +72,16 @@ Estado: **entregado y publicado** — en la rama `fix/fingerprint-guard-record`,
 
 ## Pendiente
 
-- El diagrama de `docs/features/tool-library/flows.md` no dibuja la rama del peek que falla: está declarada en L4 como rama que el dibujo nunca tuvo, no como afirmación falsa. Tampoco lo menciona la prosa de la sección.
+_(vacío — el ítem anterior quedó cerrado en L10)_
+
+- El diagrama de `docs/features/tool-library/flows.md` no dibuja la rama del peek que falla: está declarada en L4 como rama que el dibujo nunca tuvo, no como afirmación falsa. Tampoco lo menciona la prosa de la sección. **Cerrado en L10.**
+- **L10 (el pendiente de L4, cerrado y medido).** En la rama `docs/truth-sweep` el diagrama de
+  import ya dibuja la rama del peek que falla —el panel lo lleva a su línea de error y **no** invoca
+  `tool_library_import`— y la prosa de la sección la nombra. Balance del archivo: 18 aperturas / 18
+  `end`, con los cinco bloques cerrando en profundidad 0. En el mismo barrido se corrigieron las
+  filas 133 y 134 del índice y los `Estado:` de sus fichas, que decían «sin publicar» sobre commits
+  presentes en `origin/master` (`d65b4b3`, `b29ff5e`): tercera vez que ese registro miente por la
+  misma causa. Y una corrección del parent contra sí mismo: las 64 citas del tipo
+  `src-tauri/src/lib.rs:<función>` que quedan en `docs/api/tauri-ipc.md` son la convención de esa
+  página —citar la función por nombre para que no se pudra el número—, no una deuda; la nota que las
+  llamó defecto estaba equivocada y no se convierten.
