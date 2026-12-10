@@ -584,32 +584,130 @@ describe('ToolLibraryPreview', () => {
     );
   });
 
-  it('draws a narrower ball clipped and says so when it is taller than the zone', () => {
-    // A legacy row: a 2.5 mm tip radius on a Ø6 tool cut 2 mm long. 2.5 mm is 125 units at this
-    // drawing's scale and the whole cutting zone is only 100 units tall, so the ball is clipped
-    // to the zone (2.0 mm drawn) instead of being drawn at the published radius.
+  it('draws the true cap of a ball taller than the zone, not a shrunken ball', () => {
+    // A legacy row: a 2.5 mm tip radius on a Ø6 tool cut 2 mm long. The 2.5 mm sphere is 125
+    // units tall at this drawing's scale and the cutting zone is only 100 units tall, so the zone
+    // clips the real sphere instead of replacing it with a 2 mm ball.
     const ball = render(ToolLibraryPreview, {
       detail: ballNose(2.5, 6.0, 2.0)
     });
     const cutLine = partOf(ball.container, 'cut-dimension');
-    const zoneHeight = numberOf(cutLine, 'y2') - numberOf(cutLine, 'y1');
+    const topY = numberOf(cutLine, 'y1');
+    const bottomY = numberOf(cutLine, 'y2');
+    const zoneHeight = bottomY - topY;
     const unitsPerMm = zoneHeight / 2.0;
-    const arcs = arcsOf(silhouetteOf(ball.container));
+    const trueRadius = 2.5 * unitsPerMm;
+    const body = silhouetteOf(ball.container);
+    const arc = arcsOf(body)[0];
 
-    expect(arcs).toHaveLength(1);
+    // The arc keeps the sphere's own radius; the zone only clips the shape.
+    expect(arc.radius).toBeCloseTo(trueRadius, 3);
+    expect(arc.radius).not.toBeCloseTo(zoneHeight, 3);
+    // It is still a convex, minor arc of that circle.
+    expect(arc.sweep).toBe(1);
+    expect(arc.large).toBe(0);
 
-    expect(arcs[0].radius).toBeCloseTo(zoneHeight, 3);
-    expect(arcs[0].radius).toBeLessThan(2.5 * unitsPerMm);
-    // Clipping does not turn the dome concave either.
-    expect(arcs[0].sweep).toBe(1);
-    expect(arcs[0].large).toBe(0);
-    expect(halfTurnLowestY(arcs[0])).toBeCloseTo(numberOf(cutLine, 'y2'), 3);
+    // The chord is the zone's top and the cap's sagitta is the zone's own height, so the arc
+    // reaches the tool tip at the zone bottom instead of stopping at a shrunken equator.
+    const start = moveLinePoints(body)[0];
+    expect(start[1]).toBeCloseTo(topY, 3);
+    expect(arc.to[1]).toBeCloseTo(topY, 3);
+    const halfWidth = (start[0] - arc.to[0]) / 2;
+    const sagitta = arc.radius - Math.sqrt(arc.radius ** 2 - halfWidth ** 2);
+    // The path carries three-decimal units, so the sagitta read back from the markup is within
+    // rounding of the zone's height rather than exactly equal to it.
+    expect(sagitta).toBeCloseTo(zoneHeight, 2);
+
+    // What the zone can show is a cap: its widest edge is narrower than the sphere's equator,
+    // and it is not the old 2 × cut dome. At the zone bottom the cap is the tip (zero width).
+    const capWidth = start[0] - arc.to[0];
+    expect(capWidth).toBeLessThan(2 * trueRadius);
+    expect(capWidth).not.toBeCloseTo(2 * zoneHeight, 3);
+
     // Two facts are true at once here: the radius disagrees with the diameter *and* the ball was
     // clipped. The label has to report both, not whichever one the chain tests first.
     expect(imageLabel(ball.container)).toContain(
       'not half the cutting diameter'
     );
-    expect(imageLabel(ball.container)).toContain('clipped');
+    expect(imageLabel(ball.container)).toContain(
+      'clipped to the cap the zone shows'
+    );
+    expect(imageLabel(ball.container)).toContain(
+      'rounded tip of radius 2.5 mm'
+    );
+  });
+
+  it('names the radius a clipped ball is actually drawn at', () => {
+    const ball = render(ToolLibraryPreview, {
+      detail: ballNose(2.5, 6.0, 2.0)
+    });
+
+    // The clipped cap keeps the sphere's real radius, so the label names that radius, not the
+    // cutting zone's height (the shrunken ball's 2.0 mm).
+    expect(imageLabel(ball.container)).toContain(
+      'rounded tip of radius 2.5 mm'
+    );
+    expect(imageLabel(ball.container)).not.toContain(
+      'rounded tip of radius 2.0 mm'
+    );
+  });
+
+  it('treats a ball that fits the cutting zone exactly as not clipped', () => {
+    const cases: Array<{
+      tipRadiusMm: number | null;
+      diameterMm: number;
+      cutLengthMm: number;
+      labelRadius: string;
+      drawnRadiusMm: number;
+    }> = [
+      {
+        tipRadiusMm: 2.4,
+        diameterMm: 4.8,
+        cutLengthMm: 2.4,
+        labelRadius: '2.4',
+        drawnRadiusMm: 2.4
+      },
+      {
+        tipRadiusMm: 1.2,
+        diameterMm: 6.0,
+        cutLengthMm: 1.2,
+        labelRadius: '1.2',
+        drawnRadiusMm: 1.2
+      },
+      {
+        tipRadiusMm: 2.7,
+        diameterMm: 5.4,
+        cutLengthMm: 2.7,
+        labelRadius: '2.7',
+        drawnRadiusMm: 2.7
+      },
+      {
+        tipRadiusMm: null,
+        diameterMm: 4.8,
+        cutLengthMm: 2.4,
+        labelRadius: '2.4',
+        drawnRadiusMm: 2.4
+      }
+    ];
+
+    for (const item of cases) {
+      const ball = render(ToolLibraryPreview, {
+        detail: ballNose(item.tipRadiusMm, item.diameterMm, item.cutLengthMm)
+      });
+      const label = imageLabel(ball.container);
+      const cutLine = partOf(ball.container, 'cut-dimension');
+      const zoneHeight = numberOf(cutLine, 'y2') - numberOf(cutLine, 'y1');
+      const unitsPerMm = zoneHeight / item.cutLengthMm;
+
+      // The hemisphere fits the zone exactly, so it is drawn whole, not clipped.
+      expect(label).not.toContain('taller than the cutting zone');
+      expect(label).not.toContain('clipped');
+      expect(label).toContain(`rounded tip of radius ${item.labelRadius} mm`);
+      expect(arcsOf(silhouetteOf(ball.container))[0].radius).toBeCloseTo(
+        item.drawnRadiusMm * unitsPerMm,
+        3
+      );
+    }
   });
 
   it('says a ball clipped by the zone is clipped, whatever its stored radius', () => {
@@ -622,10 +720,12 @@ describe('ToolLibraryPreview', () => {
       });
       const cutLine = partOf(ball.container, 'cut-dimension');
       const zoneHeight = numberOf(cutLine, 'y2') - numberOf(cutLine, 'y1');
+      const unitsPerMm = zoneHeight / 2.0;
 
       expect(imageLabel(ball.container)).toContain('clipped');
+      // The clipped cap is still the real 3 mm sphere (half the Ø6 body), not a 2 mm ball.
       expect(arcsOf(silhouetteOf(ball.container))[0].radius).toBeCloseTo(
-        zoneHeight,
+        3.0 * unitsPerMm,
         3
       );
     }
