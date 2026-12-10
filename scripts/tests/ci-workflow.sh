@@ -6,8 +6,9 @@
 #
 # Since task 126, `gate` is the umbrella: it waits for `policy`, `changes`, `frontend` and the two
 # Rust shards and fails when one of them failed, when a job that had to run was skipped, or when the
-# cheap checks it runs itself (this file, the GAPS states gate) fail. A skipped job is only acceptable
-# when the `changes` decision said that work was not needed — a skip is not a green.
+# cheap checks it runs itself (this file, the GAPS states gate, the live-docs citations gate) fail.
+# A skipped job is only acceptable when the `changes` decision said that work was not needed — a skip
+# is not a green.
 set -uo pipefail
 # shellcheck source=scripts/tests/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -792,9 +793,10 @@ job_block() { # job
 }
 
 # El job `gate` corre los chequeos baratos del repositorio, entre ellos el gate de estados de los
-# hallazgos de `docs/planning/GAPS_CAMCRAFT.md` §3: tiene que estar y tiene que bloquear. Igual que `bench`, se
-# lee el bloque por indentación: desde `  gate:` hasta el próximo job.
-echo "== el job gate corre el gate de estados de los hallazgos y no lo silencia =="
+# hallazgos de `docs/planning/GAPS_CAMCRAFT.md` §3 y el de citas de la documentación viva: tienen que estar y
+# tienen que bloquear. Igual que `bench`, se lee el bloque por indentación: desde `  gate:` hasta el
+# próximo job.
+echo "== el job gate corre los gates baratos y no los silencia =="
 job_block gate >"$WORK/gate-job.txt"
 
 if [ ! -s "$WORK/gate-job.txt" ]; then
@@ -806,6 +808,29 @@ else
     "$WORK/gate-job.txt" "continue-on-error"
   expect_no_swallow_on "the GAPS states harness line does not swallow its failure" \
     "$WORK/gate-job.txt" "check-gaps-states.sh"
+  expect_contains "gate runs the live-docs citations gate" "$WORK/gate-job.txt" \
+    "bash scripts/check-citations.sh"
+  expect_no_swallow_on "the citations gate line does not swallow its failure" \
+    "$WORK/gate-job.txt" "check-citations.sh"
+fi
+
+# `policy` corre los mismos chequeos baratos que `gate`, adelantándolos: es lo que el comentario del
+# workflow declara y lo que hace que el rojo barato no espere a nadie. Antes no se leía su bloque, así
+# que el gate de citas podía quedar sólo en el paraguas sin que nada lo notara.
+echo "== el job policy corre los gates baratos y no los silencia =="
+job_block policy >"$WORK/policy-job.txt"
+
+if [ ! -s "$WORK/policy-job.txt" ]; then
+  fail "the policy job could not be read from the workflow"
+else
+  expect_contains "policy runs the GAPS states harness" "$WORK/policy-job.txt" \
+    "bash scripts/check-gaps-states.sh"
+  expect_contains "policy runs the live-docs citations gate" "$WORK/policy-job.txt" \
+    "bash scripts/check-citations.sh"
+  expect_missing "policy does not swallow the citations gate with continue-on-error" \
+    "$WORK/policy-job.txt" "continue-on-error"
+  expect_no_swallow_on "the citations gate line does not swallow its failure" \
+    "$WORK/policy-job.txt" "check-citations.sh"
 fi
 
 # `parity` y `bench` son dispatch-only y no son el lugar de un chequeo barato: el paso no se cuela ahí.

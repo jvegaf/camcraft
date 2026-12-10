@@ -659,9 +659,10 @@ se re-litiga por sus méritos.
 - **D5. Oráculo de la fase 3 — dos niveles.** Sigue siendo la decisión que el árbol implementa, con las
   dos piezas medibles hoy. `cam-sim` sirve a nivel de celda: `target_for`
   (`src-tauri/crates/cam-sim/src/target.rs:151`) y `deviations` (`:165`) sobre el heightfield
-  (`Heightfield`, `src-tauri/crates/cam-sim/src/lib.rs:17`); las citas viejas (`:217`, `:1632`) ya no
-  caen sobre esos símbolos. El predicado geométrico rápido que la decisión quería para CI existe y es
-  el que corre: `penetration_ratio` (`src-tauri/crates/cam-ops/src/penetration.rs:54`) y
+  (`Heightfield`, `src-tauri/crates/cam-sim/src/lib.rs:17`); las citas viejas a las líneas 217 y
+  1632 de ese `lib.rs` ya no caen sobre esos símbolos. El predicado geométrico rápido que la decisión
+  quería para CI existe y es el que corre: `penetration_ratio`
+  (`src-tauri/crates/cam-ops/src/penetration.rs:54`) y
   `cut_model_overlaps_copper` (`:71`), con `PENETRATION_THRESHOLD` como juez del anti-gouge de
   isolation (`src-tauri/crates/cam-ops/src/isolation.rs:682`) y el job de tests del CI corriéndolo
   (`cargo test --workspace --exclude cam-ui --exclude cam-desktop`, `.github/workflows/ci.yml:90`).

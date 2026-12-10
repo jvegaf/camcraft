@@ -29,15 +29,15 @@ base de datos que levantar.
 | Requisito | Versión | Fuente |
 |---|---|---|
 | `just` | no declarada | `justfile` es el ejecutor de tareas; ninguna receta ni archivo del repo fija una versión |
-| Node | 22 | `.github/workflows/ci.yml:193-196` (`node-version: 22`) |
-| pnpm | 10 | `.github/workflows/ci.yml:188-191` (`version: 10`) |
-| Rust | `stable`; `rust-version = "1.80"` en el workspace | `.github/workflows/ci.yml:268` (`dtolnay/rust-toolchain@stable`), `Cargo.toml:27` |
-| Bibliotecas de sistema Linux (Tauri) | las que instala CI | `.github/workflows/ci.yml:256-266` |
+| Node | 22 | `.github/workflows/ci.yml:209-212` (`node-version: 22`) |
+| pnpm | 10 | `.github/workflows/ci.yml:204-207` (`version: 10`) |
+| Rust | `stable`; `rust-version = "1.80"` en el workspace | `.github/workflows/ci.yml:284` (`dtolnay/rust-toolchain@stable`), `Cargo.toml:27` |
+| Bibliotecas de sistema Linux (Tauri) | las que instala CI | `.github/workflows/ci.yml:272-282` |
 
 El repositorio **no** declara `engines` en `package.json`, ni `.nvmrc`, ni `rust-toolchain.toml`:
 las cifras de Node y pnpm de la tabla son las de CI, que es la única versión que el proyecto fija.
 
-Las bibliotecas de sistema que CI instala antes de compilar, literales (`ci.yml:257-266`):
+Las bibliotecas de sistema que CI instala antes de compilar, literales (`ci.yml:273-282`):
 
 ```bash
 sudo apt-get update
@@ -83,7 +83,7 @@ flowchart TD
    (`package.json:11`, `panda codegen`). Es obligatorio antes de compilar o probar la interfaz:
    `styled-system/` está en `.gitignore:13` y los componentes lo importan
    (`src/lib/components/atoms/IconButton.svelte:2-3`). CI lo corre como preparación, no como gate
-   (`.github/workflows/ci.yml:202-205`).
+   (`.github/workflows/ci.yml:218-221`).
 
 3. **Instalar los hooks de git.** `just hooks` (`justfile:124-127`) fija
    `git config --local core.hooksPath .githooks`; los hooks viven en `.githooks/pre-commit` y
@@ -144,10 +144,10 @@ Solo fallos cuya causa está en el repositorio.
 
 | Síntoma | Causa | Arreglo |
 |---|---|---|
-| `pnpm test` o `pnpm dev` falla resolviendo `styled-system/*` | no se corrió el codegen; `styled-system/` está ignorado por git (`.gitignore:13`) | `just codegen` (`.github/workflows/ci.yml:202-205` documenta el mismo paso) |
+| `pnpm test` o `pnpm dev` falla resolviendo `styled-system/*` | no se corrió el codegen; `styled-system/` está ignorado por git (`.gitignore:13`) | `just codegen` (`.github/workflows/ci.yml:218-221` documenta el mismo paso) |
 | `pnpm check` falla con tipos de rutas de SvelteKit (`$app/...`, `$lib/...`) | falta `.svelte-kit/` (`.gitignore:4`); lo genera `svelte-kit sync` | `pnpm check` ya lo corre antes de `svelte-check` (`package.json:16`); si se llamó a `svelte-check` a mano, correr `pnpm check` |
 | `just dev` sale con error de puerto en uso | `strictPort: true` en `vite.config.js:19` | liberar el 1420; `scripts/free-port.sh 1420` lo hace para un Vite anterior (`scripts/ds-dev.sh:11-12`) |
-| `just tauri-dev` falla al compilar `webkit2gtk` / `gtk` / `libsoup` | faltan las bibliotecas de sistema | instalar la lista de `.github/workflows/ci.yml:257-266` |
+| `just tauri-dev` falla al compilar `webkit2gtk` / `gtk` / `libsoup` | faltan las bibliotecas de sistema | instalar la lista de `.github/workflows/ci.yml:273-282` |
 | Los commits no disparan lint ni el chequeo de docs | nunca se corrió `just hooks`, así que `core.hooksPath` no apunta a `.githooks` | `just hooks` (`justfile:124-127`) |
 | `cargo test` tarda mucho más de lo esperado la primera vez | el perfil `test` compila con `opt-level = 2` (`Cargo.toml:68-72`) | es esperado; la segunda corrida reusa `target/` |
 

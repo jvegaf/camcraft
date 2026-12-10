@@ -347,7 +347,7 @@ sequenceDiagram
 
 Un fallo en cualquier paso termina el flujo con el código de la tabla de arriba y
 `error: <mensaje>` en stderr; nada se escribe a medias, porque cada escritura de archivo va por un
-temporal y un rename (`src-tauri/crates/cam-cli/src/commands/export.rs:101-140`,
+temporal y un rename (`src-tauri/crates/cam-cli/src/commands/export.rs:101-138`,
 `src-tauri/crates/cam-cli/src/commands/cutout.rs:596-626`).
 
 ## Open questions

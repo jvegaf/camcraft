@@ -119,9 +119,9 @@ explícito y controlado por operación (E0.3).
 
 **Objetivo.** El primer G-code real, punta a punta, con la maquinaria que ya existe.
 
-Se eligen primero porque reutilizan lo que hay: `drill.rs` tiene peck/retract y drill bank
-(`cam-toolpath/src/drill.rs:85-132`), `profile` existe (`lib.rs:483`) y `cam-post` ya emite G-code
-con golden tests.
+Se eligen primero porque reutilizan lo que hay: el taladrado tiene peck/retract y drill bank
+(`src-tauri/crates/cam-ops/src/peck.rs:75`), `profile` existe
+(`src-tauri/crates/cam-ops/src/follow.rs:231`) y `cam-post` ya emite G-code con golden tests.
 
 | ID   | Tarea                                                                                                                                                | Tamaño | Criterio de salida                                                                         |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------ |

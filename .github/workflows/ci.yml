@@ -63,6 +63,14 @@ jobs:
       - name: Check GAPS findings keep id, state and citation
         run: bash scripts/check-gaps-states.sh
 
+      # El gate de citas: una cita `path:line` de la documentación viva que nombra un fichero que el
+      # árbol no tiene, o una línea que el fichero no alcanza, falla. Los registros históricos
+      # (`odd/`, `docs/old/`) quedan fuera y el resumen dice cuántos ficheros excluyó, así que un
+      # verde no promete más de lo que miró. Tan barato como el anterior (bash + `python3` de la
+      # biblioteca estándar, sin toolchain), así que corre en el mismo sitio.
+      - name: Check live docs citations resolve
+        run: bash scripts/check-citations.sh
+
       # El veredicto del paraguas. `skipped` es el único resultado que este job acepta además de
       # `success`, y sólo donde `changes` dijo que ese trabajo no hacía falta: un shard que tenía que
       # correr y no corrió es un fallo, igual que un shard rojo. Sin esto, un job salteado se vería
@@ -142,6 +150,14 @@ jobs:
 
       - name: Check GAPS findings keep id, state and citation
         run: bash scripts/check-gaps-states.sh
+
+      # El gate de citas: una cita `path:line` de la documentación viva que nombra un fichero que el
+      # árbol no tiene, o una línea que el fichero no alcanza, falla. Los registros históricos
+      # (`odd/`, `docs/old/`) quedan fuera y el resumen dice cuántos ficheros excluyó, así que un
+      # verde no promete más de lo que miró. Tan barato como el anterior (bash + `python3` de la
+      # biblioteca estándar, sin toolchain), así que corre en el mismo sitio.
+      - name: Check live docs citations resolve
+        run: bash scripts/check-citations.sh
 
   # La decisión barata: ¿este cambio toca un input de Rust? La lógica vive en
   # `scripts/ci-changed-paths.sh` y su test en `scripts/tests/ci-changed-paths.sh`; acá sólo se la

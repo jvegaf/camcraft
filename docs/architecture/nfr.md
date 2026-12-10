@@ -31,9 +31,9 @@ gate se ponga en rojo.
 | Tiempo de CPU del perfil de tests | informativo | Comentario del manifiesto que justifica `[profile.test]` | `Cargo.toml:68-70` | Los tests de geometría en debug cuestan ~5× más que optimizados |
 | Delta release → debug | informativo | Comentario del gate | `scripts/perf-board-compose.sh:9-10` | El mismo código es ~4.3× más lento en debug |
 | Presupuesto de CI: paraguas `gate` | 15 min | `timeout-minutes` del job | `.github/workflows/ci.yml:46` | 15 min |
-| Presupuesto de CI: shards de Rust | 30 min cada uno | `timeout-minutes` | `.github/workflows/ci.yml:246,300` | 30 min |
-| Presupuesto de CI: `frontend` | 15 min | `timeout-minutes` | `.github/workflows/ci.yml:183` | 15 min |
-| Presupuesto de CI: `perf`, `bench`, `parity` | 30 / 60 / 30 min | `timeout-minutes` | `.github/workflows/ci.yml:477,419,358` | 30, 60 y 30 min; sólo `workflow_dispatch` |
+| Presupuesto de CI: shards de Rust | 30 min cada uno | `timeout-minutes` | `.github/workflows/ci.yml:262,316` | 30 min |
+| Presupuesto de CI: `frontend` | 15 min | `timeout-minutes` | `.github/workflows/ci.yml:199` | 15 min |
+| Presupuesto de CI: `perf`, `bench`, `parity` | 30 / 60 / 30 min | `timeout-minutes` | `.github/workflows/ci.yml:493,435,374` | 30, 60 y 30 min; sólo `workflow_dispatch` |
 | Disponibilidad (SLO) | TBD | — | ninguna fuente | `TBD (owner: TBD)` |
 | Latencia percibida por el usuario (p95 de importar / emitir) | TBD | — | ninguna fuente | `TBD (owner: TBD)` |
 | Límite de escala (tamaño de placa, capas, agujeros, memoria) | TBD | — | ninguna fuente | `TBD (owner: TBD)` |

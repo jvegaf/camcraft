@@ -105,7 +105,7 @@ Reglas adicionales que sostienen automatizar:
 `script` no reimplementa nada: sus comandos entregan los tokens al parser de flags del subcomando y
 después llaman a su función de ejecución (`script.rs:1-12`). Por eso el reporte de `validate` en un
 script y en la línea de comandos es literalmente el mismo texto
-(`src-tauri/crates/cam-cli/src/commands/validate.rs:11-24`).
+(`src-tauri/crates/cam-cli/src/commands/validate.rs:16-23`).
 
 > Inferred: esta disciplina —una función por comando, dos llamadores— es lo que hace que la CLI pueda
 > ser la superficie de verificación del producto y que el pánico por stdout cerrado, la escritura parcial

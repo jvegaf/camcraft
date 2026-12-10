@@ -79,7 +79,7 @@ build_repo() {
   mkdir -p "$MAIN/scripts" "$MAIN/odd/tasks" "$WORK/bin"
 
   local script
-  for script in claim-task release-task check-worktree check check-docs check-records check-gaps-states deliver-task; do
+  for script in claim-task release-task check-worktree check check-docs check-citations check-records check-gaps-states deliver-task; do
     [ -f "$REPO_ROOT/scripts/$script.sh" ] && cp "$REPO_ROOT/scripts/$script.sh" "$MAIN/scripts/"
   done
   chmod +x "$MAIN"/scripts/*.sh

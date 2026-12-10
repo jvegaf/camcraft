@@ -66,7 +66,7 @@ flowchart TB
 |---|---|---|---|
 | Máquina del desarrollador | Local: `pnpm tauri dev` levanta Vite en `:1420` (`vite.config.js:17-20`) y el host Tauri apunta a esa URL (`src-tauri/tauri.conf.json:8`) | El propio desarrollador, con `just tauri-dev` o `just run` (`justfile:41-46`) | Los del usuario, en su disco |
 | Bundle de escritorio | Local: la máquina que ejecuta `pnpm tauri build` (`just tauri-build`) | El propio desarrollador | Los del usuario, en su disco |
-| CI (verificación, no despliegue) | Runners `ubuntu-latest` de GitHub Actions (`.github/workflows/ci.yml:45,131,154,182,245`) | Push o pull request a `master`, y `workflow_dispatch` | Corpus y fixtures del repositorio |
+| CI (verificación, no despliegue) | Runners `ubuntu-latest` de GitHub Actions (`.github/workflows/ci.yml:45,139,170,198,261`) | Push o pull request a `master`, y `workflow_dispatch` | Corpus y fixtures del repositorio |
 
 ## Flujo de CI
 
@@ -74,7 +74,7 @@ flowchart TB
 records, tooling, `pnpm lint`, `pnpm check`, `cargo check --workspace`, `cargo test --manifest-path
 src-tauri/Cargo.toml` y `pnpm test` (`scripts/check.sh:6-67`).
 
-En CI el paraguas es el job `gate` (`.github/workflows/ci.yml:41-127`): depende por `needs` de
+En CI el paraguas es el job `gate` (`.github/workflows/ci.yml:41-135`): depende por `needs` de
 `changes`, `frontend`, `rust-a`, `rust-b` y `policy` (`:43`), corre `if: always()` (`:44`) los dos
 chequeos baratos —forma del workflow (`:57-59`) y estados de GAPS (`:63-65`)— y emite el veredicto
 (`:70-127`), donde un `skipped` sólo se acepta cuando `changes` dijo que no había Rust que probar.
@@ -90,7 +90,7 @@ chequeos baratos —forma del workflow (`:57-59`) y estados de GAPS (`:63-65`)�
 
 A pedido, nunca por push:
 
-- `perf` (`.github/workflows/ci.yml:473-504`): corre `scripts/perf-board-compose.sh`, el mismo gate
+- `perf` (`.github/workflows/ci.yml:489-520`): corre `scripts/perf-board-compose.sh`, el mismo gate
   de `just perf` (`justfile:82-83`, receta `perf`). Tres mediciones en release: composición por capa de
   cobre, importación completa de la placa y la capa recuperada (`scripts/perf-board-compose.sh:4-21`).
   Tarda ~35 s después del build y no entra en `just check` (`:28-31`).
