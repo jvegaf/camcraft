@@ -156,3 +156,25 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   en la tabla un comando sin argumentos cuando la regla de selección de esa tabla es comandos que
   aceptan una ruta o un id del frontend). Quedan como trabajo posterior, no como corrección de este
   candidato. El árbol volvió a la rama después de cada corrida.
+- **L11 (los dos hallazgos R2 de L10: uno era corrección real, el otro ya estaba cerrado).** R2-002
+  era real: el intro de B2 decía que la tabla lista «los que aceptan una ruta o un id del frontend»
+  y la misma tabla incluye `board_geometry`, cuyo argumento de confianza es «ninguno: lee el
+  documento del host». La frase ahora enuncia la regla que cumplen las doce filas —recibe algo del
+  frontend (una ruta, un id, un valor) o, sin argumento, lee el estado del host y lo publica— y
+  nombra los comandos que la tabla no desarrolla, para que la lista no pretenda ser el registro
+  entero. Se comprobó fila por fila contra `src-tauri/src/lib.rs:2266`–`:2303`: las once que reciben
+  algo lo declaran en la firma (`open_document` `path`, `open_board_sources` `path`,
+  `save_document` `path: Option<String>`, `cam_program` `post_path`, `cam_program_write`
+  `post_path`/`out_path`, `layer_set_visible` `layer_id`/`visible`, `tool_detail` `id`,
+  `tool_library_save`/`_create`/`_duplicate` `id` y campos, `tool_library_import`
+  `path`/`mode`/`expected_fingerprint`, `tool_library_import_peek` `path`, `tool_library_export`
+  `path`) y `board_geometry` (`lib.rs:286`) no recibe nada y lee el documento bajo el `AppState`.
+  Ninguna fila sobra.
+  R2-001 no era corrección pendiente: la cerró la tarea 136 en `d9e8b18`, que reescribió a la vez
+  el párrafo de B1, la conclusión de B5 y el hueco 5. Aquel árbol describía el `ask` como «frontera
+  de B1» y acto seguido como garantía superada («pero ya no es la única garantía»; «el host ya no
+  confía en ella»); hoy B1, B5, el resumen de huecos y la pregunta abierta dicen lo mismo —el `ask`
+  es una frontera de la interfaz y la huella cierra la omisión accidental, no acredita que una
+  persona haya confirmado—, así que no se toca ni una línea de esa zona. `ca4dc85`, el otro commit
+  de 136, solo toca `docs/features/tool-library/flows.md`. La corrección de R2-002 queda en el
+  árbol, sin commit.
