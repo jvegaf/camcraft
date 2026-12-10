@@ -6,18 +6,19 @@ sources:
   - src-tauri/crates/cam-store/src/tool_edit.rs
   - src-tauri/crates/cam-store/src/tool_file.rs
   - src-tauri/crates/cam-store/src/lib.rs
-verified: 4b193bf
+  - src-tauri/src/lib.rs
+verified: 0c19419
 status: current
 ---
 
 # Esquema de la biblioteca de herramientas
 
 Ocho tablas en `tools.sqlite`: siete de esquema funcional y una de control de migraciones. Todo lo de
-esta página sale de `MIGRATIONS` (`src-tauri/crates/cam-store/src/tools.rs:39-127`) y de la tabla
+esta página sale de `MIGRATIONS` (`src-tauri/crates/cam-store/src/tools.rs:39`) y de la tabla
 `migration` que crea `ToolLibrary::migrate` (`tools.rs:598`).
 
 Las migraciones son **solo hacia adelante** y se aplican en una transacción cada una, anotando versión,
-nombre y un digest FNV-1a del SQL (`tools.rs:623-660`, `checksum` en `:1123`). La versión 1 siembra las
+nombre y un digest FNV-1a del SQL (`tools.rs:598-660`, `checksum` en `:1123`). La versión 1 siembra las
 seis tablas funcionales; la 2 añade `custom_attributes` a `tool_geometry`, crea `tool_name_format` y un
 índice; la 3 añade dos columnas de longitud a `tool_geometry` (`head_version() == 3`, `tools.rs:128`).
 
@@ -35,7 +36,23 @@ erDiagram
 
 `tool_name_format` y `migration` no tienen relación declarada con nadie. Las columnas `*_id` son
 **texto suelto sin `REFERENCES`**: el esquema no declara claves ajenas y SQLite no las comprueba, así
-que la integridad la sostiene el código que escribe (`write_tool`, `tool_edit.rs:327`).
+que la integridad la sostiene el código que escribe (`write_tool`, `tool_edit.rs:336`).
+
+## Quién escribe, y con qué granularidad
+
+La biblioteca tiene cinco escritores en `cam-store`; solo tres de ellos se usan desde los comandos del
+host Tauri:
+
+| Escritor | Qué escribe | Quién lo llama |
+|---|---|---|
+| `save_tool` (`tool_edit.rs:250`) | Una herramienta: valida, abre transacción y hace tres *upserts* | `tool_library_save`, `_create` y `_duplicate` (`src-tauri/src/lib.rs:1734`, `:1829`, `:1862`); también `cam-ui` y `cam-cli tools add` |
+| `replace_tools` (`tool_edit.rs:310`) | La biblioteca entera: valida **todas** las herramientas antes de borrar nada y escribe todas en una transacción | `tool_library_import`, en los dos modos (`src-tauri/src/lib.rs:2008`); también `cam-ui` |
+| `remove_tool` (`tool_edit.rs:265`) | Una herramienta y sus datos de corte | `cam-ui`; **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:2167`) |
+| `put_geometry`, `put_cutting_data` (`tools.rs:665`, `:734`) | Una fila suelta, sin validar y sin transacción | solo los tests del host y del store |
+| `put_material`, `put_machine` (`tools.rs:893`, `:906`) | Una fila de `material` o `machine` | solo los tests del store: no hay comando |
+
+`save_tool` es la puerta del host porque valida él mismo: la regla de
+[`validate_tool`](data.md#reglas-de-la-herramienta-final) no se puede saltar por no pedirla.
 
 ## `tool_geometry` — 14 columnas
 
@@ -44,40 +61,40 @@ guarda en `tool_id`.
 
 | Columna | Tipo | Significado | Valores válidos | Unidades | Migración | Escritor |
 |---|---|---|---|---|---|---|
-| `id` | TEXT PK | Identidad estable de la geometría | libre; `tool-<n>` en lo que crea la aplicación (`src-tauri/src/lib.rs:1681`) | — | v1 | `put_geometry`, `write_tool` |
-| `name_format` | TEXT NOT NULL | Plantilla del nombre visible; guarda tanto una plantilla como un nombre plano | texto arbitrario; la forma la decide `rendered_name` (`tool_edit.rs:782`) | — | v1 | ídem |
-| `notes` | TEXT | Notas libres | **siempre NULL**: los dos escritores no lo rellenan | — | v1 | nadie |
-| `tool_type` | INTEGER NOT NULL | El tipo de herramienta, como código | `1`…`7` = `ToolKind::raw`; `0` = `LEGACY_RAW`, «quien escribió no lo dijo» (`tools.rs:148-270`) | — | v1 | `put_geometry`, `write_tool` |
+| `id` | TEXT PK | Identidad estable de la geometría | libre; `tool-<n>` en lo que crea la aplicación (`fresh_tool_id`, `src-tauri/src/lib.rs:1688`) | — | v1 | `put_geometry`, `write_tool` |
+| `name_format` | TEXT NOT NULL | Plantilla del nombre visible; guarda tanto una plantilla como un nombre plano | texto arbitrario; la forma la decide `rendered_name` (`tool_edit.rs:936`) | — | v1 | ídem |
+| `notes` | TEXT | Notas libres | **siempre NULL**: `write_tool` inserta el literal `NULL` y ninguna actualización lo toca (`tool_edit.rs:345`) | — | v1 | nadie |
+| `tool_type` | INTEGER NOT NULL | El tipo de herramienta, como código | `1`…`7` = `ToolKind::raw`; `0` = `LEGACY_RAW`, «quien escribió no lo dijo» (`tools.rs:170`, `:184`) | — | v1 | `put_geometry`, `write_tool`, `apply_kind_change` (`tool_edit.rs:852`) |
 | `units` | INTEGER NOT NULL | Unidades en que se escribió la geometría | `0` = mm, `1` = pulgadas (`encode_units`, `tools.rs:1133`); las longitudes guardadas son **siempre** milímetros | — | v1 | ídem |
-| `diameter` | REAL | Diámetro de corte | `> 0` para una herramienta válida (`ToolProblem::NoDiameter`, `DiameterNotPositive`) | mm | v1 | ídem |
-| `included_angle` | REAL | Ángulo incluido de una punta | `> 0` y `< 180` (`AngleOutOfRange`); se guarda en **grados** (`Angle::degrees`) | ° | v1 | ídem |
-| `flat_diameter` | REAL | Ancho del plano en la punta de un cono | `>= 0` | mm | v1 | ídem |
-| `num_flutes` | INTEGER | Número de filos | `>= 1` (`FlutesNotPositive`) | — | v1 | ídem |
-| `flute_length` | REAL | Longitud útil de filo | `> 0`; no puede exceder `overall_length` (`OverallShorterThanFlute`) | mm | v1 | ídem |
-| `tip_radius` | REAL | Radio de punta de una fresa de nariz esférica o de radio de esquina | `> 0`; exactamente la mitad del diámetro significa nariz esférica (`from_shape`, `tools.rs:217`) | mm | v1 | ídem |
+| `diameter` | REAL | Diámetro de corte | `> 0` y finito (`ToolProblem::NoDiameter`, `DiameterNotPositive`) | mm | v1 | ídem |
+| `included_angle` | REAL | Ángulo incluido de una punta | si está, `> 0` y `< 180` (`AngleOutOfRange`); **obligatorio** para `v-bit` y `drill` | ° | v1 | ídem |
+| `flat_diameter` | REAL | Ancho del plano en la punta de un cono | si está, sin regla propia en `validate_tool`; para `v-bit`, `> 0` y `< diameter` | mm | v1 | ídem |
+| `num_flutes` | INTEGER | Número de filos | siempre presente y `>= 1` (`NoFlutes`, `FlutesNotPositive`) | — | v1 | ídem |
+| `flute_length` | REAL | Longitud útil de filo | sin regla de signo; cuando hay `overall_length`, no puede excederlo (`OverallShorterThanFlute`) | mm | v1 | ídem |
+| `tip_radius` | REAL | Radio de punta de una fresa de nariz esférica o de radio de esquina | si está, sin regla general; para `ball-nose`, exactamente la mitad del diámetro; para `corner-radius`, `> 0` y `<= diameter / 2` | mm | v1 | ídem |
 | `custom_attributes` | TEXT | Atributos libres reservados al llamador | — | — | **v2** | `put_geometry`, `write_tool` |
-| `shank_diameter` | REAL | Diámetro del mango | `> 0` (`ShankNotPositive`); distinto de `diameter` a propósito | mm | **v3** | ídem |
-| `overall_length` | REAL | Longitud total de la herramienta, mango incluido | `>= flute_length` | mm | **v3** | ídem |
+| `shank_diameter` | REAL | Diámetro del mango | si está, `> 0` y finito (`ShankNotPositive`); distinto de `diameter` a propósito | mm | **v3** | ídem |
+| `overall_length` | REAL | Longitud total de la herramienta, mango incluido | `>= flute_length` cuando ambos existen | mm | **v3** | ídem |
 
 ## `tool_cutting_data` — 11 columnas
 
 Los parámetros de corte de una herramienta en un material y una máquina. `id` se deriva de la
-geometría en las dos rutas que escriben hoy: `<id>-cut` (`tool_of`, `tool_file.rs:188`;
-`new_tool`, `tool_edit.rs:412`).
+geometría en las rutas que escriben hoy: `<id>-cut` (`new_tool`, `tool_edit.rs:426`; `tool_of`,
+`tool_file.rs:206`; `duplicate_tool`, `tool_edit.rs:925`).
 
 | Columna | Tipo | Significado | Valores válidos | Unidades | Migración | Escritor |
 |---|---|---|---|---|---|---|
 | `id` | TEXT PK | Identidad del juego de datos de corte | libre; `<geometry_id>-cut` en lo que escribe la aplicación | — | v1 | `put_cutting_data`, `write_tool` |
 | `rate_units` | INTEGER NOT NULL | Unidades en que se escribieron las velocidades | `0` = mm, `1` = pulgadas (`encode_units`); **no** reescala los valores guardados | — | v1 | ídem |
-| `feed_rate` | REAL | Avance a lo largo del corte | `>= 0` (`FeedNegative`) | **mm/min** (el número que va al `F` del programa) | v1 | ídem |
-| `plunge_rate` | REAL | Avance de penetración | `>= 0` (`PlungeNegative`) | mm/min | v1 | ídem |
-| `spindle_speed` | INTEGER | Velocidad del husillo | `>= 1` (`SpindleNotPositive`) | rpm | v1 | ídem |
-| `spindle_dir` | INTEGER | Sentido de giro | **siempre NULL**: ningún escritor lo rellena | — | v1 | nadie |
-| `stepdown` | REAL | Profundidad de corte por pasada | `> 0` si está (`StepdownNotPositive`) | mm | v1 | `put_cutting_data`, `write_tool` |
-| `stepover` | REAL | Paso lateral entre pasadas | `> 0` si está, y `<= diameter` (`StepoverWiderThanDiameter`) | mm | v1 | ídem |
-| `clear_stepover` | REAL | Paso lateral al despejar | `> 0` si está; el modelo lo escribe como `None` al importar un archivo | mm | v1 | ídem |
-| `tool_number` | INTEGER | Número con que el programa nombra la herramienta | `>= 1` (`NoToolNumber`, `ToolNumberNotPositive`); único en la práctica (`free_tool_number`, `src-tauri/src/lib.rs:1698`) | — | v1 | ídem |
-| `notes` | TEXT | Notas libres | **siempre NULL** | — | v1 | nadie |
+| `feed_rate` | REAL | Avance a lo largo del corte | si está, `>= 0` y finito (`FeedNegative`) | **mm/min** (el número que va al `F` del programa) | v1 | ídem |
+| `plunge_rate` | REAL | Avance de penetración | si está, `>= 0` y finito (`PlungeNegative`) | mm/min | v1 | ídem |
+| `spindle_speed` | INTEGER | Velocidad del husillo | `>= 1` si está (`SpindleNotPositive`) | rpm | v1 | ídem |
+| `spindle_dir` | INTEGER | Sentido de giro | **siempre NULL**: `write_tool` inserta el literal `NULL` y no está en el `DO UPDATE` (`tool_edit.rs:374`) | — | v1 | nadie |
+| `stepdown` | REAL | Profundidad de corte por pasada | si está, `> 0` y finito (`StepdownNotPositive`) | mm | v1 | `put_cutting_data`, `write_tool` |
+| `stepover` | REAL | Paso lateral entre pasadas | si está, `> 0` y `<= diameter` (`StepoverNotPositive`, `StepoverWiderThanDiameter`) | mm | v1 | ídem |
+| `clear_stepover` | REAL | Paso lateral al despejar | si está, sin regla en `validate_tool`; `new_tool` y `from_json` lo dejan en `None` | mm | v1 | ídem |
+| `tool_number` | INTEGER | Número con que el programa nombra la herramienta | obligatorio y `>= 1` (`NoToolNumber`, `ToolNumberNotPositive`); único en la práctica (`free_tool_number`, `src-tauri/src/lib.rs:1705`; `next_tool_number`, `tool_edit.rs:905`) | — | v1 | ídem |
+| `notes` | TEXT | Notas libres | `write_tool` la escribe desde `CuttingData::notes`; `new_tool` y `from_json` la dejan en `None` | — | v1 | `write_tool` |
 
 ## `material` — 2 columnas y `machine` — 9 columnas
 
@@ -106,15 +123,18 @@ sea una lista plana.
 
 | Columna | Tipo | Significado | Valores válidos | Migración | Escritor |
 |---|---|---|---|---|---|
-| `id` | TEXT PK | Identidad de la unión | `<geometry_id>-link` (`link_id`, `tool_edit.rs:403`) | v1 | `write_tool` |
-| `material_id` | TEXT | Material del contexto | NULL en lo que escribe este build | v1 | `write_tool` escribe NULL y **no** lo toca en el conflicto, para no borrar una asociación que su API no puede expresar (`tool_edit.rs:391-400`) |
+| `id` | TEXT PK | Identidad de la unión | `<geometry_id>-link` (`link_id`, `tool_edit.rs:412`) | v1 | `write_tool` |
+| `material_id` | TEXT | Material del contexto | NULL en lo que escribe este build | v1 | `write_tool` escribe NULL y **no** lo toca en el conflicto, para no borrar una asociación que su API no puede expresar (`tool_edit.rs:394-406`) |
 | `machine_id` | TEXT | Máquina del contexto | NULL en lo que escribe este build | v1 | ídem |
 | `tool_geometry_id` | TEXT NOT NULL | La herramienta | existe en `tool_geometry` | v1 | `write_tool` |
 | `tool_cutting_data_id` | TEXT NOT NULL | Sus datos de corte | existe en `tool_cutting_data` | v1 | `write_tool` |
 
 El índice `tool_entity_by_geometry` sobre `(tool_geometry_id, material_id, machine_id)` lo añade la
 migración **v2** (`tools.rs:113`). La lectura ordena por `id` de esta tabla (`tools.rs:845`), así que el
-orden de la biblioteca es el orden lexicográfico de `<geometry_id>-link`, no una columna de orden.
+orden de la biblioteca es el orden lexicográfico de `<geometry_id>-link`, no una columna de orden. Ese
+orden es también el que publica el árbol y el que agrupa las filas por tipo: los grupos aparecen en el
+orden en que la primera herramienta de cada tipo aparece en la lectura (`tool_tree_impl`,
+`src-tauri/src/lib.rs:1414`).
 
 ## `tool_tree_entry` — 7 columnas
 
@@ -132,7 +152,7 @@ expansión.
 | `expanded` | INTEGER | Si el nodo está desplegado | `0`/`1` o NULL | v1 | nadie |
 
 `tool_library_tree` **no** lee esta tabla: agrupa en memoria por `ToolKind` y cuenta
-(`src-tauri/src/lib.rs:1475`). La tabla existe en el esquema y no tiene escritor en este build.
+(`src-tauri/src/lib.rs:1414`). La tabla existe en el esquema y no tiene escritor en este build.
 
 ## `tool_name_format` — 3 columnas
 
@@ -156,7 +176,7 @@ Creada por `migrate()`, no por una entrada de `MIGRATIONS` (`tools.rs:601-611`).
 Clave primaria: `(version, subversion)` (`tools.rs:607`). La versión almacenada es
 `SELECT MAX(version) FROM migration` (`stored_version`, `tools.rs:587`), y un archivo que SQLite no
 puede leer como biblioteca se rechaza nombrando el motivo (`StoreError::ToolLibrary`,
-`cam-store/src/lib.rs:71`).
+`cam-store/src/lib.rs:69`).
 
 ## El tipo de herramienta no siempre está en la columna
 
@@ -166,19 +186,56 @@ medio diámetro → nariz esférica, otro radio → radio de esquina, sin radio 
 `0` es toda fila escrita por `cam-cli tools add` antes de que existiera el vocabulario, y por eso `0`
 no puede significar ninguna herramienta real (`tools.rs:139-147`).
 
+`from_shape` no puede probar `drill`, `engraving` ni `isolation-mill`: un taladro y una V comparten el
+ángulo incluido, y una fresa plana de grabado o de aislamiento se lee igual que una fresa plana. Esos
+tres tipos solo son alcanzables por un código guardado (`from_shape`, `tools.rs:210-217`).
+
+## Reglas de la herramienta final
+
+Hay dos capas, y las dos corren en un guardado:
+
+- `validate_tool` (`tool_edit.rs:157`) es la regla general de todo lo que entra a la biblioteca, y
+  `save_tool` la ejecuta él mismo antes de abrir la transacción. Devuelve el primer problema en el
+  orden en que el formulario se lee: diámetro, filos, caña, ángulo, longitudes, pasadas, avances,
+  husillo y número.
+- `check_kind_invariants` (`tool_edit.rs:783`) es la regla que **depende del tipo** y se verifica sobre
+  la herramienta final, después de aplicar el tipo y de superponer la geometría explícita. Para
+  `ball-nose` exige radio `= diameter / 2`; para `v-bit` y `drill`, ángulo incluido en `(0°, 180°)`;
+  para `v-bit`, plano `> 0` y `< diameter`; para `corner-radius`, radio `> 0` y `<= diameter / 2`.
+
+`apply_kind_change` (`tool_edit.rs:852`) es el único sitio que decide qué valores derivados cambia un
+cambio de tipo: el radio de una `ball-nose` se deriva del diámetro; el ángulo incluido se re-siembra
+desde el catálogo de fábrica (`factory_tools`, `tool_edit.rs:454`) **solo** cuando el tipo cambia de
+verdad o el ángulo falta; el plano de una `v-bit` y el radio de una `corner-radius` se rellenan solo si
+faltan. Ningún otro campo de geometría, ningún avance y ningún *stepover* se tocan. Un cambio de tipo
+que no puede cumplir sus invariantes devuelve `MissingKindDefault` o `IncompatibleKindDefault` y deja la
+herramienta como estaba.
+
 ## El archivo de biblioteca (`tool_file.rs`)
 
-Segundo formato, para exportar e importar: JSON con `format: "campilot-tool-library"` y `version: 1`,
-una herramienta por objeto, cada longitud en milímetros con la unidad en el nombre del campo
-(`diameter_mm`) y cada velocidad en mm/min (`tool_file.rs:1-16`). El tipo va como *slug* —`v-bit`,
-`flat-end-mill`— y no como entero ni como etiqueta: la etiqueta es prosa y el entero es un detalle de
-un esquema (`tool_file.rs:26-31`). Un *slug* desconocido se rechaza nombrándolo, y **todas** las
-herramientas del archivo se validan antes de usar ninguna (`from_json`, `tool_file.rs:136-181`).
+Segundo formato, para exportar e importar: JSON con `format: "campilot-tool-library"` y `version: 1`
+(`FORMAT`, `tool_file.rs:26`; `VERSION`, `:29`), una herramienta por objeto, cada longitud en
+milímetros con la unidad en el nombre del campo (`diameter_mm`, `shank_diameter_mm`,
+`overall_length_mm`) y cada velocidad en mm/min (`feed_mm_per_min`, `plunge_mm_per_min`). El tipo va
+como *slug* —`v-bit`, `flat-end-mill`— y no como entero ni como etiqueta: la etiqueta es prosa y el
+entero es un detalle de un esquema (`tool_file.rs:10-18`). Un *slug* desconocido se rechaza nombrándolo
+(`ToolFileError::UnknownKind`), y **todas** las herramientas del archivo se validan antes de usar
+ninguna (`from_json`, `tool_file.rs:136`).
+
+El archivo no guarda `notes`, `custom_attributes`, `spindle_dir` ni `clear_stepover`: al importar, esos
+campos quedan en `None` (`tool_of`, `tool_file.rs:188`). La escritura es `to_json` (`tool_file.rs:122`),
+que devuelve `Result` porque serializar puede fallar.
 
 ## Unidades
 
 Las longitudes de la biblioteca están en milímetros y las velocidades en milímetros por minuto, sin
 importar lo que digan `units` y `rate_units`: esas dos columnas recuerdan **en qué unidad se escribió**
 el número para poder mostrarlo como se tecleó, no son una segunda escala (`ToolGeometry::units`,
-`CuttingData::rate_units`, `tools.rs:273`, `:308`). La conversión de pulgadas solo pasa en el borde, con
+`CuttingData::rate_units`, `tools.rs:282`, `:315`). La conversión de pulgadas solo pasa en el borde, con
 `UnitSystem` y `cam_units::MM_PER_INCH = 25.4` (`cam-units/src/lib.rs:22`, `:70-90`).
+
+## Open questions
+
+- Owner de este documento: `TBD (owner: TBD)`.
+- El formato de archivo declara `version: 1` y esta build no lee otra; no hay fuente que diga qué
+  política de compatibilidad se seguirá al cambiarlo: `TBD (owner: TBD)`.
