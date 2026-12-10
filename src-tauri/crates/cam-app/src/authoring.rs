@@ -471,24 +471,34 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
     .find(|layer| layer.entities.iter().any(|entity| entity.id == entity_id))
 }
 
-/// The entity kind an operation consumes, or the operation's name and the reason nothing authors it.
+/// The entity kind an operation consumes, or the operation's own name and the reason nothing authors
+/// it.
 ///
-/// The answer comes from [`OPERATION_REQUIREMENTS`], so the guard and the matrix `cam_context`
-/// publishes cannot disagree about what an operation needs. The reasons for the two operations the
-/// table does not name are [`crate::generate`]'s own, so the two refusals agree.
+/// The match is exhaustive over [`Operation`], and every authorable arm answers with the
+/// [`OPERATION_REQUIREMENTS`] row the operation occupies instead of spelling the pairing a second
+/// time. That is what makes a new operation a compile error rather than a wrong refusal: until it is
+/// given an answer here — the row it consumes, or its own name and the reason a refusal carries —
+/// this function does not build, and it can never be refused in another operation's words.
+///
+/// The table stays the one published source: [`authorable_operations_for_layer`] projects it for
+/// `cam_context`, so the guard and the published matrix cannot disagree about what an operation
+/// needs. The reasons for the two operations the table does not name are [`crate::generate`]'s own,
+/// so the two refusals agree.
 fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
-  let tag = operation_tag(operation);
-  if let Some(requirement) = OPERATION_REQUIREMENTS
-    .iter()
-    .find(|requirement| requirement.operation == tag)
-  {
-    return Ok(requirement.consumes);
+  match operation {
+    Operation::Isolation(_) => Ok(ISOLATION.consumes),
+    Operation::NonCopperClear(_) => Ok(NON_COPPER_CLEAR.consumes),
+    Operation::Cutout(_) => Ok(CUTOUT.consumes),
+    Operation::Drilling(_) => Ok(DRILLING.consumes),
+    Operation::Paint(_) => Err((
+      "Paint",
+      "cam-ops has no solder-mask paint strategy to call",
+    )),
+    Operation::Panelize(_) => Err((
+      "Panelize",
+      "panelizing is outside the workflow this app serves",
+    )),
   }
-  // The table names every other operation, so what is left is the pair with no strategy at all.
-  Err(match tag {
-    "paint" => ("Paint", "cam-ops has no solder-mask paint strategy to call"),
-    _ => ("Panelize", "panelizing is outside the workflow this app serves"),
-  })
 }
 
 /// What one authorable operation needs from the object it consumes.
@@ -530,9 +540,36 @@ impl OperationRequirement {
   }
 }
 
+/// The `isolation` row of [`OPERATION_REQUIREMENTS`].
+///
+/// The rows are named so `consumes` can answer with the row itself: an operation that a future
+/// author adds to the table is referenced by its own row, never looked up again by tag.
+const ISOLATION: OperationRequirement = OperationRequirement {
+  operation: "isolation",
+  consumes: Consumes::Contour,
+};
+
+/// The `non_copper_clear` row of [`OPERATION_REQUIREMENTS`].
+const NON_COPPER_CLEAR: OperationRequirement = OperationRequirement {
+  operation: "non_copper_clear",
+  consumes: Consumes::Contour,
+};
+
+/// The `cutout` row of [`OPERATION_REQUIREMENTS`].
+const CUTOUT: OperationRequirement = OperationRequirement {
+  operation: "cutout",
+  consumes: Consumes::Contour,
+};
+
+/// The `drilling` row of [`OPERATION_REQUIREMENTS`].
+const DRILLING: OperationRequirement = OperationRequirement {
+  operation: "drilling",
+  consumes: Consumes::DrillHole,
+};
+
 /// Every operation authoring can compute, and the entity kind each one consumes.
 ///
-/// This is the one table: `consumes` answers the guard from it, and
+/// This is the one table: `consumes` answers the guard with its rows, and
 /// [`authorable_operations_for_layer`] projects it onto a layer for `cam_context` to publish. A row
 /// is a claim the guard already enforces — no operation appears here that `check_selection` would
 /// refuse, and the agreement test in `tests/toolpath_authoring.rs` proves that over every role, every
@@ -543,24 +580,8 @@ impl OperationRequirement {
 ///
 /// Clearing consumes contours like isolation does: a clearing toolpath cites the copper contours it
 /// protects and the outline that bounds the board, and [`crate::ncc`] separates them by layer role.
-pub const OPERATION_REQUIREMENTS: &[OperationRequirement] = &[
-  OperationRequirement {
-    operation: "isolation",
-    consumes: Consumes::Contour,
-  },
-  OperationRequirement {
-    operation: "non_copper_clear",
-    consumes: Consumes::Contour,
-  },
-  OperationRequirement {
-    operation: "cutout",
-    consumes: Consumes::Contour,
-  },
-  OperationRequirement {
-    operation: "drilling",
-    consumes: Consumes::DrillHole,
-  },
-];
+pub const OPERATION_REQUIREMENTS: &[OperationRequirement] =
+  &[ISOLATION, NON_COPPER_CLEAR, CUTOUT, DRILLING];
 
 /// The operations `layer` can carry, in the matrix's order, named by their serde tags.
 ///
@@ -573,18 +594,6 @@ pub fn authorable_operations_for_layer(layer: &Layer) -> Vec<&'static str> {
     .filter(|requirement| requirement.can_carry(layer))
     .map(|requirement| requirement.operation)
     .collect()
-}
-
-/// The word the model publishes for an operation: its serde tag.
-fn operation_tag(operation: &Operation) -> &'static str {
-  match operation {
-    Operation::Isolation(_) => "isolation",
-    Operation::NonCopperClear(_) => "non_copper_clear",
-    Operation::Cutout(_) => "cutout",
-    Operation::Paint(_) => "paint",
-    Operation::Drilling(_) => "drilling",
-    Operation::Panelize(_) => "panelize",
-  }
 }
 
 /// How the message names an entity kind the operation could not use.

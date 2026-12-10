@@ -985,3 +985,92 @@ fn the_matrix_names_each_operation_with_the_models_own_serde_tag() {
     );
   }
 }
+
+/// A solder-mask paint operation: the first of the two the matrix does not name.
+fn paint() -> Operation {
+  Operation::Paint(cam_model::PaintParams {
+    overlap: 0.5,
+    offset: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    cut_depth: Length::from_mm(0.1),
+  })
+}
+
+/// A panelize operation: the second of the two the matrix does not name.
+fn panelize() -> Operation {
+  Operation::Panelize(cam_model::PanelizeParams {
+    rows: 1,
+    columns: 1,
+    spacing_x: Length::ZERO,
+    spacing_y: Length::ZERO,
+    constrain_x: None,
+    constrain_y: None,
+  })
+}
+
+/// Every operation the model can hold, paired with the name a refusal answers with: the Rust variant,
+/// which is the word the refusal's sentence carries. A new variant has to be added here, or the
+/// property below silently stops covering it.
+fn every_operation() -> Vec<(&'static str, Operation)> {
+  vec![
+    ("Isolation", isolation()),
+    ("NonCopperClear", clearing()),
+    ("Cutout", cutout()),
+    ("Drilling", drilling()),
+    ("Paint", paint()),
+    ("Panelize", panelize()),
+  ]
+}
+
+/// Every operation either resolves to its matrix row or is refused in its own name, never in a
+/// sibling's (R2-002).
+///
+/// There is no RED for this: the defect was latent — no operation reached the fallback — and the fix
+/// is a compile-time shape, so this test passes before it and after it. What it pins is the property
+/// both shapes have to keep, which is the one R2-002 described: a future operation refused as
+/// `Panelize` names the wrong operation and costs a diagnosis session.
+#[test]
+fn every_operation_either_resolves_to_its_matrix_row_or_is_refused_in_its_own_name() {
+  for (name, operation) in every_operation() {
+    let tag = serde_json::to_value(&operation)
+      .expect("the operation serialises")
+      .get("kind")
+      .and_then(serde_json::Value::as_str)
+      .expect("the operation carries its serde tag")
+      .to_owned();
+    let named_by_the_matrix = OPERATION_REQUIREMENTS
+      .iter()
+      .any(|requirement| requirement.operation == tag);
+
+    let mut app = state();
+    match add_toolpath(&mut app, request("TP1", &["E1"], operation)) {
+      // Authored: the matrix has to name the operation, or the panel could never offer it.
+      Ok(()) => assert!(
+        named_by_the_matrix,
+        "the guard authored {tag:?}, which the matrix does not name"
+      ),
+      // A refusal that looks at the geometry means `consumes` resolved the operation to its row and
+      // the guard then judged the selection: the same resolution, one step later.
+      Err(AuthoringError::UnsupportedOperation {
+        operation: refused_as,
+        reason,
+        ..
+      }) => {
+        assert!(
+          !named_by_the_matrix,
+          "the matrix names {tag:?} but the guard refused it as uncomputable: {reason}"
+        );
+        assert_eq!(
+          refused_as, name,
+          "{tag:?} is refused in another operation's name"
+        );
+      }
+      Err(other) => assert!(
+        named_by_the_matrix,
+        "the guard refused {tag:?} before the matrix named it: {other}"
+      ),
+    }
+  }
+}

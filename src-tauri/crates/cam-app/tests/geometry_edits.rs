@@ -508,6 +508,78 @@ fn trimming_a_target_replaces_it_with_its_pieces_in_one_undo_step() {
   assert_eq!(before, document_text(&app));
 }
 
+/// A trim frees its target's id: the store releases the id with the entity, so another entity may
+/// take it afterwards.
+///
+/// `docs/api/tauri-ipc.md` states that the target's id is freed, and this is the store fact behind
+/// the sentence. The same id is refused **before** the trim, so the test proves the id was taken and
+/// then released, not that nothing ever held it.
+#[test]
+fn a_trim_frees_the_targets_id_for_another_entity() {
+  let mut app = state_with_layer();
+  let target = draw_rectangle(&mut app, Point2::ORIGIN, 20.0, 10.0);
+  let cutter = draw_line(&mut app, Point2::new(10.0, -5.0), Point2::new(10.0, 15.0));
+  let elsewhere = Point2::new(40.0, 0.0);
+
+  // The id is taken while the target holds it, so a free id after the trim is the removal's doing.
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::AddRectangle {
+      layer_id: "L1".to_owned(),
+      entity_id: target.clone(),
+      at: elsewhere,
+      width: 5.0,
+      height: 5.0,
+    },
+  );
+  assert_eq!(
+    error,
+    CommandError::DuplicateEntity(target.clone()),
+    "{error:?}"
+  );
+
+  app
+    .execute(Command::TrimEntity {
+      target_id: target.clone(),
+      cutter_id: cutter.clone(),
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+      first_entity_index: 3,
+    })
+    .expect("the rectangle is trimmed");
+  assert!(
+    app.document().entity(&target).is_none(),
+    "the target is removed"
+  );
+
+  app
+    .execute(Command::AddRectangle {
+      layer_id: "L1".to_owned(),
+      entity_id: target.clone(),
+      at: elsewhere,
+      width: 5.0,
+      height: 5.0,
+    })
+    .expect("the freed id is free again");
+
+  let stored = app
+    .document()
+    .entity(&target)
+    .expect("the new entity holds the recycled id");
+  assert!(
+    matches!(stored.kind, EntityKind::Contour { .. }),
+    "the recycled id belongs to the entity just authored"
+  );
+  assert_eq!(
+    contour_bounds(&app, &target).min.x,
+    elsewhere.x,
+    "the recycled id is the new rectangle, not a leftover of the trimmed one"
+  );
+  assert!(
+    app.document().entity(&cutter).is_some(),
+    "the cutter keeps its id and its geometry"
+  );
+}
+
 #[test]
 fn trimming_an_imported_entity_mints_pieces_that_keep_its_provenance() {
   let source = Provenance {
