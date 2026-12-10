@@ -4,7 +4,7 @@ Hace obligatoria la huella del archivo importado cuando un reemplazo destruiría
 cierra el agujero que la revisión de la tarea 134 dejó abierto: hoy la confirmación del reemplazo
 vive sólo en la interfaz y un llamante del IPC la saltea.
 
-Estado: **entregado sin publicar** — en la rama `feat/replace-fingerprint-required`, unidad en `4507b05`, revisión nativa **aprobada** (`review-475f15f18f298a64`, lentes riesgo/resiliencia/legibilidad/confiabilidad, autoridad quemada) con cinco hallazgos no bloqueantes registrados como trabajo posterior (L12).
+Estado: **entregado y publicado** — en la rama `feat/replace-fingerprint-required`, unidad en `4507b05`, revisión nativa **aprobada** (`review-475f15f18f298a64`, lentes riesgo/resiliencia/legibilidad/confiabilidad, autoridad quemada) con cinco hallazgos no bloqueantes registrados como trabajo posterior (L12).
 
 ## Surfaces
 
