@@ -518,9 +518,11 @@ impl OperationRequirement {
   ///
   /// The three conditions are the guard's own: the role is one the model lets a tool into
   /// ([`cam_model::LayerRole::is_machinable`]), the layer holds geometry, and every entity in it
-  /// carries what the operation consumes. A layer-addressed toolpath resolves to all of the layer's
-  /// entities, so one entity of another kind makes the guard refuse the whole selection and this
-  /// answer stays false.
+  /// carries what the operation consumes. "Carries" is `Consumes::matches`, not a bare kind
+  /// comparison: a contour carries cutting only when it is **closed**, so an open contour keeps
+  /// `isolation` and `cutout` away from its layer. A layer-addressed toolpath resolves to all of the
+  /// layer's entities, so one entity of another kind makes the guard refuse the whole selection and
+  /// this answer stays false.
   pub fn can_carry(&self, layer: &Layer) -> bool {
     layer.role.is_machinable()
       && !layer.entities.is_empty()
