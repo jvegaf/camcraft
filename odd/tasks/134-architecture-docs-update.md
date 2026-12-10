@@ -4,11 +4,14 @@ Trae el árbol de `docs/` al día con los 72 commits que entraron desde que se v
 `docs-check.mjs` acusa 21 documentos `stale` con lista `changed`, cuatro que declaran un `verified`
 (`7a02ad1`) que no es un commit de este repositorio, y un `sources` que nombra un archivo de código
 ya borrado. El trabajo es del comando `update` de la skill `architecture-docs`.
-Estado: **entregado, sin publicar** — rama `docs/134-architecture-docs-update`, siete commits:
+Estado: **entregado, sin publicar** — rama `docs/134-architecture-docs-update`, diez commits:
 `f9ab1c7` (esta tarea), `a9c3ae3` (T1), `12eabe1` (T2), `e75dbfa` (T3), `4e7c5f9` (T4),
-`6540cee` (T5), `5b287ac` (T6). Gate final: `docs-check.mjs` cierra con **13 hallazgos, los 13
-`stale / Marked stale.` de `docs/old/`**, exit 0, sobre 53 documentos. Push, PR y merge quedan como
-decisión del humano.
+`6540cee` (T5), `5b287ac` (T6), `11d48ea` (cierre), `6d1d17e` (corrección del verificador) y
+`b29ff5e` (registro de esa ronda). Gate final: `docs-check.mjs` cierra con **13 hallazgos, los 13
+`stale / Marked stale.` de `docs/old/`**, exit 0, sobre 53 documentos; `scripts/check-docs.sh`
+reporta `markdown links ok: 234 files`. La revisión nativa aprobó la unidad de seguridad
+(`review-6b75aa2958954e3e`); el candidato completo no cabe en su presupuesto de contexto. Push, PR y
+merge quedan como decisión del humano.
 
 ## Surfaces
 
@@ -135,3 +138,21 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   commit de corrección arregla 20 citas más que el barrido encontró por el camino. Gate tras la
   ronda: `docs-check.mjs` 13 hallazgos, los 13 de `docs/old/`, y `scripts/check-docs.sh` →
   `markdown links ok: 234 files`.
+- **L10 (revisión nativa: dos candidatos rechazados, dos unidades medidas y una aprobada).**
+  `assess` sobre la rama entera devolvió `reviewDue: true` (`high_risk`, por
+  `docs/security/data-classification.md` como `hot_path` con señal `security`). El START del
+  candidato completo se detuvo en preflight con `lens_context_budget_exceeded` (30 rutas, 2.403
+  líneas; linaje `review-38f7079c4efb33bf`, `mutation_outcome: not_started`, sin autoridad). Se
+  reintentó con `base-ref` en `a9c3ae3` para aislar el contrato IPC: la proyección siguió siendo
+  `base-ref..HEAD`, 24 rutas, y volvió a detenerse (linaje `review-3e374bbbb66dfbe1`). El camino que
+  sí funciona es el que nombra el propio proveedor: dejar el candidato reducido en el árbol. Con
+  `12eabe1` en `HEAD` detachado y `base-ref a9c3ae3`, `assess` da `risk: passive`,
+  `reviewDue: false`, `non_executable_only`: un commit que solo toca Markdown no debe revisión
+  nativa. Con `5b287ac` detachado y `base-ref 6540cee`, la revisión corrió completa y **aprobó**
+  (`review-6b75aa2958954e3e`, lentes riesgo y legibilidad, dos corridas de revisor, autoridad
+  quemada, `delivery: ordinary-repository-policy`) con dos hallazgos **no bloqueantes**: R2-001
+  (`threat-model.md:88-92`, la confirmación del import destructivo se describe a la vez como
+  frontera existente y como no impuesta) y R2-002 (`threat-model.md:106`, la fila nueva de B2 mete
+  en la tabla un comando sin argumentos cuando la regla de selección de esa tabla es comandos que
+  aceptan una ruta o un id del frontend). Quedan como trabajo posterior, no como corrección de este
+  candidato. El árbol volvió a la rama después de cada corrida.
