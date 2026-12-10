@@ -133,4 +133,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 133 | [tool-library-detail-actions](133-tool-library-detail-actions.md)                    | entregado sin publicar (5 work units, 2 vueltas de verificador)               | 2026-12-09 | `d65b4b3`     |
 | 134 | [architecture-docs-update](134-architecture-docs-update.md)                          | entregado sin publicar (6 unidades, 10 commits; seguridad aprobada por revisión nativa) | 2026-12-10 | `b29ff5e`     |
 | 135 | [replace-fingerprint-required](135-replace-fingerprint-required.md)                 | delivered (revisión nativa aprobada; 5 hallazgos no bloqueantes)              | 2026-12-10 | `4507b05`     |
-| 136 | [fingerprint-guard-followups](136-fingerprint-guard-followups.md)                   | entregado sin publicar (revisión nativa aprobada; 2 hallazgos corregidos)     | 2026-12-10 | `ca4dc85`     |
+| 136 | [fingerprint-guard-followups](136-fingerprint-guard-followups.md)                   | delivered (revisión nativa aprobada; 2 hallazgos corregidos)                  | 2026-12-10 | `ca4dc85`     |

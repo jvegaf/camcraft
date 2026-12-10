@@ -4,7 +4,7 @@ Cierra los cinco hallazgos no bloqueantes que la revisión nativa de la tarea 13
 son documentación que hoy afirma algo falso o dibuja algo imposible, uno es un modelo de amenaza que
 exagera la protección, y dos son huecos de test. No cambia comportamiento.
 
-Estado: **entregado sin publicar** — en la rama `fix/fingerprint-guard-record`, unidad en `d9e8b18` más la corrección `ca4dc85`, revisión nativa **aprobada** (`review-d740787b0bbff79a`, lentes riesgo/legibilidad/confiabilidad, autoridad quemada) con dos hallazgos no bloqueantes corregidos en `ca4dc85` (L6, L7).
+Estado: **entregado y publicado** — en la rama `fix/fingerprint-guard-record`, unidad en `d9e8b18` más la corrección `ca4dc85`, revisión nativa **aprobada** (`review-d740787b0bbff79a`, lentes riesgo/legibilidad/confiabilidad, autoridad quemada) con dos hallazgos no bloqueantes corregidos en `ca4dc85` (L6, L7).
 
 ## Surfaces
 
