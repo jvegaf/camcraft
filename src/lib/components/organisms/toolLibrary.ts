@@ -23,7 +23,10 @@ export type ToolDetail = {
   overallLengthMm: number | null;
   includedAngleDeg: number | null;
   flatDiameterMm: number | null;
-  /** Tip radius (ball-nose/corner-radius); absent until backend publishes it. */
+  /**
+   * Tip radius (ball-nose/corner-radius) in millimetres; the backend publishes it, `null` when the
+   * tool has none.
+   */
   tipRadiusMm?: number | null;
   spindleRpm: number | null;
   cutFeedMmPerMin: number | null;

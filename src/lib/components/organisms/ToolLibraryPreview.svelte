@@ -21,6 +21,13 @@ import type { ToolDetail } from './toolLibrary';
 // is centred and fills its card (`1f6b1bi3`), and the SVG is capped at its container's width
 // (`op02kggo`).
 //
+// S14 answers the owner's correction `L13` verbatim: «la visualizacion de las v-bit se siguen
+// representando como una fresa flat en lugar de tener la forma de una v bit». The cutting zone now
+// draws the silhouette its kind declares, from the payload's own numbers: the V-bit's cone at its
+// included angle and flat, the drill's point at its included angle, the ball-nose's hemisphere at
+// its tip radius, the corner-radius end at its corner radius, and the straight body for the mill
+// kinds. One scale still sizes every feature, so a 1 mm tool is still smaller than a 6 mm one.
+//
 // A value the payload does not hold renders as the app's dash (`—`), never an invented one. The
 // backend publishes no shape word for the type (T1's handoff), and the only settled `Typical use`
 // copy is S11's end-mill sentence; other kinds read the dash rather than borrow a claim about PCB
@@ -55,8 +62,31 @@ const TYPICAL_USE: Record<string, string> = {
   'flat-end-mill': 'contour and isolation on PCB.'
 };
 
+type Point = [number, number];
+
+/**
+ * The cutting zone's silhouette (S14), built from the numbers the payload publishes rather than
+ * from a per-kind picture: a `rect` for the kinds that declare a straight body, a `polygon` for the
+ * tapered bodies (`v-bit` and `drill`) whose `points` follow the tool's included angle, a `path`
+ * for the rounded ones (`ball-nose` and `corner-radius`) whose arcs carry the tool's tip radius.
+ * `label` and `gap` say, in the accessible name, what was drawn and what the payload could not give
+ * the drawing — a missing angle or radius is never filled with an invented one.
+ */
+type Silhouette = {
+  bodyShape: 'rect' | 'polygon' | 'path';
+  /** The `points` of a tapered body, in drawing units. */
+  bodyPoints: string | null;
+  /** The `d` of a rounded body, in drawing units. */
+  bodyPath: string | null;
+  /** What the drawing shows, for the accessible label. */
+  label: string;
+  /** What the payload could not give the silhouette; `null` when the shape is the tool's own. */
+  gap: string | null;
+};
+
 type Drawing = {
   viewBox: string;
+  silhouette: Silhouette;
   shankX: number;
   shankY: number;
   shankWidth: number;
@@ -100,6 +130,278 @@ function lengthText(value: number | null): string {
   return `${whole}.${trimmed.padEnd(1, '0')}`;
 }
 
+/** A positive length from the payload, or `null` when it is absent or unusable. */
+function usableLength(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+/** An included angle a cone can be drawn from (`0°, 180°`), or `null`. */
+function usableAngle(value: number | null | undefined): number | null {
+  return typeof value === 'number' && value > 0 && value < 180 ? value : null;
+}
+
+/** A drawing unit at the library's precision, so the markup carries numbers, not float noise. */
+function unit(value: number): string {
+  return trimmedNumber(value);
+}
+
+/**
+ * The taper a conical body carries: how tall the cone is, and how wide its tip ends up. The cone is
+ * needed as tall as the angle demands; a cutting zone shorter than that cones to the zone's bottom,
+ * and the tip is whatever width is left there. Nothing is invented: no radius, no angle, no flat.
+ */
+function taper(
+  width: number,
+  height: number,
+  tanHalfAngle: number,
+  tipWidth: number
+): { taperHeight: number; tipWidth: number } {
+  const needed = (width - tipWidth) / (2 * tanHalfAngle);
+  if (needed <= height) {
+    return { taperHeight: Math.max(0, needed), tipWidth };
+  }
+  return {
+    taperHeight: height,
+    tipWidth: Math.max(0, width - 2 * height * tanHalfAngle)
+  };
+}
+
+/**
+ * The `points` of a tapered body: a straight flank from the top down to the shoulder the cone starts
+ * at, then the taper to its tip. A body whose cone starts at the top is just the taper.
+ */
+function taperedBody(
+  x: number,
+  width: number,
+  top: number,
+  height: number,
+  taperHeight: number,
+  tipWidth: number
+): string {
+  const bottom = top + height;
+  const coneTop = bottom - taperHeight;
+  const centerX = x + width / 2;
+  const points: Point[] = [
+    [x, top],
+    [x + width, top],
+    [x + width, coneTop]
+  ];
+  if (tipWidth > 0) {
+    points.push([centerX + tipWidth / 2, bottom]);
+    points.push([centerX - tipWidth / 2, bottom]);
+  } else {
+    points.push([centerX, bottom]);
+  }
+  points.push([x, coneTop]);
+
+  // A vertex the cone's shoulder coincides with is one vertex, not two.
+  const unique: Point[] = [];
+  for (const point of points) {
+    const previous = unique[unique.length - 1];
+    if (!previous || previous[0] !== point[0] || previous[1] !== point[1]) {
+      unique.push(point);
+    }
+  }
+  const first = unique[0];
+  const last = unique[unique.length - 1];
+  if (unique.length > 1 && first[0] === last[0] && first[1] === last[1]) {
+    unique.pop();
+  }
+  return unique.map(([px, py]) => `${unit(px)},${unit(py)}`).join(' ');
+}
+
+/** The `d` of a ball-nose body: a cylinder that ends in a hemisphere of the tool's tip radius. */
+function ballBody(
+  x: number,
+  width: number,
+  top: number,
+  height: number,
+  radius: number
+): string {
+  const bottom = top + height;
+  const arcTop = bottom - radius;
+  return [
+    `M ${unit(x)} ${unit(top)}`,
+    `L ${unit(x + width)} ${unit(top)}`,
+    `L ${unit(x + width)} ${unit(arcTop)}`,
+    `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(x)} ${unit(arcTop)}`,
+    'Z'
+  ].join(' ');
+}
+
+/** The `d` of a square end with its two bottom corners rounded at the tool's tip radius. */
+function radiusedBody(
+  x: number,
+  width: number,
+  top: number,
+  height: number,
+  radius: number
+): string {
+  const bottom = top + height;
+  const right = x + width;
+  return [
+    `M ${unit(x)} ${unit(top)}`,
+    `L ${unit(right)} ${unit(top)}`,
+    `L ${unit(right)} ${unit(bottom - radius)}`,
+    `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(right - radius)} ${unit(bottom)}`,
+    `L ${unit(x + radius)} ${unit(bottom)}`,
+    `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(x)} ${unit(bottom - radius)}`,
+    'Z'
+  ].join(' ');
+}
+
+/**
+ * The silhouette the payload's kind and geometry declare.
+ *
+ * `v-bit` is a cone at its own included angle ending in its flat; `drill` is a point at its own
+ * included angle; `ball-nose` is a hemisphere at its tip radius (half the published diameter when
+ * the payload holds no radius, which is what a ball-nose *is*); `corner-radius` is a square end with
+ * the radius the tool carries; `flat-end-mill`, `engraving` and `isolation-mill` keep the straight
+ * body. A kind whose needed dimension is absent falls back to the straight body and says why in the
+ * accessible label instead of drawing a fabricated angle, flat or radius.
+ */
+function silhouetteOf(
+  detail: ToolDetail,
+  cutX: number,
+  cutY: number,
+  cutWidth: number,
+  unitsPerMm: number
+): Silhouette {
+  const height = CUT_UNITS;
+  const straight = (gap: string | null = null): Silhouette => ({
+    bodyShape: 'rect',
+    bodyPoints: null,
+    bodyPath: null,
+    label: 'straight body at the real diameter and cut length',
+    gap
+  });
+
+  if (detail.kind === 'v-bit') {
+    const angle = usableAngle(detail.includedAngleDeg);
+    if (angle === null) {
+      return straight(
+        'the library holds no included angle, so the V is drawn as a straight body'
+      );
+    }
+    const flat = usableLength(detail.flatDiameterMm);
+    const diameter = detail.diameterMm;
+    if (flat === null || diameter === null || flat >= diameter) {
+      return straight(
+        flat === null
+          ? 'the library holds no flat diameter, so the V tip flat is not drawn'
+          : 'the published flat diameter is not smaller than the cutting diameter, so the V is drawn as a straight body'
+      );
+    }
+    const taperOf = taper(
+      cutWidth,
+      height,
+      Math.tan((angle * Math.PI) / 360),
+      flat * unitsPerMm
+    );
+    return {
+      bodyShape: 'polygon',
+      bodyPoints: taperedBody(
+        cutX,
+        cutWidth,
+        cutY,
+        height,
+        taperOf.taperHeight,
+        taperOf.tipWidth
+      ),
+      bodyPath: null,
+      label: `conical V tip drawn from the ${unit(angle)}° included angle and the ${lengthText(flat)} mm tip flat`,
+      gap: null
+    };
+  }
+
+  if (detail.kind === 'drill') {
+    const angle = usableAngle(detail.includedAngleDeg);
+    if (angle === null) {
+      return straight(
+        'the library holds no included angle, so the point is not drawn'
+      );
+    }
+    const taperOf = taper(
+      cutWidth,
+      height,
+      Math.tan((angle * Math.PI) / 360),
+      0
+    );
+    return {
+      bodyShape: 'polygon',
+      bodyPoints: taperedBody(
+        cutX,
+        cutWidth,
+        cutY,
+        height,
+        taperOf.taperHeight,
+        taperOf.tipWidth
+      ),
+      bodyPath: null,
+      label: `pointed tip drawn from the ${unit(angle)}° included angle`,
+      gap: null
+    };
+  }
+
+  if (detail.kind === 'ball-nose') {
+    const diameter = detail.diameterMm;
+    if (diameter === null) {
+      return straight();
+    }
+    const half = diameter / 2;
+    const published = usableLength(detail.tipRadiusMm);
+    const radiusMm = published === null || published > half ? half : published;
+    // A ball taller than the cutting zone cannot be drawn whole; it is clipped, and said so.
+    const radius = Math.min(radiusMm * unitsPerMm, height);
+    const width = 2 * radius;
+    const gap =
+      published === null
+        ? 'the library holds no tip radius, so the ball is drawn at half the published diameter'
+        : published > half
+          ? 'the published tip radius exceeds half the cutting diameter, so the ball is drawn at half the diameter'
+          : radius < radiusMm * unitsPerMm
+            ? 'the ball is taller than the cutting zone, so it is drawn clipped to the zone'
+            : null;
+    return {
+      bodyShape: 'path',
+      bodyPoints: null,
+      bodyPath: ballBody(
+        cutX + (cutWidth - width) / 2,
+        width,
+        cutY,
+        height,
+        radius
+      ),
+      label: `rounded tip of radius ${lengthText(radiusMm)} mm`,
+      gap
+    };
+  }
+
+  if (detail.kind === 'corner-radius') {
+    const published = usableLength(detail.tipRadiusMm);
+    if (published === null) {
+      return straight(
+        'the library holds no tip radius, so the corners are drawn square'
+      );
+    }
+    const radius = Math.min(published * unitsPerMm, cutWidth / 2, height);
+    return {
+      bodyShape: 'path',
+      bodyPoints: null,
+      bodyPath: radiusedBody(cutX, cutWidth, cutY, height, radius),
+      label: `square end with a ${lengthText(published)} mm corner radius`,
+      gap:
+        radius < published * unitsPerMm
+          ? 'the published tip radius is larger than the cutting zone can show, so the corners are drawn at the largest radius the zone holds'
+          : null
+    };
+  }
+
+  return straight();
+}
+
 const drawing = $derived.by((): Drawing | null => {
   const diameter = detail.diameterMm;
   const shank = detail.shankMm;
@@ -137,6 +439,14 @@ const drawing = $derived.by((): Drawing | null => {
 
   return {
     viewBox: `0 0 ${viewW} ${viewH}`,
+    // S14: the silhouette is the kind's own geometry at this drawing's one scale.
+    silhouette: silhouetteOf(
+      detail,
+      centerX - cutWidth / 2,
+      cutY,
+      cutWidth,
+      unitsPerMm
+    ),
     shankX: centerX - shankWidth / 2,
     shankY,
     shankWidth,
@@ -159,6 +469,27 @@ const drawing = $derived.by((): Drawing | null => {
 });
 
 const typicalUse = (kind: string): string => TYPICAL_USE[kind] ?? UNKNOWN;
+
+/**
+ * The drawing's accessible name. A straight body keeps the artboard's own sentence; a shaped tip
+ * names the shape it draws, and anything the payload could not give the silhouette is said here
+ * rather than hidden behind an exact-looking picture.
+ */
+const drawingLabel = $derived.by((): string => {
+  const base = `Zoomed view of the selected ${detail.kindLabel.toLowerCase()} cutting zone`;
+  if (drawing === null) {
+    return base;
+  }
+  if (
+    drawing.silhouette.bodyShape === 'rect' &&
+    drawing.silhouette.gap === null
+  ) {
+    return base;
+  }
+  const gap =
+    drawing.silhouette.gap === null ? '' : ` — ${drawing.silhouette.gap}`;
+  return `${base}: ${drawing.silhouette.label}${gap}`;
+});
 
 const root = css({
   display: 'flex',
@@ -215,7 +546,7 @@ const metaLabel = css({ fontWeight: '500', color: 'text' });
         class={svg}
         viewBox={drawing.viewBox}
         role="img"
-        aria-label={`Zoomed view of the selected ${detail.kindLabel.toLowerCase()} cutting zone`}
+        aria-label={drawingLabel}
       >
         <!-- Grey shank: the real shank diameter at the drawing's one scale. -->
         <rect
@@ -227,16 +558,33 @@ const metaLabel = css({ fontWeight: '500', color: 'text' });
           height={drawing.shankLength}
           stroke-width={STROKE_UNITS}
         />
-        <!-- Ochre cutting zone: the real diameter wide and the real cut length long. -->
-        <rect
-          data-part="cutting-zone"
-          class={cuttingShape}
-          x={drawing.cutX}
-          y={drawing.cutY}
-          width={drawing.cutWidth}
-          height={drawing.cutLength}
-          stroke-width={STROKE_UNITS}
-        />
+        <!-- Ochre cutting zone: the real diameter wide, the real cut length long, and shaped as
+             the tool's kind and geometry declare (S14). -->
+        {#if drawing.silhouette.bodyShape === 'rect'}
+          <rect
+            data-part="cutting-zone"
+            class={cuttingShape}
+            x={drawing.cutX}
+            y={drawing.cutY}
+            width={drawing.cutWidth}
+            height={drawing.cutLength}
+            stroke-width={STROKE_UNITS}
+          />
+        {:else if drawing.silhouette.bodyShape === 'polygon'}
+          <polygon
+            data-part="cutting-zone"
+            class={cuttingShape}
+            points={drawing.silhouette.bodyPoints}
+            stroke-width={STROKE_UNITS}
+          />
+        {:else}
+          <path
+            data-part="cutting-zone"
+            class={cuttingShape}
+            d={drawing.silhouette.bodyPath}
+            stroke-width={STROKE_UNITS}
+          />
+        {/if}
         <!-- The `8` callout, over the ochre cutting zone and clear of the shank. -->
         <g class={dimension} stroke-width={STROKE_UNITS}>
           <line
