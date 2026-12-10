@@ -6,7 +6,7 @@ sources:
   - src-tauri/crates/cam-model/src/lib.rs
   - src-tauri/crates/cam-units/src/lib.rs
   - src-tauri/src/lib.rs
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -14,7 +14,7 @@ status: current
 
 Tres piezas de datos, tres sitios: el contenedor `.cmc` con su `document.json`, el archivo
 `recents.json` y el archivo `settings.json`. Los dos últimos viven en el directorio de datos de la
-aplicación, que resuelve Tauri con el sufijo `camcraft` (`src-tauri/src/lib.rs:1821`); su ruta y sus
+aplicación, que resuelve Tauri con el sufijo `camcraft` (`src-tauri/src/lib.rs:2137`); su ruta y sus
 variables de entorno están en [docs/operations/config.md](../../operations/config.md).
 
 Los campos de `Layer` y de `Entity` son de [board-import/data.md](../board-import/data.md): aquí solo
@@ -58,7 +58,7 @@ rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se se
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
 | `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1222`); el importador conserva el suyo |
-| `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1349`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:813`) |
+| `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1349`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:868-870`) |
 | `layers` | array | Capas de geometría | ids únicos (`cam-model/src/lib.rs:1359`) | mm | importadores y comandos de dibujo |
 | `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1379`) | mm | [cam-authoring](../cam-authoring/README.md) |
 | `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
@@ -82,30 +82,31 @@ el borde del documento, con `Length::from_value_in` / `value_in` (`cam-units/src
 
 ## `recents.json`
 
-Lista de proyectos recientes de la pantalla de inicio, hasta `MAX_RECENTS = 10`
-(`src-tauri/src/lib.rs:37`).
+Lista de proyectos recientes que ofrece el estado vacío del visor
+(`BoardEmptyState`), hasta `MAX_RECENTS = 10`
+(`src-tauri/src/lib.rs:38`).
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:79`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
+| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:80`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
 | `path` | string | Ruta del `.cmc`; es la clave de unicidad: se borra la entrada previa con la misma ruta antes de insertar al frente | cualquiera | `push_recent` |
-| `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:91`) | `push_recent` |
+| `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:92`) | `push_recent` |
 
-El recorte a 10 ocurre en los tres puntos —al leer (`src-tauri/src/lib.rs:59`), al escribir
-(`:69`) y al insertar (`:94`)—, y un archivo ilegible o ausente se lee como lista vacía
-(`:55-58`). La escritura usa `recents.json.tmp` y `rename`, y borra el temporal si el `rename`
-falla (`:63-77`). La lista se persiste al abrir o guardar un `.cmc` (`record_recent`,
-`src-tauri/src/lib.rs:893`).
+El recorte a 10 ocurre en los tres puntos —al leer (`src-tauri/src/lib.rs:60`), al escribir
+(`:70`) y al insertar (`:95`)—, y un archivo ilegible o ausente se lee como lista vacía
+(`:54-58`). La escritura usa `recents.json.tmp` y `rename`, y borra el temporal si el `rename`
+falla (`:64-78`). La lista se persiste al abrir o guardar un `.cmc` (`record_recent`,
+`src-tauri/src/lib.rs:947`).
 
 ## `settings.json`
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:106`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:939`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:107`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:993`) |
 
-Hoy el DTO tiene un único campo (`SettingsDto`, `src-tauri/src/lib.rs:99`). Un archivo ausente o que
-no parsea se lee como el valor por defecto (`:115-122`); la escritura usa `settings.json.tmp` y
-`rename` con la misma limpieza que los recientes (`:124-138`).
+Hoy el DTO tiene un único campo (`SettingsDto`, `src-tauri/src/lib.rs:100`). Un archivo ausente o que
+no parsea se lee como el valor por defecto (`:116-123`); la escritura usa `settings.json.tmp` y
+`rename` con la misma limpieza que los recientes (`:125-139`).
 
 ## Retención
 

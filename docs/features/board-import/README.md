@@ -7,7 +7,7 @@ sources:
   - src-tauri/crates/cam-excellon/src/**
   - src-tauri/crates/cam-model/src/lib.rs
   - src-tauri/src/lib.rs
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -20,7 +20,10 @@ Casos de uso, uno por línea:
 
 - **Carpeta de fabricación** → un tablero con capas por rol y lado (`import_folder`,
   `src-tauri/crates/cam-import/src/folder.rs:112`). Es lo que la interfaz ofrece con *Open board
-  sources* (`src-tauri/src/lib.rs:973`).
+  sources* (`src/lib/components/organisms/RibbonToolbar.svelte:290`) y con lo que arranca *New*
+  (`src/routes/workbench/+page.svelte:176-180`): los dos, y el botón `Open board folder` del estado
+  vacío (`src/lib/components/organisms/BoardEmptyState.svelte:111`), llegan al mismo manejador
+  `handleOpenBoardSources` (`src/routes/workbench/+page.svelte:95-112`).
 - **Un archivo vectorial** DXF o SVG → un documento nuevo (`into_document`, o
   `into_document_with(role, side)` para fijar el rol), o capas añadidas a uno existente
   (`import_into_document`).
@@ -68,8 +71,9 @@ flowchart TB
 
 Los campos de lo importado —capa, entidad, procedencia, unidades— están en
 [docs/features/board-import/data.md](data.md). Las formas de los argumentos de
-`open_board_sources` están en [docs/api/tauri-ipc.md](../../api/tauri-ipc.md); su código de error,
-`board_sources_import_failed`, en el [catálogo de errores](../../operations/errors.md).
+`open_board_sources` (`src-tauri/src/lib.rs:1026-1032`, implementación en `:912-945`) están en
+[docs/api/tauri-ipc.md](../../api/tauri-ipc.md), junto con su código de rechazo,
+`board_sources_import_failed`.
 
 ## Detección de rol y de lado
 
@@ -88,6 +92,26 @@ El nombre manda y el contenido confirma. La decisión completa está en
 como `Name`. Si ninguna mitad reconoce el archivo, va a `unrecognized` y no al documento
 (`folder.rs:149`).
 
+## Qué acepta y qué rechaza
+
+`import_folder` (`folder.rs:112-212`) recorre **solo** el primer nivel del directorio, ordenado por
+nombre de archivo, y salta lo que no es un archivo (`read_dir_sorted`, `folder.rs:221-240`; `:125-127`).
+
+| Entrada | Resultado | Código |
+|---|---|---|
+| Archivo regular que `detect_role` reconoce y parsea | entra como capa | `folder.rs:171-174` |
+| Archivo reconocido por el nombre pero no por el contenido (o al revés) | entra con la decisión que ganó; la discrepancia no se resuelve en silencio | `folder.rs:243-255` |
+| Archivo no reconocido | no entra; se cuenta en `unrecognized` | `folder.rs:148-151` |
+| Archivo reconocido que falla al parsear | no entra; va a `warnings` con el motivo | `folder.rs:184-191` |
+| Archivo reconocido que no produce geometría | no produce capa; va a `warnings` y suma al contador de archivos importados | `folder.rs:175-183` |
+| Archivo ilegible | no entra; va a `warnings` y a `unrecognized` | `folder.rs:133-140` |
+| Directorio que no se puede leer | **rechaza la llamada entera**: `ImportError::Io` | `folder.rs:221-225` |
+| Directorio sin ninguna capa importable, o cuyas capas no dejan caja | **rechaza la llamada entera**: `ImportError::NothingImported` | `folder.rs:195-200`, `:725-730` |
+
+Un fallo de importación no toca el documento abierto: el host parsea antes de tomar el cerrojo del
+estado ([flows](flows.md)). La interfaz no interpreta el código: escribe el rechazo en la barra de
+estado (`src/routes/workbench/+page.svelte:109-111`).
+
 ## Procedencia
 
 Cada capa y cada entidad llevan `Provenance` (`cam-model/src/lib.rs:259`). La carpeta escribe `file`
@@ -99,7 +123,7 @@ ausencia, no se inventan.
 
 - Usa: `cam-gerber`, `cam-excellon`, `cam-geom` (contornos, booleanos, transformaciones), `cam-model`,
   `cam-units`.
-- Lo usan: el comando IPC `open_board_sources` (`src-tauri/src/lib.rs:858`) y `cam-cli import`
+- Lo usan: el comando IPC `open_board_sources` (`src-tauri/src/lib.rs:912`) y `cam-cli import`
   (`src-tauri/crates/cam-cli/src/commands/import.rs:61`).
 - Lo consume [cam-authoring](../cam-authoring/README.md): los toolpaths se autorizan sobre las capas
   que este import produce.

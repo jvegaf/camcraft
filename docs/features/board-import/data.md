@@ -7,7 +7,8 @@ sources:
   - src-tauri/crates/cam-import/src/naming.rs
   - src-tauri/crates/cam-model/src/lib.rs
   - src-tauri/crates/cam-units/src/lib.rs
-verified: 4b193bf
+  - src-tauri/crates/cam-app/src/command.rs
+verified: 0c19419
 status: current
 ---
 
@@ -66,7 +67,7 @@ capas y recibe las nuevas después (`merge_into_document`,
 | `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:243`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
 | `side` | enum `Side` | Cara del tablero a la que pertenece | `top` (por defecto), `bottom`, `both` (`cam-model/src/lib.rs:247`) | — | `detect_role`: `Both` para `outline` y `drill`, el lado del rol para el resto |
 | `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:852`) | — | `assemble_document`; `default_color` |
-| `visible` | booleano | Si la capa se muestra y se puede mecanizar por defecto | `true` al importar | — | `assemble_document` |
+| `visible` | booleano | Si la capa se dibuja y se puede mecanizar | `true` al importar; después lo cambia `layer_set_visible` como un paso de historial (`command.rs:806-814`), y la geometría no se toca | — | `assemble_document`; `layer_set_visible` |
 | `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:785`) | mm | `assemble_document` |
 | `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:595`) |
 
