@@ -324,6 +324,30 @@ fn an_operation_the_generator_cannot_compute_is_refused() {
   );
 }
 
+/// The `Paint` twin of the refusal above: `consumes` carries one reason per operation with no
+/// strategy, and until now only the `Panelize` sentence was exercised. Both are refused before the
+/// selection is looked at, so a paint operation over a perfectly good copper contour still stops at
+/// the missing strategy — and that is the sentence a caller reads.
+#[test]
+fn a_paint_operation_the_generator_cannot_compute_is_refused() {
+  let mut app = state();
+  let mut request = request("TP1", &["E1"], isolation());
+  request.operation = Operation::Paint(cam_model::PaintParams {
+    overlap: 0.5,
+    offset: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    cut_depth: Length::from_mm(0.1),
+  });
+  let error = refusal(&mut app, |app| add_toolpath(app, request));
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" uses Paint, which cannot be authored here: cam-ops has no solder-mask paint \
+     strategy to call"
+  );
+}
+
 /// The reversal of one clause of R3-003: clearing used to be unauthorable because the generator had
 /// no strategy for it. It has one now — the derivation `cam-app` owns — so a clearing operation over
 /// closed copper contours is accepted like every other operation it can compute.
@@ -491,23 +515,41 @@ fn a_drilling_toolpath_over_a_hole_on_a_keepout_layer_is_refused_naming_the_role
 }
 
 #[test]
-fn a_role_the_model_does_not_mark_is_still_machinable() {
-  // The model says which role the tool must not enter (keepout) and says nothing about the rest,
-  // so a selection on a silk, mask or outline layer stays authorable: the guard refuses only what
-  // the model marks as unmachinable.
-  let mut app = state_with(vec![layer(
-    "S1",
-    LayerRole::Silk,
-    Side::Top,
-    vec![square("E7")],
-  )]);
-  add_toolpath(&mut app, request("TP1", &["E7"], isolation()))
-    .expect("a contour on a silk layer is authorable");
+fn a_role_the_model_marks_unmachinable_is_refused_and_the_outline_stays_authorable() {
+  // 129 T3b (S7): silk and solder mask are not machining sources — a screen print and a mask opening
+  // are printed, not cut — so an `Isolation` over a silkscreen layer is the example S7 named, closed
+  // here in the guard that asks the model. The refusal is the role's, and it names the layer and the
+  // role in the model's own word.
+  for (layer_id, role, role_word) in [
+    ("S1", LayerRole::Silk, "Silk"),
+    ("M1", LayerRole::Mask, "Mask"),
+  ] {
+    let mut app = state_with(vec![layer(layer_id, role, Side::Top, vec![square("E7")])]);
+    let error = refusal(&mut app, |app| {
+      add_toolpath(app, request("TP1", &["E7"], isolation()))
+    });
+    assert!(matches!(error, AuthoringError::UnmachinableLayer { .. }));
+    assert_eq!(
+      error.to_string(),
+      format!(
+        "toolpath \"TP1\" cannot machine entity \"E7\": it is on layer {layer_id:?}, whose role \
+         {role_word} the tool must not enter"
+      )
+    );
+  }
+
+  // The other half of the model's answer, and the reason the old test existed: the outline is still
+  // authorable, because `cutout` follows the board edge to cut the board out. The guard refuses only
+  // what the model marks as unmachinable, and it keeps the model's answer for that role.
+  let outline = layer("O1", LayerRole::Outline, Side::Both, vec![square("E8")]);
+  let mut app = state_with(vec![outline]);
+  add_toolpath(&mut app, request("TP1", &["E8"], cutout()))
+    .expect("the outline is a machining source: cutout cuts the board out along it");
   app
     .document()
     .validate()
     .expect("the document with the new toolpath validates");
-  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E7".to_owned()]);
+  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E8".to_owned()]);
 }
 
 #[test]

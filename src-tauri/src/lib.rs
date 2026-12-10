@@ -2595,6 +2595,24 @@ mod tests {
         cam_model::LayerRole::CopperBottom,
         vec![contour_entity("c3", true), hole_entity("h2")],
       ),
+      // 129 T3b (S7): the printed roles are not machining sources, so closed contours are not enough
+      // to make them carry an operation; the outline is, because `cutout` follows it to cut the board
+      // out.
+      layer_with(
+        "silk",
+        cam_model::LayerRole::Silk,
+        vec![contour_entity("c4", true)],
+      ),
+      layer_with(
+        "mask",
+        cam_model::LayerRole::Mask,
+        vec![contour_entity("c5", true)],
+      ),
+      layer_with(
+        "outline",
+        cam_model::LayerRole::Outline,
+        vec![contour_entity("c6", true)],
+      ),
     ];
 
     let rt = AppRuntime(Mutex::new(RuntimeState {
@@ -2631,6 +2649,21 @@ mod tests {
       serde_json::json!([]),
       "a layer mixing contours and holes carries nothing: the guard refuses either operation over \
        the other kind"
+    );
+    assert_eq!(
+      published(5),
+      serde_json::json!([]),
+      "a silkscreen layer carries nothing: it is printed, not cut"
+    );
+    assert_eq!(
+      published(6),
+      serde_json::json!([]),
+      "a solder-mask layer carries nothing: it is printed, not cut"
+    );
+    assert_eq!(
+      published(7),
+      serde_json::json!(["isolation", "non_copper_clear", "cutout"]),
+      "the outline stays a machining source: cutout follows the board edge to cut the board out"
     );
   }
 
@@ -5828,6 +5861,36 @@ mod tests {
     );
 
     // Three refusals, no toolpath and no unsaved change: nothing was written.
+    let state = rt.0.lock().expect("state");
+    assert!(state.app.document().toolpaths.is_empty());
+    assert!(!state.app.is_dirty());
+  }
+
+  /// 129 T3b (S7): the role policy S7's example names reaches the page as the guard's own code. A
+  /// silkscreen layer is printed, not cut, so an isolation over it is refused with
+  /// `toolpath_layer_unmachinable` and the model's word for the role — the example, closed at the IPC
+  /// boundary and not only in the guard.
+  #[test]
+  fn toolpath_add_command_refuses_a_silkscreen_layer_by_code() {
+    let mut doc = authoring_document();
+    doc.layers.push(layer_with(
+      "silk",
+      cam_model::LayerRole::Silk,
+      vec![contour_entity("E5", true)],
+    ));
+    let rt = runtime_with(doc);
+
+    assert_eq!(
+      refusal_json(add_from_payload(
+        &rt,
+        add_payload(isolation_json(), &["E5"]),
+      )),
+      serde_json::json!({
+        "code": "toolpath_layer_unmachinable",
+        "message": "toolpath \"TP1\" cannot machine entity \"E5\": it is on layer \"silk\", \
+                    whose role Silk the tool must not enter"
+      })
+    );
     let state = rt.0.lock().expect("state");
     assert!(state.app.document().toolpaths.is_empty());
     assert!(!state.app.is_dirty());

@@ -86,15 +86,17 @@ qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:9-24`)
 | La entidad existe | un id de la selección no está en el documento | `UnknownEntity` / `toolpath_entity_unknown` | `authoring.rs:413`, `:438` |
 | El tipo encaja con la operación | `Isolation`, `NonCopperClear` y `Cutout` consumen contornos; `Drilling` consume agujeros | `WrongEntityKind` / `toolpath_entity_kind_mismatch` | `authoring.rs:428`, `:469` |
 | El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` | `authoring.rs:423` |
-| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` | `authoring.rs:444`, `cam-model/src/lib.rs:239` |
+| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` | `authoring.rs:444`, `cam-model/src/lib.rs:241` |
 | La operación tiene estrategia | `Paint` o `Panelize` | `UnsupportedOperation` / `toolpath_operation_unsupported` | `authoring.rs:398`, `:469-481` |
 | El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` | `authoring.rs:201-203`, `command.rs:891` |
 
-La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: solo `keepout` se
-rechaza, porque el modelo define ese rol como «áreas donde la herramienta no debe entrar»; los otros
-seis nombran características de fabricación y el modelo no prohíbe mecanizarlas
-(`cam-model/src/lib.rs:230-241`). `authoring_error` traduce cada variante a su código IPC estable
-(`src-tauri/src/lib.rs:672-687`), así que la página recibe el nombre de la regla y no solo la frase.
+La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: `keepout`, `silk`
+y `mask` son los roles que el modelo marca como no mecanizables (`cam-model/src/lib.rs:241`).
+`keepout` lo es porque el rol define «áreas donde la herramienta no debe entrar»; la máscara de
+soldadura y la serigrafía, porque se exponen y se imprimen y no las toca ningún cortador. El contorno
+sigue siendo mecanizable: `cutout` lo sigue para cortar la placa. `authoring_error` traduce cada
+variante a su código IPC estable (`src-tauri/src/lib.rs:672-687`), así que la página recibe el
+nombre de la regla y no solo la frase.
 
 ## Un cambio, un paso de deshacer
 

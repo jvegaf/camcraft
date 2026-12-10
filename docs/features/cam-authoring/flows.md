@@ -77,7 +77,16 @@ El selector de creación del inspector no decide por su cuenta: `cam_context` pu
 exactamente esa lista cruzada con las variantes para las que tiene formulario —hoy `isolation` y
 `cutout`; `non_copper_clear` es autorable pero no tiene formulario, y `paint`/`panelize` no tienen
 estrategia—. Una capa publica `[]` cuando no lleva geometría que alguna operación consuma, cuando su
-rol es `keepout` o cuando mezcla tipos de entidad, porque la guarda rechazaría la selección entera.
+rol no es fuente de mecanizado o cuando mezcla tipos de entidad, porque la guarda rechazaría la
+selección entera.
+
+Qué rol es fuente de mecanizado lo decide el modelo, no el cable: `LayerRole::is_machinable`
+(`cam-model/src/lib.rs`) rechaza `keepout`, `silk` y `mask`, y acepta el resto. La máscara de
+soldadura se expone y se revela y la serigrafía se imprime: a ninguna de las dos la toca un cortador,
+así que un toolpath sobre ellas mecanizaría geometría que la placa nunca pide cortar. `keepout` se
+rechaza por lo que el propio rol dice —«áreas donde la herramienta no debe entrar»—. El contorno
+(`outline`) sigue siendo mecanizable, porque `cutout` lo sigue para separar la placa del panel
+(129 T3b, S7).
 
 La habilitación no sustituye al rechazo: una petición que llegue igual a `toolpath_add` se rechaza con
 `toolpath_entity_kind_mismatch`, `toolpath_layer_unmachinable` o `toolpath_entity_open_contour`, y el

@@ -229,15 +229,17 @@ impl LayerRole {
 
   /// Whether a machining toolpath may consume geometry on a layer of this role.
   ///
-  /// Only [`Self::Keepout`] is refused, because the model defines that role as "areas the tool must
-  /// not enter": a toolpath over it would machine exactly what the document says to avoid. The other
-  /// six roles name fabrication features — copper, mask, silk, outline and drill — and the model
-  /// states no prohibition for any of them, so a toolpath over them stays authorable; refusing one
-  /// would be a consumer's invention rather than the model's rule. The answer lives here so every
-  /// consumer asks the same question once, instead of each deciding for itself which roles are
-  /// machining sources.
+  /// This is the model's rule, not a consumer's preference. Solder mask and silkscreen are refused
+  /// because neither is a machining source: a mask opening is exposed and developed and a legend is
+  /// screen-printed, so no cutter touches either, and a toolpath over them would machine geometry the
+  /// board never asks a tool to cut. [`Self::Keepout`] is refused for its own stated reason: the role
+  /// *is* "areas the tool must not enter", so machining it would cut exactly what the document says
+  /// to avoid. The rest are machining sources — copper is isolated or cleared, drill is drilled — and
+  /// [`Self::Outline`] stays one because `cutout` follows the board edge to separate the board from
+  /// its panel. The answer lives here so every consumer asks the same question once, instead of each
+  /// deciding for itself which roles are machining sources.
   pub const fn is_machinable(self) -> bool {
-    !matches!(self, Self::Keepout)
+    !matches!(self, Self::Keepout | Self::Mask | Self::Silk)
   }
 }
 

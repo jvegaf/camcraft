@@ -672,6 +672,32 @@ describe('OperationInspector', () => {
     expect(Array.from(select.options).map(option => option.value)).toEqual(['']);
   });
 
+  // 129 T3b (S7): absence is not permission. A row that omits `authorableOperations` altogether is a
+  // payload that cannot say what the layer carries, and the selector offers the empty option and
+  // nothing else — the same answer a published `[]` gets. Guessing "everything is allowed" would let
+  // the operator choose an operation the guard then refuses.
+  it('offers no operation for a source row that omits authorableOperations', async () => {
+    const undeclared = {
+      kind: 'source' as const,
+      id: 'l4',
+      name: 'silk.gto',
+      role: 'silk',
+      side: 'top',
+      visible: true,
+      entityCount: 7,
+      provenance: null
+    };
+    workbenchState.operations = [];
+    workbenchState.browserSources = [undeclared];
+    selectBrowserObject('l4');
+    render(OperationInspector);
+
+    const select = (await screen.findByLabelText(
+      'Operation'
+    )) as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['']);
+  });
+
   // 129 T4 (S4, S6): editing one parameter sends the operation object back whole — the published
   // shape, with the one field the operator changed — and the panel renders the answer.
   it('edits one operation parameter, sends the whole object and renders the answer', async () => {

@@ -33,9 +33,9 @@
 //! # A layer the tool may not enter
 //!
 //! The owning layer's role decides whether the geometry is a machining source at all, and the model
-//! owns that answer: [`cam_model::LayerRole::is_machinable`] refuses `Keepout` — "areas the tool
-//! must not enter" — and accepts the fabrication roles, because the model states no prohibition for
-//! them.
+//! owns that answer: [`cam_model::LayerRole::is_machinable`] refuses `Keepout` — "areas the tool must
+//! not enter" — and the printed roles `Silk` and `Mask`, and accepts the rest, `Outline` included
+//! because `cutout` follows the board edge to cut the board out.
 //! This module asks the model's method instead of deciding for itself which roles a toolpath may
 //! consume.
 //!

@@ -120,9 +120,11 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   regla nueva: la matriz vive junto a la guarda que rechaza al enviar
   (`cam_app::authoring::OPERATION_REQUIREMENTS`) y el campo es su proyección sobre la capa
   (`authorable_operations_for_layer`). Una capa sin geometría que alguna operación consuma, con rol
-  `keepout`, o que mezcla tipos de entidad, publica `[]`; el campo siempre está presente para que
-  ausencia y "no lleva ninguna" no se confundan. El inspector filtra su selector de creación por esta
-  lista y no decide por su cuenta qué rol o tipo de entidad mecaniza una tool (129 T3, S7).
+  `keepout`, `silk` o `mask` —los tres que el modelo rechaza como fuente de mecanizado,
+  `LayerRole::is_machinable`—, o que mezcla tipos de entidad, publica `[]`; el campo siempre está
+  presente para que ausencia y "no lleva ninguna" no se confundan. El inspector filtra su selector de
+  creación por esta lista y no decide por su cuenta qué rol o tipo de entidad mecaniza una tool
+  (129 T3, S7; 129 T3b).
 - `board_geometry` publica el board del documento abierto como primitivas 2D, sin caché: el mismo
   `AppState` que lee `cam_context`, leído por llamada, y la conversión pura vive en
   `src-tauri/src/board_geometry.rs:geometry_for` (`src-tauri/src/lib.rs:board_geometry_impl`).
