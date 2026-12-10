@@ -186,10 +186,13 @@ const DIRECTION_CHOICES = [
 ];
 
 /**
- * The operation variants `cam_app::authoring` can author, with the model's own field names.
+ * The operation variants this panel has a form for, with the model's own field names.
  *
- * Only these three: authoring refuses `NonCopperClear`, `Paint` and `Panelize` with its own reasons,
- * so offering them here would offer a request the backend answers with a refusal.
+ * Only these three: `non_copper_clear` is authorable (the guard consumes contours for it) but has no
+ * form here, and `paint` and `panelize` have no authoring strategy at all, so `cam_app::authoring`
+ * refuses them with its own reasons. Which of these a layer offers is not this table's decision:
+ * `cam_context` publishes the operations the layer carries and the creation selector offers the
+ * intersection — the payload decides enabling, this table decides what the panel can render.
  */
 const AUTHORABLE_OPERATIONS: OperationSchema[] = [
   {
@@ -424,6 +427,23 @@ let subjectKey = $derived(
 
 /** The subject is a toolpath being created, not one being edited. */
 let creating = $derived(operation === null && selectedSource !== null);
+
+/**
+ * The operations the creation selector offers: exactly those `cam_context` says the selected layer
+ * can carry, named by the model's own tags (129 T3, S7).
+ *
+ * A layer the payload did not describe offers nothing: the enabling the operator sees is the guard's
+ * own matrix, so this panel cannot enable an operation the command would refuse, and an absent list
+ * is not read as "everything is allowed". The server-side refusal stays as the backstop for anything
+ * that reaches `toolpath_add` anyway.
+ */
+let offeredOperations = $derived(
+  selectedSource === null
+    ? []
+    : AUTHORABLE_OPERATIONS.filter(candidate =>
+        (selectedSource.authorableOperations ?? []).includes(candidate.kind)
+      )
+);
 
 /** The operation object the payload published, when it published one. */
 let publishedOperation = $derived(
@@ -1149,7 +1169,7 @@ function displayValue(value: unknown): string {
           value={kind}
           options={[
             { value: '', label: 'Choose…' },
-            ...AUTHORABLE_OPERATIONS.map(candidate => ({
+            ...offeredOperations.map(candidate => ({
               value: candidate.kind,
               label: candidate.label
             }))

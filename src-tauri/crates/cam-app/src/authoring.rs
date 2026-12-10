@@ -15,10 +15,11 @@
 //! first, naming the entity and both kinds in the voice [`crate::generate`] uses, so the caller
 //! learns what to select instead of what was wrong with the result.
 //!
-//! The kind each operation consumes is the same pairing `generate` resolves geometry through, not a
-//! second list: `Isolation` and `Cutout` cut contours, `Drilling` drills holes. An operation with no
-//! strategy — clearing, paint, panelize — is refused here rather than published as a toolpath
-//! generation could only fail on later.
+//! The kind each operation consumes is the one table [`OPERATION_REQUIREMENTS`] holds, so the guard
+//! and the list `cam_context` publishes read the same pairing: `Isolation`, `NonCopperClear` and
+//! `Cutout` cut contours, `Drilling` drills holes. An operation with no strategy at all — `Paint` and
+//! `Panelize` — is refused here rather than published as a toolpath generation could only fail on
+//! later.
 //!
 //! Drilling accepts a drill hole only, while the model still *loads* a legacy hole stored as a
 //! closed contour (`check_drill_geometry`): lenient loading, strict authoring and strict generation
@@ -37,6 +38,16 @@
 //! them.
 //! This module asks the model's method instead of deciding for itself which roles a toolpath may
 //! consume.
+//!
+//! # One rule, published
+//!
+//! The pairing of an operation with the kind of entity it consumes is one table,
+//! [`OPERATION_REQUIREMENTS`], and it lives here because the guard is what enforces it. Two
+//! consumers read that table: `check_selection` refuses a selection the operation cannot be
+//! computed from, and [`authorable_operations_for_layer`] answers what a layer can carry, which
+//! `cam_context` publishes per layer so the panel offers only the operations the object provides.
+//! The panel keeps no copy of the rule; an agreement test drives every row of the table against the
+//! guard in both directions, so the two cannot drift apart without a test failing.
 //!
 //! # Nothing is defaulted
 //!
@@ -462,21 +473,115 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
 
 /// The entity kind an operation consumes, or the operation's name and the reason nothing authors it.
 ///
-/// The pairing is the one [`crate::generate`] resolves geometry through; the reasons for the two it
-/// has no strategy for are that module's own, so the two refusals agree. Clearing consumes contours
-/// like isolation does: a clearing toolpath cites the copper contours it protects and the outline
-/// that bounds the board, and [`crate::ncc`] separates them by layer role.
+/// The answer comes from [`OPERATION_REQUIREMENTS`], so the guard and the matrix `cam_context`
+/// publishes cannot disagree about what an operation needs. The reasons for the two operations the
+/// table does not name are [`crate::generate`]'s own, so the two refusals agree.
 fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
+  let tag = operation_tag(operation);
+  if let Some(requirement) = OPERATION_REQUIREMENTS
+    .iter()
+    .find(|requirement| requirement.operation == tag)
+  {
+    return Ok(requirement.consumes);
+  }
+  // The table names every other operation, so what is left is the pair with no strategy at all.
+  Err(match tag {
+    "paint" => ("Paint", "cam-ops has no solder-mask paint strategy to call"),
+    _ => ("Panelize", "panelizing is outside the workflow this app serves"),
+  })
+}
+
+/// What one authorable operation needs from the object it consumes.
+///
+/// This is a row of the published matrix: `check_selection` reads it, `cam_context` publishes the
+/// rows a layer satisfies, and neither decides the pairing on its own.
+#[derive(Clone, Copy)]
+pub struct OperationRequirement {
+  /// The operation's serde tag — the word the model writes as `kind` and the word the panel keys its
+  /// form on: `isolation`, `non_copper_clear`, `cutout`, `drilling`.
+  pub operation: &'static str,
+  /// The kind each entity the operation is computed from must carry.
+  consumes: Consumes,
+}
+
+impl OperationRequirement {
+  /// Whether one entity carries what the operation consumes.
+  ///
+  /// Cutting needs a closed contour, because an open vector has no interior to offset; drilling takes
+  /// a drill hole and nothing else. Both are the rules `check_selection` applies (the private
+  /// `Consumes` test), not a second reading of them.
+  pub fn accepts(&self, kind: &EntityKind) -> bool {
+    self.consumes.matches(kind)
+  }
+
+  /// Whether `layer`, taken whole as the selection, can carry this operation.
+  ///
+  /// The three conditions are the guard's own: the role is one the model lets a tool into
+  /// ([`cam_model::LayerRole::is_machinable`]), the layer holds geometry, and every entity in it
+  /// carries what the operation consumes. A layer-addressed toolpath resolves to all of the layer's
+  /// entities, so one entity of another kind makes the guard refuse the whole selection and this
+  /// answer stays false.
+  pub fn can_carry(&self, layer: &Layer) -> bool {
+    layer.role.is_machinable()
+      && !layer.entities.is_empty()
+      && layer.entities.iter().all(|entity| self.accepts(&entity.kind))
+  }
+}
+
+/// Every operation authoring can compute, and the entity kind each one consumes.
+///
+/// This is the one table: `consumes` answers the guard from it, and
+/// [`authorable_operations_for_layer`] projects it onto a layer for `cam_context` to publish. A row
+/// is a claim the guard already enforces — no operation appears here that `check_selection` would
+/// refuse, and the agreement test in `tests/toolpath_authoring.rs` proves that over every role, every
+/// entity kind and every row.
+///
+/// The operations the table does not name have no strategy at all ([`Operation::Paint`],
+/// [`Operation::Panelize`]), so they are refused rather than published as enableable.
+///
+/// Clearing consumes contours like isolation does: a clearing toolpath cites the copper contours it
+/// protects and the outline that bounds the board, and [`crate::ncc`] separates them by layer role.
+pub const OPERATION_REQUIREMENTS: &[OperationRequirement] = &[
+  OperationRequirement {
+    operation: "isolation",
+    consumes: Consumes::Contour,
+  },
+  OperationRequirement {
+    operation: "non_copper_clear",
+    consumes: Consumes::Contour,
+  },
+  OperationRequirement {
+    operation: "cutout",
+    consumes: Consumes::Contour,
+  },
+  OperationRequirement {
+    operation: "drilling",
+    consumes: Consumes::DrillHole,
+  },
+];
+
+/// The operations `layer` can carry, in the matrix's order, named by their serde tags.
+///
+/// `cam_context` publishes this per layer and the panel's creation selector offers exactly it, so an
+/// operation the layer's role or entity kinds cannot serve is not offered at all. The guard stays the
+/// backstop: a request that reaches a command anyway is refused in the same words as before.
+pub fn authorable_operations_for_layer(layer: &Layer) -> Vec<&'static str> {
+  OPERATION_REQUIREMENTS
+    .iter()
+    .filter(|requirement| requirement.can_carry(layer))
+    .map(|requirement| requirement.operation)
+    .collect()
+}
+
+/// The word the model publishes for an operation: its serde tag.
+fn operation_tag(operation: &Operation) -> &'static str {
   match operation {
-    Operation::Isolation(_) | Operation::Cutout(_) | Operation::NonCopperClear(_) => {
-      Ok(Consumes::Contour)
-    }
-    Operation::Drilling(_) => Ok(Consumes::DrillHole),
-    Operation::Paint(_) => Err(("Paint", "cam-ops has no solder-mask paint strategy to call")),
-    Operation::Panelize(_) => Err((
-      "Panelize",
-      "panelizing is outside the workflow this app serves",
-    )),
+    Operation::Isolation(_) => "isolation",
+    Operation::NonCopperClear(_) => "non_copper_clear",
+    Operation::Cutout(_) => "cutout",
+    Operation::Paint(_) => "paint",
+    Operation::Drilling(_) => "drilling",
+    Operation::Panelize(_) => "panelize",
   }
 }
 

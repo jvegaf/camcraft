@@ -111,9 +111,18 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
 
 - `cam_context` publica `schema: "cam-context@2"`, `layerNames` (los ids de capa, conservados para
   consumidores previos), `layers` (por capa: `id`, `effectiveName`, `role`, `side`, `visible`,
-  `entityCount` y `provenance` con `file`, `format`, `date` y `hash`), `material` (`None` porque el
-  modelo no lo guarda), `stockWidthMm`/`stockHeightMm`/`stockThicknessMm` del board del documento y
-  `setupOrigin`/`setupSideUp` (`src-tauri/src/lib.rs:CamContextDto`, `:cam_context_impl`).
+  `entityCount`, `authorableOperations` y `provenance` con `file`, `format`, `date` y `hash`),
+  `material` (`None` porque el modelo no lo guarda), `stockWidthMm`/`stockHeightMm`/
+  `stockThicknessMm` del board del documento y `setupOrigin`/`setupSideUp`
+  (`src-tauri/src/lib.rs:CamContextDto`, `:cam_context_impl`).
+- `authorableOperations` es la lista de operaciones que la capa puede llevar, en el orden de la matriz
+  y con los tags serde del modelo (`isolation`, `non_copper_clear`, `cutout`, `drilling`). No es una
+  regla nueva: la matriz vive junto a la guarda que rechaza al enviar
+  (`cam_app::authoring::OPERATION_REQUIREMENTS`) y el campo es su proyección sobre la capa
+  (`authorable_operations_for_layer`). Una capa sin geometría que alguna operación consuma, con rol
+  `keepout`, o que mezcla tipos de entidad, publica `[]`; el campo siempre está presente para que
+  ausencia y "no lleva ninguna" no se confundan. El inspector filtra su selector de creación por esta
+  lista y no decide por su cuenta qué rol o tipo de entidad mecaniza una tool (129 T3, S7).
 - `board_geometry` publica el board del documento abierto como primitivas 2D, sin caché: el mismo
   `AppState` que lee `cam_context`, leído por llamada, y la conversión pura vive en
   `src-tauri/src/board_geometry.rs:geometry_for` (`src-tauri/src/lib.rs:board_geometry_impl`).

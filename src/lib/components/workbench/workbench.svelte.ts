@@ -98,6 +98,13 @@ export type CamContextLayer = {
   side?: string | null;
   visible?: boolean | null;
   entityCount?: number | null;
+  /**
+   * The operations this layer can carry, by the model's own tags (129 T3, S7). The guard's own
+   * matrix, read once by `cam_app::authoring` and published per layer, so the panel enables an
+   * operation from this list instead of deciding which roles and entity kinds a tool may enter.
+   * Absent on a payload that cannot say; empty when the layer carries nothing.
+   */
+  authorableOperations?: string[] | null;
   provenance?: CamContextProvenance | null;
 };
 
@@ -120,6 +127,11 @@ export type BrowserSourceRow = {
   side: string | null;
   visible: boolean | null;
   entityCount: number | null;
+  /**
+   * Operations the layer can carry, as `cam_context` published them; `null` when the payload did not
+   * say. The Inspector offers exactly this list (129 T3, S7) and keeps no rule of its own.
+   */
+  authorableOperations?: string[] | null;
   provenance: CamContextProvenance | null;
 };
 
@@ -361,6 +373,12 @@ function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** A published list of operation tags, or `null` when the payload did not publish one. */
+function asStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.filter((entry): entry is string => typeof entry === 'string');
+}
+
 function normalizeProvenance(value: unknown): CamContextProvenance | null {
   const obj = asObject(value);
   if (!obj) return null;
@@ -387,6 +405,7 @@ function normalizeSourceLayer(value: unknown): BrowserSourceRow | null {
     side: asString(obj.side),
     visible: asBool(obj.visible),
     entityCount: asNumber(obj.entityCount),
+    authorableOperations: asStringList(obj.authorableOperations),
     provenance: normalizeProvenance(obj.provenance)
   };
 }

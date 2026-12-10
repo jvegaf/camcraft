@@ -72,6 +72,7 @@ const layerRow = {
   side: 'top',
   visible: true,
   entityCount: 1284,
+  authorableOperations: ['isolation', 'non_copper_clear', 'cutout'],
   provenance: null
 };
 
@@ -596,7 +597,7 @@ describe('OperationInspector', () => {
     expect(workbenchState.operations).toEqual([]);
   });
 
-  it('offers only the operation variants the backend can author', async () => {
+  it('offers only the operation variants this panel has a form for', async () => {
     const user = userEvent.setup();
     workbenchState.operations = [];
     workbenchState.browserSources = [layerRow];
@@ -609,17 +610,66 @@ describe('OperationInspector', () => {
     expect(Array.from(select.options).map(option => option.value)).toEqual([
       '',
       'isolation',
-      'cutout',
-      'drilling'
+      'cutout'
     ]);
-    // authoring refuses these three with its own reasons, so no form offers them.
+    // Paint and panelize have no authoring strategy at all, so no form offers them. Clearing is
+    // authorable but has no form here: the payload enables what it enables, and this panel offers
+    // the part of it it can edit.
     for (const refused of ['non_copper_clear', 'paint', 'panelize']) {
       expect(
         within(select).queryByRole('option', { name: refused })
       ).toBeNull();
     }
-    await user.selectOptions(select, 'drilling');
-    expect(screen.getByLabelText('Peck depth')).toBeTruthy();
+    await user.selectOptions(select, 'cutout');
+    expect(screen.getByLabelText('Margin')).toBeTruthy();
+  });
+
+  // 129 T3 (S7): the layer the operator selected decides which operations are offered, and it does so
+  // through the list `cam_context` publishes, not through a rule the panel keeps. A drill layer's
+  // entities are holes, so isolating over it is not on the menu at all.
+  it('offers exactly the operations the selected layer publishes', async () => {
+    const drillLayer = {
+      ...layerRow,
+      id: 'l2',
+      name: 'drill.drl',
+      role: 'drill',
+      entityCount: 42,
+      authorableOperations: ['drilling']
+    };
+    workbenchState.operations = [];
+    workbenchState.browserSources = [drillLayer];
+    selectBrowserObject('l2');
+    render(OperationInspector);
+
+    const select = (await screen.findByLabelText(
+      'Operation'
+    )) as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual([
+      '',
+      'drilling'
+    ]);
+    expect(within(select).queryByRole('option', { name: 'Isolation' })).toBeNull();
+    expect(within(select).queryByRole('option', { name: 'Cutout' })).toBeNull();
+  });
+
+  it('offers no operation for a layer the payload says carries none', async () => {
+    const keepoutLayer = {
+      ...layerRow,
+      id: 'l3',
+      name: 'keepout.gbr',
+      role: 'keepout',
+      entityCount: 3,
+      authorableOperations: []
+    };
+    workbenchState.operations = [];
+    workbenchState.browserSources = [keepoutLayer];
+    selectBrowserObject('l3');
+    render(OperationInspector);
+
+    const select = (await screen.findByLabelText(
+      'Operation'
+    )) as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['']);
   });
 
   // 129 T4 (S4, S6): editing one parameter sends the operation object back whole — the published

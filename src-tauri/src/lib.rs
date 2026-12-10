@@ -202,6 +202,14 @@ pub struct CamContextLayerDto {
   pub visible: bool,
   /// Number of geometry entities the layer carries.
   pub entity_count: usize,
+  /// Operations this layer can carry, in the authoring matrix's order and by the model's own serde
+  /// tags (`isolation`, `non_copper_clear`, `cutout`, `drilling`).
+  ///
+  /// Empty when the layer provides no geometry an authorable operation consumes, and present either
+  /// way: an absent list would be indistinguishable from a payload that cannot say. The pairing is
+  /// the guard's (`cam_app::authoring::OPERATION_REQUIREMENTS`), so the panel enables an operation
+  /// from this list instead of deciding which roles and entity kinds a tool may enter.
+  pub authorable_operations: Vec<&'static str>,
   /// Where the layer's data came from; fields are absent from the source when `None`.
   pub provenance: CamContextProvenanceDto,
 }
@@ -246,6 +254,7 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
         side: layer.side,
         visible: layer.visible,
         entity_count: layer.entities.len(),
+        authorable_operations: cam_app::authoring::authorable_operations_for_layer(layer),
         provenance: CamContextProvenanceDto {
           file: layer.source.file.clone(),
           format: layer.source.format.clone(),
@@ -2457,6 +2466,7 @@ mod tests {
             "side": "top",
             "visible": true,
             "entityCount": 0,
+            "authorableOperations": [],
             "provenance": { "file": null, "format": null, "date": null, "hash": null }
           },
           {
@@ -2466,6 +2476,7 @@ mod tests {
             "side": "top",
             "visible": true,
             "entityCount": 0,
+            "authorableOperations": [],
             "provenance": { "file": null, "format": null, "date": null, "hash": null }
           }
         ],
@@ -2535,6 +2546,7 @@ mod tests {
           "side": "bottom",
           "visible": false,
           "entityCount": 1,
+          "authorableOperations": ["drilling"],
           "provenance": {
             "file": "board-F_Cu.gbr",
             "format": "gerber",
@@ -2549,9 +2561,76 @@ mod tests {
           "side": "top",
           "visible": true,
           "entityCount": 0,
+          "authorableOperations": [],
           "provenance": { "file": null, "format": null, "date": null, "hash": null }
         }
       ])
+    );
+  }
+
+  /// 129 T3 (S7): the guard's own operation matrix, published per layer so the panel enables an
+  /// operation by what the object provides instead of by what it draws. A layer the guard would
+  /// refuse the operation over publishes nothing, and the field is present either way: absence would
+  /// be indistinguishable from a payload that cannot say.
+  #[test]
+  fn cam_context_publishes_the_operations_each_layer_can_carry() {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![
+      layer_with(
+        "top",
+        cam_model::LayerRole::CopperTop,
+        vec![contour_entity("c1", true)],
+      ),
+      layer_with("drill", cam_model::LayerRole::Drill, vec![hole_entity("h1")]),
+      layer_with(
+        "keepout",
+        cam_model::LayerRole::Keepout,
+        vec![contour_entity("c2", true)],
+      ),
+      // An empty layer provides nothing, and a layer mixing the two kinds provides neither: the
+      // guard refuses an operation over an entity of the other kind.
+      layer("empty", cam_model::LayerRole::CopperBottom),
+      layer_with(
+        "mixed",
+        cam_model::LayerRole::CopperBottom,
+        vec![contour_entity("c3", true), hole_entity("h2")],
+      ),
+    ];
+
+    let rt = AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(doc),
+      path: None,
+      data_dir: None,
+      recents: Vec::new(),
+      settings: SettingsDto::default(),
+    }));
+
+    let dto = cam_context_impl(&rt).expect("cam context");
+    let layers = serde_json::to_value(&dto.layers).expect("layers json");
+    let published = |index: usize| -> serde_json::Value {
+      layers[index]
+        .get("authorableOperations")
+        .cloned()
+        .unwrap_or_else(|| panic!("layer {index} publishes no authorableOperations"))
+    };
+
+    assert_eq!(
+      published(0),
+      serde_json::json!(["isolation", "non_copper_clear", "cutout"]),
+      "a copper layer of closed contours carries the three operations that cut contours"
+    );
+    assert_eq!(
+      published(1),
+      serde_json::json!(["drilling"]),
+      "a layer of drill holes carries drilling and nothing else"
+    );
+    assert_eq!(published(2), serde_json::json!([]), "a keepout layer carries nothing");
+    assert_eq!(published(3), serde_json::json!([]), "an empty layer carries nothing");
+    assert_eq!(
+      published(4),
+      serde_json::json!([]),
+      "a layer mixing contours and holes carries nothing: the guard refuses either operation over \
+       the other kind"
     );
   }
 
@@ -2583,6 +2662,7 @@ mod tests {
           "side": "top",
           "visible": true,
           "entityCount": 0,
+          "authorableOperations": [],
           "provenance": { "file": null, "format": null, "date": null, "hash": null }
         }
       ])

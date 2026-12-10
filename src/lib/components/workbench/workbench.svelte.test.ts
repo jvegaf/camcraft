@@ -218,6 +218,8 @@ describe('workbench browser cam_context adapter', () => {
           side: 'top',
           visible: true,
           entityCount: 1284,
+          // 129 T3 (S7): the operations the guard lets this layer carry, published per layer.
+          authorableOperations: ['isolation', 'non_copper_clear', 'cutout'],
           provenance: {
             file: 'top.gtl',
             format: 'gerber',
@@ -255,6 +257,7 @@ describe('workbench browser cam_context adapter', () => {
       side: 'top',
       visible: true,
       entityCount: 1284,
+      authorableOperations: ['isolation', 'non_copper_clear', 'cutout'],
       provenance: {
         file: 'top.gtl',
         format: 'gerber',
@@ -262,6 +265,9 @@ describe('workbench browser cam_context adapter', () => {
         hash: 'abc'
       }
     });
+    // A layer that published no list keeps absence instead of an empty list: an empty list means
+    // "this layer carries nothing", which is a different fact (129 T3).
+    expect(result.sources[1].authorableOperations).toBeNull();
     expect(result.sources[1].name).toBe('outline.gm1');
     expect(result.sources[1].visible).toBe(false);
     expect(result.sources[1].provenance).toEqual({
@@ -296,6 +302,7 @@ describe('workbench browser cam_context adapter', () => {
       side: null,
       visible: null,
       entityCount: null,
+      authorableOperations: null,
       provenance: null
     });
     expect(result.toolpaths).toEqual([]);
@@ -1013,6 +1020,33 @@ describe('authoring a toolpath from the selected layer (129 T4)', () => {
     });
     // Unchanged: nothing was added, nothing was re-derived.
     expect(workbenchState.operations.map(o => o.id)).toEqual(['TP1']);
+  });
+
+  // 129 T3 (S7): the selector offers only what the layer carries, but the rule that refuses stays the
+  // server's. A request that slips past the selector is answered with the guard's own sentence — it
+  // names the entity and both kinds — and nothing is written, so enabling can never become the only
+  // enforcement.
+  it('surfaces the guard refusal when an operation slips past the selector', async () => {
+    const message =
+      'toolpath "TP-TOP-ISOLATION" cites entity "h1", which is a drill hole, not a contour';
+    restore = installBridge(async () => {
+      throw { code: 'toolpath_entity_kind_mismatch', message };
+    });
+
+    await addToolpath({
+      toolpathId: 'TP-TOP-ISOLATION',
+      name: 'Top isolation',
+      layerId: 'l1',
+      toolId: null,
+      toolNumber: 1,
+      operation: isolationOperation
+    });
+
+    expect(workbenchState.operationsRefusal).toEqual({
+      code: 'toolpath_entity_kind_mismatch',
+      message
+    });
+    expect(workbenchState.operations).toEqual([]);
   });
 
   it('setToolpathOperation sends the whole operation object and renders the answer', async () => {

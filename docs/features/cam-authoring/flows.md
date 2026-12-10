@@ -69,6 +69,20 @@ El payload va envuelto en `request` porque el comando toma un único `AddToolpat
 navegador (`OperationInspector.svelte:769-805`). `toolpath_set_selection` acepta las mismas dos formas
 y ninguna página lo llama hoy (`src-tauri/src/lib.rs:1088`).
 
+## Qué operación se puede elegir
+
+El selector de creación del inspector no decide por su cuenta: `cam_context` publica por capa
+`authorableOperations`, que es la proyección de la matriz que vive junto a la guarda
+(`cam_app::authoring::OPERATION_REQUIREMENTS`, `authorable_operations_for_layer`). El panel ofrece
+exactamente esa lista cruzada con las variantes para las que tiene formulario —hoy `isolation` y
+`cutout`; `non_copper_clear` es autorable pero no tiene formulario, y `paint`/`panelize` no tienen
+estrategia—. Una capa publica `[]` cuando no lleva geometría que alguna operación consuma, cuando su
+rol es `keepout` o cuando mezcla tipos de entidad, porque la guarda rechazaría la selección entera.
+
+La habilitación no sustituye al rechazo: una petición que llegue igual a `toolpath_add` se rechaza con
+`toolpath_entity_kind_mismatch`, `toolpath_layer_unmachinable` o `toolpath_entity_open_contour`, y el
+documento y el historial quedan intactos (129 T3, S7).
+
 ## Editar geometría
 
 ```mermaid

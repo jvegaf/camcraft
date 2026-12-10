@@ -5,8 +5,9 @@
 //! toolpath form or its inspector) can do is exactly what is proven here.
 
 use cam_app::authoring::{
-  add_toolpath, delete_toolpath, set_toolpath_name, set_toolpath_operation, set_toolpath_selection,
-  set_toolpath_tool, AddToolpathRequest, AuthoringError,
+  add_toolpath, authorable_operations_for_layer, delete_toolpath, set_toolpath_name,
+  set_toolpath_operation, set_toolpath_selection, set_toolpath_tool, AddToolpathRequest,
+  AuthoringError, OPERATION_REQUIREMENTS,
 };
 use cam_app::AppState;
 use cam_geom::{Contour, Point2};
@@ -800,4 +801,145 @@ fn a_repointing_is_refused_when_the_toolpaths_own_operation_cannot_cut_the_new_s
     "toolpath \"TP1\" cites entity \"E4\", which is a contour, not a drill hole"
   );
   assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E2".to_owned()]);
+}
+
+// --- 129 T3 (S7): the matrix the payload publishes and the guard are one rule ----------------------
+//
+// The panel may not decide which operation a layer enables: `cam_context` publishes the list, and
+// this test is what stops that list from drifting away from the guard that refuses at submit time.
+// It walks every role the model defines, every shape a layer can hold, and every operation the
+// matrix names, and requires the two verdicts to agree in both directions.
+
+/// Every role the model defines, so the matrix is proven over all of them and not over a sample.
+const ROLES: [LayerRole; 7] = [
+  LayerRole::CopperTop,
+  LayerRole::CopperBottom,
+  LayerRole::Mask,
+  LayerRole::Silk,
+  LayerRole::Outline,
+  LayerRole::Drill,
+  LayerRole::Keepout,
+];
+
+/// A clearing operation, the fourth row of the matrix.
+fn clearing() -> Operation {
+  Operation::NonCopperClear(NonCopperClearParams {
+    overlap: 0.2,
+    margin: Length::from_mm(0.5),
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: Some(Length::from_mm(0.1)),
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+  })
+}
+
+/// The operation a matrix row names, built at its simplest, so the row's tag can be turned back into
+/// a real operation the guard accepts. An unknown tag is a matrix row this test cannot drive.
+fn operation_for(tag: &str) -> Operation {
+  match tag {
+    "isolation" => isolation(),
+    "non_copper_clear" => clearing(),
+    "cutout" => cutout(),
+    "drilling" => drilling(),
+    other => panic!("the matrix names {other:?}, which this test has no operation for"),
+  }
+}
+
+/// The shapes a layer can hold, as the selection a layer-addressed toolpath resolves to. Every kind
+/// the model stores appears alone and in the mixture that matters: a layer either provides what the
+/// operation consumes or it does not.
+fn layer_shapes() -> Vec<(&'static str, Vec<Entity>)> {
+  vec![
+    ("no entities", Vec::new()),
+    ("one closed contour", vec![square("E1")]),
+    ("two closed contours", vec![square("E1"), square("E2")]),
+    ("one open contour", vec![open_square("E1")]),
+    ("one drill hole", vec![hole("E1")]),
+    ("two drill holes", vec![hole("E1"), hole("E2")]),
+    ("one slot", vec![slot("E1")]),
+    ("a closed contour and a drill hole", vec![square("E1"), hole("E2")]),
+    ("an open contour and a drill hole", vec![open_square("E1"), hole("E2")]),
+  ]
+}
+
+/// The document with one layer holding `entities`, and the layer itself for the matrix to judge.
+fn document_with_one_layer(role: LayerRole, entities: Vec<Entity>) -> (Document, Layer) {
+  let mut document = Document::new(Job::default_sheet());
+  let layer = layer("L1", role, Side::Top, entities);
+  document.layers.push(layer.clone());
+  (document, layer)
+}
+
+#[test]
+fn the_published_matrix_offers_an_operation_exactly_when_the_guard_accepts_it() {
+  for role in ROLES {
+    for (shape, entities) in layer_shapes() {
+      let (document, layer) = document_with_one_layer(role, entities);
+      let published = authorable_operations_for_layer(&layer);
+
+      for requirement in OPERATION_REQUIREMENTS {
+        let offered = requirement.can_carry(&layer);
+        let mut app = AppState::new(document.clone());
+        let verdict = add_toolpath(
+          &mut app,
+          layer_request("TP1", "L1", operation_for(requirement.operation)),
+        );
+        let case = format!("{:?} over {role:?} holding {shape}", requirement.operation);
+
+        match verdict {
+          Ok(()) => assert!(
+            offered,
+            "the matrix withholds {} but the guard accepts it: {} was authored",
+            requirement.operation,
+            case
+          ),
+          Err(error) => {
+            assert!(
+              !offered,
+              "the matrix offers {} but the guard refuses it: {case}: {error}",
+              requirement.operation
+            );
+            // A withheld pair is refused for its role, its entity kind or its closedness — the
+            // three rules the matrix restates — never for an unrelated reason.
+            assert!(
+              matches!(
+                error,
+                AuthoringError::WrongEntityKind { .. }
+                  | AuthoringError::UnmachinableLayer { .. }
+                  | AuthoringError::OpenContourNotCuttable { .. }
+                  | AuthoringError::EmptySelection { .. }
+              ),
+              "the refusal for {case} is not one the matrix describes: {error}"
+            );
+          }
+        }
+
+        // The list `cam_context` publishes is the matrix projected onto this layer, so the panel
+        // offers exactly the rows the guard accepts and never a fourth judgement of its own.
+        assert_eq!(
+          published.contains(&requirement.operation),
+          offered,
+          "the published list and the matrix disagree about {}: {case}",
+          requirement.operation
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn the_matrix_names_each_operation_with_the_models_own_serde_tag() {
+  // The tag is what `cam_context` publishes and what the panel keys its form on, so it has to be the
+  // word the model itself writes: a matrix row spelled differently would enable nothing.
+  for requirement in OPERATION_REQUIREMENTS {
+    let published = serde_json::to_value(operation_for(requirement.operation))
+      .expect("the operation serialises");
+    assert_eq!(
+      published.get("kind").and_then(serde_json::Value::as_str),
+      Some(requirement.operation),
+      "the matrix row is not the model's serde tag"
+    );
+  }
 }
