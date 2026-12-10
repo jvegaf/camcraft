@@ -14,22 +14,28 @@
 # of a real file passes here even if the line moved; the truth of the sentence is still a person's job.
 # The final success line says so out loud.
 #
-# What counts as a citation:
-#   * an inline code span whose whole content is `path:N` or `path:N-M`, where the path is
-#     repository-relative: it carries a `/`, has no scheme and is not absolute. A shorthand like
-#     `lib.rs:1180` names a file the gate cannot locate (the docs write it after naming the crate in
-#     prose), and a version range or a time in prose is not a citation at all, so neither is counted.
-#     That is the same line `scripts/check-gaps-states.sh` draws for the citations of its document.
-#   * a bare `:N` or `:N-M` span attaches to the file named by the nearest preceding full `path:N`
-#     citation **on the same line**, which is how the docs write a list of lines:
-#     `(`src-tauri/src/lib.rs:2264`, `:2304`)`. A bare citation with no such anchor on its line is
-#     reported as unattributable on stdout and skipped, never counted as a defect: it may well be
-#     correct, and this gate cannot see which file it means.
+# What counts as a citation — and every one of them is counted, in one of the classes the summary names:
+#   * an inline code span whose whole content is `path:items`, where `items` is one line (`1180`), one
+#     range (`1180-1194`) or a comma-separated list of those (`45,139,170`). Every number of a list is
+#     its own citation, so a list of five is five citations, each checked on its own.
+#   * the upper end of an en-dash range written as two spans, `` `document.rs:29`–`33` ``: the plain
+#     number belongs to the citation on its left and is checked against the same file, as one range.
+#   * a bare `:items` span attaches to the file named by the nearest preceding `path:items` citation
+#     **on the same line**. A bare citation with no such anchor on its line is `unattributable`: printed
+#     on stdout and counted as skipped, never as a defect, because the gate cannot see which file it
+#     means.
 #
-# A citation resolves to the one tracked file its path ends with, because the docs cite a crate from
+# A path resolves to the one tracked file whose path ends with it, because the docs cite a crate from
 # the crate's own root (`cam-store/src/document.rs`) while the file lives under `src-tauri/crates/`.
-# A path that ends two or more tracked files names none of them in particular: it is skipped, not
-# failed.
+# A name with no directory that also exists at the repository root means that root file: the docs write
+# the root manifest bare (`Cargo.toml`, `justfile`, `package.json`) and a nested one with its
+# directory (`src-tauri/Cargo.toml`). Two names the gate will not guess about:
+#   * a name that ends two or more tracked files and is not a root file (`lib.rs`, `document.rs`)
+#     names none of them in particular: printed as `ambiguous` and counted as skipped, so the shape
+#     cannot hide a typo.
+#   * a name with no directory that ends no tracked file (`camlib.py:8504`, `cut_fractions:152`) is not
+#     a citation of this tree and is not read. A path that carries a directory and matches nothing is a
+#     `missing` defect instead.
 #
 # Not every page is a claim about the tree as it is. `odd/**` (task records) and `docs/old/**`
 # (retired documentation) describe the tree as it was when they were written: a citation there was
@@ -45,9 +51,13 @@
 #
 # Output follows `scripts/check-gaps-states.sh`: one defect per line on stderr as `<rule>  <where>
 # <detail>` (the rule is `missing` or `line`, the where is `<file>:<line>` of the page), ordered by
-# page and then by line, plus a final summary, and exit 1. Skips that a reader can act on print on stdout as `unattributable  <where>:
-# <span>`. With no defect it prints `citations ok: <n> verified, <n> skipped, <n> file(s) judged,
-# <n> excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say` and exits 0.
+# page and then by line. The count in the summary is the number of lines printed: a citation repeated
+# on one line is one line and one defect. Skips print on stdout as `unattributable  <where>: <span>`
+# and `ambiguous  <where>: <span>`. With no defect it prints
+# `citations ok: <v> verified, <s> skipped (<b> bare with no anchor, <a> ambiguous), <f> file(s)
+# judged, <x> excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say`
+# and exits 0. Every citation-shaped span on a judged page lands in exactly one of those classes:
+# verified, skipped, or a defect.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -60,10 +70,13 @@ from pathlib import Path, PurePosixPath
 ROOT = Path.cwd()
 SPAN = re.compile(r"`([^`\n]*)`")
 FENCE = re.compile(r"^(`{3,}|~{3,})")
-# The whole content of the span, so a span that is a sentence around a citation is prose, not a claim.
-# The path is at least one character: a bare `:9` is the next rule, not an empty path.
-FULL = re.compile(r"^(\S+?):(\d+)(?:-(\d+))?$")
-BARE = re.compile(r"^:(\d+)(?:-(\d+))?$")
+# One number or one `N-M` range; a citation carries one or a comma-separated list of them.
+ITEM = r"\d+(?:-\d+)?"
+FULL = re.compile(rf"^(\S+?):({ITEM}(?:,{ITEM})*)$")
+BARE = re.compile(rf"^:({ITEM}(?:,{ITEM})*)$")
+# The upper end of an en-dash range is a plain number in its own span.
+UPPER = re.compile(r"^\d+$")
+DASHES = ("–", "—", "-")
 # `https:`, `mailto:`, `C:` — anything with a scheme is not a path of this repository.
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 # The same marker `check-docs.sh` honours, because it is the same kind of example to quote.
@@ -81,9 +94,12 @@ def tracked(patterns):
 # Every suffix of every tracked file that is still in the working tree, so a citation resolves to the
 # one file whose path ends with it. A file that is staged for deletion is not a file the tree has.
 suffixes = {}
+root_files = set()
 for name in tracked(()):
     if not (ROOT / name).is_file():
         continue
+    if "/" not in name:
+        root_files.add(name)
     parts = name.split("/")
     for start in range(len(parts)):
         suffixes.setdefault("/".join(parts[start:]), []).append(name)
@@ -104,18 +120,21 @@ def line_count(name):
 def locate(rel):
     """`(name, None)` for the one file the citation names, else `(None, why)`.
 
-    `not-a-claim` is not a defect: a shorthand the docs write after naming the crate in prose, an
-    absolute path, a URL. `missing` and `ambiguous` are the two shapes the caller decides about.
+    `not-a-claim` is not a defect: a name with no directory that matches no tracked file, an absolute
+    path, a URL. `missing` and `ambiguous` are the two shapes the caller decides about.
     """
-    if (not rel or ":" in rel or SCHEME.match(rel) or "/" not in rel
-            or PurePosixPath(rel).is_absolute() or ".." in PurePosixPath(rel).parts):
+    if (not rel or ":" in rel or SCHEME.match(rel) or PurePosixPath(rel).is_absolute()
+            or ".." in PurePosixPath(rel).parts):
         return None, "not-a-claim"
     found = suffixes.get(rel, [])
-    if not found:
-        return None, "missing"
+    # A bare name that also exists at the root is the root file: see the header for the convention.
+    if len(found) > 1 and "/" not in rel and rel in root_files:
+        found = [rel]
+    if len(found) == 1:
+        return found[0], None
     if len(found) > 1:
         return None, "ambiguous"
-    return found[0], None
+    return (None, "missing") if "/" in rel else (None, "not-a-claim")
 
 
 def defect_key(defect):
@@ -147,8 +166,10 @@ def main():
     judged = [page for page in pages if not page.startswith(HISTORICAL)]
     excluded = len(pages) - len(judged)
     verified = 0
-    skipped = 0
+    bare_skips = 0
+    ambiguous_skips = 0
     unattributable = []
+    ambiguous = []
     defects = []
 
     for page in judged:
@@ -176,63 +197,66 @@ def main():
                 continue
             if SKIP_MARKER in line:
                 continue
+            spans = [(match.group(1).strip(), match.start(), match.end())
+                     for match in SPAN.finditer(line)]
             anchor = None
-            for match in SPAN.finditer(line):
-                span = match.group(1).strip()
+            index = 0
+            while index < len(spans):
+                span, start, end = spans[index]
+                consumed = 1
                 full = FULL.match(span)
+                bare = BARE.match(span)
+                if not full and not bare:
+                    index += 1
+                    continue
+                items = (full.group(2) if full else bare.group(1)).split(",")
+                # An en-dash range whose upper end is its own plain-number span. The number belongs to
+                # this citation, so it is consumed here instead of being read as a citation of nothing.
+                if (len(items) == 1 and "-" not in items[0] and index + 1 < len(spans)
+                        and UPPER.match(spans[index + 1][0])
+                        and line[end:spans[index + 1][1]].strip() in DASHES):
+                    items = [f"{items[0]}-{spans[index + 1][0]}"]
+                    consumed = 2
                 if full:
-                    rel = full.group(1)
                     # The anchor is the file named, whether or not this gate can find it: the bare
                     # `:N` that follows belongs to it either way.
-                    anchor = rel
-                    name, why = locate(rel)
-                    if why == "not-a-claim":
-                        continue
-                    if why == "missing":
-                        defects.append(("missing", where, f"`{span}` names no tracked file"))
-                        continue
-                    if why == "ambiguous":
-                        skipped += 1
-                        continue
-                    first = int(full.group(2))
-                    last = int(full.group(3)) if full.group(3) is not None else None
-                    problem = out_of_range(name, first, last)
-                    if problem is not None:
-                        defects.append(("line", where, f"`{span}` {problem}"))
-                        continue
-                    verified += 1
-                    continue
-                bare = BARE.match(span)
-                if not bare:
-                    continue
-                if anchor is None:
+                    anchor = full.group(1)
+                rel = anchor
+                resolved, why = (None, "not-a-claim") if rel is None else locate(rel)
+                if rel is None:
+                    bare_skips += len(items)
                     unattributable.append(f"{where}: {span}")
-                    skipped += 1
-                    continue
-                name, why = locate(anchor)
-                if why is not None:
-                    # The path it continues is not one this gate can read, so the continuation is not
-                    # either. It is skipped with its anchor instead of being failed on its own.
-                    skipped += 1
-                    continue
-                first = int(bare.group(1))
-                last = int(bare.group(2)) if bare.group(2) is not None else None
-                problem = out_of_range(name, first, last)
-                if problem is not None:
-                    defects.append(("line", where, f"`{anchor}{span}` {problem}"))
-                    continue
-                verified += 1
+                elif why == "ambiguous":
+                    ambiguous_skips += len(items)
+                    ambiguous.append(f"{where}: {span}")
+                elif why == "missing":
+                    defects.append(("missing", where, f"`{span}` names no tracked file"))
+                elif why is None:
+                    for item in items:
+                        first, _, last = item.partition("-")
+                        problem = out_of_range(resolved, int(first), int(last) if last else None)
+                        if problem is not None:
+                            defects.append(("line", where, f"`{resolved}:{item}` {problem}"))
+                        else:
+                            verified += 1
+                index += consumed
 
+    # The same citation twice on one line is one line and one defect, so the count is the lines printed.
+    printed = sorted(set(defects), key=defect_key)
+    skipped = bare_skips + ambiguous_skips
+    skipped_detail = f" ({bare_skips} bare with no anchor, {ambiguous_skips} ambiguous)"
     for item in sorted(unattributable):
         print(f"unattributable  {item}")
-    if defects:
-        for rule, where, detail in sorted(set(defects), key=defect_key):
+    for item in sorted(ambiguous):
+        print(f"ambiguous  {item}")
+    if printed:
+        for rule, where, detail in printed:
             print(f"{rule}  {where}  {detail}", file=sys.stderr)
-        print(f"{len(defects)} defect(s) in citations ({verified} verified, {skipped} skipped, "
-              f"{len(judged)} file(s) judged, {excluded} excluded)", file=sys.stderr)
+        print(f"{len(printed)} defect(s) in citations ({verified} verified, {skipped} skipped"
+              f"{skipped_detail}, {len(judged)} file(s) judged, {excluded} excluded)", file=sys.stderr)
         return 1
-    print(f"citations ok: {verified} verified, {skipped} skipped, {len(judged)} file(s) judged, "
-          f"{excluded} excluded (odd/, docs/old/) — "
+    print(f"citations ok: {verified} verified, {skipped} skipped{skipped_detail}, "
+          f"{len(judged)} file(s) judged, {excluded} excluded (odd/, docs/old/) — "
           f"paths and line numbers only, not what the lines say")
     return 0
 

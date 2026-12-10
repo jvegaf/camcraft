@@ -70,33 +70,34 @@ flowchart TB
 
 ## Flujo de CI
 
-`just check` corre `scripts/check.sh`, el gate local, en este orden: worktree, docs, estados de GAPS,
-records, tooling, `pnpm lint`, `pnpm check`, `cargo check --workspace`, `cargo test --manifest-path
-src-tauri/Cargo.toml` y `pnpm test` (`scripts/check.sh:6-67`).
+`just check` corre `scripts/check.sh`, el gate local, en este orden: worktree, docs, citas, estados de
+GAPS, records, tooling, `pnpm lint`, `pnpm check`, `cargo check --workspace`, `cargo test
+--manifest-path src-tauri/Cargo.toml` y `pnpm test` (`scripts/check.sh:6-70`).
 
-En CI el paraguas es el job `gate` (`.github/workflows/ci.yml:41-135`): depende por `needs` de
-`changes`, `frontend`, `rust-a`, `rust-b` y `policy` (`:43`), corre `if: always()` (`:44`) los dos
-chequeos baratos —forma del workflow (`:57-59`) y estados de GAPS (`:63-65`)— y emite el veredicto
-(`:70-127`), donde un `skipped` sólo se acepta cuando `changes` dijo que no había Rust que probar.
+En CI el paraguas es el job `gate` (`.github/workflows/ci.yml:41-128`): depende por `needs` de
+`changes`, `frontend`, `rust-a`, `rust-b` y `policy` (`ci.yml:43`), corre `if: always()` (`ci.yml:44`)
+los tres chequeos baratos —forma del workflow (`ci.yml:57-58`), estados de GAPS (`ci.yml:63-64`) y
+citas de la documentación (`ci.yml:71-72`)— y emite el veredicto (`ci.yml:78-128`), donde un
+`skipped` sólo se acepta cuando `changes` dijo que no había Rust que probar.
 
-- `policy` (`:129-150`, 5 min): la forma del workflow, los invariantes del gate de bench y los
-  estados de GAPS. Sin dependencias y sin instalar nada.
-- `changes` (`:152-178`, 5 min): decide si el diff toca un input de Rust; **falla abierto** — ante un
-  diff indeterminable imprime `rust=true` y corre todo.
-- `frontend` (`:180-212`, 15 min): `pnpm install --frozen-lockfile`, `pnpm codegen` y `pnpm test`.
-- `rust-a` (`:241-294`) y `rust-b` (`:295-350`), 30 min cada uno: shards disjuntos del workspace por
-  `RUST_CRATES`, y cada uno separa construir de correr y suma los doctests. `cam-ui` y `cam-desktop`
-  quedan fuera porque necesitan display (`:214-216`).
+- `policy` (`ci.yml:137-160`, 5 min): la forma del workflow, los invariantes del gate de bench, los
+  estados de GAPS y las citas de la documentación viva. Sin dependencias y sin instalar nada.
+- `changes` (`ci.yml:168-191`, 5 min): decide si el diff toca un input de Rust; **falla abierto** —
+  ante un diff indeterminable imprime `rust=true` y corre todo.
+- `frontend` (`ci.yml:196-224`, 15 min): `pnpm install --frozen-lockfile`, `pnpm codegen` y `pnpm test`.
+- `rust-a` (`ci.yml:257-309`) y `rust-b` (`ci.yml:311-361`), 30 min cada uno: shards disjuntos del
+  workspace por `RUST_CRATES`, y cada uno separa construir de correr y suma los doctests. `cam-ui` y
+  `cam-desktop` quedan fuera porque necesitan display (`ci.yml:230-232`).
 
 A pedido, nunca por push:
 
 - `perf` (`.github/workflows/ci.yml:489-520`): corre `scripts/perf-board-compose.sh`, el mismo gate
   de `just perf` (`justfile:82-83`, receta `perf`). Tres mediciones en release: composición por capa de
   cobre, importación completa de la placa y la capa recuperada (`scripts/perf-board-compose.sh:4-21`).
-  Tarda ~35 s después del build y no entra en `just check` (`:28-31`).
-- `bench` (`:415-471`): los dos arneses de `src-tauri/crates/*/benches/check_regression.sh`. Se niega
+  Tarda ~35 s después del build y no entra en `just check` (`scripts/perf-board-compose.sh:28-31`).
+- `bench` (`ci.yml:431-478`): los dos arneses de `src-tauri/crates/*/benches/check_regression.sh`. Se niega
   a comparar en un host que no sea el de referencia, porque los baselines son tiempos absolutos.
-- `parity` (`:352-413`): el corpus de `cam-geom/tests/parity.rs`, cuyos cuatro tests están
+- `parity` (`ci.yml:368-382`): el corpus de `cam-geom/tests/parity.rs`, cuyos cuatro tests están
   `#[ignore]`d en la suite por defecto.
 
 ## Qué rutas viajan en el bundle

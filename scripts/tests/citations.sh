@@ -59,7 +59,8 @@ gate() {
 }
 
 # A repository-shaped tree: the gate, a three-line C-like file, a four-line one that only the crate's
-# own path names, two files that share a suffix (so that suffix names no single file), and one tracked
+# own path names, a root file a page may name without its directory (`justfile`), three files that share
+# a suffix (two `util.rs`, two `document.rs`, so those names alone name no single file), and one tracked
 # markdown page whose body each case rewrites. `git ls-files` is how the gate finds both the pages and
 # the files they cite, so the fixture really is a repository.
 build_fixture() {
@@ -72,6 +73,10 @@ build_fixture() {
   printf 'alpha\nbeta\ngamma\ndelta\n' >"$MAIN/src-tauri/crates/cam-store/src/document.rs"
   printf 'x\n' >"$MAIN/src/util.rs"
   printf 'x\n' >"$MAIN/other/src/util.rs"
+  printf 'x\n' >"$MAIN/other/document.rs"
+  printf 'recipe:\n\tpnpm tauri dev\n' >"$MAIN/justfile"
+  # A second file of the same name in a subdirectory: the root one is still the one a bare name means.
+  printf 'old recipe:\n' >"$MAIN/prev/justfile"
   printf 'Placeholder: `src/lib.rs:1`.\n' >"$DOC"
   git -C "$MAIN" init -q
   git -C "$MAIN" add -A
@@ -104,7 +109,7 @@ git -C "$MAIN" add -A
 git -C "$MAIN" -c user.email=t@t -c user.name=t commit -qm historical
 expect_exit "a broken citation in a historical record does not fail" 0 gate
 expect_contains "the excluded pages are counted in the summary" "$WORK/out" \
-  "0 verified, 0 skipped, 1 file(s) judged, 2 excluded (odd/, docs/old/)"
+  "0 verified, 0 skipped (0 bare with no anchor, 0 ambiguous), 1 file(s) judged, 2 excluded (odd/, docs/old/)"
 expect_empty "a historical record prints no defect" "$WORK/err"
 
 # The docs cite a crate from the crate's own root (`cam-store/src/document.rs`) while the file lives
@@ -176,13 +181,72 @@ expect_contains "an unattributable citation is reported on stdout" "$WORK/out" \
 expect_contains "the summary counts it as skipped" "$WORK/out" "citations ok: 0 verified, 1 skipped"
 expect_empty "an unattributable citation is not a defect" "$WORK/err"
 
-# Two files share the suffix, so the citation names no single file: it is skipped, not failed, and the
-# summary says so instead of pretending it was verified.
+# Two files share the suffix, so the citation names no single file: it is skipped, not failed, and it is
+# *named* on stdout like an unattributable one, so a typo cannot live forever in silence.
 build_fixture
 page 'Ambigua: `src/util.rs:1`.'
 expect_exit "an ambiguous suffix does not fail" 0 gate
-expect_contains "an ambiguous suffix is skipped" "$WORK/out" "citations ok: 0 verified, 1 skipped"
+expect_contains "an ambiguous suffix is printed" "$WORK/out" "ambiguous  docs/page.md:1: src/util.rs:1"
+expect_contains "an ambiguous suffix is counted as such" "$WORK/out" \
+  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous)"
 expect_empty "an ambiguous suffix is not a defect" "$WORK/err"
+
+# A name without a directory resolves to the root file of that name when there is one — `prev/justfile`
+# is the second file called `justfile` and does not win — so the citation is checked instead of being
+# dropped. `document.rs` has no root file, so it is printed as ambiguous above: the same rule, applied
+# without a special case for the missing `/`.
+build_fixture
+page 'Raíz: `justfile:1-2`.'
+expect_exit "a root file named without its directory is checked" 0 gate
+expect_contains "the root-file citation is verified" "$WORK/out" "citations ok: 1 verified, 0 skipped"
+expect_empty "the root-file citation is not a defect" "$WORK/err"
+
+build_fixture
+page 'Ambigua sin directorio: `document.rs:1`.'
+expect_exit "a no-directory name that ends two files does not fail" 0 gate
+expect_contains "the no-directory ambiguous name is printed" "$WORK/out" \
+  "ambiguous  docs/page.md:1: document.rs:1"
+expect_contains "the no-directory ambiguous name is counted" "$WORK/out" \
+  "citations ok: 0 verified, 1 skipped (0 bare with no anchor, 1 ambiguous)"
+expect_empty "the no-directory ambiguous name is not a defect" "$WORK/err"
+
+# A comma-separated list is several citations of the same file, not one opaque span: every number is
+# checked, and one bad number fails on its own.
+build_fixture
+page 'Lista: `src/lib.rs:1,3`.'
+expect_exit "a comma list passes when every line is inside the file" 0 gate
+expect_contains "every number of the comma list is counted" "$WORK/out" \
+  "citations ok: 2 verified, 0 skipped"
+
+build_fixture
+page 'Lista rota: `src/lib.rs:1,9`.'
+expect_exit "one bad number in a comma list fails" 1 gate
+expect_contains "the bad number is the one reported" "$WORK/err" \
+  "line  docs/page.md:1  \`src/lib.rs:9\` line 9 is past EOF (the file has 3 lines)"
+expect_err_lines "the bad number is the only defect" 2
+
+# The upper end of an en-dash range is written as its own span (``src/lib.rs:2`–`9``). It belongs to the
+# citation on its left and is checked against the same file, instead of being read as a lone number and
+# letting the lower end pass as the whole claim.
+build_fixture
+page 'Rango con guion: `src/lib.rs:1`–`3`.'
+expect_exit "an en-dash range inside the file passes" 0 gate
+expect_contains "the en-dash range is one citation" "$WORK/out" "citations ok: 1 verified, 0 skipped"
+
+build_fixture
+page 'Rango roto: `src/lib.rs:2`–`9`.'
+expect_exit "an en-dash range past EOF fails" 1 gate
+expect_contains "the en-dash range is checked against the file" "$WORK/err" \
+  "line  docs/page.md:1  \`src/lib.rs:2-9\` line 9 is past EOF (the file has 3 lines)"
+expect_err_lines "the en-dash range is the only defect" 2
+
+# The count in the summary is the number of lines printed: the same broken citation twice on one line is
+# one defect line, and the summary says one.
+build_fixture
+page 'Repetida: `src/lib.rs:9` y otra vez `src/lib.rs:9`.'
+expect_exit "a repeated defect still fails" 1 gate
+expect_err_lines "a repeated defect is printed once" 2
+expect_contains "the summary counts printed lines" "$WORK/err" "1 defect(s) in citations"
 
 build_fixture
 page 'Sin línea: `src/lib.rs`.'

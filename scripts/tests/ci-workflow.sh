@@ -792,6 +792,22 @@ job_block() { # job
   ' "$CI"
 }
 
+# The step that carries <needle>, from its `- name:` to the line before the next step. A
+# `continue-on-error` on any *other* step is none of that step's business, so the assertion about a
+# gate's own step is made against this excerpt and not against the whole job.
+step_block() { # file needle
+  awk -v needle="$2" '
+    /^      - name: / {
+      if (shown) exit
+      buffer = $0 "\n"; pending = 1; next
+    }
+    pending {
+      buffer = buffer $0 "\n"
+      if (index($0, needle)) { printf "%s", buffer; shown = 1 }
+    }
+  ' "$1"
+}
+
 # El job `gate` corre los chequeos baratos del repositorio, entre ellos el gate de estados de los
 # hallazgos de `docs/planning/GAPS_CAMCRAFT.md` §3 y el de citas de la documentación viva: tienen que estar y
 # tienen que bloquear. Igual que `bench`, se lee el bloque por indentación: desde `  gate:` hasta el
@@ -827,10 +843,17 @@ else
     "bash scripts/check-gaps-states.sh"
   expect_contains "policy runs the live-docs citations gate" "$WORK/policy-job.txt" \
     "bash scripts/check-citations.sh"
-  expect_missing "policy does not swallow the citations gate with continue-on-error" \
-    "$WORK/policy-job.txt" "continue-on-error"
-  expect_no_swallow_on "the citations gate line does not swallow its failure" \
-    "$WORK/policy-job.txt" "check-citations.sh"
+  step_block "$WORK/policy-job.txt" "check-citations.sh" >"$WORK/policy-citations-step.txt"
+  if [ ! -s "$WORK/policy-citations-step.txt" ]; then
+    fail "the citations step could not be read from the policy job"
+  else
+    expect_missing "policy's citations step does not swallow its failure with continue-on-error" \
+      "$WORK/policy-citations-step.txt" "continue-on-error"
+    expect_no_swallow_on "policy's citations step does not swallow its failure" \
+      "$WORK/policy-citations-step.txt" "check-citations.sh"
+    expect_missing "the citations step excerpt is that step and not the whole job" \
+      "$WORK/policy-citations-step.txt" "check-gaps-states.sh"
+  fi
 fi
 
 # `parity` y `bench` son dispatch-only y no son el lugar de un chequeo barato: el paso no se cuela ahí.
