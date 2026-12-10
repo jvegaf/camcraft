@@ -9,7 +9,16 @@ sources:
   - src-tauri/crates/cam-sim/src/heightfield.rs
   - src-tauri/crates/cam-store/src/document.rs
   - src-tauri/crates/cam-store/src/tools.rs
-verified: 4b193bf
+  - src-tauri/crates/cam-store/src/tool_file.rs
+  - src-tauri/crates/cam-store/src/tool_edit.rs
+  - src-tauri/src/board_geometry.rs
+  - src-tauri/src/lib.rs
+  - src/lib/components/organisms/ToolLibraryWindow.svelte
+  - src/lib/components/organisms/ToolLibraryPreview.svelte
+  - src/lib/components/organisms/BoardCanvas.svelte
+  - src/lib/components/organisms/boardView.ts
+  - src/lib/components/workbench/workbench.svelte.ts
+verified: 0c19419
 status: current
 ---
 
@@ -26,14 +35,15 @@ exacto tal como lo fija su fuente; el resto de los documentos enlaza aquí en ve
 | capa (layer) | `Layer`: grupo de geometría con nombre propio, rol, lado y color, con un `id` estable que los toolpaths referencian | Entidad, que es la geometría concreta dentro de la capa | `src-tauri/crates/cam-model/src/lib.rs:288-308` |
 | rol de capa | `LayerRole`: qué representa la capa en la placa — `copper_top`, `copper_bottom`, `mask`, `silk`, `outline`, `drill`, `keepout` | El lado (`Side`), que dice si la capa es de arriba o de abajo | `src-tauri/crates/cam-model/src/lib.rs:177-193` |
 | entidad | `Entity`, con `id` único en el documento y un `EntityKind`: `contour` (cadena de rectas y arcos), `drill` (centro y diámetro), `slot` (extremos y ancho) | Una capa, que agrupa entidades | `src-tauri/crates/cam-model/src/lib.rs:329-365` |
-| procedencia | `Provenance`: archivo, formato, fecha y hash del dato de origen; los cuatro son opcionales y `is_empty` cuando ninguno lo está | El `id`, que es identidad estable y no linaje | `src-tauri/crates/cam-model/src/lib.rs:257-279` |
+| procedencia | `Provenance`: archivo, formato, fecha y hash del dato de origen; los cuatro son opcionales y `is_empty` cuando ninguno lo está | El `id`, que es identidad estable y no linaje | `src-tauri/crates/cam-model/src/lib.rs:259-279` |
+| visibilidad de capa | `Layer::visible`: booleano del **documento**, no de la interfaz; lo cambia el comando `layer_set_visible` como un paso de historial y la geometría no se toca | Un estado solo de la interfaz: la bandera vive en el documento y se guarda con él; la vista 2D se limita a no dibujar las capas ocultas, que siguen en el documento y en sus límites | `src-tauri/crates/cam-model/src/lib.rs:303`; `src-tauri/src/lib.rs:1177`; [estados del documento](features/document-workspace/states.md) |
 
 ## Herramientas y corte
 
 | Término | Significado exacto | No confundir con | Fuente |
 |---|---|---|---|
 | herramienta (tool) | Una pieza de la biblioteca: geometría de corte (diámetro, ángulo, filos, longitudes) más sus datos de corte por material y máquina | El `toolpath`, que la usa pero no la define | `src-tauri/crates/cam-store/src/tools.rs:273-330` |
-| biblioteca de herramientas | La base SQLite `tools.sqlite` con ocho tablas y migraciones solo hacia adelante (v1-v3); se lee en modo solo lectura o se abre para escribir, que es lo único que migra | El archivo JSON de biblioteca (`campilot-tool-library`), que es otro formato | `src-tauri/crates/cam-store/src/tools.rs:39-127`, `:456-500` |
+| biblioteca de herramientas | La base SQLite `tools.sqlite` con siete tablas en v1-v2 y una migración v3 que añade dos columnas a `tool_geometry`; las migraciones van solo hacia adelante y abrir para escribir es lo único que migra | El archivo JSON de biblioteca (`campilot-tool-library`), que es otro formato | `src-tauri/crates/cam-store/src/tools.rs:39-127`, `:456-500` |
 | datos de corte | `CuttingData`: avance, avance de penetración, husillo, `stepdown` y `stepover` de una herramienta en un material y una máquina; avance, penetración y husillo son `Option` a propósito | Los parámetros de la operación, que viven en el `Toolpath` | `src-tauri/crates/cam-store/src/tools.rs:273-330` |
 | diámetro de herramienta | `diameter`: el diámetro de corte en milímetros, `> 0` para una herramienta válida | `shank_diameter` (mango) y `flat_diameter` (plano de la punta) | `src-tauri/crates/cam-store/src/tools.rs`; `docs/features/tool-library/data.md` |
 | v-bit | Herramienta de punta cónica que se reconoce por `included_angle` (`> 0` y `< 180`) con un `flat_diameter`; en el archivo de biblioteca su tipo va como el *slug* `v-bit` | Fresa plana (`flat-end-mill`) o de nariz esférica | `src-tauri/crates/cam-store/src/tools.rs:217`; `docs/features/tool-library/data.md` |
@@ -41,6 +51,9 @@ exacto tal como lo fija su fuente; el resto de los documentos enlaza aquí en ve
 | plunge | `plunge_rate`: la velocidad de penetración vertical en mm/min, con que la herramienta entra en el material | `peck`, que es cuánto baja por arranque | `src-tauri/crates/cam-move/src/lib.rs:217` |
 | peck | `peck_depth`: la profundidad que se quita por arranque en un taladro; `0` significa una sola pasada | `cut_depth`, que es la profundidad total bajo la superficie | `src-tauri/crates/cam-model/src/lib.rs:534-541` |
 | retracción | `RetractMode`: subir a la `safe_z` del job (`Full`) o una cantidad fija sobre el fondo del arranque (`Amount`) | La altura segura del `MoveStream`, que es la referencia que `Full` usa | `src-tauri/crates/cam-ops/src/params.rs:44-53` |
+| tipo de herramienta | `ToolKind`: el vocabulario cerrado de tipos; cada uno tiene un código almacenado y un *slug* de archivo (`ToolKind::slug`), y `tool_kinds` publica ambos para el selector de tipo | El nombre libre de la herramienta, que es su identidad para una persona | `src-tauri/crates/cam-store/src/tools.rs:148`, `:248`; `src-tauri/src/lib.rs:1563` |
+| archivo de biblioteca de herramientas | El JSON que exporta e importa la biblioteca: `format: "campilot-tool-library"`, `version: 1`, una herramienta por objeto con el `kind` como *slug* y cada longitud en milímetros; no lleva notas ni atributos libres | La biblioteca misma, que es `tools.sqlite`; el archivo es una copia y su importación puede reemplazarla | `src-tauri/crates/cam-store/src/tool_file.rs:26-29`, `:122`, `:136`; [biblioteca de herramientas](features/tool-library/data.md) |
+| silueta | La forma de la zona de corte de una herramienta tal como la dibuja la vista previa, derivada del tipo y de los números del *payload*; lo que el *payload* no puede dar se declara aparte en la propia silueta | El dibujo 2D del tablero, que es geometría del documento | `src/lib/components/organisms/ToolLibraryPreview.svelte:77`, `:318`; [biblioteca de herramientas](features/tool-library/README.md) |
 
 ## Toolpaths y operaciones
 
@@ -63,6 +76,13 @@ exacto tal como lo fija su fuente; el resto de los documentos enlaza aquí en ve
 | `.cmc` | La extensión del documento: un ZIP con una entrada `document.json` (y las entradas que este build no interpreta); esquema `camcraft/document@1` | El `.pp`, que es texto de post-proceso | `src-tauri/crates/cam-store/src/document.rs:1-13`; `src-tauri/crates/cam-model/src/lib.rs:27` |
 | `.pp` | El dialecto de post-proceso, en texto plano: trece directivas y veinte bloques que el parser y el emisor conocen; un post-procesador es dato, nunca código | El G-code emitido, que es su salida | `src-tauri/crates/cam-post/src/lib.rs:1-20` |
 | heightfield | `Heightfield`: el stock como un campo de alturas de superficie en milímetros y Z de máquina — la cara superior es `0`, una celda cortada es negativa, el fondo es `-espesor` | La malla de dibujo, que se deriva de él | `src-tauri/crates/cam-sim/src/heightfield.rs:1-5` |
+
+## Interfaz
+
+| Término | Significado exacto | No confundir con | Fuente |
+|---|---|---|---|
+| ventana de biblioteca de herramientas | El panel modal de la biblioteca, dibujado por `ToolLibraryWindow` dentro de la página del banco de trabajo (capa `position: fixed`), montado una sola vez en el layout raíz y abierto por el estado `toolLibraryOpen` | Una ventana del sistema operativo: es la misma ventana `main` de Tauri, no un webview nuevo | `src/lib/components/organisms/ToolLibraryWindow.svelte`; `src/lib/components/workbench/workbench.svelte.ts:309`; `src/routes/+layout.svelte:24`; [biblioteca de herramientas](features/tool-library/README.md) |
+| vista 2D del tablero | `BoardCanvas` sobre `Canvas2D`: pinta el `BoardGeometryDto` que publica el comando `board_geometry` (`cam-board-geometry@1`), con todas las coordenadas calculadas por `boardView.ts` | El modelo del documento, que es quien guarda la geometría; la vista no calcula geometría propia | `src/lib/components/organisms/BoardCanvas.svelte`; `src/lib/components/organisms/boardView.ts:1`; `src-tauri/src/board_geometry.rs:97`, `:106`; [documento y espacio de trabajo](features/document-workspace/README.md) |
 
 ## Ver también
 

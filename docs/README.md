@@ -2,7 +2,7 @@
 title: Camcraft — documentación
 owner: TBD
 sources: []
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -78,10 +78,10 @@ Una carpeta por capacidad, con el README como nivel 3 de C4 y solo los archivos 
 | [Importación de tablero](features/board-import/README.md) | Convierte Gerber, Excellon, DXF y SVG —y una carpeta de fabricación entera— en capas en milímetros. | [datos](features/board-import/data.md) · [flujos](features/board-import/flows.md) |
 | [Autoría de toolpaths y geometría](features/cam-authoring/README.md) | Todo cambio visible del documento como comando: añadir toolpaths y mover, borrar, combinar o restar geometría. | [flujos](features/cam-authoring/flows.md) |
 | [Automatización headless](features/cli-automation/README.md) | El producto entero sin ventana: el contrato que permite encadenar comandos desde un script o un job de CI. | [flujos](features/cli-automation/flows.md) |
-| [Documento y espacio de trabajo](features/document-workspace/README.md) | Crear, abrir y guardar un `.cmc`, la pantalla de inicio con los recientes y los ajustes. | [datos](features/document-workspace/data.md) · [estados](features/document-workspace/states.md) · [flujos](features/document-workspace/flows.md) |
+| [Documento y espacio de trabajo](features/document-workspace/README.md) | Crear, abrir y guardar un `.cmc`, el arranque import-first (sin pantalla de inicio), la vista 2D por capa, el ciclo sucio/deshacer y los ajustes. | [datos](features/document-workspace/data.md) · [estados](features/document-workspace/states.md) · [flujos](features/document-workspace/flows.md) |
 | [Exportación e intercambio](features/export-interchange/README.md) | Escribe el documento como DXF, SVG, Gerber o Excellon, y nombra lo que un formato no puede llevar. | [flujos](features/export-interchange/flows.md) |
 | [Simulación y preview](features/simulation-preview/README.md) | Qué le hace un programa a la pieza: barre el `MoveStream` sobre un campo de alturas y dibuja el resultado. | [flujos](features/simulation-preview/flows.md) |
-| [Biblioteca de herramientas](features/tool-library/README.md) | La base SQLite de herramientas y cómo un `Toolpath` se ata a una de ellas. | [datos](features/tool-library/data.md) · [flujos](features/tool-library/flows.md) |
+| [Biblioteca de herramientas](features/tool-library/README.md) | La base SQLite de herramientas, su ventana propia, la importación y exportación en JSON, y cómo un `Toolpath` se ata a una de ellas. | [datos](features/tool-library/data.md) · [flujos](features/tool-library/flows.md) |
 | [Generación y post-proceso](features/toolpath-generation-post/README.md) | De un `Toolpath` declarativo al texto G-code, con el emisor único y el dialecto `.pp`. | [flujos](features/toolpath-generation-post/flows.md) |
 
 El vocabulario de todas ellas —capa, entidad, toolpath, operación, avance, `.cmc`, `.pp`— está en el
