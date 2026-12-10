@@ -180,30 +180,40 @@ sequenceDiagram
     P->>Panel: Import… o Replace…
     Panel->>Dlg: open({ filters: json })
     Dlg-->>Panel: path o null (cancelado, no se escribe)
-    opt Replace
-        Panel->>Peek: invoke { path }
-        Peek-->>Panel: { count, fingerprint }
-        Panel->>Dlg: ask(mensaje con el conteo actual y el del archivo)
-        Dlg-->>Panel: true o false
-    end
-    Panel->>Host: invoke { path, mode, expectedFingerprint? }
-    Host->>Host: fs::read_to_string(path)
-    alt el archivo no se puede leer
-        Host-->>Panel: tool_import_unreadable
-    else leído
-        opt expectedFingerprint presente y el archivo cambió
-            Host-->>Panel: tool_import_changed_since_confirm
+    alt no hay ruta (el diálogo se canceló)
+        Panel->>Panel: no se invoca nada; la biblioteca queda como estaba
+    else hay ruta
+        opt Replace
+            Panel->>Peek: invoke { path }
+            Peek-->>Panel: { count, fingerprint }
+            Panel->>Dlg: ask(mensaje con el conteo actual y el del archivo)
+            Dlg-->>Panel: true o false
         end
-        Host->>Store: from_json (valida todas antes de usar ninguna)
-        alt el archivo no es válido
-            Host-->>Panel: tool_import_malformed_json, _not_library, _unsupported_version, _unknown_kind o _invalid_tool
-        else válido
-            opt el modo es replace, la biblioteca ya tiene herramientas y no hay expectedFingerprint
-                Host-->>Panel: tool_import_fingerprint_required (bajo el cerrojo, sin escribir)
+        alt el modo es replace y el ask responde false
+            Panel->>Panel: no se invoca nada; la biblioteca queda como estaba
+        else se invoca (una importación, o el reemplazo confirmado)
+            Panel->>Host: invoke { path, mode, expectedFingerprint? }
+            Host->>Host: fs::read_to_string(path)
+            alt el archivo no se puede leer
+                Host-->>Panel: tool_import_unreadable
+            else leído
+                alt expectedFingerprint presente y el archivo cambió
+                    Host-->>Panel: tool_import_changed_since_confirm
+                else la huella coincide, o el request no trae huella que comparar
+                    Host->>Store: from_json (valida todas antes de usar ninguna)
+                    alt el archivo no es válido
+                        Host-->>Panel: tool_import_malformed_json, _not_library, _unsupported_version, _unknown_kind o _invalid_tool
+                    else válido
+                        alt el modo es replace, la biblioteca ya tiene herramientas y no hay expectedFingerprint
+                            Host-->>Panel: tool_import_fingerprint_required (bajo el cerrojo, sin escribir)
+                        else
+                            Host->>Store: replace_tools (replace) o fusión con is_duplicate_import (add)
+                            Host-->>Panel: { added, skipped, replaced }
+                            Panel->>Panel: relee el árbol; un replace limpia la selección
+                        end
+                    end
+                end
             end
-            Host->>Store: replace_tools (replace) o fusión con is_duplicate_import (add)
-            Host-->>Panel: { added, skipped, replaced }
-            Panel->>Panel: relee el árbol; un replace limpia la selección
         end
     end
 ```
@@ -224,11 +234,13 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
   la confirmación.
 - **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
   (la biblioteca ya tiene al menos una), un request sin `expectedFingerprint` se rechaza con
-  `tool_import_fingerprint_required` sin escribir nada, y el conteo se lee dentro del mismo cerrojo
-  que hace el reemplazo (`tool_import_impl`, `:2035`–`:2048`). La confirmación deja de vivir solo en la
-  interfaz. `mode: "add"` no cambia, y un reemplazo sobre una biblioteca vacía o inexistente sigue
-  sin exigir la huella: es el flujo de exportar e importar en una instalación nueva, donde no hay
-  nada que perder.
+  `tool_import_fingerprint_required` sin tocar ninguna herramienta, y el conteo se lee dentro del
+  mismo cerrojo que hace el reemplazo (`tool_import_impl`, `:2035`–`:2048`). La confirmación deja de
+  depender solo de la interfaz: un llamante que se saltea el `ask` ya no vacía por olvido la
+  biblioteca que nadie revisó. Lo que la guarda no hace es probar que una persona confirmó —quien
+  puede nombrar el archivo pide el `peek` y usa la misma huella—. `mode: "add"` no cambia, y un
+  reemplazo sobre una biblioteca vacía o inexistente sigue sin exigir la huella: es el flujo de
+  exportar e importar en una instalación nueva, donde no hay nada que perder.
 
 ## Exportar
 
@@ -243,14 +255,18 @@ sequenceDiagram
     P->>Panel: Export…
     Panel->>Dlg: save({ defaultPath: "tool-library.json" })
     Dlg-->>Panel: path o null (cancelado)
-    Panel->>Host: invoke { path }
-    Host->>Host: read_tool_library (solo lectura, sin cerrojo)
-    Host->>Host: cam_store::tool_file::to_json
-    alt no se puede serializar o escribir
-        Host-->>Panel: tool_export_serialize_failed o tool_export_write_failed
-    else escrito
-        Host-->>Panel: { count }
-        Panel->>Panel: avisa "Exported N tools."
+    alt no hay ruta (el diálogo se canceló)
+        Panel->>Panel: no se invoca nada; no se escribe ningún archivo
+    else hay ruta
+        Panel->>Host: invoke { path }
+        Host->>Host: read_tool_library (solo lectura, sin cerrojo)
+        Host->>Host: cam_store::tool_file::to_json
+        alt no se puede serializar o escribir
+            Host-->>Panel: tool_export_serialize_failed o tool_export_write_failed
+        else escrito
+            Host-->>Panel: { count }
+            Panel->>Panel: avisa "Exported N tools."
+        end
     end
 ```
 

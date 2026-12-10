@@ -2033,11 +2033,11 @@ fn tool_import_impl(
     ToolImportMode::Replace => with_tool_library_write(|_lock| {
       let library = open_tool_library_for_write(runtime)?;
       let existing = library.tools().map_err(tool_library_read_error)?;
-      // A replace that would destroy tools needs the fingerprint the operator reviewed. Without it
-      // the destructive confirmation would live only in the interface, so a caller that skips the
-      // peek could erase a library nobody reviewed. An empty or absent library has nothing to lose
-      // and keeps importing without one (S3). The count is read under this same write lock, so it
-      // cannot go stale between the check and the write, and the refusal writes nothing (S4).
+      // A replace that would destroy tools needs the fingerprint the operator reviewed; a caller
+      // that skips the peek cannot erase a library nobody reviewed, and an empty or absent library
+      // keeps importing without one. The count is read under this same write lock, so it cannot go
+      // stale before the write. The refusal touches no tool row and leaves the tools intact, but the
+      // open above may already have migrated an older schema (136 S4).
       if !existing.is_empty() && request.expected_fingerprint.is_none() {
         return Err(CommandErrorDto::new(
           "tool_import_fingerprint_required",
@@ -6977,6 +6977,52 @@ mod tests {
       .flat_map(|g| g.tools.iter().map(|t| t.id.clone()))
       .collect();
     assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn tool_library_import_replace_over_an_existing_empty_library_needs_no_fingerprint() {
+    let dir = library_dir("tool-import-empty-library");
+    // An existing library file, created and migrated by the store's own writer, holding no tools:
+    // the export→import flow on a fresh installation that the absent-library test does not cover.
+    seed_library(&dir, &[]);
+    let path = dir.join("tools.sqlite");
+    assert!(path.is_file(), "the empty library exists on disk");
+    let rt = runtime_with_data_dir(&dir);
+    let file = write_import_file(
+      &dir,
+      "replace.json",
+      &[library_tool(
+        "c",
+        "C",
+        cam_store::tools::ToolKind::VBit,
+        Some(5),
+      )],
+    );
+
+    // An empty library has nothing to lose, so the fingerprint stays optional (135 S3): the replace
+    // succeeds and reports what it did, with `replaced` counting the tools it never held.
+    let result = tool_import_impl(
+      &rt,
+      ToolImportRequest {
+        path: file.to_string_lossy().into_owned(),
+        mode: ToolImportMode::Replace,
+        expected_fingerprint: None,
+      },
+    )
+    .expect("an empty library has nothing to lose");
+    assert_eq!(result.added, 1);
+    assert_eq!(result.skipped, 0);
+    assert_eq!(result.replaced, 0);
+
+    let tree = tool_tree_impl(&rt).expect("tree");
+    let ids: Vec<String> = tree
+      .groups
+      .iter()
+      .flat_map(|g| g.tools.iter().map(|t| t.id.clone()))
+      .collect();
+    assert_eq!(ids, vec!["c".to_string()]);
 
     let _ = fs::remove_dir_all(&dir);
   }

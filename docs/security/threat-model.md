@@ -88,9 +88,9 @@ garantía.
 La elección de un fichero de biblioteca de herramientas pasa por el mismo diálogo del plugin, con
 filtro `json` (`src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:147`), y el contenido se
 valida con `from_json` en el host antes de tocar `tools.sqlite` (ver B6). La confirmación previa a un
-reemplazo es un `ask` del plugin (`ToolLibraryPanel.svelte:156`), una frontera de B1, pero ya no es
-la única garantía: el comando exige la huella del contenido revisado cuando el reemplazo destruiría
-herramientas (ver B5).
+reemplazo es un `ask` del plugin (`ToolLibraryPanel.svelte:156`), una frontera de B1, y el comando
+exige además la huella del contenido revisado cuando el reemplazo destruiría herramientas (ver B5):
+eso cierra la omisión accidental, no acredita que una persona haya confirmado.
 
 ## B2 · Webview → Rust (IPC)
 
@@ -194,16 +194,22 @@ que `dialog:default` lo cubre. El conjunto ya resuelto que Tauri aplica se puede
 
 La conclusión que importa sigue en pie y no depende del manifiesto generado: el diálogo de
 confirmación de un reemplazo lo pone la interfaz (`ask` en
-`src/lib/components/organisms/ToolLibraryPanel.svelte:156`), pero el host ya no confía en ella. La
+`src/lib/components/organisms/ToolLibraryPanel.svelte:156`), y el host comprueba una cosa más. La
 huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:1916`) es obligatoria cuando el
 reemplazo destruiría herramientas: si la biblioteca ya tiene al menos una y el request de
 `tool_library_import` con `mode: "replace"` no la lleva, el comando rechaza con
-`tool_import_fingerprint_required` sin escribir nada, con el conteo leído bajo el mismo lock de
-escritura que hace el reemplazo (`src-tauri/src/lib.rs:2035`–`2048`). Un llamante del IPC que se
-saltee el `peek` ya no puede vaciar la biblioteca que nadie revisó. Lo único que sigue sin exigirla
-es un reemplazo sobre una biblioteca vacía o inexistente, donde no hay nada que perder. La huella
-sigue siendo detección de cambios y no criptografía: ata el import a los bytes revisados, no al
-autor (B6).
+`tool_import_fingerprint_required` sin tocar ninguna herramienta, con el conteo leído bajo el mismo
+lock de escritura que hace el reemplazo (`src-tauri/src/lib.rs:2035`–`2048`); el rechazo no evita
+que una biblioteca con un esquema anterior se migre en esa misma apertura. Lo que esa comprobación
+cierra es la **omisión accidental**: un llamante que se saltea el `peek` ya no vacía por olvido la
+biblioteca que nadie revisó. No acredita que una persona haya confirmado: cualquier llamante del
+IPC que pueda nombrar el fichero llama a `tool_library_import_peek`, se queda con la huella que
+responde y reemplaza sin pasar por el `ask` de la interfaz. Ese camino no lo abre esta comprobación,
+que solo mira si la huella está presente, y un comando sin estado de sesión no puede distinguir esa
+llamada de la de la interfaz: el riesgo sigue ahí, como antes de esta comprobación. Lo único que
+sigue sin exigir la huella es un reemplazo sobre una biblioteca vacía o inexistente, donde no hay
+nada que perder. La huella sigue siendo detección de cambios y no criptografía: ata el import a los
+bytes revisados, no al autor (B6).
 
 ## B6 · Parsers de entrada no confiable
 
@@ -245,11 +251,13 @@ Lo que hoy no tiene mitigación, dicho sin rodeos:
 3. **No hay CSP** (`tauri.conf.json:21`): el webview no tiene segunda barrera contra inyección, y
    con `core:default` y los comandos de la app, un XSS sería control del IPC (B5).
 4. **`opener:default` se concede a un plugin que la aplicación no usa** (B4).
-5. **Un reemplazo de la biblioteca destruye la anterior** y la confirmación de la persona la ofrece
-   solo la interfaz: el host ya exige la huella cuando la biblioteca tiene herramientas
-   (`tool_import_fingerprint_required`, `lib.rs:2035`–`2048`), pero la huella sigue siendo un FNV-1a
-   de 64 bits, detección de cambios y no criptografía: ata el import a los bytes revisados, no al
-   autor del fichero (B2, B6).
+5. **Un reemplazo de la biblioteca destruye la anterior y ninguna comprobación acredita que una
+   persona lo confirmó.** La interfaz pregunta con un `ask`, y el host exige la huella cuando la
+   biblioteca tiene herramientas (`tool_import_fingerprint_required`, `lib.rs:2035`–`2048`), lo que
+   cierra la omisión accidental pero no la confirmación humana: quien pueda nombrar el fichero pide
+   el `peek` y obtiene la misma huella sin pasar por el `ask`. Además la huella es un FNV-1a de 64
+   bits, detección de cambios y no criptografía: ata el import a los bytes revisados, no al autor
+   del fichero (B2, B6).
 6. **La exportación de la biblioteca no es atómica**: `fs::write` directo sobre la ruta elegida
    (`lib.rs:2092`) (B3).
 7. **`recents.json` guarda rutas absolutas y `lastOpened` siempre vacío**; no hay traza de

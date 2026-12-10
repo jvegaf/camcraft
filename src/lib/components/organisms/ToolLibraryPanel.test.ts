@@ -1403,6 +1403,52 @@ describe('ToolLibraryPanel tree refresh after save', () => {
     expect(sourceCancelled.import).not.toHaveBeenCalled();
   });
 
+  it('host refusal of a replace (tool_import_fingerprint_required) reaches the error line and changes nothing', async () => {
+    // The panel sends the fingerprint, but the host can still refuse the replace; the refusal is not
+    // a partial success, so the selection, the tree and the notice line stay exactly as they were.
+    const onerror = vi.fn();
+    const onnotice = vi.fn();
+    const source = {
+      tree: vi.fn().mockResolvedValue(tree),
+      detail: vi.fn().mockResolvedValue(detail),
+      save: vi.fn(),
+      create: vi.fn(),
+      import: vi.fn().mockRejectedValue({
+        code: 'tool_import_fingerprint_required',
+        message:
+          'this replace would destroy the tools the library already holds, but the request carries no fingerprint'
+      }),
+      pickImportFile: vi.fn().mockResolvedValue('/tmp/repl.json'),
+      confirmReplace: vi.fn().mockResolvedValue(true),
+      peekFile: vi.fn().mockResolvedValue({
+        schema: 'tool-library-import-peek@1',
+        count: 1,
+        fingerprint: 'abc123'
+      })
+    };
+    const user = userEvent.setup();
+    render(ToolLibraryPanel, { props: { source, onerror, onnotice } });
+    await screen.findByRole('heading', { level: 5, name: /^End mills\b/ });
+    await user.click(rowOf(/T22\b/));
+    await screen.findByRole('heading', { level: 4, name: 'End mill 1.0 mm' });
+
+    await user.click(screen.getByRole('button', { name: 'Replace…' }));
+
+    // The host's own message is what the operator reads, on the dialog's existing error line.
+    await waitFor(() =>
+      expect(onerror).toHaveBeenCalledWith(
+        'tool_import_fingerprint_required: this replace would destroy the tools the library already holds, but the request carries no fingerprint'
+      )
+    );
+    // Nothing was replaced, so nothing is cleared and nothing is re-read.
+    expect(rowOf(/T22\b/).getAttribute('aria-current')).toBe('true');
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'End mill 1.0 mm' })
+    ).toBeTruthy();
+    expect(source.tree).toHaveBeenCalledTimes(1);
+    expect(onnotice).not.toHaveBeenCalled();
+  });
+
   it('replace clears a selection that no longer exists', async () => {
     const replacedTree = {
       schema: 'tool-tree@1',

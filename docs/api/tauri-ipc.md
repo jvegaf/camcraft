@@ -300,14 +300,17 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
   con la confirmada y, si no coincide, rechaza con `tool_import_changed_since_confirm` sin escribir
   nada: el archivo cambió desde que se revisó y hay que revisarlo otra vez. `mode: "replace"` sobre
   una librería que ya tiene al menos una herramienta **exige** esa huella: sin
-  `expectedFingerprint` el comando rechaza con `tool_import_fingerprint_required` sin escribir nada,
-  porque el reemplazo destruiría herramientas que nadie confirmó. El conteo se lee dentro del mismo
-  lock de escritura que hace el reemplazo, así que no puede quedar viejo entre la comprobación y la
-  escritura. Un reemplazo sobre una librería vacía o inexistente sigue sin exigirla: no hay nada que
-  perder, y es el flujo de exportar e importar en una instalación nueva. Los dos códigos no se
-  confunden a propósito: `tool_import_fingerprint_required` significa «no confirmaste» y
-  `tool_import_changed_since_confirm`, «el archivo cambió después de confirmarlo». `mode: "add"` no
-  cambia: una huella presente se compara igual que antes. Un archivo inválido o
+  `expectedFingerprint` el comando rechaza con `tool_import_fingerprint_required`, porque el
+  reemplazo destruiría herramientas que nadie confirmó. Ese rechazo no toca ninguna herramienta y
+  deja intactas las que la biblioteca ya tenía; pero la guarda comprueba después de
+  `open_tool_library_for_write`, así que una biblioteca con un esquema anterior se migra en esa
+  apertura antes de que la guarda decida y el archivo no queda byte a byte como estaba. El conteo se
+  lee dentro del mismo lock de escritura que hace el reemplazo, así que no puede quedar viejo entre
+  la comprobación y la escritura. Un reemplazo sobre una librería vacía o inexistente sigue sin
+  exigirla: no hay nada que perder, y es el flujo de exportar e importar en una instalación nueva.
+  Los dos códigos no se confunden a propósito: `tool_import_fingerprint_required` significa «no
+  confirmaste» y `tool_import_changed_since_confirm`, «el archivo cambió después de confirmarlo».
+  `mode: "add"` no cambia: una huella presente se compara igual que antes. Un archivo inválido o
   ilegible devuelve un código `tool_import_*` propio y no modifica la librería
   (`src-tauri/src/lib.rs:tool_import_impl`, `:tool_import_parse_error`). La huella es un FNV-1a de
   64 bits del texto del archivo, en hex (`src-tauri/src/lib.rs:tool_file_fingerprint`).
