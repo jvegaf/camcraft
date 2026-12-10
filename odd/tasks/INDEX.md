@@ -132,3 +132,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 132 | [layer-visibility-toggle](132-layer-visibility-toggle.md)                           | delivered                                                                     | 2026-12-08 | `9092da1`     |
 | 133 | [tool-library-detail-actions](133-tool-library-detail-actions.md)                    | entregado sin publicar (5 work units, 2 vueltas de verificador)               | 2026-12-09 | `d65b4b3`     |
 | 134 | [architecture-docs-update](134-architecture-docs-update.md)                          | entregado sin publicar (6 unidades, 10 commits; seguridad aprobada por revisión nativa) | 2026-12-10 | `b29ff5e`     |
+| 135 | [replace-fingerprint-required](135-replace-fingerprint-required.md)                 | en curso                                                                      | 2026-12-10 | —             |
