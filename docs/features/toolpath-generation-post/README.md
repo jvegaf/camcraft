@@ -9,7 +9,7 @@ sources:
   - src-tauri/crates/cam-post/posts/**
   - src-tauri/src/program.rs
   - src-tauri/src/lib.rs
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -22,13 +22,19 @@ el operador ve como «generar el programa».
 Casos de uso, uno por línea:
 
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
-  `cam_program` (`src-tauri/src/lib.rs:1256`).
+  `cam_program` (`src-tauri/src/lib.rs:1194-1200`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
-  (`src-tauri/src/lib.rs:1265`).
+  (`src-tauri/src/lib.rs:1204-1211`).
 - Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`
-  (`src-tauri/src/lib.rs:1247`).
+  (`src-tauri/src/lib.rs:1186-1188`).
 - Emitir el mismo movimiento desde la CLI (`cam-cli cutout`, `isolate`, `ncc`, `drill`, `program`),
   que llama al **mismo** emisor (`src-tauri/crates/cam-post/src/emit.rs:79`).
+
+Los tres comandos IPC están registrados en la lista única del host
+(`src-tauri/src/lib.rs:2169-2204`) y los tres están probados contra ella, pero hoy **ninguna página
+Svelte los invoca**: la búsqueda de `cam_program`, `cam_program_write` y `cam_output` sobre `src/` no
+devuelve llamadas. La superficie que hoy usa este camino es la CLI y el contrato de IPC, no la
+interfaz.
 
 ## Componentes (C4 nivel 3)
 
@@ -147,9 +153,9 @@ y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
 ## Open questions
 
 - `TBD (owner: TBD)`: `CamOutputDto` se documenta a sí mismo diciendo que el build de escritorio «no
-  enlaza `cam-export` ni `cam-post`» (`src-tauri/src/lib.rs:753`), pero `src-tauri/Cargo.toml` sí
-  enlaza `cam-post` —de ahí sale `cam_program`— y no enlaza `cam-export`. Ninguna fuente decide si lo
-  obsoleto es el comentario o la dependencia.
+  enlaza `cam-export` ni `cam-post`» (`src-tauri/src/lib.rs:807-810`), pero `src-tauri/Cargo.toml:32`
+  sí enlaza `cam-post` —de ahí sale `cam_program`— y no enlaza `cam-export`. Ninguna fuente decide si
+  lo obsoleto es el comentario o la dependencia.
 - `TBD (owner: TBD)`: `cam-cli` conserva copias privadas de `emit_program` en `commands::isolate` y
   `commands::ncc`, y `commands::drill` llama a `cam_post::emit` en línea; el propio módulo lo declara
   trabajo diferido (`src-tauri/crates/cam-cli/src/lib.rs:50-57`). No hay fuente que diga si se unifican

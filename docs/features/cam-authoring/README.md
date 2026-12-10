@@ -9,22 +9,24 @@ sources:
   - src-tauri/src/lib.rs
   - src/lib/components/organisms/OperationInspector.svelte
   - src/lib/components/workbench/workbench.svelte.ts
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
 # Autoría de toolpaths y geometría
 
 Todo cambio visible del documento, como un comando aplicado a través de `AppState::execute`: añadir un
-toolpath y fijar su operación, nombre y herramienta, borrarlo, y mover, borrar, combinar o restar
-geometría.
+toolpath y fijar su operación, nombre y herramienta, borrarlo, mover, borrar, combinar o restar
+geometría, y ocultar o mostrar una capa de origen (`Command::SetLayerVisible`, que se documenta con
+la vista por capa en [document-workspace](../document-workspace/README.md)).
 
 Casos de uso, uno por línea:
 
 - **Añadir un toolpath** sobre una selección de entidades o sobre una capa entera, con su operación,
   su nombre y su número de herramienta (`Command::AddToolpath`, `command.rs:406`).
 - **Re-apuntar** un toolpath a otra selección sin cambiar su identidad (`SetToolpathSelection`,
-  `command.rs:441`).
+  `command.rs:441`). El comando está registrado (`src-tauri/src/lib.rs:1088`) pero hoy ninguna página
+  lo invoca: la interfaz re-apunta creando un toolpath nuevo sobre la capa seleccionada.
 - **Cambiar la operación** de un toolpath (`SetToolpathOperation`, `command.rs:452`), **renombrarlo**
   (`SetToolpathName`, `command.rs:464`), **reasignar su herramienta** (`SetToolpathToolNumber`,
   `command.rs:424`) o **borrarlo** (`DeleteToolpath`, `command.rs:471`).
@@ -63,7 +65,8 @@ flowchart TB
 | `Command` | Una variante por edición; ninguna genera ids ni valida el documento resultante | `src-tauri/crates/cam-app/src/command.rs:110` |
 | `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:207` |
 | `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1341` |
-| `toolpath_*` / `geometry_*` | Adaptadores IPC: deserializan el payload de la página y traducen el error a un código | `src-tauri/src/lib.rs:1150-1245` |
+| `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1076-1185` |
+| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2169-2204` |
 
 Las formas de los payloads y los códigos de error de cada comando están en
 [docs/api/tauri-ipc.md](../../api/tauri-ipc.md), y las variantes que los producen en el
@@ -76,6 +79,7 @@ qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:9-24`)
 
 | Guarda | Cuándo | Error / código IPC | Código |
 |---|---|---|---|
+| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` | `authoring.rs:347` |
 | Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous`; `MissingSelection` / `toolpath_selection_missing` | `authoring.rs:221-235` |
 | La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` | `authoring.rs:240` |
 | La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` | `authoring.rs:405` |
@@ -89,7 +93,20 @@ qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:9-24`)
 La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: solo `keepout` se
 rechaza, porque el modelo define ese rol como «áreas donde la herramienta no debe entrar»; los otros
 seis nombran características de fabricación y el modelo no prohíbe mecanizarlas
-(`cam-model/src/lib.rs:230-241`).
+(`cam-model/src/lib.rs:230-241`). `authoring_error` traduce cada variante a su código IPC estable
+(`src-tauri/src/lib.rs:672-687`), así que la página recibe el nombre de la regla y no solo la frase.
+
+## Un cambio, un paso de deshacer
+
+Cada mutación que sobrevive a la validación se aplica a la copia del documento y deja **una**
+instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:207`); el historial
+retiene como máximo `MAX_HISTORY` = `128` pasos y descarta los más viejos al crecer
+(`cam-app/src/lib.rs:39`, `:82`). `can_undo`, `can_redo` y `history_depth` se publican en el payload de
+geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:522-532`).
+
+La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la búsqueda de `undo` en
+`src/` no devuelve más que comentarios (`workbench.svelte.ts:525`, `SettingsDialog.svelte:114`,
+`ToolLibraryPanel.svelte:487`), así que las instantáneas existen y ninguna página las recorre.
 
 ## Lo que el modelo sigue comprobando
 

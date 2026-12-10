@@ -6,7 +6,7 @@ sources:
   - src-tauri/crates/cam-post/src/**
   - src-tauri/src/program.rs
   - src-tauri/src/lib.rs
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -50,7 +50,7 @@ sequenceDiagram
 Lo que este diagrama fija además:
 
 - `cam_program` es el mismo camino sin el último paso: emite y responde `ProgramDto {schema:
-  "cam-program@1", text, lines, blocks}` sin escribir nada (`src-tauri/src/program.rs:77-86`).
+  "cam-program@1", text, lines, blocks}` sin escribir nada (`src-tauri/src/program.rs:76-88`).
 - La unión de streams es un solo `MoveStream` al que se le extienden los segmentos toolpath por
   toolpath (`program.rs:148-160`).
 - La metadata del programa va **vacía**: un documento no tiene nombre propio en el modelo y la ruta del
@@ -58,6 +58,11 @@ Lo que este diagrama fija además:
   antes y después de su primer guardado (`program.rs:162-172`).
 - La escritura va por `write_whole`: un temporal hermano creado con `create_new` y un `rename`; toda
   falla borra el temporal que creó, así que el destino es entero o no existe (`program.rs:181-222`).
+- La superficie que hoy recorre este camino no es la interfaz: ninguna página Svelte invoca
+  `cam_program` ni `cam_program_write` (la búsqueda sobre `src/` de `cam_program` no devuelve
+  llamadas), así que las dos secuencias describen el contrato de IPC y la CLI, no una pantalla. Los
+  comandos están registrados y probados contra la misma lista que sirve la ventana
+  (`src-tauri/src/lib.rs:2169-2204`).
 
 Determinismo: el emisor no lee reloj ni ordena por hash, y `ProgramMeta::default()` deja nombre y ruta
 vacíos, así que la misma entrada produce el mismo texto (`cam-post/src/emit.rs:12-16`). No hay

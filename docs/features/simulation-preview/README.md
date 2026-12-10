@@ -1,34 +1,48 @@
 ---
-title: Feature — Simulación de remoción de material y preview 3D
+title: Feature — simulación de remoción de material y vista del tablero
 owner: TBD
 sources:
+  - src-tauri/src/board_geometry.rs
   - src-tauri/crates/cam-sim/src/**
   - src-tauri/crates/cam-view/src/**
   - src-tauri/crates/cam-ui/src/view3d/**
   - src-tauri/src/lib.rs
   - src/lib/components/organisms/BoardCanvas.svelte
+  - src/lib/components/organisms/boardView.ts
   - src/lib/components/organisms/ViewportHud.svelte
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
-# Simulación de remoción de material y preview 3D
+# Simulación de remoción de material y vista del tablero
 
-Responde «qué le hace este programa a la pieza» sin tocar una máquina: barre el `MoveStream` sobre un
-campo de alturas y dibuja el resultado. La entrada de la simulación es el movimiento que el emisor
+Dos capacidades distintas viven bajo este nombre y **no comparten camino de datos**:
+
+| Superficie | Qué dibuja | De dónde sale |
+|---|---|---|
+| La ventana Tauri (Svelte + `Canvas2D`, `src/`) | El tablero abierto en 2D, en milímetros, capa por capa | `board_geometry` leído del documento (`src-tauri/src/board_geometry.rs`) |
+| El shell de escritorio egui (binario `cam-desktop`, `cam-ui::view3d`) | Una simulación de remoción de material y su reproducción | `cam-sim` barriendo un `MoveStream` (`src-tauri/crates/cam-sim/src/lib.rs:1-7`) |
+
+La ventana Tauri **no simula**: no enlaza `cam-sim` ni `cam-view` (`src-tauri/Cargo.toml:29-36`) y su
+comando de estado de la simulación contesta siempre `NotAvailableInBuild`
+(`CamOutputDto`, `src-tauri/src/lib.rs:782-833`). El visor 3D con `three.js` y la escena fija de
+`scene_snapshot` ya no existen: esa escena era de `cam-view`, y con ella se fue el comando
+(`grep scene_snapshot` sobre `src/` y `src-tauri/src/` no devuelve nada).
+
+De la simulación se mantiene lo que ya decía el crate: su entrada es el movimiento que el emisor
 correría, nunca la intención de una estrategia — un oráculo que vuelve a leer el intento que debe
 verificar no es un oráculo (`src-tauri/crates/cam-sim/src/lib.rs:1-7`).
 
 Casos de uso, uno por línea:
 
+- **Ver el tablero importado** capa por capa, en milímetros y con rejilla, en la ventana Tauri
+  (`board_geometry`, `src-tauri/src/lib.rs:276-284`; `BoardCanvas.svelte:197-244`).
 - Ver el desbaste de un programa con su reporte de volúmenes y desvíos, en el shell de escritorio
   (`Shell::set_preview`, `src-tauri/crates/cam-ui/src/shell/mod.rs:686`).
-- Simular los toolpaths del documento abierto sin salir de la ventana
+- Simular los toolpaths del documento abierto sin salir de la ventana de escritorio
   (`Shell::simulate_pcb_preview`, `src-tauri/crates/cam-ui/src/view3d/shell.rs:531`).
 - Reproducir el programa con un cursor y velocidad ajustable, quitando material a medida que avanza
   (`Preview3d::advance`, `src-tauri/crates/cam-ui/src/view3d/playback.rs:326`).
-- Pintar el stock y su superficie en la ventana Tauri, que hoy dibuja una escena fija
-  (`scene_snapshot`, `src-tauri/src/lib.rs:1130`).
 
 ## Componentes (C4 nivel 3)
 
@@ -66,6 +80,24 @@ flowchart TB
 | `cam_view::build_surface` | Convierte un `Heightfield` en triángulos sombreados por profundidad, con decimación acotada | `src-tauri/crates/cam-view/src/mesh.rs:1-22` |
 | `Preview3d` | Panel de escritorio: capas, reproducción, barra y lectura de desvíos; no autora ni toca el documento | `src-tauri/crates/cam-ui/src/view3d/mod.rs:1-30` |
 
+La vista 2D de la ventana Tauri es un camino aparte y más corto:
+
+```mermaid
+flowchart LR
+    doc["Document abierto"] --> geo["board_geometry::geometry_for"]
+    geo --> dto["BoardGeometryDto<br/>cam-board-geometry@1, mm"]
+    dto --> ts["boardView.ts<br/>encuadre, zoom, rejilla"]
+    ts --> canvas["BoardCanvas.svelte<br/>Canvas2D: una Path2D por capa"]
+    canvas --> hud["ViewportHud<br/>cursor y zoom"]
+```
+
+| Componente | Responsabilidad | Código |
+|---|---|---|
+| `board_geometry::geometry_for` | Publica cada capa del documento con sus contornos, taladros y ranuras en milímetros; los arcos se aplanan con tolerancia de cuerda | `src-tauri/src/board_geometry.rs:16-22`, `:97-113` |
+| `BoardCanvas.svelte` | Rasteriza: una `Path2D` por capa y tipo de primitiva, y solo vuelve a trazar al desplazar o hacer zoom. Salta las capas ocultas | `src/lib/components/organisms/BoardCanvas.svelte:197-244`, `:213` |
+| `boardView.ts` | La aritmética que el canvas no hace: transformación mundo↔pantalla con Y hacia arriba, encuadre, zoom sobre el cursor, desplazamiento y paso de rejilla | `src/lib/components/organisms/boardView.ts:1-9` |
+| `ViewportHud.svelte` | Publica la ausencia en vez de un número inventado: `X … · Y … mm` o `Cursor —`, `Zoom … px/mm` o `Zoom —` | `src/lib/components/organisms/ViewportHud.svelte:38-53` |
+
 ## Límites que el código fija
 
 Números que una constante del repositorio declara, no mediciones:
@@ -85,14 +117,29 @@ por lado; todos los volúmenes se miden sobre la retícula, nunca sobre el rect�
 (`src-tauri/crates/cam-sim/src/grid.rs:1-7`). Los objetivos de performance y los techos de escala de
 producto viven en [NFR](../../architecture/nfr.md).
 
-## Lo que el preview NO simula
+La vista 2D tiene sus propias constantes, todas en `boardView.ts`:
+
+| Límite | Valor | Fuente |
+|---|---|---|
+| Escala de la vista | entre `MIN_SCALE` = `0.05` y `MAX_SCALE` = `500` px/mm | `src/lib/components/organisms/boardView.ts:59-60` |
+| Rejilla menor y mayor | `1` mm y `10` mm; la menor se omite cuando quedaría a menos de `MIN_GRID_PX` = `4` px, y la mayor sube de década hasta separarse | `boardView.ts:63-69`, `:173-207` |
+| Margen al encuadrar | `FIT_PADDING_PX` = `24` px | `boardView.ts:66`, `:80-106` |
+| Tolerancia de cuerda al aplanar arcos | `ARC_FLATTEN_TOLERANCE_MM` = `0.01` mm, y nunca menos de `MIN_ARC_SEGMENTS` = `8` muestras | `src-tauri/src/board_geometry.rs:19`, `:22` |
+
+## Lo que el preview NO hace
 
 Leído del código, no supuesto:
 
-- **La ventana Tauri no dibuja el documento.** `scene_snapshot` construye un job canónico
-  (`canonical_job`, `src-tauri/src/lib.rs:1043`: 100 × 100 × 20 mm), baja un rectángulo fijo de
-  20-80 × 30-70 mm en 5 mm y devuelve una cámara fija (`src-tauri/src/lib.rs:1053-1127`). No lee
-  `AppState` ni el documento abierto.
+- **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
+  como líneas de extremos redondeados (`BoardCanvas.svelte:222-243`), todo en el plano del tablero.
+  No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
+  `NotAvailableInBuild` (`src-tauri/src/lib.rs:820-833`).
+- **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva
+  espesor ni Z de ningún tipo (`BoardGeometryDto`, `src-tauri/src/board_geometry.rs:87-95`), así que
+  el cursor publica `x`/`y` y no una altura (`PointerPosition`, `workbench.svelte.ts:5-14`).
+- **Una capa oculta no se dibuja pero sigue contando para el encuadre.** El encuadre usa
+  `BoardGeometryDto::bounds`, la unión de todas las capas, y el `visible` de cada capa solo decide si
+  se traza (`board_geometry.rs:97-113`, `BoardCanvas.svelte:213`); ocultarla no reencuadra.
 - **La simulación de la ventana de escritorio no es la del programa emitido.** El preview arma su
   propio `MoveStream` con avance, penetración y husillo constantes —`100` mm/min, `30` mm/min,
   `18_000` rpm— y un diámetro de `1.0` mm cuando la herramienta no resuelve
@@ -114,17 +161,19 @@ Leído del código, no supuesto:
   figura como no implementada (`target.rs:1-5`).
 - **El preview no edita.** No emite `UiAction` ni tiene camino de vuelta del dibujo a la geometría:
   reproducir mueve un cursor, nunca el documento (`src-tauri/crates/cam-ui/src/view3d/mod.rs:12-20`).
+- **La vista 2D tampoco edita.** Publica cursor y zoom en el store (`setPointerPosition`,
+  `setViewportZoom`, `workbench.svelte.ts:206-217`) y no manda ningún comando.
 
 ## Depende de / lo usan
 
 - **Usa**: `cam-move` (`MoveStream`, `Move`, `ToolShape`), `cam-model` (`Job`, `Frame`, `Document`),
   `cam-geom` (regiones, tolerancias), `cam-units`.
-- **Lo usan**: el shell de escritorio (`cam-ui`, `cam-desktop`) y el frontend Tauri
-  (`BoardCanvas.svelte` invoca `scene_snapshot` y dibuja con three.js); los tests de la CLI simulan
-  programas para verificar que no chocan
+- **Lo usan**: el shell de escritorio (`cam-ui`, `cam-desktop`) para la simulación, y el frontend Tauri
+  para la vista 2D (`BoardCanvas.svelte` invoca `board_geometry` y rasteriza con `Canvas2D`); los tests
+  de la CLI simulan programas para verificar que no chocan
   (`src-tauri/crates/cam-cli/tests/isolate.rs:219-220`, `src-tauri/crates/cam-cli/tests/cutout.rs:403-404`).
-- La forma del payload `SceneSnapshotDto` y su comando están en
-  [contrato de IPC](../../api/tauri-ipc.md).
+- La forma del payload `SceneSnapshotDto` se retiró con el comando; la de `BoardGeometryDto` y la de
+  `CamOutputDto` están en [contrato de IPC](../../api/tauri-ipc.md).
 
 ## Ver también
 
@@ -138,8 +187,12 @@ Leído del código, no supuesto:
   (`src-tauri/crates/cam-ui/src/view3d/program.rs:10-13`) mientras la generación real rechaza un
   toolpath sin datos medidos. Ninguna fuente dice si el preview debe pasar por
   `cam_app::generate` o si la diferencia es deliberada para ver algo aunque falte la biblioteca.
-- `TBD (owner: TBD)`: `scene_snapshot` sirve una escena fija y no el documento abierto
-  (`src-tauri/src/lib.rs:1053-1127`). No hay fuente que lo declare maqueta, provisorio o definitivo.
+- `TBD (owner: TBD)`: la vista 2D dibuja el documento y la simulación vive solo en el shell egui. No
+  hay fuente que diga si la ventana Tauri tendrá simulación propia o si el shell egui sigue siendo la
+  superficie de simulación del producto.
+- `Resuelto por el código actual`: la pregunta anterior sobre `scene_snapshot` («sirve una escena fija y
+  no el documento abierto») ya no aplica — el comando y el visor 3D se retiraron, y el viewport pide
+  `board_geometry` del documento (`src-tauri/src/lib.rs:276-284`).
 - `TBD (owner: TBD)`: la derivación de objetivos por operación figura como no implementada
   (`src-tauri/crates/cam-sim/src/target.rs:1-5`) y hoy todo se mide contra el corte declarado más
   profundo del documento. Ninguna fuente fija cuándo llega el objetivo por operación.
@@ -148,5 +201,7 @@ Leído del código, no supuesto:
 
 `data.md` no existe aquí: la simulación no persiste nada — el campo de alturas vive en memoria y
 `Document` no guarda resultado de simulación, que es exactamente lo que publica `cam_output` como
-`NotAvailableInBuild` (`src-tauri/src/lib.rs:758-783`). `states.md` tampoco: la reproducción tiene un
-cursor y una velocidad, no una máquina de estados con transiciones que documentar.
+`NotAvailableInBuild` (`src-tauri/src/lib.rs:820-833`); la vista 2D tampoco persiste: su payload se
+deriva del documento en cada lectura. `states.md` tampoco: la reproducción tiene un cursor y una
+velocidad, no una máquina de estados con transiciones que documentar, y la vista 2D tiene una
+transformación de vista (escala y desplazamiento), no estados.

@@ -7,7 +7,7 @@ sources:
   - src-tauri/crates/cam-app/src/command.rs
   - src-tauri/crates/cam-app/src/lib.rs
   - src/lib/components/organisms/OperationInspector.svelte
-verified: 4b193bf
+verified: 0c19419
 status: current
 ---
 
@@ -30,7 +30,7 @@ sequenceDiagram
     participant App as "AppState::execute"
 
     P->>Insp: elige operación, herramienta, nombre y origen
-    Insp->>Host: invoke toolpath_add { toolpathId, name, entityIds o layerId, toolId, toolNumber, operation }
+    Insp->>Host: invoke toolpath_add { request: { toolpathId, name, layerId, toolId, toolNumber, operation } }
     Host->>Guard: add_toolpath(request)
     Guard->>Guard: resolve_selection: una sola forma, la capa existe
     Guard->>Guard: check_selection: no vacía, cada entidad existe, encaja, cerrada, capa mecanizable
@@ -61,7 +61,13 @@ sequenceDiagram
 
 Los pasos de la guarda y sus códigos de error están en la tabla de [README](README.md).
 La respuesta no es un booleano: es la lista de toolpaths que la página vuelve a pintar, porque el
-inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1140`).
+inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1066`).
+
+El payload va envuelto en `request` porque el comando toma un único `AddToolpathRequestDto`
+(`src-tauri/src/lib.rs:1076`, `:427-452`). Ese DTO acepta las dos formas de selección —`entityIds` o
+`layerId`, nunca las dos—, pero el inspector manda siempre `layerId`, la capa seleccionada en el
+navegador (`OperationInspector.svelte:769-805`). `toolpath_set_selection` acepta las mismas dos formas
+y ninguna página lo llama hoy (`src-tauri/src/lib.rs:1088`).
 
 ## Editar geometría
 
@@ -99,17 +105,21 @@ sequenceDiagram
 
 Cada edición es **un** paso de deshacer, aunque consuma varias entidades: el `removed_entities` que la
 respuesta publica lo calcula el adaptador del payload —combinar consume todas menos la primera, restar
-consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/lib.rs:581-614`).
+consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/lib.rs:581-646`).
 
 ## Qué no ocurre
 
 - **No hay reintento ni fusión de ediciones**: una negativa se informa y la persona vuelve a
   seleccionar.
 - **Los cuatro comandos `geometry_*` no tienen hoy ningún consumidor en la interfaz**: están
-  registrados (`src-tauri/src/lib.rs:1871-1874`) y probados por el host, pero ninguna página los
+  registrados (`src-tauri/src/lib.rs:2187-2190`) y probados por el host, pero ninguna página los
   invoca (`grep geometry_move|geometry_delete|geometry_combine|geometry_subtract` sobre `src/` no
   devuelve llamadas). El camino de la persona para editar geometría hoy es el dibujo y el borrado por
   comando interno, no estos payloads.
+- **La vista no se entera de una edición de geometría**: ninguna página llama a `geometry_*`, así que
+  tampoco hay quien incremente `boardRevision`, la señal con la que `BoardCanvas` vuelve a pedir
+  `board_geometry` (`workbench.svelte.ts:218`). Lo único que hoy la incrementa es la importación de una
+  carpeta y el cambio de visibilidad de una capa (`workbench.svelte.ts:546`).
 - **La herramienta se escoge, no se valida**: `toolpath_add` y `toolpath_set_tool` aceptan cualquier
   número; el rechazo por número inexistente ocurre al generar el programa
   ([tool-library](../tool-library/README.md)).
