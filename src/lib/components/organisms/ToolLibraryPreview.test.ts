@@ -95,6 +95,40 @@ const vBit = (angle: number | null, diameterMm = 6.35): ToolDetail =>
     tipRadiusMm: null
   });
 
+/** An engraving bit as the factory catalogue stores one: a 30° cone with a 0.3 mm tip flat. */
+const engraving = (
+  angle: number | null,
+  flatDiameterMm: number | null,
+  diameterMm = 6.0
+): ToolDetail =>
+  as({
+    id: 'engrave-1',
+    name: 'Engraving 30°',
+    kind: 'engraving',
+    kindLabel: 'Engraving',
+    diameterMm,
+    shankMm: 3.175,
+    cutLengthMm: 8.0,
+    includedAngleDeg: angle,
+    flatDiameterMm,
+    tipRadiusMm: null
+  });
+
+/** A ball nose at the artboard's 6 mm body and 8 mm cut length. */
+const ballNose = (tipRadiusMm: number | null, diameterMm = 6.0): ToolDetail =>
+  as({
+    id: 'ball-1',
+    name: 'Ball nose 6 mm',
+    kind: 'ball-nose',
+    kindLabel: 'Ball nose',
+    diameterMm,
+    shankMm: diameterMm,
+    cutLengthMm: 8.0,
+    includedAngleDeg: null,
+    flatDiameterMm: null,
+    tipRadiusMm
+  });
+
 const silhouetteOf = (container: HTMLElement): SVGElement =>
   partOf(container, 'cutting-zone');
 
@@ -114,17 +148,51 @@ const pointsOf = (element: Element): Array<[number, number]> => {
 };
 
 /** The radii of the arcs a rounded body (ball-nose, corner-radius) renders. */
-const arcRadiiOf = (element: Element): number[] => {
+const arcRadiiOf = (element: Element): number[] =>
+  arcsOf(element).map(arc => arc.radius);
+
+/**
+ * The `A` commands of a rounded body, with their flags and endpoint. jsdom does not rasterise, so
+ * these flags are the only evidence of which way an arc bulges: `sweep` 1 draws it to the greater
+ * y side of the chord (down the drawing) and 0 to the lesser side, and `large` 1 would take the
+ * long way round. A flipped flag turns a convex tip or corner into a concave one.
+ */
+type Arc = {
+  radius: number;
+  large: number;
+  sweep: number;
+  to: [number, number];
+};
+
+const arcsOf = (element: Element): Arc[] => {
   const d = element.getAttribute('d');
   if (d === null) {
     throw new Error('the cutting zone rendered no path data');
   }
-  return [...d.matchAll(/A\s+(-?[\d.]+)\s+(-?[\d.]+)/g)].map(match => {
+  return [
+    ...d.matchAll(
+      /A\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+([01])\s+([01])\s+(-?[\d.]+)\s+(-?[\d.]+)/g
+    )
+  ].map(match => {
     // A circular arc carries one radius twice; anything else is not the drawn tip.
     expect(match[1]).toBe(match[2]);
-    return Number(match[1]);
+    return {
+      radius: Number(match[1]),
+      large: Number(match[4]),
+      sweep: Number(match[5]),
+      to: [Number(match[6]), Number(match[7])]
+    };
   });
 };
+
+/**
+ * The lowest y a half-turn arc reaches, read from its own sweep flag: the ball's brim runs right to
+ * left at the same height, so `sweep` 1 bulges the arc down and its tip lands one radius below the
+ * brim, while `sweep` 0 bulges it up and the arc never passes its endpoints. The second number is
+ * what a wrong flag would produce — the concave hemisphere this check exists to catch.
+ */
+const halfTurnLowestY = (arc: Arc): number =>
+  arc.sweep === 1 ? arc.to[1] + arc.radius : arc.to[1];
 
 /**
  * The body's width at its widest: the rect's width, the polygon's top edge, or the first two
@@ -156,11 +224,21 @@ const moveLinePoints = (element: Element): Array<[number, number]> => {
   ]);
 };
 
+/**
+ * The taper a tapered body draws: the half-width lost per unit of taper height. The cone starts at
+ * the top when it is truncated to the zone (a four-point trapezoid), so the tip is read from the
+ * lowest vertices rather than from fixed indices.
+ */
 const taperSlope = (points: Array<[number, number]>): number => {
   const topWidth = points[1][0] - points[0][0];
-  const tipWidth = points[3][0] - points[4][0];
-  const taperHeight = points[3][1] - points[2][1];
-  return (topWidth - tipWidth) / 2 / taperHeight;
+  const topY = points[0][1];
+  const bottomY = Math.max(...points.map(([, y]) => y));
+  // With a shoulder the cone starts below the top edge; a cone truncated to the zone starts at it
+  // and renders as a trapezoid (no separate shoulder vertex).
+  const coneTopY = points.length >= 5 ? points[2][1] : topY;
+  const bottomXs = points.filter(([, y]) => y === bottomY).map(([x]) => x);
+  const tipWidth = Math.max(...bottomXs) - Math.min(...bottomXs);
+  return (topWidth - tipWidth) / 2 / (bottomY - coneTopY);
 };
 
 const imageLabel = (container: HTMLElement): string => {
@@ -276,6 +354,83 @@ describe('ToolLibraryPreview', () => {
     expect(imageLabel(wide.container)).toContain('90°');
   });
 
+  it('draws every V-bit angle at the slope the angle implies, never a straight body', () => {
+    const bodies = [30, 45, 60, 90].map(angle => {
+      const { container } = render(ToolLibraryPreview, { detail: vBit(angle) });
+      return {
+        angle,
+        points: pointsOf(silhouetteOf(container)),
+        label: imageLabel(container)
+      };
+    });
+
+    for (const { angle, points } of bodies) {
+      // The drawn flank is the tool's own half-angle: a 30° V is half as steep as a 60° one.
+      expect(taperSlope(points)).toBeCloseTo(
+        Math.tan((angle * Math.PI) / 360),
+        3
+      );
+    }
+
+    // A sharp V never renders identical to a wide one: 30° vs 90° differ in both height and slope.
+    const sharp = bodies[0];
+    const wide = bodies[3];
+    expect(sharp.points).not.toEqual(wide.points);
+    expect(taperSlope(sharp.points)).toBeLessThan(taperSlope(wide.points));
+
+    // A 30° cone on this tool is taller than the cut length, so it is truncated and says so
+    // rather than claiming the published tip flat is visible.
+    expect(sharp.label).toContain('30°');
+    expect(sharp.label).toContain('truncated');
+    expect(sharp.label).not.toContain('and the 0.2 mm tip flat');
+    expect(bodies[1].label).not.toContain('truncated');
+  });
+
+  it('draws an engraving bit that declares an included angle as the cone it is', () => {
+    // 30° with a 0.3 mm flat on a 4 mm body fits the 8 mm cut length, so nothing is truncated.
+    const engraved = render(ToolLibraryPreview, {
+      detail: engraving(30, 0.3, 4.0)
+    });
+    const points = pointsOf(silhouetteOf(engraved.container));
+
+    // Same cone as the V-bit: the tool's own half-angle and its own flat at the drawing's scale.
+    expect(taperSlope(points)).toBeCloseTo(Math.tan((30 * Math.PI) / 360), 3);
+    const topWidth = points[1][0] - points[0][0];
+    const tipWidth = points[3][0] - points[4][0];
+    expect((tipWidth / topWidth) * 4.0).toBeCloseTo(0.3, 6);
+    expect(imageLabel(engraved.container)).toContain('conical engraving tip');
+    expect(imageLabel(engraved.container)).toContain('30°');
+    expect(imageLabel(engraved.container)).toContain('0.3 mm tip flat');
+    expect(imageLabel(engraved.container)).not.toContain('truncated');
+
+    // The factory catalogue's own 30°/0.3 mm engraving tool on a 6 mm body: the cone needs more
+    // height than the cut length holds, so it is truncated and says so instead of claiming a flat
+    // the picture does not show.
+    const factory = render(ToolLibraryPreview, {
+      detail: engraving(30, 0.3, 6.0)
+    });
+    const factoryPoints = pointsOf(silhouetteOf(factory.container));
+    expect(taperSlope(factoryPoints)).toBeCloseTo(
+      Math.tan((30 * Math.PI) / 360),
+      3
+    );
+    expect(imageLabel(factory.container)).toContain('truncated');
+    expect(imageLabel(factory.container)).not.toContain(
+      'and the 0.3 mm tip flat'
+    );
+  });
+
+  it('keeps an engraving bit straight and says so when it declares no angle', () => {
+    const { container } = render(ToolLibraryPreview, {
+      detail: engraving(null, 0.3)
+    });
+
+    const body = silhouetteOf(container);
+    expect(body.tagName.toLowerCase()).toBe('rect');
+    expect(imageLabel(container)).toContain('no included angle');
+    expect(imageLabel(container)).toContain('straight body');
+  });
+
   it('draws a drill as a point at its own included angle', () => {
     const { container } = render(ToolLibraryPreview, {
       detail: as({
@@ -301,6 +456,37 @@ describe('ToolLibraryPreview', () => {
     expect(slope).toBeCloseTo(Math.tan((118 * Math.PI) / 180 / 2), 3);
     expect(imageLabel(container)).toContain('pointed tip');
     expect(imageLabel(container)).toContain('118°');
+    // A 118° point fits the zone, so the truncation note must not leak into the normal case.
+    expect(imageLabel(container)).not.toContain('truncated');
+  });
+
+  it('says when a drill point is truncated instead of claiming a drawn point', () => {
+    const { container } = render(ToolLibraryPreview, {
+      detail: as({
+        id: 'drill-3',
+        kind: 'drill',
+        kindLabel: 'Drill',
+        diameterMm: 6.0,
+        shankMm: 6.0,
+        cutLengthMm: 8.0,
+        includedAngleDeg: 30,
+        flatDiameterMm: null,
+        tipRadiusMm: null
+      })
+    });
+
+    const points = pointsOf(silhouetteOf(container));
+    const bottomY = Math.max(...points.map(([, y]) => y));
+    const bottomXs = points.filter(([, y]) => y === bottomY).map(([x]) => x);
+    const tipWidth = Math.max(...bottomXs) - Math.min(...bottomXs);
+    // A 30° point on a 6 mm tool needs 139.9519 units; the zone holds 100, so it is truncated at
+    // 1.7128 mm wide while keeping the point's true slope.
+    expect(points).toHaveLength(4);
+    expect(tipWidth).toBeCloseTo(21.4102, 3);
+    expect(taperSlope(points)).toBeCloseTo(Math.tan((30 * Math.PI) / 360), 3);
+    expect(imageLabel(container)).toContain('30°');
+    expect(imageLabel(container)).toContain('truncated');
+    expect(imageLabel(container)).not.toContain('pointed tip');
   });
 
   it('draws a ball-nose as a rounded tip carrying its published radius', () => {
@@ -354,6 +540,44 @@ describe('ToolLibraryPreview', () => {
     );
   });
 
+  it('sweeps the ball arc down to the zone bottom instead of bulging it concave', () => {
+    const ball = render(ToolLibraryPreview, { detail: ballNose(3.0) });
+    const arcs = arcsOf(silhouetteOf(ball.container));
+    expect(arcs).toHaveLength(1);
+    const [arc] = arcs;
+
+    // The brim runs right to left at one height; `sweep` 1 is what makes the hemisphere hang a
+    // whole radius below it. A 0 here would draw the tip concave, ending at the brim itself.
+    expect(arc.sweep).toBe(1);
+    expect(arc.large).toBe(0);
+    expect(halfTurnLowestY(arc)).toBeCloseTo(
+      numberOf(partOf(ball.container, 'cut-dimension'), 'y2'),
+      3
+    );
+    expect(halfTurnLowestY({ ...arc, sweep: 0 })).toBeCloseTo(arc.to[1], 6);
+  });
+
+  it('draws a ball-nose body at its published diameter when the stored radius disagrees', () => {
+    // A legacy row: 1.5 mm tip radius on a 6 mm tool. The body must stay as wide as the `Ø`
+    // callout next to it, and the label must say the two numbers disagree.
+    const { container } = render(ToolLibraryPreview, {
+      detail: ballNose(1.5, 6.0)
+    });
+    const body = silhouetteOf(container);
+    const diameterLine = partOf(container, 'diameter-dimension');
+
+    expect(bodyWidthOf(body)).toBeCloseTo(
+      numberOf(diameterLine, 'x2') - numberOf(diameterLine, 'x1'),
+      6
+    );
+    const arcs = arcsOf(body);
+    expect(arcs).toHaveLength(1);
+    // The tip is still drawn at the tool's own radius: 1.5 mm at the drawing's 12.5 units/mm.
+    expect(arcs[0].radius).toBeCloseTo(1.5 * (100 / 8), 3);
+    expect(arcs[0].radius).toBeLessThan(bodyWidthOf(body) / 2);
+    expect(imageLabel(container)).toContain('not half the cutting diameter');
+  });
+
   it('draws a corner-radius end with the corner radius the tool carries', () => {
     const corner = render(ToolLibraryPreview, {
       detail: as({
@@ -372,6 +596,11 @@ describe('ToolLibraryPreview', () => {
     // Two rounded corners on a square end, each half the tool's radius in drawn units.
     expect(radii).toHaveLength(2);
     expect(radii[0]).toBeCloseTo(radii[1], 6);
+    // Both corners round outward (`sweep` 1). A 0 would carve each corner concave, back into the
+    // material, which jsdom cannot show but the flag records.
+    const arcs = arcsOf(silhouetteOf(corner.container));
+    expect(arcs.map(arc => arc.sweep)).toEqual([1, 1]);
+    expect(arcs.map(arc => arc.large)).toEqual([0, 0]);
     const width = bodyWidthOf(
       silhouetteOf(
         render(ToolLibraryPreview, {
@@ -392,7 +621,6 @@ describe('ToolLibraryPreview', () => {
     let lastContainer: HTMLElement | undefined;
     for (const [kind, kindLabel] of [
       ['flat-end-mill', 'Flat end mill'],
-      ['engraving', 'Engraving'],
       ['isolation-mill', 'Isolation mill']
     ]) {
       const { container } = render(ToolLibraryPreview, {
@@ -441,6 +669,9 @@ describe('ToolLibraryPreview', () => {
     });
     expect(silhouetteOf(noFlat.container).tagName.toLowerCase()).toBe('rect');
     expect(imageLabel(noFlat.container)).toContain('no flat diameter');
+    // It says what is drawn — a straight body — not that a cone is missing its flat.
+    expect(imageLabel(noFlat.container)).toContain('drawn as a straight body');
+    expect(imageLabel(noFlat.container)).not.toContain('V tip flat');
 
     const noDrillAngle = render(ToolLibraryPreview, {
       detail: as({

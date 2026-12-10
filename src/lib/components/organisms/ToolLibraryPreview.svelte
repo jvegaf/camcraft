@@ -23,9 +23,10 @@ import type { ToolDetail } from './toolLibrary';
 //
 // S14 answers the owner's correction `L13` verbatim: «la visualizacion de las v-bit se siguen
 // representando como una fresa flat en lugar de tener la forma de una v bit». The cutting zone now
-// draws the silhouette its kind declares, from the payload's own numbers: the V-bit's cone at its
-// included angle and flat, the drill's point at its included angle, the ball-nose's hemisphere at
-// its tip radius, the corner-radius end at its corner radius, and the straight body for the mill
+// draws the silhouette its kind declares, from the payload's own numbers: the cone of the V-bit
+// *and* of the engraving bit at their included angle and flat (an engraving bit that declares an
+// angle *is* a cone), the drill's point at its included angle, the ball-nose's hemisphere at its
+// tip radius, the corner-radius end at its corner radius, and the straight body for the mill
 // kinds. One scale still sizes every feature, so a 1 mm tool is still smaller than a 6 mm one.
 //
 // A value the payload does not hold renders as the app's dash (`—`), never an invented one. The
@@ -67,8 +68,9 @@ type Point = [number, number];
 /**
  * The cutting zone's silhouette (S14), built from the numbers the payload publishes rather than
  * from a per-kind picture: a `rect` for the kinds that declare a straight body, a `polygon` for the
- * tapered bodies (`v-bit` and `drill`) whose `points` follow the tool's included angle, a `path`
- * for the rounded ones (`ball-nose` and `corner-radius`) whose arcs carry the tool's tip radius.
+ * tapered bodies (`v-bit`, `engraving` and `drill`) whose `points` follow the tool's included angle,
+ * a `path` for the rounded ones (`ball-nose` and `corner-radius`) whose arcs carry the tool's tip
+ * radius.
  * `label` and `gap` say, in the accessible name, what was drawn and what the payload could not give
  * the drawing — a missing angle or radius is never filled with an invented one.
  */
@@ -151,20 +153,26 @@ function unit(value: number): string {
  * The taper a conical body carries: how tall the cone is, and how wide its tip ends up. The cone is
  * needed as tall as the angle demands; a cutting zone shorter than that cones to the zone's bottom,
  * and the tip is whatever width is left there. Nothing is invented: no radius, no angle, no flat.
+ *
+ * A sharp V (30° on a 6 mm tool needs about 11 mm of cone) is taller than a typical cut length, so
+ * it cannot be drawn whole without lying about the cut length. The drawing keeps the true slope and
+ * truncates the cone at the zone's bottom instead of widening its angle; `truncated` lets the
+ * accessible label say so rather than claim a tip flat the picture does not show.
  */
 function taper(
   width: number,
   height: number,
   tanHalfAngle: number,
   tipWidth: number
-): { taperHeight: number; tipWidth: number } {
+): { taperHeight: number; tipWidth: number; truncated: boolean } {
   const needed = (width - tipWidth) / (2 * tanHalfAngle);
   if (needed <= height) {
-    return { taperHeight: Math.max(0, needed), tipWidth };
+    return { taperHeight: Math.max(0, needed), tipWidth, truncated: false };
   }
   return {
     taperHeight: height,
-    tipWidth: Math.max(0, width - 2 * height * tanHalfAngle)
+    tipWidth: Math.max(0, width - 2 * height * tanHalfAngle),
+    truncated: true
   };
 }
 
@@ -212,7 +220,12 @@ function taperedBody(
   return unique.map(([px, py]) => `${unit(px)},${unit(py)}`).join(' ');
 }
 
-/** The `d` of a ball-nose body: a cylinder that ends in a hemisphere of the tool's tip radius. */
+/**
+ * The `d` of a ball-nose body: a cylinder at the published diameter that ends in a hemisphere of
+ * the tool's tip radius. The body keeps the published diameter even when a stored tip radius says
+ * otherwise (a legacy row), so the picture never contradicts the `Ø` callout next to it; a radius
+ * narrower than the body steps in to the narrower ball at its own brim.
+ */
 function ballBody(
   x: number,
   width: number,
@@ -221,12 +234,24 @@ function ballBody(
   radius: number
 ): string {
   const bottom = top + height;
+  const centerX = x + width / 2;
   const arcTop = bottom - radius;
+  if (Math.abs(radius - width / 2) < 1e-9) {
+    return [
+      `M ${unit(x)} ${unit(top)}`,
+      `L ${unit(x + width)} ${unit(top)}`,
+      `L ${unit(x + width)} ${unit(arcTop)}`,
+      `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(x)} ${unit(arcTop)}`,
+      'Z'
+    ].join(' ');
+  }
   return [
     `M ${unit(x)} ${unit(top)}`,
     `L ${unit(x + width)} ${unit(top)}`,
     `L ${unit(x + width)} ${unit(arcTop)}`,
-    `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(x)} ${unit(arcTop)}`,
+    `L ${unit(centerX + radius)} ${unit(arcTop)}`,
+    `A ${unit(radius)} ${unit(radius)} 0 0 1 ${unit(centerX - radius)} ${unit(arcTop)}`,
+    `L ${unit(x)} ${unit(arcTop)}`,
     'Z'
   ].join(' ');
 }
@@ -255,12 +280,14 @@ function radiusedBody(
 /**
  * The silhouette the payload's kind and geometry declare.
  *
- * `v-bit` is a cone at its own included angle ending in its flat; `drill` is a point at its own
- * included angle; `ball-nose` is a hemisphere at its tip radius (half the published diameter when
- * the payload holds no radius, which is what a ball-nose *is*); `corner-radius` is a square end with
- * the radius the tool carries; `flat-end-mill`, `engraving` and `isolation-mill` keep the straight
- * body. A kind whose needed dimension is absent falls back to the straight body and says why in the
- * accessible label instead of drawing a fabricated angle, flat or radius.
+ * `v-bit` and `engraving` are a cone at their own included angle ending in their own flat — an
+ * engraving bit that declares an angle is a cone, exactly like a V-bit; `drill` is a point at its
+ * own included angle; `ball-nose` is a body at the published diameter ending in a hemisphere at its
+ * tip radius (half the published diameter when the payload holds no radius, which is what a
+ * ball-nose *is*); `corner-radius` is a square end with the radius the tool carries;
+ * `flat-end-mill` and `isolation-mill` keep the straight body. A kind whose needed dimension is
+ * absent falls back to the straight body and says why in the accessible label instead of drawing a
+ * fabricated angle, flat or radius.
  */
 function silhouetteOf(
   detail: ToolDetail,
@@ -278,11 +305,15 @@ function silhouetteOf(
     gap
   });
 
-  if (detail.kind === 'v-bit') {
+  if (detail.kind === 'v-bit' || detail.kind === 'engraving') {
+    // One cone for both kinds (S14): an engraving bit with an included angle is a V-bit with a
+    // different label, so it is drawn with the same geometry and the same truncation disclosure.
+    const isV = detail.kind === 'v-bit';
+    const shape = isV ? 'V tip' : 'engraving cone';
     const angle = usableAngle(detail.includedAngleDeg);
     if (angle === null) {
       return straight(
-        'the library holds no included angle, so the V is drawn as a straight body'
+        `the library holds no included angle, so the ${shape} is drawn as a straight body`
       );
     }
     const flat = usableLength(detail.flatDiameterMm);
@@ -290,8 +321,8 @@ function silhouetteOf(
     if (flat === null || diameter === null || flat >= diameter) {
       return straight(
         flat === null
-          ? 'the library holds no flat diameter, so the V tip flat is not drawn'
-          : 'the published flat diameter is not smaller than the cutting diameter, so the V is drawn as a straight body'
+          ? `the library holds no flat diameter, so the ${shape} is drawn as a straight body`
+          : `the published flat diameter is not smaller than the cutting diameter, so the ${shape} is drawn as a straight body`
       );
     }
     const taperOf = taper(
@@ -300,6 +331,7 @@ function silhouetteOf(
       Math.tan((angle * Math.PI) / 360),
       flat * unitsPerMm
     );
+    const noun = isV ? 'conical V tip' : 'conical engraving tip';
     return {
       bodyShape: 'polygon',
       bodyPoints: taperedBody(
@@ -311,7 +343,9 @@ function silhouetteOf(
         taperOf.tipWidth
       ),
       bodyPath: null,
-      label: `conical V tip drawn from the ${unit(angle)}° included angle and the ${lengthText(flat)} mm tip flat`,
+      label: taperOf.truncated
+        ? `${noun} drawn from the ${unit(angle)}° included angle, with a published ${lengthText(flat)} mm tip flat, truncated at the cutting zone because the cone is taller than the cut length`
+        : `${noun} drawn from the ${unit(angle)}° included angle and the ${lengthText(flat)} mm tip flat`,
       gap: null
     };
   }
@@ -340,7 +374,9 @@ function silhouetteOf(
         taperOf.tipWidth
       ),
       bodyPath: null,
-      label: `pointed tip drawn from the ${unit(angle)}° included angle`,
+      label: taperOf.truncated
+        ? `tip drawn from the ${unit(angle)}° included angle, truncated at the cutting zone because the point is taller than the cut length`
+        : `pointed tip drawn from the ${unit(angle)}° included angle`,
       gap: null
     };
   }
@@ -355,25 +391,22 @@ function silhouetteOf(
     const radiusMm = published === null || published > half ? half : published;
     // A ball taller than the cutting zone cannot be drawn whole; it is clipped, and said so.
     const radius = Math.min(radiusMm * unitsPerMm, height);
-    const width = 2 * radius;
+    // The body stays the published diameter, so the picture and the `Ø` callout always agree; only
+    // the tip follows the tool's own radius.
     const gap =
       published === null
         ? 'the library holds no tip radius, so the ball is drawn at half the published diameter'
         : published > half
           ? 'the published tip radius exceeds half the cutting diameter, so the ball is drawn at half the diameter'
-          : radius < radiusMm * unitsPerMm
-            ? 'the ball is taller than the cutting zone, so it is drawn clipped to the zone'
-            : null;
+          : published < half
+            ? 'the published tip radius is not half the cutting diameter, so the body is drawn at the published diameter and the tip at its published radius'
+            : radius < radiusMm * unitsPerMm
+              ? 'the ball is taller than the cutting zone, so it is drawn clipped to the zone'
+              : null;
     return {
       bodyShape: 'path',
       bodyPoints: null,
-      bodyPath: ballBody(
-        cutX + (cutWidth - width) / 2,
-        width,
-        cutY,
-        height,
-        radius
-      ),
+      bodyPath: ballBody(cutX, cutWidth, cutY, height, radius),
       label: `rounded tip of radius ${lengthText(radiusMm)} mm`,
       gap
     };

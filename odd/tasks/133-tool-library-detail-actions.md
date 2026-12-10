@@ -165,6 +165,23 @@ Gate final sobre la rama entera: `pnpm test` → **406 tests en 45 archivos, ver
   `validate_tool` sigue siendo la última puerta, pero **no alcanza**: no conoce estas invariantes por
   tipo, así que el guardado las chequea por sí mismo después de aplicar los explícitos.
 
+- **S14 (el preview dibuja la forma del tipo, pedido en L13).** La zona de corte se dibuja según el
+  tipo que el payload publica, no siempre como fresa plana: `v-bit` como cono con el ángulo incluido que
+  la herramienta declara terminando en su flat, `engraving` igual porque también es cónico cuando
+  declara ángulo, `ball-nose` con cuerpo del diámetro publicado y punta esférica de su radio,
+  `corner-radius` con su radio de esquina, `drill` con su punta. `flat-end-mill` e `isolation-mill`
+  quedan rectos. La escala real y las cotas del payload no cambian, sólo la silueta. **Nada se inventa**:
+  cuando el cono no entra en la zona, se mantiene la pendiente real y la etiqueta accesible dice que
+  está truncado; cuando falta una dimensión, se dibuja lo que se puede y se dice qué no se dibujó.
+
+- **S15 (el ángulo se re-siembra al cambiar de tipo, derivado de L6 y pedido en L13).** Al cambiar de
+  tipo, un ángulo incluido heredado de otro tipo no se arrastra: se toma el default del tipo destino.
+  Sólo cuando el tipo **cambia de verdad** —un guardado que no lo cambia conserva el ángulo de la
+  persona—. Un ángulo enviado explícitamente en el mismo request sigue ganando (S13), y las invariantes
+  se verifican igual sobre la herramienta final.
+
+## Tasks
+
 | ID  | Tarea                                                                                                                                                                                                                                                          | Specs          | Ruta   | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
 | T1  | Comando `tool_library_duplicate` sobre `duplicate_tool`/`next_tool_number`, con fila de acciones al pie de la columna `Tools`, botón `Duplicate` deshabilitado sin selección, y sus tests en ambos lados.                                                          | S2, S3, S8, S9 | worker | `d9bf27b` |
@@ -172,13 +189,14 @@ Gate final sobre la rama entera: `pnpm test` → **406 tests en 45 archivos, ver
 | T3  | Comandos `tool_library_import` (agregar con salteo por id/nombre/número) y `tool_library_export` sobre `tool_file` v1, más la acción explícita `Replace…`, con diálogos nativos, confirmación del reemplazo y validación previa del archivo.                    | S2, S6-S9      | worker | `4de24aa` |
 | T4  | Átomo `Select` del design system, oscuro de verdad, con su test, exportado desde `atoms/index.ts`, registrado en el inventario del DS, y todo `<select>` del producto ruteado por él.                                                                          | S11            | worker | `bb1a56d`, `67e109e` |
 | T5  | Las siete claves geométricas opcionales en `ToolSaveRequest` con precedencia explícita sobre los defaults de tipo, inputs editables en el bloque `Geometry`, y tests de contrato, de guardado y de rechazo.                                                      | S12, S13, S9   | worker | `03902d6`, `22ece63`, `d65b4b3` |
+| T6  | El preview dibuja la silueta del tipo —cono del `v-bit` con su ángulo, esfera del `ball-nose`, radio del `corner-radius`, punta del `drill`— manteniendo la escala real y las cotas del payload. | S14 | worker | — |
+| T7  | Al cambiar de tipo, el ángulo incluido se re-siembra desde el tipo destino en vez de arrastrarse; el explícito del mismo request sigue ganando. | S15, S13 | worker | — |
 
-**Límite de slice.** Las tres work units suman **2897 líneas autoradas** desde `origin/master`, siete
-veces el slice de ~400. No se parte lo ya commiteado: el límite se resuelve en la forma de entrega, no
-reescribiendo historia. **Forma de entrega propuesta: tres PRs encadenados, uno por work unit**, en el
-orden en que se hicieron, cada uno con su verificador independiente ya pasado. El diff de `lib.rs`
-concentra el volumen porque las tres tareas agregan comandos y sus tests; los tres cortes compilan y
-testean por separado.
+**Límite de slice y entrega.** La rama acumula **~5300 líneas autoradas en 15 commits**, muy por
+encima del slice de ~400. No se parte lo commiteado: el límite se resuelve en la forma de entrega.
+**Entrega propuesta: PRs encadenados por work unit** — duplicar, selector de tipo, import/export,
+design system, Geometry editable, silueta por tipo. El diff de `lib.rs` concentra el volumen porque cada
+tarea agrega comandos y sus tests; cada corte compila y testea por separado.
 
 ## Log
 
@@ -262,3 +280,17 @@ testean por separado.
   Entrega propuesta: **PRs encadenados por work unit**, en ese orden. Nota abierta y no bloqueante: el
   test que afirma precedencia no puede probar el orden interno (el end state es coherente por diseño),
   así que se reformula para afirmar sólo lo que prueba.
+- **L13 (revisión del humano en la app, verbatim).** «he estado probandolo y el combo se ve bien, pero
+  la visualizacion de las v-bit se siguen representando como una fresa flat en lugar de tener la forma de
+  una v bit. arregla todas las evidencias que ha sacado el verificador y lo que te acabo de indicar»
+  Salen S14 (el preview dibuja la forma que el tipo declara) y S15 (el ángulo se re-siembra al cambiar
+  de tipo, que era la advisory de L6 que quedaba abierta).
+- **L14 (verificador de la silueta: fail, y hallazgos de la misma familia).** Juzgó los commits `ec2ae67`
+  y `7f0d505` y devolvió **fail** por el bloqueo del cono truncado: la etiqueta accesible afirmaba que se
+  dibujaba el flat de la punta cuando el cono se había recortado por altura. También señaló que un
+  `engraving` con ángulo —el del catálogo de fábrica es 30° con flat de 0.3— se dibujaba como bloque
+  recto, o sea el pedido original del humano una familia al lado, y que ningún test detectaría un arco
+  dibujado al revés porque jsdom no rasteriza. El truncado se corrigió para `v-bit` y para `drill`
+  (aviso en la etiqueta, pendiente real, sin deformar la pendiente). De paso: un edit mío anterior había
+  borrado el encabezado `## Tasks` del propio documento y S5 seguía contradiciendo a S15; ambos
+  reparados.
