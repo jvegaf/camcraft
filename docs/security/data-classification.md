@@ -39,7 +39,7 @@ hay que proteger. Todo lo de este apartado está comprobado sobre el código, no
   del usuario es lo que dice la tabla de abajo.
 - **No hay telemetría, ni analítica, ni informes de fallo.** Ninguna dependencia de `Cargo.toml` ni
   de `package.json` envía datos a ningún sitio (`sentry`, `segment`, `analytics`: ninguna
-  coincidencia). El plugin de log está registrado (`src-tauri/src/lib.rs:2149`–`:2153`) y el código
+  coincidencia). El plugin de log está registrado (`src-tauri/src/lib.rs:2150`–`:2154`) y el código
   de la aplicación no escribe ni una entrada de log: la búsqueda de `log::`, `info!`, `warn!`,
   `error!` en `src-tauri/src/*.rs` no devuelve coincidencias fuera del registro del propio plugin.
 - **No hay red.** Ni un solo cliente HTTP: `reqwest`, `hyper`, `ureq`, `std::net`, `TcpStream` no
@@ -73,12 +73,12 @@ Se usan cuatro clases, las del vocabulario de la skill:
 | Entradas del ZIP que esta versión no interpreta (`extras`) | interno | dentro del mismo `.cmc`, conservadas byte a byte al cargar y guardar (`document.rs:24`, `:136`) | igual que el documento | igual que el documento; pueden contener lo que otra versión escribiera ahí | se perderían al guardar, y por eso se conservan | igual que el documento |
 | Lista de recientes: nombre y **ruta absoluta** de hasta 10 documentos, más `lastOpened` (siempre vacío hoy) | interno; puede tocar lo personal | `recents.json` en `app_data_dir()/camcraft` (`src-tauri/src/lib.rs:49`, `:2137`) | cualquiera con acceso al directorio de datos del usuario | revela la estructura del sistema de archivos y nombres de proyectos o clientes que aparezcan en la ruta; en muchos sistemas la ruta contiene el nombre de la persona | se pierde la comodidad, no el trabajo | máximo 10 entradas, sin caducidad ni purga (`MAX_RECENTS`, `lib.rs:38`); se reescribe entero en cada apertura o guardado (`lib.rs:64`) |
 | Preferencias: hoy solo el tema (claro u oscuro) | público | `settings.json` en el mismo directorio (`src-tauri/src/lib.rs:113`) | cualquiera con acceso al directorio de datos | nada | se vuelve al tema por defecto, `dark` (`lib.rs:107`) | indefinida |
-| Biblioteca de herramientas: geometrías, datos de corte por material y máquina, materiales, máquinas (fabricante, modelo, controlador, recorridos) y notas libres | interno | SQLite `tools.sqlite` en el mismo directorio (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1218`; tablas en `src-tauri/crates/cam-store/src/tools.rs:44`–`108`) | cualquiera con acceso al directorio de datos y al fichero; SQLite no se abre cifrado | las notas son texto libre: su contenido depende de lo que el usuario escriba, y la clase la fija el owner (ver **Open questions**) | se pierden los parámetros de corte afinados; hay exportación a JSON para conservarlos (`cam-store/src/tool_file.rs:122`), y una importación en modo `replace` sustituye la biblioteca entera (`src-tauri/src/lib.rs:2034`) | indefinida; la app no purga |
+| Biblioteca de herramientas: geometrías, datos de corte por material y máquina, materiales, máquinas (fabricante, modelo, controlador, recorridos) y notas libres | interno | SQLite `tools.sqlite` en el mismo directorio (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1218`; tablas en `src-tauri/crates/cam-store/src/tools.rs:44`–`108`) | cualquiera con acceso al directorio de datos y al fichero; SQLite no se abre cifrado | las notas son texto libre: su contenido depende de lo que el usuario escriba, y la clase la fija el owner (ver **Open questions**) | se pierden los parámetros de corte afinados; hay exportación a JSON para conservarlos (`cam-store/src/tool_file.rs:122`), y una importación en modo `replace` sustituye la biblioteca entera (`src-tauri/src/lib.rs:2035`) | indefinida; la app no purga |
 | Ficheros de fabricación **importados**: Gerber, Excellon, DXF, SVG | interno | donde el usuario los tenga. La app los abre en modo lectura y copia lo que interpreta al documento; no los mueve ni los modifica (`src-tauri/crates/cam-import/src/folder.rs:112`, `:133`) | su dueño, fuera de control de la app | igual que el diseño original; la app no los copia a ningún otro sitio | nada: el original no lo toca la app. Si el usuario no guardó el `.cmc`, se pierde el trabajo de importación | la del sistema de archivos del usuario; la app no la gestiona |
 | Programa G-code **emitido** (`.nc` o la extensión que declare el post) | interno | la ruta que devolvió el diálogo de guardado; se escribe entero o no se escribe (`src-tauri/src/program.rs:181`) | su dueño | describe la pieza y la máquina: el mismo diseño que el documento | se puede regenerar desde el documento y el post | la del sistema de archivos del usuario |
 | Post-procesador `.pp` | interno | un fichero que el usuario elige; la app lo lee y lo parsea, nunca lo escribe (`src-tauri/src/program.rs:143`; parser en `src-tauri/crates/cam-post/src/parser.rs:13`) | su dueño | revela el dialecto y el modelo de máquina del taller | se puede volver a elegir; no se pierde nada de la app | la del sistema de archivos del usuario |
-| Fichero de biblioteca de herramientas en JSON (`format: "campilot-tool-library"`, `version: 1`) | interno | la ruta que el usuario elija al exportar o importar. El diálogo de guardado propone `tool-library.json` y filtra por extensión `json`, pero la ruta final es la que escriba la persona (`src/lib/components/organisms/ToolLibraryPanel.svelte:147`–`153`; `src-tauri/src/lib.rs:2077`) | su dueño | lo mismo que la biblioteca, en un fichero que se puede enviar por correo: nombre, `kind` como *slug*, número y los ocho campos de geometría más los cinco de corte de cada herramienta (`cam-store/src/tool_file.rs:26`, `:29`, `:163`–`190`). No lleva `notes`, `custom_attributes`, `spindle_dir` ni `clear_stepover` (`cam-store/src/tool_file.rs:203`, `:213`–`215`) | nada: es una copia, la biblioteca sigue en `tools.sqlite`. Al **importar** sí se pierde algo: el modo `replace` borra las herramientas actuales y escribe las del fichero (`src-tauri/src/lib.rs:2034`; `cam-store/src/tool_edit.rs:310`), y los campos que el formato no lleva vuelven a `None`. La escritura de la exportación es un `fs::write` directo, sin temporal ni renombrado: una escritura interrumpida deja un JSON truncado (`lib.rs:2077`) | la del sistema de archivos del usuario |
-| Log del plugin `tauri-plugin-log` | interno | destino por defecto del plugin: el repositorio no lo configura más allá del nivel `Info` (`src-tauri/src/lib.rs:2149`–`:2153`) | cualquiera con acceso a ese destino | el código de la app no escribe entradas propias, así que hoy contendría solo lo que emite Tauri y sus plugins | nada | la que aplique el plugin |
+| Fichero de biblioteca de herramientas en JSON (`format: "campilot-tool-library"`, `version: 1`) | interno | la ruta que el usuario elija al exportar o importar. El diálogo de guardado propone `tool-library.json` y filtra por extensión `json`, pero la ruta final es la que escriba la persona (`src/lib/components/organisms/ToolLibraryPanel.svelte:147`–`153`; `src-tauri/src/lib.rs:2077`) | su dueño | lo mismo que la biblioteca, en un fichero que se puede enviar por correo: nombre, `kind` como *slug*, número y los ocho campos de geometría más los cinco de corte de cada herramienta (`cam-store/src/tool_file.rs:26`, `:29`, `:163`–`190`). No lleva `notes`, `custom_attributes`, `spindle_dir` ni `clear_stepover` (`cam-store/src/tool_file.rs:203`, `:213`–`215`) | nada: es una copia, la biblioteca sigue en `tools.sqlite`. Al **importar** sí se pierde algo: el modo `replace` borra las herramientas actuales y escribe las del fichero (`src-tauri/src/lib.rs:2035`; `cam-store/src/tool_edit.rs:310`), y los campos que el formato no lleva vuelven a `None`. La escritura de la exportación es un `fs::write` directo, sin temporal ni renombrado: una escritura interrumpida deja un JSON truncado (`lib.rs:2077`) | la del sistema de archivos del usuario |
+| Log del plugin `tauri-plugin-log` | interno | destino por defecto del plugin: el repositorio no lo configura más allá del nivel `Info` (`src-tauri/src/lib.rs:2150`–`:2154`) | cualquiera con acceso a ese destino | el código de la app no escribe entradas propias, así que hoy contendría solo lo que emite Tauri y sus plugins | nada | la que aplique el plugin |
 
 > Inferred: que el diseño de una PCB sea material confidencial del cliente del taller es una
 > convención del sector, no algo que el repositorio declare. La tabla lo clasifica como **interno**;
@@ -106,7 +106,7 @@ app no comprueba que una ruta venga de un diálogo. El análisis de esa frontera
 
 El modelo de documento guarda, por capa y por entidad, un `Provenance` con cuatro campos opcionales:
 `file`, `format`, `date` y `hash` (`src-tauri/crates/cam-model/src/lib.rs:259`–`279`; la capa lo
-lleva en `source`, `lib.rs:307`, y la entidad también, `lib.rs:337`). Eso es la evidencia que viaja
+lleva en `source`, `cam-model/src/lib.rs:307`, y la entidad también, `:337`). Eso es la evidencia que viaja
 con un dato importado: de qué fichero salió, en qué formato, con qué fecha y con qué huella.
 
 Consecuencias para la clasificación:
@@ -116,7 +116,7 @@ Consecuencias para la clasificación:
 - Es lo que permite responder «¿este contorno viene del fichero que creo?» sin volver al original,
   y por eso pertenece a la misma clase que el documento.
 - Los cuatro campos son opcionales y el modelo admite que estén vacíos (`Provenance::is_empty`,
-  `lib.rs:276`): un documento puede no tener rastro, y eso no es un error.
+  `cam-model/src/lib.rs:276`): un documento puede no tener rastro, y eso no es un error.
 
 ## Retención y borrado
 
@@ -128,7 +128,7 @@ que una versión futura rechace un documento que no entiende en vez de reinterpr
 
 La importación de una biblioteca de herramientas es la única operación que borra datos de la
 aplicación sin que el usuario borre un fichero: el modo `replace` elimina las herramientas actuales
-antes de escribir las del fichero (`src-tauri/src/lib.rs:2034`). No hay copia de seguridad previa; la
+antes de escribir las del fichero (`src-tauri/src/lib.rs:2035`). No hay copia de seguridad previa; la
 única red es la exportación que la persona haya hecho antes.
 
 ## Open questions
@@ -143,7 +143,7 @@ antes de escribir las del fichero (`src-tauri/src/lib.rs:2034`). No hay copia de
   ejemplo `0700`) en equipos compartidos? Hoy no lo hace y el repositorio no expresa una postura.
   `TBD (owner: …)`.
 - **Destino del log.** El plugin se registra con el builder por defecto y el nivel `Info`
-  (`src-tauri/src/lib.rs:2149`–`:2153`); el repositorio no fija el destino. Confirmarlo y decidir si
+  (`src-tauri/src/lib.rs:2150`–`:2154`); el repositorio no fija el destino. Confirmarlo y decidir si
   esos ficheros entran en la clasificación. `TBD (owner: …)`.
 - **Copia antes de una importación destructiva.** El modo `replace` no guarda la biblioteca anterior.
   ¿Debe la aplicación exportar un respaldo antes de reemplazar? `TBD (owner: …)`.

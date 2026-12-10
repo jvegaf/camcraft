@@ -41,7 +41,8 @@ sequenceDiagram
     IPC->>Geo: geometry_for(document)
     Geo-->>IPC: BoardGeometryDto (capa: contornos, taladros, ranuras, bounds)
     IPC-->>BC: payload cam-board-geometry@1 en mm
-    BC->>TS: buildLayerPaths y fitToBounds si los bounds cambiaron
+    BC->>BC: buildLayerPaths por capa, en el propio componente
+    BC->>TS: fitToBounds si los bounds cambiaron
     BC->>BC: draw: rejilla, capas visibles, origen y ejes
     BC->>HUD: setViewportZoom(escala), setPointerPosition(x, y)
     BC-->>Page: nada: la vista no manda comandos
@@ -54,7 +55,7 @@ Lo que este camino fija:
   (`BoardCanvas.svelte:296-308`); `boardRevision` lo incrementa la página tras una importación y tras
   un cambio de visibilidad de capa (`workbench.svelte.ts:218`, `:546`).
 - **Solo la última respuesta aterriza.** Cada petición lleva un contador y una respuesta vieja se
-  descarta (`loadRequest`, `BoardCanvas.svelte:270-292`), porque los cambios de documento pueden
+  descarta (`loadRequest`, `BoardCanvas.svelte:270-293`), porque los cambios de documento pueden
   solaparse.
 - **El encuadre pertenece a un tablero.** Un payload con otros `bounds` reencuadra; el mismo tablero
   de nuevo conserva el desplazamiento y el zoom de la persona (`sameBounds`, `boardView.ts:224-231`).
@@ -112,7 +113,7 @@ Tres hechos que este flujo fija:
 | Situación | Qué se ve | Fuente |
 |---|---|---|
 | `board_geometry` falla | el canvas escribe `Board geometry error: …`, vacía las rutas y deja de publicar zoom | `BoardCanvas.svelte:286-292` |
-| el documento no tiene ninguna primitiva | el canvas escribe `No geometry in this document.` | `BoardCanvas.svelte:398-402`, `boardView.ts:212-221` |
+| el documento no tiene ninguna primitiva | el canvas escribe `No geometry in this document.` | `BoardCanvas.svelte:397-401`, `boardView.ts:212-221` |
 | el documento está cerrado | no se pide nada y el viewport queda como estaba; `clearProject` limpia documento, selección, cursor y zoom | `workbench.svelte.ts:285-302` |
 | el campo no se puede crear | el preview se descarta y queda un aviso en la barra | `src-tauri/crates/cam-ui/src/view3d/shell.rs:543-549` |
 | el documento no produce ningún toolpath de preview | `preview = None`, con los avisos acumulados | `view3d/shell.rs:533-540` |

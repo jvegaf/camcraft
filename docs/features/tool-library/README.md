@@ -27,7 +27,7 @@ status: current
 La biblioteca SQLite de herramientas: geometría de la fresa, datos de corte por material y máquina, y
 cómo un `Toolpath` se ata a una de ellas. Se abre como una capa modal de la biblioteca (`Tool library`)
 dibujada encima de la página del banco de trabajo, no como una página de Preferencias: es un overlay
-`position: fixed` con un `role="dialog"` propio (`ToolLibraryWindow.svelte:64`, `:215-224`), no una
+`position: fixed` con un `role="dialog"` propio (`ToolLibraryWindow.svelte:65`, `:215-224`), no una
 ventana del sistema operativo ni un webview aparte —la única ventana que declara la capability es `main`
 (`src-tauri/capabilities/default.json:5`)—.
 
@@ -35,7 +35,7 @@ Casos de uso, uno por línea:
 
 - **Abrir la biblioteca** desde el comando `Tool library` de la cinta (grupo App, en la banda completa
   y en la fila mini colapsada) o desde la ruta `/tool-library`, que la abre y redirige a `/`
-  (`RibbonToolbar.svelte:233`, `:317`; `workbench.svelte.ts:309 openToolLibrary`;
+  (`RibbonToolbar.svelte:236`, `:320`; `workbench.svelte.ts:309 openToolLibrary`;
   `routes/tool-library/+page.svelte:6`). El componente se monta una sola vez en el layout raíz
   (`routes/+layout.svelte:24`) y solo dibuja algo mientras `workbenchState.toolLibraryOpen` es `true`
   (`ToolLibraryWindow.svelte:215`).
@@ -48,7 +48,7 @@ Casos de uso, uno por línea:
   `src-tauri/src/lib.rs:1535`; `ToolLibraryPreview.svelte:318`).
 - **Editar** nombre, número, filos, tipo y los siete campos de geometría, y guardarlos
   (`tool_library_save`, `src-tauri/src/lib.rs:1881`).
-- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1888`).
+- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1889`).
 - **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1897`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
   **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2085`; `tool_library_import_peek`, `:2118`;
@@ -120,7 +120,7 @@ comandos, en [docs/api/tauri-ipc.md](../../api/tauri-ipc.md); sus códigos de er
 Son tres capas con una responsabilidad cada una:
 
 - `ToolLibraryWindow` dibuja la capa modal y el marco —un `position: fixed` centrado sobre la página,
-  no una ventana del sistema (`ToolLibraryWindow.svelte:64`, `:218`)— y no invoca ningún comando: guarda
+  no una ventana del sistema (`ToolLibraryWindow.svelte:65`, `:218`)— y no invoca ningún comando: guarda
   el borrador a través de `panel.save()` y solo cierra el modal si la respuesta no es `false`
   (`saveAndClose`, `ToolLibraryWindow.svelte:47`). El error o el aviso del panel se muestran en el pie, en
   una línea `aria-live` (`ToolLibraryWindow.svelte:279-283`), y también informa el contador de
@@ -249,9 +249,9 @@ El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la bibl
 `tool_number` (`cam-model/src/lib.rs:580-593`). Al generar el programa:
 
 - si hay `tool_id`, es la atadura autoritativa; un id que la biblioteca no tiene es
-  `UnknownTool` (`cam-app/src/generate.rs:276-283`);
+  `UnknownTool` (`cam-app/src/generate.rs:278-281`);
 - si no lo hay, se busca por número; un número que nadie lleva es una negativa, y un número que llevan
-  varias herramientas también, porque elegir una sería adivinar (`cam-app/src/generate.rs:255-290`);
+  varias herramientas también, porque elegir una sería adivinar (`cam-app/src/generate.rs:262-286`);
 - sin biblioteca no se genera nada: `NoToolLibrary` (`cam-app/src/generate.rs:255`).
 
 ## Archivos opcionales de esta carpeta

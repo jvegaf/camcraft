@@ -24,7 +24,7 @@ Casos de uso, uno por línea:
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
   `cam_program` (`src-tauri/src/lib.rs:1194-1200`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
-  (`src-tauri/src/lib.rs:1204-1211`).
+  (`src-tauri/src/lib.rs:1202-1209`).
 - Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`
   (`src-tauri/src/lib.rs:1186-1188`).
 - Emitir el mismo movimiento desde la CLI (`cam-cli cutout`, `isolate`, `ncc`, `drill`, `program`),

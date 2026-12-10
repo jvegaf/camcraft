@@ -122,8 +122,8 @@ La vista 2D tiene sus propias constantes, todas en `boardView.ts`:
 | Límite | Valor | Fuente |
 |---|---|---|
 | Escala de la vista | entre `MIN_SCALE` = `0.05` y `MAX_SCALE` = `500` px/mm | `src/lib/components/organisms/boardView.ts:59-60` |
-| Rejilla menor y mayor | `1` mm y `10` mm; la menor se omite cuando quedaría a menos de `MIN_GRID_PX` = `4` px, y la mayor sube de década hasta separarse | `boardView.ts:63-69`, `:173-207` |
-| Margen al encuadrar | `FIT_PADDING_PX` = `24` px | `boardView.ts:66`, `:80-106` |
+| Rejilla menor y mayor | `1` mm y `10` mm; la menor se omite cuando quedaría a menos de `MIN_GRID_PX` = `4` px, y la mayor sube de década hasta separarse | `boardView.ts:63-69`, `:173-200` |
+| Margen al encuadrar | `FIT_PADDING_PX` = `24` px | `boardView.ts:66`, `:80-107` |
 | Tolerancia de cuerda al aplanar arcos | `ARC_FLATTEN_TOLERANCE_MM` = `0.01` mm, y nunca menos de `MIN_ARC_SEGMENTS` = `8` muestras | `src-tauri/src/board_geometry.rs:19`, `:22` |
 
 ## Lo que el preview NO hace
@@ -131,7 +131,7 @@ La vista 2D tiene sus propias constantes, todas en `boardView.ts`:
 Leído del código, no supuesto:
 
 - **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
-  como líneas de extremos redondeados (`BoardCanvas.svelte:222-243`), todo en el plano del tablero.
+  como líneas de extremos redondeados (`BoardCanvas.svelte:229-241`), todo en el plano del tablero.
   No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
   `NotAvailableInBuild` (`src-tauri/src/lib.rs:820-833`).
 - **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva

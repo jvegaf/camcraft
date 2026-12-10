@@ -85,7 +85,7 @@ Detalles del diagrama que cuestan un bug si se cambian:
 - **El tipo se aplica antes que la geometría explícita.** `apply_kind_change` deriva, re-siembra y
   rellena dependientes del tipo; después la superposición explícita gana, y después
   `check_kind_invariants` se re-verifica sobre la herramienta final, de modo que un valor explícito no
-  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1755-1802`). Un *slug* que el build no
+  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1757-1802`). Un *slug* que el build no
   conoce es `tool_kind_unknown`.
 - **Después del guardado, la lectura de confirmación es un resultado aparte.** Si `tool_detail` falla
   tras una escritura que sí se hizo, el panel muestra el registro que devolvió el guardado, informa del

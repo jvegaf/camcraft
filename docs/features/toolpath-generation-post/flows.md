@@ -16,7 +16,7 @@ status: current
 
 El orden importa y está en el código: el post se lee y se parsea **antes** del bucle de generación, así
 un dialecto inutilizable se rechaza sin calcular movimiento para él, y el programa existe como texto
-antes de tocar el destino (`src-tauri/src/program.rs:10-20`, `:121-160`).
+antes de tocar el destino (`src-tauri/src/program.rs:10-20`, `:121-168`).
 
 ```mermaid
 sequenceDiagram
@@ -55,9 +55,9 @@ Lo que este diagrama fija además:
   toolpath (`program.rs:148-160`).
 - La metadata del programa va **vacía**: un documento no tiene nombre propio en el modelo y la ruta del
   runtime es estado del host. Nombrar la ruta haría que el mismo documento emitiera texto distinto
-  antes y después de su primer guardado (`program.rs:162-172`).
+  antes y después de su primer guardado (`program.rs:162-167`).
 - La escritura va por `write_whole`: un temporal hermano creado con `create_new` y un `rename`; toda
-  falla borra el temporal que creó, así que el destino es entero o no existe (`program.rs:181-222`).
+  falla borra el temporal que creó, así que el destino es entero o no existe (`program.rs:174-229`).
 - La superficie que hoy recorre este camino no es la interfaz: ninguna página Svelte invoca
   `cam_program` ni `cam_program_write` (la búsqueda sobre `src/` de `cam_program` no devuelve
   llamadas), así que las dos secuencias describen el contrato de IPC y la CLI, no una pantalla. Los
@@ -109,7 +109,7 @@ Las negativas que pueden aparecer en este mismo punto, todas con el toolpath en 
 | `Operation` / `Clearing` / `Geometry` | la estrategia de `cam-ops` rechazó los parámetros del propio toolpath |
 
 `program::render` las envuelve en `toolpath_generate_failed` y emite sin escribir
-(`src-tauri/src/program.rs:157-158`). Emitir puede rechazar además por dialecto
+(`src-tauri/src/program.rs:158`). Emitir puede rechazar además por dialecto
 (`program_emit_failed`, `EmitError`), también antes de que exista un destino.
 
 ## Antes de generar: las negativas del comando
@@ -117,9 +117,9 @@ Las negativas que pueden aparecer en este mismo punto, todas con el toolpath en 
 | Código de error | Cuándo | Fuente |
 |---|---|---|
 | `no_toolpaths` | el documento no tiene ningún toolpath | `src-tauri/src/program.rs:130-135` |
-| `post_not_selected` | `postPath` es `null`: no se elige un dialecto incorporado por el operador | `program.rs:136-144` |
-| `post_unreadable` | el `.pp` no se puede leer | `program.rs:143-145` |
-| `post_invalid` | `parse_post` falla, con `linea:columna` | `program.rs:146-148` |
+| `post_not_selected` | `postPath` es `null`: no se elige un dialecto incorporado por el operador | `program.rs:136-142` |
+| `post_unreadable` | el `.pp` no se puede leer | `program.rs:143-144` |
+| `post_invalid` | `parse_post` falla, con `linea:columna` | `program.rs:145-146` |
 
 El catálogo de variantes de error y su forma DTO está en [errores](../../operations/errors.md); el
 mapeo a comando IPC, en [contrato de IPC](../../api/tauri-ipc.md).
