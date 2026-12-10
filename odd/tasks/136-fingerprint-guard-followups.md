@@ -4,7 +4,7 @@ Cierra los cinco hallazgos no bloqueantes que la revisión nativa de la tarea 13
 son documentación que hoy afirma algo falso o dibuja algo imposible, uno es un modelo de amenaza que
 exagera la protección, y dos son huecos de test. No cambia comportamiento.
 
-Estado: **en curso**.
+Estado: **entregado sin publicar** — en la rama `fix/fingerprint-guard-record`, unidad en `d9e8b18` más la corrección `ca4dc85`, revisión nativa **aprobada** (`review-d740787b0bbff79a`, lentes riesgo/legibilidad/confiabilidad, autoridad quemada) con dos hallazgos no bloqueantes corregidos en `ca4dc85` (L6, L7).
 
 ## Surfaces
 
@@ -52,9 +52,9 @@ Estado: **en curso**.
 
 | ID  | Tarea                                                                                                                                                                                                                                                    | Specs          | Ruta   | Commit |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------ | ------ |
-| T1  | Las tres correcciones de documentación (promesa de no escritura, corte del diagrama, alcance real de la guarda) y los dos tests que faltan, en una sola unidad.                                                                                            | S3, S4, S5, S6, S7 | worker | —      |
-| T2  | Verificación del parent: `cargo test`, `pnpm test`, `pnpm check`, spot check de que ninguna línea ejecutable cambió, línea de riesgo y commit de la unidad.                                                                                                | S7, S8         | inline | —      |
-| T3  | Revisión nativa: la 135 la debió por `high_risk` y esta toca las mismas páginas de seguridad; `assess` decide.                                                                                                                                             | S3, S6         | inline | —      |
+| T1  | Las tres correcciones de documentación (promesa de no escritura, corte del diagrama, alcance real de la guarda) y los dos tests que faltan, en una sola unidad.                                                                                            | S3, S4, S5, S6, S7 | worker | `d9e8b18` + ca4dc85 |
+| T2  | Verificación del parent: `cargo test`, `pnpm test`, `pnpm check`, spot check de que ninguna línea ejecutable cambió, línea de riesgo y commit de la unidad.                                                                                                | S7, S8         | inline | `d9e8b18` |
+| T3  | Revisión nativa: la 135 la debió por `high_risk` y esta toca las mismas páginas de seguridad; `assess` decide.                                                                                                                                             | S3, S6         | inline | — (la revisión no escribe) |
 
 ## Log
 
@@ -63,3 +63,13 @@ Estado: **en curso**.
   (`odd/tasks/135-replace-fingerprint-required.md`, L12), con los identificadores de hallazgo
   R1-001, R2-001, R2-002, R3-001 y R4-001.
 - **L3 (rama).** `fix/fingerprint-guard-record`, abierta desde `master` en `329202f`.
+- **L4 (alcance extendido por el parent, medido).** El writer cerró los cinco puntos y, al auditar la página, nombró tres fall-through más de la misma clase: un pick cancelado y un `ask` rechazado que el diagrama seguía dibujando como enviados a `invoke` (import y export). Se plegaron a la unidad porque son la misma falsedad —un «no» humano dibujado como continuación— y porque el lector de esa página se molesta igual. Cap declarado: no se dibuja la rama faltante del peek que falla, que es una rama que el dibujo nunca tuvo y no una afirmación falsa; queda en `## Pendiente`.
+- **L5 (verificación observada por el parent, no reportada).** `cargo test --manifest-path src-tauri/Cargo.toml` → **113 passed, 0 failed**, exit 0 (el test nuevo de la exención de biblioteca vacía suma uno sobre los 112 de la 135). `pnpm test` → 45 archivos, **427 tests**, exit 0. `pnpm check` → svelte-check 0 errores, 0 warnings, exit 0. Spot check del parent: en `src-tauri/src/lib.rs` sólo dos hunks, el comentario (`@@ -2036,5 +2036,5 @@`) y el test (`@@ -6983,0 +6984,46 @@`), así que no cambió ninguna línea ejecutable; y el test de Vitest no es vacío: afirma el mensaje exacto del host, `aria-current` conservado, el encabezado presente, `source.tree` llamado una vez y ningún aviso.
+- **L6 (revisión nativa, observada).** Informe: **aprobada**. Linaje `review-d740787b0bbff79a`, tier `high`, lentes riesgo, legibilidad y confiabilidad, presupuesto de corrección 156, autoridad quemada. Dos hallazgos **no bloqueantes** que son el mismo: R2-001 (legibilidad) y R3-001 (confiabilidad) sobre `docs/features/tool-library/flows.md:208`, donde el rótulo del diagrama seguía diciendo «bajo el cerrojo, sin escribir». Es exactamente la afirmación que esta tarea vino a retirar, sobreviviendo en el dibujo después de corregir la prosa de tres páginas: la vista externa encontró lo que la verificación propia no.
+- **L7 (corrección posterior al hallazgo, observada).** `ca4dc85` cambia el rótulo a «bajo el cerrojo, sin borrar ni modificar herramientas», que es lo que el código hace. El barrido de las dos páginas no dejó ninguna otra frase que afirme que el rechazo por huella ausente no escribe: `tauri-ipc.md:300` conserva su «sin escribir» porque ese rechazo es el de la huella desalineada, que ocurre antes de abrir la biblioteca para escritura, y por eso es verdadero. `assess` sobre esa corrección sola (`d9e8b18..ca4dc85`, 1 path, 2 líneas) → `passive`, `non_executable_only`, `reviewDue: false`: no corresponde una tercera revisión.
+- **L8 (línea de riesgo).** `Risk: none` — el único cambio en un archivo de código es un comentario (`src-tauri/src/lib.rs:2036-2040`), y el resto es documentación y dos tests nuevos. Nada ejecutable cambia de comportamiento.
+- **L9 (estado).** Los cinco hallazgos de la 135 quedaron cerrados y la revisión nativa aprobó el candidato. Entregado en la rama, sin publicar: push, PR y merge son decisiones del humano.
+
+## Pendiente
+
+- El diagrama de `docs/features/tool-library/flows.md` no dibuja la rama del peek que falla: está declarada en L4 como rama que el dibujo nunca tuvo, no como afirmación falsa. Tampoco lo menciona la prosa de la sección.
