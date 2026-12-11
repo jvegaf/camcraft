@@ -102,7 +102,7 @@ falla (`:64-78`). La lista se persiste al abrir o guardar un `.cmc` (`record_rec
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1065`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:114`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1065`) |
 | `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:237`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1065`) |
 
 El DTO lleva dos campos, `theme` y `postProcessorPath` (`SettingsDto`, `src-tauri/src/lib.rs:100`).
