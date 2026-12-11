@@ -87,7 +87,7 @@ por automatización", y el comportamiento que expone se prueba sin pantalla en `
 instalado y confirmar que la ventana arranca en el workbench, sin documento abierto —la pantalla de
 inicio ya no existe— y que la app puede abrir un `.cmc` (`/` monta `src/routes/workbench/+page.svelte`,
 `src/routes/+page.svelte:2-8`; el estado inicial del host es un documento nuevo vacío,
-`src-tauri/src/lib.rs:2141-2147`).
+`src-tauri/src/lib.rs:2239-2240`).
 
 ## Volver atrás
 

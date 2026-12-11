@@ -89,7 +89,7 @@ flowchart LR
   formatos de la tabla.
 - **El estado propio vive en el directorio de datos de la aplicación.** `recents.json`
   (`src-tauri/src/lib.rs:48-49`), `settings.json` (`:120-121`) y la librería de herramientas
-  `tools.sqlite` (`:1233`, `:1290`) se guardan bajo `app_data_dir()/camcraft` (`:2249`) y no salen de
+  `tools.sqlite` (`:1315`, `:1368`) se guardan bajo `app_data_dir()/camcraft` (`:2249`) y no salen de
   la máquina.
 
 > Inferred: el motor CAM vive en crates separados del host (`cam-app`, `cam-ops`, `cam-store`, …)
