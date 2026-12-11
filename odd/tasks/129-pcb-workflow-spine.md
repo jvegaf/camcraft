@@ -88,12 +88,18 @@ Estado: **entregado sin publicar** — las diez tareas cerradas: T1 (L8), T2a (L
 - **L26 (frontera de la rebanada, medida).** 604 líneas autoradas en un solo commit, muy por encima del corte de ~400. No se parte: los dos comandos, la procedencia y las dos guardas son un comportamiento y ninguno de sus cortes compila solo; la forma de entrega se decide al publicar, y partirla exigiría re-revisar cada mitad.
 - **L27 (estado).** Con T7, las diez tareas de esta ficha están entregadas: T1, T2a, T2b, T3, T3b, T4, T5, T6, T7 y T8. Queda abierto lo declarado en `## Pendiente`, nada del alcance de S1. Sin publicar: push, PR y merge son decisiones del humano.
 - **L28 (los dos ítems abiertos de la 129, cerrados).** `d9e5e69`: `consumes` es un `match` exhaustivo sobre `Operation` sin comodín —agregar una variante no compila— y `operation_tag` desapareció, así que ya no hay dos mapeos que puedan discrepar; la tabla sigue siendo la fuente única que `cam_context` publica. Verificador independiente: seis de seis, con los rechazos de `Paint` y `Panelize` idénticos al baseline, el test de propiedad evaluado como ganado, y el id del objetivo **probado** liberado —rechazo `DuplicateEntity` antes del recorte, aceptación después, entidad resultante verificada por bounds—, así que la frase de `docs/api/tauri-ipc.md` era correcta y no se tocó.
+- **L29 (los dos ítems de `## Pendiente` que cerró `6c2823f`).** `6c2823f` pina las dos cosas que
+  faltaban. `trimming_a_target_whose_cutter_a_toolpath_cites_is_allowed`
+  (`src-tauri/crates/cam-app/tests/geometry_edits.rs`) fija el lado deliberado de la guarda: un recorte
+  cuyo cortador está citado sí se permite, porque el cortador nunca se toca y la entidad citada sigue
+  en el documento. Y `each_unsupported_operation_is_refused_with_its_own_message`
+  (`src-tauri/crates/cam-app/tests/generate.rs`) fija la frase entera del generador sobre `Panelize`,
+  con su encuadre, en vez del fragmento «panelizing»: reescribirla rompe un test en lugar de pasar.
+  Los dos ítems salen de `## Pendiente`; los otros tres siguen abiertos.
 
 ## Pendiente
 
 - _(ítems 1 y 4 cerrados en L28: `consumes` es exhaustivo con `operation_tag` eliminado, y el id del recorte está probado.)_
 - El post-procesador se vuelve a pedir en cada exportación: no hay preferencia guardada. Funcionalidad nueva, no defecto.
-- Sin test que fije el lado deliberado de la guarda: un recorte con un cortador citado **sí** se permite, porque el cortador nunca se toca. El comportamiento es el correcto y está comentado; falta el pin.
 - Mal-conectar una variante nueva a una fila que hoy comparte `Consumes::Contour` (isolation/non_copper_clear/cutout) es invisible para el compilador y para el test de acuerdo hasta que esas filas diverjan.
 - `every_operation()` (`tests/toolpath_authoring.rs`) está escrito a mano: una variante nueva del modelo deja de estar cubierta por el test de propiedad sin que nada avise. El compilador sí la ve en `consumes`.
-- La frase gemela del generador —«panelizing is outside the workflow this generator serves» (`generate.rs:429`)— sólo está fijada como fragmento en `tests/generate.rs:846`, no como frase completa. La del comando sí está fijada entera. Cerrarlo pide tocar `tests/generate.rs`.

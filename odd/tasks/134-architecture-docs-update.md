@@ -187,9 +187,24 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   Queda como trabajo posterior: corregirlo exige reabrir la página de seguridad y su revisión por un
   matiz de redacción, y el parent decidió no hacerlo en esta unidad. Se registra aquí en vez de
   perderse.
+- **L13 (R2-001 de L12 cerrado, por la regla).** `docs/security/threat-model.md` ya no enumera ramas
+  de argumento: enuncia el criterio de la tabla B2 por lo que el argumento alcanza. Entra la fila
+  cuyo argumento nombra algo que está fuera del documento abierto —una ruta del sistema de archivos,
+  un `.pp`, un id de la biblioteca de herramientas, que vive en `tools.sqlite`— o la del comando
+  que, sin argumento, publica la geometría del documento en primitivas 2D (`board_geometry`).
+  `toolpath_*` y `geometry_*` quedan fuera porque un id de entidad, de capa o de toolpath direcciona
+  algo que ya está dentro del documento que la página tiene abierto: su peor caso es un documento
+  inválido, que `Document::validate` rechaza al cargar y antes de guardar, y eso es integridad del
+  documento. `layer_set_visible` entra por lo que envía, no por lo que nombra: un id de capa que el
+  host publicó y la bandera `visible` que él mismo publica, sin contenido escrito por la página,
+  mientras `geometry_*` manda desplazamientos, tolerancias y el número desde el que se acuñan ids
+  nuevos (`src-tauri/src/lib.rs:511`). Comprobado fila por fila contra
+  `src-tauri/src/lib.rs:2266`–`:2303` y contra las familias excluidas: las doce filas quedan
+  justificadas, y `update_settings` —que la frase anterior metía por «un valor» sin nombrarlo nunca—
+  queda declarado de B7, que es donde se documenta `settings.json`. El ítem de `## Pendiente` se
+  retira: un mantenedor ya puede decidir si un comando nuevo pertenece.
 
 ## Pendiente
 
-- R2-001 de L12: declarar en `docs/security/threat-model.md:97-103` el criterio de inclusión de la
-  tabla B2 de forma que un mantenedor pueda decidir si un comando nuevo pertenece, nombrando
-  explícitamente que los comandos que solo mueven estado en memoria quedan fuera.
+- _(R2-001 de L12 cerrado en L13: el criterio de inclusión de la tabla B2 está enunciado por lo que el
+  argumento alcanza y comprobado fila por fila contra el `invoke_handler`.)_

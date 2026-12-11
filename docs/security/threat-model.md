@@ -95,13 +95,24 @@ eso cierra la omisión accidental, no acredita que una persona haya confirmado.
 ## B2 · Webview → Rust (IPC)
 
 La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:2264`–`:2304`): esos son los comandos que
-la página puede llamar, y ninguna otra cosa existe. La tabla recoge los comandos que reciben algo del
-frontend —una ruta, un id, un valor— o que, sin recibir argumento, leen el estado del host y lo
-publican. De estos últimos solo desarrolla `board_geometry`, cuyo argumento de confianza es el
-vacío; los demás comandos sin argumento (`document_status`, `cam_context`, `cam_operations`,
-`cam_output`, `list_recents`, `get_settings`, `tool_library_tree`, `tool_kinds`, `new_document`) no
-reciben nada de la página, y `toolpath_*` y `geometry_*` reciben ids y valores que solo mueven el
-estado en memoria.
+la página puede llamar, y ninguna otra cosa existe. La tabla no selecciona por tener argumento sino por
+lo que el argumento alcanza: entra la fila cuyo argumento **nombra algo que está fuera del documento
+abierto** —una ruta del sistema de archivos, un fichero `.pp`, un id de la biblioteca de herramientas,
+que vive en `tools.sqlite` y sobrevive al documento— y la del comando que, sin argumento, **publica la
+geometría del documento** en primitivas 2D, la única respuesta que devuelve la geometría como
+números: `board_geometry`, cuyo argumento de confianza es el vacío. Un id de entidad, de capa o de
+toolpath direcciona algo que ya está dentro de ese documento, así que `toolpath_*` y `geometry_*`
+reciben ids y valores que solo cambian el documento abierto: su peor caso es un documento inválido, que
+el modelo rechaza al cargar y antes de guardar (`cam-store/src/document.rs:78`, `:90`–`:96`), y eso es
+integridad del documento, no esta frontera. `layer_set_visible` sí entra, y no porque su id sea de otra
+clase —un id es un id, y `layer_id` nombra una capa de ese mismo documento—, sino porque lo único que
+envía son dos valores que el host publicó, el id de la capa y su bandera `visible`, sin contenido que la
+página fabrique; `geometry_*` y `toolpath_*` sí lo llevan —desplazamientos, tolerancias, el número desde
+el que se acuñan ids nuevos (`src-tauri/src/lib.rs:511`), una `Operation` entera—. Los demás comandos sin
+argumento (`document_status`, `cam_context`, `cam_operations`, `cam_output`, `list_recents`,
+`get_settings`, `tool_library_tree`, `tool_kinds`, `new_document`) publican identidad, conteos y listas
+del estado del host, no la geometría, y la tabla no los desarrolla; `update_settings` recibe un valor,
+pero lo que escribe es `settings.json`, que es de B7.
 
 | Comando | Argumento de confianza | Qué hace con él |
 |---|---|---|
