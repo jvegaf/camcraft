@@ -843,7 +843,7 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
     ),
     (
       "Panelize",
-      "panelizing",
+      "panelizing is outside the workflow this generator serves",
       Operation::Panelize(PanelizeParams {
         rows: 2,
         columns: 2,
@@ -906,6 +906,17 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
   }
 
   assert_eq!(messages.len(), 2);
+  // The command layer pins its `Panelize` twin verbatim
+  // (`a_panelize_operation_the_generator_cannot_compute_is_refused` in `toolpath_authoring.rs`);
+  // this pins the generator's whole sentence and its framing the same way, so a reworded message
+  // breaks a test here instead of slipping through on the bare `panelizing` fragment. `messages` is
+  // in table order: `Paint` first, `Panelize` second.
+  assert_eq!(
+    messages[1],
+    "toolpath \"TP1\" uses Panelize, which this generator does not compute: panelizing is outside \
+     the workflow this generator serves",
+    "the generator's Panelize sentence is pinned whole"
+  );
   for left in 0..messages.len() {
     for right in (left + 1)..messages.len() {
       assert_ne!(

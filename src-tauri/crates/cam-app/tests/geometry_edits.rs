@@ -738,6 +738,64 @@ fn trimming_an_entity_a_toolpath_cites_is_refused_naming_the_toolpaths() {
   );
 }
 
+/// The deliberate side of the guard above: `trim_entity` refuses a cited **target** and not a cited
+/// **cutter**, because a trim modifies only the target.
+///
+/// A toolpath that cites the cutter therefore does not block the trim: the target is replaced by its
+/// pieces, and the still-cited cutter keeps its geometry untouched, which is what makes the
+/// asymmetry safe. Pinned so that guarding both arguments has to argue with a test instead of
+/// silently refusing a legal trim.
+#[test]
+fn trimming_a_target_whose_cutter_a_toolpath_cites_is_allowed() {
+  let mut app = state_with_layer();
+  let target = draw_rectangle(&mut app, Point2::ORIGIN, 20.0, 10.0);
+  let cutter = draw_line(&mut app, Point2::new(10.0, -5.0), Point2::new(10.0, 15.0));
+  cite_with_panelize_toolpath(&mut app, &cutter);
+  let cutter_kind = app
+    .document()
+    .entity(&cutter)
+    .expect("the cutter is stored")
+    .kind
+    .clone();
+
+  let outcome = app
+    .execute_with_outcome(Command::TrimEntity {
+      target_id: target.clone(),
+      cutter_id: cutter.clone(),
+      tolerance: TolerancePolicy::uniform(1.0e-6),
+      first_entity_index: 3,
+    })
+    .expect("a toolpath citing the cutter does not block the trim");
+
+  assert!(
+    app.document().entity(&target).is_none(),
+    "the target is removed and replaced by its pieces"
+  );
+  assert_eq!(
+    outcome.created_entities,
+    vec!["E3".to_owned()],
+    "the trim mints the target's kept piece"
+  );
+  assert_eq!(
+    app
+      .document()
+      .entity(&cutter)
+      .expect("the cited cutter stays")
+      .kind,
+    cutter_kind,
+    "the cutter is never modified, which is why it needs no guard"
+  );
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec![cutter.clone()],
+    "the citing toolpath still cites the cutter, unchanged"
+  );
+  app
+    .document()
+    .validate()
+    .expect("the document stays valid: the entity a toolpath cites is still stored");
+}
+
 #[test]
 fn an_offset_still_stores_a_fresh_entity_without_provenance() {
   let mut app = state_with_layer();
