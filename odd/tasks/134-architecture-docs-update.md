@@ -203,6 +203,18 @@ Fuera de alcance: todo `docs/old/**` y `docs/planning/**`, que no describen cód
   justificadas, y `update_settings` —que la frase anterior metía por «un valor» sin nombrarlo nunca—
   queda declarado de B7, que es donde se documenta `settings.json`. El ítem de `## Pendiente` se
   retira: un mantenedor ya puede decidir si un comando nuevo pertenece.
+- **L14 (la desviación aceptada: la fila de `layer_set_visible` sale de B2).** La revisión nativa del
+  criterio (`review-2c20563a4864dd3c`) lo aprobó con un aviso correcto: la tercera razón que admitía
+  `layer_set_visible` —«solo envía valores que el host publicó»— obligaba a re-derivar una excepción
+  por cada comando nuevo, así que la regla no decidía la pertenencia. El parent decidió que gana la
+  regla: la fila sale de la tabla porque un id de capa y un booleano que el propio host publicó,
+  escritos sobre un flag del documento abierto, no cruzan ninguna frontera que las mutaciones
+  `geometry_*` excluidas no crucen ya, y la tercera cláusula desaparece del criterio sin explicar la
+  ausencia. Corregidos con ella los dos conteos que dependían del número de filas —«once de las doce»
+  pasa a «diez de las once», en el arranque del paseo y en su cierre— y retirada del paseo la mención
+  de `layer_set_visible`; el comando sigue documentado donde le corresponde, en `docs/api/tauri-ipc.md`
+  y en `docs/features/document-workspace/`. Es la aceptación de la desviación que la entrega de L13
+  marcó, no un hallazgo nuevo de la revisión.
 
 ## Pendiente
 

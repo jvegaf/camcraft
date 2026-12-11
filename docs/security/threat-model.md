@@ -101,18 +101,13 @@ abierto** —una ruta del sistema de archivos, un fichero `.pp`, un id de la bib
 que vive en `tools.sqlite` y sobrevive al documento— y la del comando que, sin argumento, **publica la
 geometría del documento** en primitivas 2D, la única respuesta que devuelve la geometría como
 números: `board_geometry`, cuyo argumento de confianza es el vacío. Un id de entidad, de capa o de
-toolpath direcciona algo que ya está dentro de ese documento, así que `toolpath_*` y `geometry_*`
-reciben ids y valores que solo cambian el documento abierto: su peor caso es un documento inválido, que
-el modelo rechaza al cargar y antes de guardar (`cam-store/src/document.rs:78`, `:90`–`:96`), y eso es
-integridad del documento, no esta frontera. `layer_set_visible` sí entra, y no porque su id sea de otra
-clase —un id es un id, y `layer_id` nombra una capa de ese mismo documento—, sino porque lo único que
-envía son dos valores que el host publicó, el id de la capa y su bandera `visible`, sin contenido que la
-página fabrique; `geometry_*` y `toolpath_*` sí lo llevan —desplazamientos, tolerancias, el número desde
-el que se acuñan ids nuevos (`src-tauri/src/lib.rs:511`), una `Operation` entera—. Los demás comandos sin
-argumento (`document_status`, `cam_context`, `cam_operations`, `cam_output`, `list_recents`,
-`get_settings`, `tool_library_tree`, `tool_kinds`, `new_document`) publican identidad, conteos y listas
-del estado del host, no la geometría, y la tabla no los desarrolla; `update_settings` recibe un valor,
-pero lo que escribe es `settings.json`, que es de B7.
+toolpath direcciona algo que ya está dentro de ese documento: `toolpath_*` y `geometry_*` reciben ids y
+valores que solo cambian el documento abierto, y su peor caso es un documento inválido, que el modelo
+rechaza al cargar y antes de guardar (`cam-store/src/document.rs:78`, `:90`–`:96`) —eso es integridad del
+documento, no esta frontera—. Los demás comandos sin argumento (`document_status`, `cam_context`,
+`cam_operations`, `cam_output`, `list_recents`, `get_settings`, `tool_library_tree`, `tool_kinds`,
+`new_document`) publican identidad, conteos y listas del estado del host, no la geometría, y la tabla no
+los desarrolla; `update_settings` recibe un valor, pero lo que escribe es `settings.json`, que es de B7.
 
 | Comando | Argumento de confianza | Qué hace con él |
 |---|---|---|
@@ -122,20 +117,18 @@ pero lo que escribe es `settings.json`, que es de B7.
 | `cam_program` (`lib.rs:1277`) | `post_path: Option<String>` | `fs::read_to_string` del post (`src-tauri/src/program.rs:143`) |
 | `cam_program_write` (`lib.rs:1286`) | `post_path` y `out_path: String` | emite y escribe en `out_path` (`program.rs:96`–`114`) |
 | `board_geometry` (`lib.rs:286`) | ninguno: lee el documento del host | publica la geometría 2D del documento (`board_geometry.rs:97`) |
-| `layer_set_visible` (`lib.rs:1259`) | `layer_id`, `visible` | cambia un booleano del documento como paso de historial (`lib.rs:719`) |
 | `tool_detail` (`lib.rs:1617`) | `id: String` | busca la herramienta en la biblioteca; no toca el sistema de archivos |
 | `tool_library_save` / `_create` / `_duplicate` (`lib.rs:1963`, `:1971`, `:1979`) | `id` y los campos de la herramienta | escriben en `tools.sqlite`, cuya ruta **no** viene del frontend (`lib.rs:1353`) |
 | `tool_library_import` (`lib.rs:2182`) | `path: String` y `mode` (`add` o `replace`) | **lee** ese fichero y escribe la biblioteca; el modo `replace` borra las herramientas actuales (`lib.rs:2132`) |
 | `tool_library_import_peek` (`lib.rs:2215`) | `path: String` | lee y valida el fichero y responde recuento y huella, sin escribir nada (`lib.rs:2200`) |
 | `tool_library_export` (`lib.rs:2190`) | `path: String` | serializa la biblioteca y **escribe** ese fichero con `fs::write` (`lib.rs:2174`) |
 
-El camino por el que la aplicación llega a estos comandos existe ya para once de las doce filas de
+El camino por el que la aplicación llega a estos comandos existe ya para diez de las once filas de
 la tabla: `open_document` se invoca desde `Open` y desde un reciente
 (`src/routes/workbench/+page.svelte:80`, `:120`), `open_board_sources` (`:100`), `save_document`
 (`:143`, `:166`) y `cam_program_write` (`:211`), que es el que dispara `Export G-code` (129 T6,
 `handleExportGcode`, pasado a la cinta en `RibbonToolbar.svelte:239`); `board_geometry` lo pide el
-lienzo (`src/lib/components/organisms/BoardCanvas.svelte:273`), `layer_set_visible` el estado del
-workbench (`src/lib/components/workbench/workbench.svelte.ts:560`), y las cinco filas de la
+lienzo (`src/lib/components/organisms/BoardCanvas.svelte:273`), y las cinco filas de la
 biblioteca de herramientas pasan por `src/lib/components/organisms/ToolLibraryPanel.svelte`
 (`tool_detail` `:119`, `tool_library_save` `:120`, `tool_library_create` `:121`,
 `tool_library_duplicate` `:123`, `tool_library_import` `:126`, `tool_library_export` `:136`,
@@ -144,7 +137,7 @@ emisión en memoria: la interfaz solo escribe el programa, con el par de diálog
 alimenta `cam_program_write` —`post_path` filtrado a `.pp` y `out_path` a `.gcode`/`.nc`—, y no
 invoca nada si cualquiera de los dos se cancela. Que la ruta *venga* de un diálogo no lo puede
 comprobar el comando —el argumento sigue siendo una cadena—, así que el hueco 1 del resumen no
-cambia porque la interfaz pase por once de las doce filas.
+cambia porque la interfaz pase por diez de las once filas.
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
