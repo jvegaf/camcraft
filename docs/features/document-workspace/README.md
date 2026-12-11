@@ -38,13 +38,13 @@ Casos de uso, uno por línea:
   Gerber/Excellon y la importa (`handleNew` → `handleOpenBoardSources`,
   `src/routes/workbench/+page.svelte:177-181`). No se crea un documento vacío: el tablero es el que
   dibuja la carpeta. El comando IPC `new_document` sigue registrado
-  (`src-tauri/src/lib.rs:1078`, `:2268`) pero ninguna pantalla lo invoca.
+  (`src-tauri/src/lib.rs:1093`, `:2283`) pero ninguna pantalla lo invoca.
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `:131`, `handleSaveAs` `:153`; `save_document_impl`, `src-tauri/src/lib.rs:1026`).
+  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1026`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
-  (`handleBack`, `src/routes/workbench/+page.svelte:192-195`; `clearProject`,
+  (`handleBack`, `src/routes/workbench/+page.svelte:260-263`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).
 - **Ver y editar los ajustes** de la aplicación; hoy el tema y la ruta del último post-procesador
   elegido en `Export G-code`, que el diálogo abierto usa como `defaultPath` (`SettingsDto`,
@@ -100,7 +100,7 @@ flowchart TB
 
 | Componente | Responsabilidad | Código |
 |---|---|---|
-| `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:140` |
+| `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:148` |
 | `AppState` | Documento, selección, historial de instantáneas y bandera `dirty` | `src-tauri/crates/cam-app/src/lib.rs:113` |
 | `cam_store::document` | El contenedor `.cmc`: ZIP con `document.json`, escritura atómica | `src-tauri/crates/cam-store/src/document.rs` |
 | `WorkbenchPage` | La pantalla única: manejadores Tauri, montaje del estado y las regiones del `WorkbenchTemplate` | `src/routes/workbench/+page.svelte:1` | <!-- citations-check: no-symbol -->
@@ -142,7 +142,7 @@ coordenada propia (`boardView.ts:1-9`).
 
 Un arco se aplana en cuerdas con error máximo `ARC_FLATTEN_TOLERANCE_MM = 0.01` mm y nunca menos de
 `MIN_ARC_SEGMENTS = 8` muestras (`board_geometry.rs:19-22`, `:230-241`). El comando lee el documento
-bajo el mismo cerrojo que `cam_context`, sin copia cacheada (`src-tauri/src/lib.rs:272-282`).
+bajo el mismo cerrojo que `cam_context`, sin copia cacheada (`src-tauri/src/lib.rs:280-290`).
 
 ### Qué se dibuja
 
@@ -167,7 +167,7 @@ y `MAX_SCALE = 500` px/mm (`boardView.ts:58-60`) y el encaje deja `FIT_PADDING_P
 ### El estado vacío
 
 `WorkbenchPage` muestra `BoardEmptyState` en lugar del lienzo cuando no hay documento o cuando el
-documento no tiene capas (`src/routes/workbench/+page.svelte:206-215`). Dice, literalmente:
+documento no tiene capas (`src/routes/workbench/+page.svelte:274-283`). Dice, literalmente:
 
 - cejilla `Camera view`, título `No board is open` (`BoardEmptyState.svelte:104-105`);
 - la entradilla «Open the folder that holds the Gerber and Excellon files to see its layers, or open
@@ -206,7 +206,7 @@ durante el arrastre es el de la vista ya paneada (`:356-362`).
 
 `AppState` (`src-tauri/crates/cam-app/src/lib.rs:113`) es la única fuente de verdad mientras la
 aplicación corre: el documento, la cámara, la selección, el historial y `dirty`. La ruta del archivo
-**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:142`), porque `AppState` no
+**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:150`), porque `AppState` no
 conoce el sistema de archivos.
 
 El historial son instantáneas completas del documento, no operaciones inversas
@@ -225,7 +225,7 @@ tocar `AppState` (`:278-299`), así que «volver» cierra el proyecto en pantall
   `cam-app` para el estado editable; `board_geometry` para la vista 2D.
 - Lo usan: [cam-authoring](../cam-authoring/README.md) (cada comando de autoría pasa por
   `AppState::execute`) y [tool-library](../tool-library/README.md) (la biblioteca se abre desde el
-  comando *Tool library* del ribbon, `src/routes/workbench/+page.svelte:186-188`, y la ventana se
+  comando *Tool library* del ribbon, `src/routes/workbench/+page.svelte:254-256`, y la ventana se
   monta en `src/routes/+layout.svelte:24`).
 - La importación de una carpeta de fabricación es de
   [board-import](../board-import/README.md), aunque su comando viva en el mismo host; el mismo

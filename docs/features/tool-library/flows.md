@@ -72,20 +72,20 @@ sequenceDiagram
 Detalles del diagrama que cuestan un bug si se cambian:
 
 - **La lectura va dentro del cerrojo, no antes** (`save_tool_under_write_lock`,
-  `src-tauri/src/lib.rs:1734`). Una instantánea tomada fuera devolvería los valores viejos de todos los
+  `src-tauri/src/lib.rs:1831`). Una instantánea tomada fuera devolvería los valores viejos de todos los
   campos que el guardado no edita.
 - **El payload expresa lo que se puede editar, y nada más.** `ToolSaveRequest` lleva `id`, `name`,
   `number`, `flutes`, `kind` y siete claves de geometría con `deny_unknown_fields`
-  (`src-tauri/src/lib.rs:1625`), así que un intento de escribir un avance o un `spindle_dir` es un
+  (`src-tauri/src/lib.rs:1640`), así que un intento de escribir un avance o un `spindle_dir` es un
   payload rechazado, no un campo ignorado en silencio.
 - **La geometría es tri-estado.** Una clave ausente significa «no lo cambies», un `null` explícito
   significa «bórralo» y un número significa «ponlo» (`deserialize_tri_state_f64`,
-  `src-tauri/src/lib.rs:1609`). El panel solo envía las claves que el borrador cambió
+  `src-tauri/src/lib.rs:1706`). El panel solo envía las claves que el borrador cambió
   (`ToolLibraryPanel.svelte:420`).
 - **El tipo se aplica antes que la geometría explícita.** `apply_kind_change` deriva, re-siembra y
   rellena dependientes del tipo; después la superposición explícita gana, y después
   `check_kind_invariants` se re-verifica sobre la herramienta final, de modo que un valor explícito no
-  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1757-1802`). Un *slug* que el build no
+  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1772-1817`). Un *slug* que el build no
   conoce es `tool_kind_unknown`.
 - **Después del guardado, la lectura de confirmación es un resultado aparte.** Si `tool_detail` falla
   tras una escritura que sí se hizo, el panel muestra el registro que devolvió el guardado, informa del
@@ -245,7 +245,7 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
 - **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
   (la biblioteca ya tiene al menos una), un request sin `expectedFingerprint` se rechaza con
   `tool_import_fingerprint_required` sin tocar ninguna herramienta, y el conteo se lee dentro del
-  mismo cerrojo que hace el reemplazo (`tool_import_impl`, `:2117`–`:2130`). La confirmación deja de
+  mismo cerrojo que hace el reemplazo (`tool_import_impl`, `:2132`–`:2145`). La confirmación deja de
   depender solo de la interfaz: un llamante que se saltea el `ask` ya no vacía por olvido la
   biblioteca que nadie revisó. Lo que la guarda no hace es probar que una persona confirmó —quien
   puede nombrar el archivo pide el `peek` y usa la misma huella—. `mode: "add"` no cambia, y un
@@ -289,21 +289,21 @@ y el `fs::write`, el archivo exportado es la instantánea que se leyó, no una m
 |---|---|---|
 | no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:1368` |
 | el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:1336` |
-| el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `:1824`; `duplicate_tool_under_write_lock`, `:1950` |
+| el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `:1839`; `duplicate_tool_under_write_lock`, `:1965` |
 | el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:1831` |
-| la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `:1683`; `apply_kind_change` (`:1848`)/`check_kind_invariants` (`:1883`) |
-| la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `:1672`; `tool_write_error`, `:1685` |
-| la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `:1372`; `read_tool_library`, `:1395` |
-| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `:2051` |
-| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `:2062` |
-| el archivo declara otro `format` | `tool_import_not_library` | ídem, `:2066` |
-| el archivo declara otra `version` | `tool_import_unsupported_version` | ídem, `:2070` |
-| el archivo nombra un tipo desconocido | `tool_import_unknown_kind` | ídem, `:2074` |
-| alguna herramienta del archivo no valida | `tool_import_invalid_tool` | ídem, `:2078` |
-| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `:2104` |
-| el reemplazo destruiría herramientas y no trae huella | `tool_import_fingerprint_required` | `tool_import_impl`, `:2125` |
-| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `:2166` |
-| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `:2087` |
+| la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `:1698`; `apply_kind_change` (`:1863`)/`check_kind_invariants` (`:1898`) |
+| la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `:1687`; `tool_write_error`, `:1700` |
+| la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `:1387`; `read_tool_library`, `:1410` |
+| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `:2066` |
+| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `:2077` |
+| el archivo declara otro `format` | `tool_import_not_library` | ídem, `:2081` |
+| el archivo declara otra `version` | `tool_import_unsupported_version` | ídem, `:2085` |
+| el archivo nombra un tipo desconocido | `tool_import_unknown_kind` | ídem, `:2089` |
+| alguna herramienta del archivo no valida | `tool_import_invalid_tool` | ídem, `:2093` |
+| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `:2119` |
+| el reemplazo destruiría herramientas y no trae huella | `tool_import_fingerprint_required` | `tool_import_impl`, `:2140` |
+| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `:2181` |
+| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `:2102` |
 
 La frase de cada negativa de validación es la del store (`ToolProblem::sentence`,
 `cam-store/src/tool_edit.rs:76`), no una paráfrasis del adaptador: la regla y su redacción viven en un
@@ -318,7 +318,7 @@ asigna su código.
   la biblioteca como estaba.
 - **No hay bloqueo entre procesos**: el cerrojo es un `Mutex` estático de este proceso, el único
   escritor del archivo; un segundo proceso que escriba la misma biblioteca queda fuera del alcance de
-  esta garantía (`src-tauri/src/lib.rs:1220-1231`).
+  esta garantía (`src-tauri/src/lib.rs:1235-1246`).
 - **No hay concurrencia optimista**: no existe columna de versión ni comparación antes de escribir. La
   única comparación es la del archivo de importación, y protege la confirmación de un reemplazo, no la
   escritura de una herramienta.

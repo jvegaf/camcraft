@@ -24,7 +24,7 @@ sobre un campo de alturas y lo reproduce.
 `BoardCanvas.svelte` invoca `board_geometry` cuando cambia el documento abierto y rasteriza en un
 `Canvas2D`: una `Path2D` por capa y tipo de primitiva, y el desplazamiento o el zoom solo vuelven a
 trazarlas (`src/lib/components/organisms/BoardCanvas.svelte:197-244`, `:90-130`). El servidor lee el
-documento en cada lectura, sin copia cacheada (`src-tauri/src/lib.rs:276-284`).
+documento en cada lectura, sin copia cacheada (`src-tauri/src/lib.rs:284-292`).
 
 ```mermaid
 sequenceDiagram

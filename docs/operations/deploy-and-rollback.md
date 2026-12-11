@@ -87,7 +87,7 @@ por automatización", y el comportamiento que expone se prueba sin pantalla en `
 instalado y confirmar que la ventana arranca en el workbench, sin documento abierto —la pantalla de
 inicio ya no existe— y que la app puede abrir un `.cmc` (`/` monta `src/routes/workbench/+page.svelte`,
 `src/routes/+page.svelte:2-8`; el estado inicial del host es un documento nuevo vacío,
-`src-tauri/src/lib.rs:2126-2132`).
+`src-tauri/src/lib.rs:2141-2147`).
 
 ## Volver atrás
 
@@ -103,8 +103,8 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    proceso depende de un estado remoto.
 
 3. **Los datos del usuario no vuelven atrás con el binario.** `recents.json`
-   (`src-tauri/src/lib.rs:48-49`) y `settings.json` (`:112-113`) viven bajo `app_data_dir()/camcraft`
-   (`:2234`) y `tools.sqlite` en el mismo directorio (`:1300`, `:1353`). Reinstalar una versión anterior
+   (`src-tauri/src/lib.rs:48-49`) y `settings.json` (`:120-121`) viven bajo `app_data_dir()/camcraft`
+   (`:2249`) y `tools.sqlite` en el mismo directorio (`:1315`, `:1368`). Reinstalar una versión anterior
    no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
    (`ToolLibrary::open`, `src-tauri/src/lib.rs:1686`), así que un downgrade sobre una biblioteca
    existente la deja como está. El shell egui heredado sí la siembra, y sólo cuando el archivo no

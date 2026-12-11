@@ -45,14 +45,14 @@ Casos de uso, uno por línea:
   el resumen de la fila, la etiqueta del grupo y el *slug* del tipo (`ToolLibraryPanel.svelte:183`,
   `ToolLibraryWindow.svelte:34`).
 - **Ver una herramienta** con su geometría, sus avances y un dibujo de su zona de corte (`tool_detail`,
-  `src-tauri/src/lib.rs:1617`; `ToolLibraryPreview.svelte:318`).
+  `src-tauri/src/lib.rs:1632`; `ToolLibraryPreview.svelte:318`).
 - **Editar** nombre, número, filos, tipo y los siete campos de geometría, y guardarlos
   (`tool_library_save`, `src-tauri/src/lib.rs:1978`).
 - **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1986`).
 - **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1994`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
   **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2197`; `tool_library_import_peek`, `:2230`;
-  `tool_library_export`, `:2190`).
+  `tool_library_export`, `:2205`).
 - **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:1660`).
 
 ## Componentes (C4 nivel 3)
