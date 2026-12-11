@@ -61,7 +61,7 @@ flowchart TB
 
 | Componente | Responsabilidad | Código |
 |---|---|---|
-| `detect_role` | Decide el rol y el lado de un archivo por nombre y, si el nombre no basta, por contenido (atributo `%TF.FileFunction%`, firma `M48`) | `src-tauri/crates/cam-import/src/folder.rs:243` |
+| `detect_role` | Decide el rol y el lado de un archivo por nombre y, si el nombre no basta, por contenido (atributo `%TF.FileFunction%`, firma `M48`) | `src-tauri/crates/cam-import/src/folder.rs:243` | <!-- citations-check: no-symbol -->
 | `import_folder` | Lee el directorio ordenado por nombre, agrupa, parsea, mide cada capa y ensambla el documento | `folder.rs:112` |
 | `parse_gerber` / `parse_drill` | Llaman a los lectores y convierten lo que devuelven en `EntityKind` | `folder.rs:611`, `:637` |
 | `cam_gerber::parse` + `image_reporting` | Dialecto KiCad de RS-274X; devuelve contornos y **qué se saltó** | `src-tauri/crates/cam-gerber/src/lib.rs:1` |

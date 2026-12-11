@@ -71,6 +71,13 @@ jobs:
       - name: Check live docs citations resolve
         run: bash scripts/check-citations.sh
 
+      # El pase estricto del mismo gate: una cita que nombra un identificador y cuya línea citada no lo
+      # lleva falla. La página que cita una línea concreta por otro motivo lo dice en esa misma línea
+      # con `citations-check: no-symbol`, que silencia sólo esa comparación y no la existencia de la
+      # línea. Tan barato como el anterior.
+      - name: Check live docs citations carry the symbol they name
+        run: bash scripts/check-citations.sh --symbols-strict
+
       # El veredicto del paraguas. `skipped` es el único resultado que este job acepta además de
       # `success`, y sólo donde `changes` dijo que ese trabajo no hacía falta: un shard que tenía que
       # correr y no corrió es un fallo, igual que un shard rojo. Sin esto, un job salteado se vería
@@ -158,6 +165,13 @@ jobs:
       # biblioteca estándar, sin toolchain), así que corre en el mismo sitio.
       - name: Check live docs citations resolve
         run: bash scripts/check-citations.sh
+
+      # El pase estricto del mismo gate: una cita que nombra un identificador y cuya línea citada no lo
+      # lleva falla. La página que cita una línea concreta por otro motivo lo dice en esa misma línea
+      # con `citations-check: no-symbol`, que silencia sólo esa comparación y no la existencia de la
+      # línea. Tan barato como el anterior.
+      - name: Check live docs citations carry the symbol they name
+        run: bash scripts/check-citations.sh --symbols-strict
 
   # La decisión barata: ¿este cambio toca un input de Rust? La lógica vive en
   # `scripts/ci-changed-paths.sh` y su test en `scripts/tests/ci-changed-paths.sh`; acá sólo se la

@@ -22,8 +22,8 @@
 # and up to 20 `not-in-line` citations print under them, as `symbol-miss  <page>:<line>  <symbol> →
 # <cited path>:<line>`, so a person can judge them. It exits 0 whatever it finds: it is a measurement of
 # what a symbol check would buy and cost, not a gate, and its line says so. `--symbols-strict` runs the
-# same pass as a defect and exits 1 on a miss; it exists so the shape can be adopted once the numbers
-# justify it, and it is wired into nothing. Without either flag none of this runs.
+# same pass as a defect and exits 1 on a miss: it is the gate, wired into `scripts/check.sh` and into
+# both cheap jobs of `.github/workflows/ci.yml`. Without either flag none of this runs.
 #
 # What counts as the identifier beside a number — the shapes the pages actually write, read off `docs/`
 # instead of guessed: `` `ident` (`path:N`) ``, `` (`ident`, `path:N`) `` and the table row
@@ -34,18 +34,37 @@
 # clause — means the page did not name the identifier *beside this number*, and the citation is
 # `no-symbol`. The span must also look like an identifier, `snake_case`, `CamelCase` or `Type::method`,
 # so a path, a crate name in kebab-case (`cam-units`), a flag, a message shape or call syntax
-# (`effective_name()`) is not compared: those are the page's words, not its claim about the line.
+# (`effective_name()`) is not compared: those are the page's words, not its claim about the line. A span
+# of one character (`X`, `Y`) is not one of those names either: it is an axis label or a table cell, and
+# a line carrying the letter says nothing about the claim.
+#
+# Two more shapes put a name and a number next to each other without pairing them, and the pass skips
+# them as `no-symbol` instead of reporting a miss it cannot justify. Neither is a guess about content;
+# both are the page's own layout:
+#   * a name the page listed in a run beside a run of numbers. A page that enumerates names and then
+#     numbers — `` `alpha_name`, `beta_name` (`path:436`, `:471`, `:485`) `` — pairs them by order, so
+#     the name beside the first number belongs to another one of the list and is not a claim about that
+#     line. The run is counted over the spans the page joins with a list separator (`,`, `/` and the
+#     Spanish `y`, `e`, `ni`), and it carries across a line break when the page wrapped the list and the
+#     line above ends inside it.
+#   * a name that is the cited file's own name, `ViewportHud` beside `ViewportHud.svelte`: the page is
+#     pointing at the file, which is named after the component, and its body has no reason to write the
+#     word again.
+# What the pass still cannot separate from a claim is the prose mention and the table cell whose name
+# belongs to another column: `M48` in a description cell cites nothing, and `Path` over a list of entry
+# points is a sentence about a list of files, but both sit beside their number exactly as a claim does.
+# Six `matched` citations in this tree are that same shape, so skipping them would silence real matches
+# instead of fixing the pairing: they stay in `not-in-line`, where a person reads them.
 #
 # Two readings keep the measure from lying about what it compared. A range is read whole: the name may
 # sit on any line of the span, because a page cites a span of an impl block or a struct and the member is
 # rarely on its first line. A qualified name is looked for as written *and* by its last `::` segment,
 # because the pages qualify a member with the type it lives in (`Failure::input`, `Document::validate`)
-# while the line writes only the member (`pub fn input`, `pub fn validate`). What remains naive is the
-# claim itself: a citation at the call site of a symbol defined elsewhere, a page that names a symbol and
-# cites a different file for context, and a page that names one span while the citation belongs to
-# another on the same line (a table cell, a list of numbers) all land in `not-in-line`. Those shapes are
-# what a person has to read before any of this could become a gate, which is why `--symbols` reports and
-# `--symbols-strict` is not wired in.
+# while the line writes only the member (`pub fn input`, `pub fn validate`). What remains naive is a
+# citation at the call site of a symbol defined elsewhere and a page that names a symbol and cites a
+# different file for context: both land in `not-in-line`. Those are the ones the page has to speak for:
+# a line carrying the narrow marker below leaves the comparison out, and what is left is the strict
+# gate's business.
 #
 # What counts as a citation — and every one of them is counted, in one of the classes the summary names:
 #   * an inline code span whose whole content is `path:items`, where `items` is one line (`1180`), one
@@ -86,9 +105,17 @@
 # stays in scope: root-level markdown and `docs/**` outside `docs/old/**`.
 #
 # The escape hatch is the one `scripts/check-docs.sh` uses: a line carrying `docs-check: ignore` is a
-# line that quotes a citation on purpose, and it is not read. Fenced code blocks are examples too, so
-# nothing inside ``` or ~~~ is read either. Only tracked `.md` files are read, from the repository
-# root, standard library only, so CI needs no toolchain.
+# line that quotes a citation on purpose, and it is not read. Two markers live in this family and they
+# are not the same size. `docs-check: ignore` is the wide one: the line is not read at all, so nothing
+# on it is a citation and nothing about it is checked. `citations-check: no-symbol` is the narrow one,
+# and it speaks only to the symbol pass: the line's citations are still read, still checked for their
+# file and for their line and range, and still fail when they point past EOF — only the identifier the
+# pass found beside the number is not judged, and it is counted `no-symbol` instead of being compared.
+# It is the page's own statement that its number is right and the pairing is not knowable: a name
+# printed in a sentence, or in a table cell, that sits beside a number the page cites for something
+# else. Without `--symbols` or `--symbols-strict` nothing reads it, because the gate judges no symbol.
+# Fenced code blocks are examples too, so nothing inside ``` or ~~~ is read either. Only tracked `.md`
+# files are read, from the repository root, standard library only, so CI needs no toolchain.
 #
 # Output follows `scripts/check-gaps-states.sh`: one defect per line on stderr as `<rule>  <where>
 # <detail>` (the rule is `missing` or `line`, the where is `<file>:<line>` of the page), ordered by
@@ -139,17 +166,25 @@ DASHES = ("–", "—")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 # The same marker `check-docs.sh` honours, because it is the same kind of example to quote.
 SKIP_MARKER = "docs-check: ignore"
+# The narrow marker: the page says its number is right and the name beside it is not a claim about that
+# line. It speaks only to the symbol pass — existence and the range are still checked — and only when
+# one of the two flags asks for that pass. See the header.
+NO_SYMBOL_MARKER = "citations-check: no-symbol"
 # Pages that describe the tree as it was, not as it is. See the header: they are counted, never judged.
 HISTORICAL = ("odd/", "docs/old/")
 # The forms a page names an identifier in: `snake_case`, `CamelCase` and `Type::method`. Everything else
-# a page sets in code style — a path, a kebab-case crate, a flag, a message shape — is prose here.
+# a page sets in code style — a path, a kebab-case crate, a flag, a message shape — is prose here. A span
+# of one character is not an identifier: it is an axis label or a table cell. See the header.
 SYMBOL = re.compile(
     r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z][A-Za-z0-9_]*)+"
-    r"|[A-Z][A-Za-z0-9]*"
+    r"|[A-Z][A-Za-z0-9]+"
     r"|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$")
 # What may sit between the name and the number that cites it, once the spaces and the parentheses of the
 # group are stripped: ` (`, `, `, ` | ` (and `) | ` at a table cell's end) and ` en `. See the header.
 JOINS = frozenset({"", ",", "|", "en"})
+# The separators a page joins the members of a list with, once the spaces and the parentheses of the
+# group are stripped: `a`, `b` and `a` / `b`, and the Spanish `a`, `b` y `c`, `a`, `b` e `c`, `a` ni `b`.
+LIST_JOINS = frozenset({",", "/", "ni", "y", "e"})
 
 
 def tracked(patterns):
@@ -230,6 +265,13 @@ def defect_key(defect):
     return (page or where, int(number) if number.isdigit() else 0, rule, detail)
 
 
+def sep_before(spans, index, line):
+    """What the page writes between `spans[index]` and the span before it. `None` for the first one."""
+    if index == 0:
+        return None
+    return line[spans[index - 1][2]:spans[index][1]].strip(" \t()")
+
+
 def symbol_before(spans, index, line):
     """The identifier the page writes beside the citation at `spans[index]`, or `None`.
 
@@ -238,11 +280,71 @@ def symbol_before(spans, index, line):
     """
     if index == 0:
         return None
-    span, _, end = spans[index - 1]
+    span = spans[index - 1][0]
     # Only the punctuation the pages join a name to its number with, and nothing else, between them.
-    if line[end:spans[index][1]].strip(" \t()") not in JOINS:
+    if sep_before(spans, index, line) not in JOINS:
         return None
     return span if SYMBOL.match(span) else None
+
+
+def name_run(spans, index, line, previous):
+    """How many names the page lists as one run, ending at the name beside `spans[index]`.
+
+    A page that enumerates names and then numbers — `` `alpha_name`, `beta_name` (`path:1`, `:2`) `` —
+    pairs them by order, so the name beside the first number is the last of one run and that number is
+    the first of another: the two are in different lists and nothing pairs them. The run is counted
+    over the spans the page joins with a list separator, and it carries across a line break when the
+    list was wrapped and the line above ends inside it.
+    """
+    if index == 0 or not SYMBOL.match(spans[index - 1][0]):
+        return 0
+    run = 1
+    at = index - 1
+    while at > 0 and sep_before(spans, at, line) in LIST_JOINS and SYMBOL.match(spans[at - 1][0]):
+        run += 1
+        at -= 1
+    if at == 0 and previous.rstrip()[-1:] in (",", "/"):
+        run += sum(1 for match in SPAN.finditer(previous) if SYMBOL.match(match.group(1).strip()))
+    return run
+
+
+def number_run(spans, index, line, items):
+    """How many numbers the page lists for the citation at `spans[index]`.
+
+    The span's own comma list plus the bare `:N` continuations the page joins to it with `, `:
+    `` (`path:436`, `:471`, `:485`) `` lists three numbers under one name.
+    """
+    run = len(items)
+    at = index + 1
+    while at < len(spans) and sep_before(spans, at, line) == "," and BARE.match(spans[at][0]):
+        run += len(spans[at][0][1:].split(","))
+        at += 1
+    return run
+
+
+def is_file_name(symbol, name):
+    """Whether `symbol` is the cited file's own name: `ViewportHud` beside `ViewportHud.svelte`.
+
+    A page that writes a component's name beside its file is pointing at the file, not claiming that a
+    line of it says `ViewportHud`: the file is named after the component, and its body does not have to
+    write the word again.
+    """
+    return symbol == name.rsplit("/", 1)[-1].split(".", 1)[0]
+
+
+def claim(spans, index, line, previous, name, items):
+    """The identifier the page pairs with the citation at `spans[index]`, or `None`.
+
+    Beside `symbol_before`'s two answers, `None` is also the verdict on the two shapes the page writes
+    with a name next to a number but without pairing them: a name listed in a run beside a run of
+    numbers, and a name that is the cited file's own. See the header.
+    """
+    symbol = symbol_before(spans, index, line)
+    if symbol is None or is_file_name(symbol, name):
+        return None
+    if name_run(spans, index, line, previous) > 1 and number_run(spans, index, line, items) > 1:
+        return None
+    return symbol
 
 
 def carries(symbol, name, first, last):
@@ -332,6 +434,9 @@ def main():
                 continue
             if SKIP_MARKER in line:
                 continue
+            # The page's word that the name beside a number is not a claim about that line: the symbol
+            # measure leaves it out, the gate's own checks below still run on the line's citations.
+            symbol_unaudited = NO_SYMBOL_MARKER in line
             spans = [(match.group(1).strip(), match.start(), match.end())
                      for match in SPAN.finditer(line)]
             anchor = None
@@ -378,7 +483,9 @@ def main():
                     unanchored_skips += len(items)
                     unanchored.append(f"{where}: {span}")
                 elif why is None:
-                    symbol = symbol_before(spans, index, line) if SYMBOLS else None
+                    symbol = claim(spans, index, line,
+                                   lines[number - 2] if number >= 2 else "", resolved,
+                                   items) if SYMBOLS and not symbol_unaudited else None
                     for item in items:
                         first, _, last = item.partition("-")
                         problem = out_of_range(resolved, int(first), int(last) if last else None)

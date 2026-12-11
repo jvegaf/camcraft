@@ -6,7 +6,7 @@
 #
 # Since task 126, `gate` is the umbrella: it waits for `policy`, `changes`, `frontend` and the two
 # Rust shards and fails when one of them failed, when a job that had to run was skipped, or when the
-# cheap checks it runs itself (this file, the GAPS states gate, the live-docs citations gate) fail.
+# cheap checks it runs itself (this file, the GAPS states gate, the live-docs citations gates) fail.
 # A skipped job is only acceptable when the `changes` decision said that work was not needed — a skip
 # is not a green.
 set -uo pipefail
@@ -829,6 +829,12 @@ else
     "bash scripts/check-citations.sh"
   expect_no_swallow_on "the citations gate line does not swallow its failure" \
     "$WORK/gate-job.txt" "check-citations.sh"
+  # El pase estricto de símbolos es otro gate, no una bandera del mismo paso: si se cae del job, la cita
+  # que nombra un símbolo que su línea no lleva deja de fallar y nada lo nota.
+  expect_contains "gate runs the strict symbol citations gate" "$WORK/gate-job.txt" \
+    "bash scripts/check-citations.sh --symbols-strict"
+  expect_no_swallow_on "the strict symbol citations line does not swallow its failure" \
+    "$WORK/gate-job.txt" "check-citations.sh --symbols-strict"
 fi
 
 # `policy` corre los mismos chequeos baratos que `gate`, adelantándolos: es lo que el comentario del
@@ -854,6 +860,20 @@ else
       "$WORK/policy-citations-step.txt" "check-citations.sh"
     expect_missing "the citations step excerpt is that step and not the whole job" \
       "$WORK/policy-citations-step.txt" "check-gaps-states.sh"
+  fi
+  expect_contains "policy runs the strict symbol citations gate" "$WORK/policy-job.txt" \
+    "bash scripts/check-citations.sh --symbols-strict"
+  step_block "$WORK/policy-job.txt" "check-citations.sh --symbols-strict" \
+    >"$WORK/policy-symbols-step.txt"
+  if [ ! -s "$WORK/policy-symbols-step.txt" ]; then
+    fail "the strict symbol citations step could not be read from the policy job"
+  else
+    expect_missing "policy's strict symbol step does not swallow its failure with continue-on-error" \
+      "$WORK/policy-symbols-step.txt" "continue-on-error"
+    expect_no_swallow_on "policy's strict symbol step does not swallow its failure" \
+      "$WORK/policy-symbols-step.txt" "check-citations.sh --symbols-strict"
+    expect_missing "the strict symbol step excerpt is that step and not the plain one" \
+      "$WORK/policy-symbols-step.txt" "Check live docs citations resolve"
   fi
 fi
 

@@ -71,7 +71,7 @@ esa transición están en [board-import/flows.md](../board-import/flows.md).
 | `mark_saved` | no cambia | no cambia | `false` | `cam-app/src/lib.rs:189` |
 
 `MAX_HISTORY = 128` pasos (`cam-app/src/lib.rs:39`); al desbordar se descarta el más viejo y se cuenta
-en `history_dropped` (`cam-app/src/lib.rs:79-86`, `:258`).
+en `history_dropped` (`cam-app/src/lib.rs:79-86`, `:258`). <!-- citations-check: no-symbol -->
 
 ## Visibilidad de una capa
 
@@ -124,7 +124,7 @@ Hechos que el código fija:
   barra de estado lo lee, `workbench.svelte.ts:253`).
 - **`new_document` no tiene consumidor en la interfaz.** Sigue registrado y sigue dejando el documento
   en *Nuevo* con `Board::default_board()`, pero el `New` del ribbon pide la carpeta de fabricación y
-  llama `open_board_sources` (`src/routes/workbench/+page.svelte:177-181`); ninguna pantalla invoca
+  llama `open_board_sources` (`src/routes/workbench/+page.svelte:177-181`); ninguna pantalla invoca <!-- citations-check: no-symbol -->
   `new_document` (`workbench.svelte.ts` no lo menciona).
 - **`Back` cierra el proyecto solo en la pantalla.** `clearProject` pone a `null` el documento de la
   interfaz y vacía las filas de los paneles (`workbench.svelte.ts:285-299`), pero no invoca ningún

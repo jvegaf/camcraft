@@ -78,7 +78,7 @@ repiten aquí: viven en [referencia de la CLI](../../api/cli.md) (`## Códigos d
 1. **stdout = resultado de máquina.** El reporte de `validate`/`inspect`/`check`/`drill`, el documento,
    el CSV, el HTML o el G-code; `export` sin `--out` escribe los bytes del archivo.
 2. **stderr = diagnóstico humano.** `main` escribe `error: <mensaje>` y termina con el código del
-   `Failure` (`src-tauri/crates/cam-cli/src/main.rs:12-14`); una escritura anuncia `wrote <ruta>
+   `Failure` (`src-tauri/crates/cam-cli/src/main.rs:12-14`); una escritura anuncia `wrote <ruta> <!-- citations-check: no-symbol -->
    (<n> bytes)`; el reporte de un comando que además emite un programa va a stderr para no mezclarse con
    el G-code (`src-tauri/crates/cam-cli/src/commands/cutout.rs:379`).
 3. **El código de salida es el veredicto.** `0` éxito; el resto, la clase de fallo

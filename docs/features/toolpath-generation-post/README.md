@@ -119,7 +119,7 @@ con palabras. Los mensajes completos viven en [errores](../../operations/errors.
 
 Un post-procesador es **texto**, no código: el parser y el emisor conocen las trece directivas
 (`POST_NAME`, `FILE_EXTENSION`, `UNITS`, `LINE_ENDING`, `VAR`, …) y los veinte bloques de salida
-(`BlockKind::ALL`, `src-tauri/crates/cam-post/src/lib.rs:144`, `:192`). Tres detalles del dialecto están
+(`BlockKind::ALL`, `src-tauri/crates/cam-post/src/lib.rs:144`, `:192`). Tres detalles del dialecto están <!-- citations-check: no-symbol -->
 pinneados por tests porque son fáciles de equivocar (`src-tauri/crates/cam-post/src/lib.rs:20-32`):
 
 - el conteo de decimales se escribe en la forma del dialecto, `1.4` significa *cuatro* decimales;
