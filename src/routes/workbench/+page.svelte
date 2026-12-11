@@ -197,17 +197,43 @@ type ProgramFile = {
   blocks: number;
 };
 
+// `SettingsDto` as `get_settings` / `update_settings` exchange it (`src-tauri/src/lib.rs:SettingsDto`),
+// camelCase by its `serde(rename_all = "camelCase")`. The post path is absent until a post is
+// chosen, and the page sends it back with the `theme` it read so the stored settings stay whole.
+type AppSettings = { theme: string; postProcessorPath?: string | null };
+
 async function handleExportGcode() {
   try {
+    // 129 T6 + post preference: the open dialog starts where the operator last chose, so the post
+    // path the settings remembered is the dialog's `defaultPath`. No stored path means no
+    // `defaultPath` at all: the dialog keeps its own last directory.
+    const settings = await invoke<AppSettings>('get_settings');
+    const lastPost = settings.postProcessorPath ?? null;
     const post = await open({
       multiple: false,
-      filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+      filters: [{ name: 'Post-processor', extensions: ['pp'] }],
+      ...(lastPost ? { defaultPath: lastPost } : {})
     });
     if (typeof post !== 'string') return;
     const target = await save({
       filters: [{ name: 'G-code program', extensions: ['gcode', 'nc'] }]
     });
     if (!target) return;
+    // The post was chosen and is not the failure, so it is remembered before the write: an export
+    // that the command then refuses still leaves the next dialog on the post the operator picked.
+    // Remembering it is a convenience for that next dialog, never a precondition for this export, so
+    // its failure is contained here on purpose: a settings file that cannot be written (read-only
+    // app data, a failing `update_settings`) loses the preference and not the program. It stays out
+    // of the handler's `error` status for the same reason — the write below is what the operator
+    // asked for, and the preference was not part of that request.
+    try {
+      await invoke<AppSettings>('update_settings', {
+        settings: { ...settings, postProcessorPath: post }
+      });
+    } catch {
+      // Swallowed on purpose, not by accident: surfacing it would turn an unsaved setting into a
+      // failed export, and re-throwing would abort a write that is still valid.
+    }
     const written = await invoke<ProgramFile>('cam_program_write', {
       request: { postPath: post, outPath: target }
     });

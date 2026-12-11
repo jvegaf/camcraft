@@ -99,12 +99,20 @@ fn push_recent(recents: &mut Vec<RecentProjectDto>, path: &Path) {
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
   pub theme: String,
+  /// Post-processor the operator last chose for `Export G-code`, so the open dialog starts there.
+  ///
+  /// `None` until a post is chosen: absent is absence, never an empty string. The key is optional on
+  /// the way in because the theme surfaces send `SettingsDto` with only `theme` (`src/lib/ds/theme.ts`,
+  /// `SettingsDialog`).
+  #[serde(default)]
+  pub post_processor_path: Option<String>,
 }
 
 impl Default for SettingsDto {
   fn default() -> Self {
     Self {
       theme: "dark".to_string(),
+      post_processor_path: None,
     }
   }
 }
@@ -1062,7 +1070,14 @@ fn update_settings_impl(
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  state.settings = settings;
+  let mut next = settings;
+  // The theme surfaces (`SettingsDialog`, the ribbon toggle) send only `theme`, so an update that
+  // carries no post path keeps the stored one; otherwise changing the theme would forget the
+  // post-processor `Export G-code` remembered.
+  if next.post_processor_path.is_none() {
+    next.post_processor_path = state.settings.post_processor_path.clone();
+  }
+  state.settings = next;
   if let Some(dir) = state.data_dir.clone() {
     write_settings(&dir, &state.settings)?;
   }
@@ -3695,6 +3710,7 @@ mod tests {
       &rt,
       SettingsDto {
         theme: "light".to_string(),
+        post_processor_path: None,
       },
     )
     .expect("update");
@@ -3709,6 +3725,117 @@ mod tests {
     }));
     let got2 = get_settings_impl(&rt2).expect("get2");
     assert_eq!(got2.theme, "light");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// A settings directory of this test's own, removed by the test that made it.
+  fn settings_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "camcraft-tauri-settings-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    dir
+  }
+
+  /// A runtime whose settings file is the one on disk, which is how a new window starts.
+  fn runtime_with_settings(dir: &Path) -> AppRuntime {
+    AppRuntime(Mutex::new(RuntimeState {
+      app: AppState::new(Document::new(Board::default_board())),
+      path: None,
+      data_dir: Some(dir.to_path_buf()),
+      recents: Vec::new(),
+      settings: read_settings(dir),
+    }))
+  }
+
+  #[test]
+  fn settings_post_processor_path_round_trips() {
+    let dir = settings_dir("post");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        post_processor_path: Some("/posts/grbl.pp".to_string()),
+      },
+    )
+    .expect("update");
+
+    // A fresh window reads the file back, which is the only place the value survives a restart.
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn settings_without_a_post_processor_stay_absent() {
+    let dir = settings_dir("post-absent");
+    // A `settings.json` written before the field existed: the key is not there at all.
+    fs::write(settings_file(&dir), r#"{"theme":"dark"}"#).expect("write");
+
+    let rt = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&rt).expect("get").post_processor_path, None);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: None,
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert!(
+      !text.contains("\"postProcessorPath\": \"\""),
+      "an absent post is not an empty string: {text}"
+    );
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert!(stored["postProcessorPath"].is_null(), "{text}");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The theme surfaces (`src/lib/ds/theme.ts`, `SettingsDialog`) send `SettingsDto` with only
+  /// `theme`, so an update that carries no post path keeps the one `Export G-code` remembered.
+  #[test]
+  fn a_theme_only_update_keeps_the_stored_post_processor() {
+    let dir = settings_dir("post-kept");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        post_processor_path: Some("/posts/grbl.pp".to_string()),
+      },
+    )
+    .expect("seed");
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: None,
+      },
+    )
+    .expect("theme");
+    assert_eq!(echoed.theme, "light");
+    assert_eq!(echoed.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
+
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
 
     let _ = fs::remove_dir_all(&dir);
   }

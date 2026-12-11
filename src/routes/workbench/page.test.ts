@@ -252,23 +252,34 @@ describe('workbench page', () => {
     blocks: 87
   };
 
-  function bridgeWithProgramFile() {
-    invoke.mockImplementation((command: string) => {
-      switch (command) {
-        case 'document_status':
-          return Promise.resolve(documentStatus);
-        case 'cam_context':
-          return Promise.resolve(camContext);
-        case 'cam_operations':
-          return Promise.resolve({ operations: [] });
-        case 'list_recents':
-          return Promise.resolve(recents);
-        case 'cam_program_write':
-          return Promise.resolve(programFile);
-        default:
-          return Promise.reject(new Error(`no bridge for ${command}`));
+  function bridgeWithProgramFile(
+    settings: { theme: string; postProcessorPath?: string | null } = {
+      theme: 'dark'
+    }
+  ) {
+    invoke.mockImplementation(
+      (command: string, args?: { settings?: typeof settings }) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'cam_context':
+            return Promise.resolve(camContext);
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve(recents);
+          case 'get_settings':
+            return Promise.resolve(settings);
+          case 'update_settings':
+            // `update_settings_impl` echoes what it stored, merged post path included.
+            return Promise.resolve(args?.settings ?? settings);
+          case 'cam_program_write':
+            return Promise.resolve(programFile);
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
       }
-    });
+    );
   }
 
   it('exports G-code through the post and output dialogs and reports the write', async () => {
@@ -322,7 +333,110 @@ describe('workbench page', () => {
     expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
       'cam_program_write'
     );
+    // A cancelled picker chose nothing, so nothing is remembered.
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'update_settings'
+    );
     expect(workbenchState.statusMessage).toBe('Ready');
+  });
+
+  // The picker opens where the operator last chose: the settings carry the post-processor path, and
+  // a settings file without it asks for a post without inventing a starting directory.
+  it('offers the stored post-processor as the picker starting path', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/last.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/last.pp'
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        multiple: false,
+        filters: [{ name: 'Post-processor', extensions: ['pp'] }],
+        defaultPath: '/tmp/posts/last.pp'
+      })
+    );
+  });
+
+  it('asks for the post-processor without a starting path when none is stored', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({ theme: 'dark' });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() => expect(dialog.open).toHaveBeenCalled());
+    expect(vi.mocked(dialog.open).mock.calls.at(-1)?.[0]).not.toHaveProperty(
+      'defaultPath'
+    );
+  });
+
+  // The path the operator picked is what the next export starts from, so the successful export
+  // stores it through the settings command that already exists, keeping the theme it read.
+  it('persists the chosen post-processor with a successful export', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({ theme: 'light' });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_settings', {
+        settings: { theme: 'light', postProcessorPath: '/tmp/posts/grbl.pp' }
+      })
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/grbl.pp', outPath: '/tmp/board.gcode' }
+      })
+    );
+  });
+
+  // The preference is a convenience for the next dialog, never a precondition for this export: a
+  // settings file that cannot be written (read-only app data, a failing settings command) must not
+  // cost the program the operator asked for. The write still runs, and the export is reported for
+  // what it did — the lost preference is not an export failure.
+  it('still exports the program when remembering the post-processor fails', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({ theme: 'dark' });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) =>
+      command === 'update_settings'
+        ? Promise.reject(new Error('the settings file is read-only'))
+        : bridge?.(command, args)
+    );
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    // The chosen post is still offered to the write, with the target the save dialog returned.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/grbl.pp', outPath: '/tmp/board.gcode' }
+      })
+    );
+    // The export completes: the status reports the program, not the preference failure.
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/\/tmp\/board\.gcode/)).toBeTruthy()
+    );
+    expect(workbenchState.statusKind).toBe('ok');
+    expect(workbenchState.statusMessage).not.toMatch(/read-only/);
   });
 
   it('does nothing at all when the output picker is cancelled', async () => {
@@ -356,11 +470,13 @@ describe('workbench page', () => {
       code: 'no_toolpaths',
       message: 'the document holds no toolpath, so there is no program to emit'
     };
-    invoke.mockImplementation((command: string) => {
+    invoke.mockImplementation((command: string, args?: unknown) => {
       if (command === 'document_status') return Promise.resolve(documentStatus);
       if (command === 'cam_context') return Promise.resolve(camContext);
       if (command === 'cam_operations') return Promise.resolve({ operations: [] });
       if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      if (command === 'update_settings') return Promise.resolve(args);
       if (command === 'cam_program_write') return Promise.reject(refusal);
       return Promise.reject(new Error(`no bridge for ${command}`));
     });
@@ -377,6 +493,14 @@ describe('workbench page', () => {
       )
     ).toBeTruthy();
     expect(workbenchState.statusKind).toBe('error');
+    // The file was chosen and is not the failure: the chosen post is remembered before the write.
+    expect(invoke).toHaveBeenCalledWith('update_settings', {
+      settings: { theme: 'dark', postProcessorPath: '/tmp/posts/grbl.pp' }
+    });
+    const commands = invoke.mock.calls.map(([command]) => command);
+    expect(commands.indexOf('update_settings')).toBeLessThan(
+      commands.indexOf('cam_program_write')
+    );
   });
 
   // 129 T6: the dialogs are host code and can fail. Both pickers live inside the handler's `try`, so

@@ -36,7 +36,7 @@ verificar no es un oráculo (`src-tauri/crates/cam-sim/src/lib.rs:1-7`).
 Casos de uso, uno por línea:
 
 - **Ver el tablero importado** capa por capa, en milímetros y con rejilla, en la ventana Tauri
-  (`board_geometry`, `src-tauri/src/lib.rs:276-284`; `BoardCanvas.svelte:197-244`).
+  (`board_geometry`, `src-tauri/src/lib.rs:284-292`; `BoardCanvas.svelte:197-244`).
 - Ver el desbaste de un programa con su reporte de volúmenes y desvíos, en el shell de escritorio
   (`Shell::set_preview`, `src-tauri/crates/cam-ui/src/shell/mod.rs:686`).
 - Simular los toolpaths del documento abierto sin salir de la ventana de escritorio
@@ -133,7 +133,7 @@ Leído del código, no supuesto:
 - **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
   como líneas de extremos redondeados (`BoardCanvas.svelte:229-241`), todo en el plano del tablero.
   No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
-  `NotAvailableInBuild` (`src-tauri/src/lib.rs:884-897`).
+  `NotAvailableInBuild` (`src-tauri/src/lib.rs:892-905`).
 - **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva
   espesor ni Z de ningún tipo (`BoardGeometryDto`, `src-tauri/src/board_geometry.rs:87-95`), así que
   el cursor publica `x`/`y` y no una altura (`PointerPosition`, `workbench.svelte.ts:5-14`).
@@ -201,7 +201,7 @@ Leído del código, no supuesto:
 
 `data.md` no existe aquí: la simulación no persiste nada — el campo de alturas vive en memoria y
 `Document` no guarda resultado de simulación, que es exactamente lo que publica `cam_output` como
-`NotAvailableInBuild` (`src-tauri/src/lib.rs:884-897`); la vista 2D tampoco persiste: su payload se
+`NotAvailableInBuild` (`src-tauri/src/lib.rs:892-905`); la vista 2D tampoco persiste: su payload se
 deriva del documento en cada lectura. `states.md` tampoco: la reproducción tiene un cursor y una
 velocidad, no una máquina de estados con transiciones que documentar, y la vista 2D tiene una
 transformación de vista (escala y desplazamiento), no estados.
