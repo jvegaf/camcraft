@@ -457,5 +457,33 @@ expect_contains "the usage error names the flags the gate knows" "$WORK/err" \
   "usage: scripts/check-citations.sh [--symbols | --symbols-strict]"
 expect_empty "a usage error prints nothing on stdout" "$WORK/out"
 
+# The printed list is deduplicated (one line per distinct page line, name and cited span) while the
+# counts are per citation, so the truncation note has to count the list it is talking about: 22 claims,
+# one of them written twice on its page line, is 21 distinct miss lines and "showing 20 of 21". The
+# default run on the same fixture is the outside view of the gating: the symbol machinery leaves no
+# trace at all when neither flag is given.
+build_fixture
+{
+  printf 'M1: `Board` (`src/lib.rs:1`) y otra vez `Board` (`src/lib.rs:1`).\n'
+  for i in $(seq 2 21); do printf 'M%s: `Board` (`src/lib.rs:1`).\n' "$i"; done
+} >"$DOC"
+expect_exit "a page of misses passes the measure" 0 gate --symbols
+expect_contains "every claim is counted, duplicates included" "$WORK/out" \
+  "symbols: 0 matched, 22 not-in-line, 0 no-symbol"
+expect_contains "the truncation note counts the lines it prints" "$WORK/out" \
+  "(showing 20 of 21)"
+expect_not_contains "the note never offers a total above the distinct misses" "$WORK/out" \
+  "(showing 20 of 22)"
+if [ "$(grep -c '^symbol-miss' "$WORK/out")" -eq 20 ]; then
+  pass "the cap prints 20 miss lines"
+else
+  fail "the cap does not print 20 miss lines ($(grep -c '^symbol-miss' "$WORK/out") printed)"
+fi
+expect_empty "a page of misses is not a defect in the measure" "$WORK/err"
+expect_exit "the same page passes the default gate" 0 gate
+expect_stdout_is "the default gate prints the summary and no trace of the measure" \
+  "citations ok: 22 verified, 0 skipped (0 bare with no anchor, 0 ambiguous, 0 unanchored), 1 file(s) judged, 0 excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say"
+expect_empty "the default gate prints no defect either" "$WORK/err"
+
 # ---------------------------------------------------------------- the summary
 summary

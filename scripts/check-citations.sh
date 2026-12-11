@@ -171,23 +171,36 @@ for name in tracked(()):
     for start in range(len(parts)):
         suffixes.setdefault("/".join(parts[start:]), []).append(name)
 
+_line_counts = {}
 _file_lines = {}
 
 
-def file_lines(name):
-    """The file's lines, or `None` when it cannot be read. Read once: several citations share a file."""
-    if name not in _file_lines:
-        try:
-            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
-            _file_lines[name] = text.splitlines()
-        except OSError:
-            _file_lines[name] = None
-    return _file_lines[name]
+def read(name):
+    """The file's text, or `None` when it cannot be read."""
+    try:
+        return (ROOT / name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
 
 
 def line_count(name):
-    lines = file_lines(name)
-    return None if lines is None else len(lines)
+    """How many lines the file has, or `None` when it cannot be read. Read once per file."""
+    if name not in _line_counts:
+        text = read(name)
+        _line_counts[name] = None if text is None else len(text.splitlines())
+    return _line_counts[name]
+
+
+def file_lines(name):
+    """The file's lines, or `None` when it cannot be read. Read once: several citations share a file.
+
+    Only the symbol measure wants the lines themselves, and only it calls this: the plain gate counts
+    lines with `line_count` and lets the text go, so a default run reads no line list and keeps none.
+    """
+    if name not in _file_lines:
+        text = read(name)
+        _file_lines[name] = None if text is None else text.splitlines()
+    return _file_lines[name]
 
 
 def locate(rel):
@@ -289,8 +302,9 @@ def main():
     unanchored = []
     defects = []
     # `(where, symbol, cited file, first cited line, last cited line)` for every verified citation that
-    # names a symbol. The symbol measure reads it after the gate has decided which citations are real,
-    # so a citation the gate rejected is never compared with anything.
+    # names a symbol, filled only when one of the two flags asks for the measure. The symbol measure
+    # reads it after the gate has decided which citations are real, so a citation the gate rejected is
+    # never compared with anything.
     named = []
 
     for page in judged:
@@ -364,7 +378,7 @@ def main():
                     unanchored_skips += len(items)
                     unanchored.append(f"{where}: {span}")
                 elif why is None:
-                    symbol = symbol_before(spans, index, line)
+                    symbol = symbol_before(spans, index, line) if SYMBOLS else None
                     for item in items:
                         first, _, last = item.partition("-")
                         problem = out_of_range(resolved, int(first), int(last) if last else None)
@@ -401,24 +415,31 @@ def main():
               f"paths and line numbers only, not what the lines say")
 
     if SYMBOLS:
-        # The counts are per verified citation, so the three classes add up to `verified`; the printed
-        # lines are one per distinct (page line, name, cited span), the way a repeated defect is printed
-        # once.
-        matched = sum(1 for claim in named if carries(*claim[1:]))
+        # One classification per claim, used for both the counts and the printed list, so the matching
+        # rule cannot drift between them. The counts are per verified citation and so add up to
+        # `verified`; the list is deduplicated by (page line, name, cited span), the way a repeated defect
+        # is printed once, so it can hold fewer lines than `not-in-line` claims.
+        matched = 0
+        missed = set()
+        for where, symbol, name, first, last in named:
+            if carries(symbol, name, first, last):
+                matched += 1
+            else:
+                missed.add((where, symbol, f"{name}:{first}" if first == last
+                            else f"{name}:{first}-{last}"))
+        misses = sorted(missed, key=miss_key)
         not_in_line = len(named) - matched
-        misses = sorted({(where, symbol, f"{name}:{first}" if first == last
-                          else f"{name}:{first}-{last}")
-                         for where, symbol, name, first, last in named
-                         if not carries(symbol, name, first, last)}, key=miss_key)
         no_symbol = verified - len(named)
         if STRICT:
-            note = (f"strict: {not_in_line} miss(es) are defects" if misses
+            note = (f"strict: {len(misses)} miss(es) are defects" if misses
                     else "strict: no miss(es), nothing to fail")
             shown = misses
         else:
             note = "measurement only: it reports, it does not fail"
-            if not_in_line > 20:
-                note += f" (showing 20 of {not_in_line})"
+            # The note counts the list it is talking about, never the per-citation total: a page that
+            # writes the same miss twice on one line is one printed line.
+            if len(misses) > 20:
+                note += f" (showing 20 of {len(misses)})"
             shown = misses[:20]
         print(f"symbols: {matched} matched, {not_in_line} not-in-line, {no_symbol} no-symbol"
               f" — {note}")
