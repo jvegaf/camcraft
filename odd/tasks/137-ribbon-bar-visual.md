@@ -40,8 +40,21 @@ geometría nueva, la elección del set de iconos y la verificación visual contr
   comando vecino (hallazgo visual, ver L5). Route: writer. Commit: sí, junto con T3 o aparte.
 - **T5** — Artboard de referencia actualizado a la geometría y los iconos finales
   (`design/ribbon-toolbar/`), y `design.json` con su `tradeoff` nuevo. Route: writer. Commit: sí.
-- **T6** — Verificación visual del ribbon implementado contra el artboard, con captura y diff,
-  siguiendo `.agents/skills/ui-visual-review`. Route: verify.
+- **T6** — Verificación visual: captura real a 1440×900 en
+  `target/ui-review-diffs/ribbon-1440-v2.png`. Los tres estados del ribbon se leen sin solapamiento.
+
+## Deudas declaradas
+
+- El ribbon no se probó a 1024 px. Con `min-width` la banda crece y a 1440 sobra lugar, pero nadie
+  midió la resolución angosta: es un límite conocido, no un problema resuelto.
+- `scripts/ui-review-svelte.sh`, el gate visual canónico del repo, no corre en esta máquina porque
+  falta `sway` y no hay Playwright ni navegadores en caché. La captura se hizo con Firefox headless,
+  que el skill de revisión visual acepta como camino manual (L6).
+- El artboard `design/ribbon-toolbar/02-tabbed-ribbon.html` duplica el inventario de comandos entre
+  la banda expandida y la demo colapsada (hallazgo `R2-001` del review de T5). Un cambio futuro de
+  comandos hay que hacerlo en los dos lugares o los dos estados se separan.
+- `design/system.md` quedó sincronizado, pero el ribbon de 112 px no está descrito ahí: el system
+  documenta tokens, no geometría de cromo. Si el 112 px se vuelve canon, merece una línea.
 
 ## Log
 

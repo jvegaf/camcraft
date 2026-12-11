@@ -4,7 +4,7 @@ Registro por dirección, icono, fuente, versión, URL, estado HTTP y licencia.
 Ningún artboard carga recursos remotos en runtime: todos los SVG están inline.
 Las URLs de abajo son las fuentes usadas para obtener la geometría (vía `curl -sL`).
 
-**Adopción (137 T4, dirección elegida: 02 — pictogramas sólidos).** Los 13 glifos de la dirección 02 se vendieron en `src/lib/components/atoms/icons.ts` como datos de path en su `viewBox` nativo `0 0 256 256` (sin reescalado a mano). Las claves `IconName` no cambian. Fuente: Phosphor `@phosphor-icons/core@2.1.1` (MIT, peso `fill`); `save-as` es el único glifo sin equivalente upstream y está dibujado a mano en el mismo lenguaje sólido.
+**Adopción (137 T4, dirección elegida: 02 — pictogramas sólidos).** Los 13 glifos de la dirección 02 se incorporaron a `src/lib/components/atoms/icons.ts` como datos de path en su `viewBox` nativo `0 0 256 256` (sin reescalado a mano). Las claves `IconName` no cambian. Fuente: Phosphor `@phosphor-icons/core@2.1.1` (MIT, peso `fill`); `save-as` es el único glifo sin equivalente upstream y está dibujado a mano en el mismo lenguaje sólido.
 
 ## Dirección 01 — Contorno Lucide (`01-outline-lucide.html`)
 
