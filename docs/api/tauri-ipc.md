@@ -96,7 +96,7 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   descarta (`src-tauri/src/lib.rs:record_recent`), uno al escribir settings se propaga
   (`src-tauri/src/lib.rs:write_settings`). Los recientes se recortan a `MAX_RECENTS = 10`
   (`src-tauri/src/lib.rs:38`).
-- `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:111`) y
+- `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:114`) y
   `postProcessorPath`, la ruta del último `.pp` que se eligió para `Export G-code`
   (`src-tauri/src/lib.rs:100`). La clave es opcional en la entrada (`#[serde(default)]`) porque las
   superficies del tema envían solo `theme` (`src/lib/ds/theme.ts`, `SettingsDialog`): un
