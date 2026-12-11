@@ -23,13 +23,13 @@ la vista por capa en [document-workspace](../document-workspace/README.md)).
 Casos de uso, uno por línea:
 
 - **Añadir un toolpath** sobre una selección de entidades o sobre una capa entera, con su operación,
-  su nombre y su número de herramienta (`Command::AddToolpath`, `command.rs:406`).
+  su nombre y su número de herramienta (`Command::AddToolpath`, `command.rs:410`).
 - **Re-apuntar** un toolpath a otra selección sin cambiar su identidad (`SetToolpathSelection`,
   `command.rs:441`). El comando está registrado (`src-tauri/src/lib.rs:1088`) pero hoy ninguna página
   lo invoca: la interfaz re-apunta creando un toolpath nuevo sobre la capa seleccionada.
-- **Cambiar la operación** de un toolpath (`SetToolpathOperation`, `command.rs:452`), **renombrarlo**
-  (`SetToolpathName`, `command.rs:464`), **reasignar su herramienta** (`SetToolpathToolNumber`,
-  `command.rs:424`) o **borrarlo** (`DeleteToolpath`, `command.rs:471`).
+- **Cambiar la operación** de un toolpath (`SetToolpathOperation`, `command.rs:456`), **renombrarlo**
+  (`SetToolpathName`, `command.rs:468`), **reasignar su herramienta** (`SetToolpathToolNumber`,
+  `command.rs:424`) o **borrarlo** (`DeleteToolpath`, `command.rs:475`).
 - **Editar geometría**: mover (`TransformEntities`, `command.rs:286`), borrar
   (`DeleteEntities`, `command.rs:246`), combinar (`CombineEntities`, `command.rs:257`) y restar
   (`SubtractEntities`, `command.rs:270`). El kernel hace la geometría; `cam-app` la valida y guarda lo
@@ -104,7 +104,7 @@ Cada mutación que sobrevive a la validación se aplica a la copia del documento
 instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:207`); el historial
 retiene como máximo `MAX_HISTORY` = `128` pasos y descarta los más viejos al crecer
 (`cam-app/src/lib.rs:39`, `:82`). `can_undo`, `can_redo` y `history_depth` se publican en el payload de
-geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:522-532`).
+geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:555-565`).
 
 La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la búsqueda de `undo` en
 `src/` no devuelve más que comentarios (`workbench.svelte.ts:525`, `SettingsDialog.svelte:114`,
@@ -120,11 +120,11 @@ ni paso de historial (`cam-app/src/lib.rs:207-216`):
 - los parámetros propios de cada operación (`check_isolation`, `check_cutout`, `check_drilling`…,
   `cam-model/src/lib.rs:1418-1424`);
 - un borrado de geometría citada por un toolpath se rechaza nombrando el toolpath
-  (`CommandError::EntityCitedByToolpath`, `command.rs:855`), que es el código `geometry_entity_cited`.
+  (`CommandError::EntityCitedByToolpath`, `command.rs:862`), que es el código `geometry_entity_cited`.
 
 ## La herramienta de un toolpath
 
-`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:580`).
+`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:595`).
 La autoría **no** consulta la biblioteca: `cam-app` no depende de `cam-store`, así que un número que
 ninguna herramienta lleva se rechaza en la generación, donde la biblioteca sí se lee
 (`Command::AddToolpath`, `command.rs:406-420`; `cam-app/src/generate.rs:255-290`). Cómo se ata un

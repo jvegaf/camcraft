@@ -63,7 +63,7 @@ rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se se
 | `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1379`) | mm | [cam-authoring](../cam-authoring/README.md) |
 | `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
 | `postp` | string opcional | Nombre de post-procesador | ausente en lo que escribe la aplicación | — | nadie en este build |
-| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1535`) | mm | fuera del alcance de esta capacidad |
+| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1537`) | mm | fuera del alcance de esta capacidad |
 | `exc_areas` | array de `Region` | Áreas que las maniobras en vacío no deben cruzar; cada contorno cerrado (`cam-model/src/lib.rs:1488`) | vacío por defecto | mm | fuera del alcance de esta capacidad |
 
 ### `board`
@@ -102,7 +102,7 @@ falla (`:64-78`). La lista se persiste al abrir o guardar un `.cmc` (`record_rec
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:107`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:993`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:107`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1057`) |
 
 Hoy el DTO tiene un único campo (`SettingsDto`, `src-tauri/src/lib.rs:100`). Un archivo ausente o que
 no parsea se lee como el valor por defecto (`:116-123`); la escritura usa `settings.json.tmp` y

@@ -42,7 +42,7 @@ Casos de uso, uno por línea:
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `:131`, `handleSaveAs` `:153`; `save_document_impl`, `src-tauri/src/lib.rs:954`).
+  (`handleSave` `:131`, `handleSaveAs` `:153`; `save_document_impl`, `src-tauri/src/lib.rs:1018`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
   (`handleBack`, `src/routes/workbench/+page.svelte:192-195`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).

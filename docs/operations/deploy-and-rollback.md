@@ -106,7 +106,7 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    (`src-tauri/src/lib.rs:48-49`) y `settings.json` (`:112-113`) viven bajo `app_data_dir()/camcraft`
    (`:2137`) y `tools.sqlite` en el mismo directorio (`:1218`, `:1275`). Reinstalar una versión anterior
    no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
-   (`ToolLibrary::open`, `src-tauri/src/lib.rs:1589`), así que un downgrade sobre una biblioteca
+   (`ToolLibrary::open`, `src-tauri/src/lib.rs:1671`), así que un downgrade sobre una biblioteca
    existente la deja como está. El shell egui heredado sí la siembra, y sólo cuando el archivo no
    existe (`cam-ui/src/tool_library/library.rs:98-106`).
 

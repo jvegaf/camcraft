@@ -118,7 +118,7 @@ deja el documento anterior legible y un `.tmp` huérfano (`write_atomically`,
 `cam-store/src/document.rs:176-204`).
 
 El guardado escribe una **copia** del documento tomada bajo el cerrojo y solo después marca
-`saved` (`save_document_impl`, `src-tauri/src/lib.rs:954-975`), así que un comando de edición no puede
+`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1018-1039`), así que un comando de edición no puede
 colarse entre lo que se escribió y lo que se marcó como guardado.
 
 La guarda de la interfaz (`src/routes/workbench/+page.svelte:135-138`, `:154-158`) no es defensa

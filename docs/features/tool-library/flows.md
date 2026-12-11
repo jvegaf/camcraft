@@ -127,7 +127,7 @@ Lo que la creación **no** decide: la forma, el diámetro y los filos salen de
 `cam_store::tool_edit::new_tool` —una fresa plana de 6 mm y dos filos, sin avances— (`tool_edit.rs:421`),
 y el nombre del placeholder de la página (`NEW_TOOL_NAME`, `ToolLibraryPanel.svelte:220`). Ningún número
 lo inventa el comando: `next_tool_number` (`tool_edit.rs:905`) devuelve el hueco más bajo, y
-`free_tool_number` (`src-tauri/src/lib.rs:1705`) lo verifica contra la instantánea con la que se escribe.
+`free_tool_number` (`src-tauri/src/lib.rs:1787`) lo verifica contra la instantánea con la que se escribe.
 
 ## Duplicar una herramienta
 
@@ -233,13 +233,13 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
 - **`add`** lee la biblioteca, recorre el archivo en su orden y descarta como duplicada toda herramienta
   que colisione por id, nombre (recortado, sin distinguir mayúsculas) o número
   (`is_duplicate_import`, `tool_edit.rs:950`). El resultado lleva `added` y `skipped`, y `replaced` es
-  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2010`).
+  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2092`).
 - **`replace`** valida **todo** el archivo antes de borrar nada y escribe el conjunto en una sola
   transacción que empieza vaciando `tool_entity`, `tool_cutting_data` y `tool_geometry`
   (`replace_tools`, `tool_edit.rs:310`). El resultado trae `added` = tamaño del archivo, `skipped` = `0`
   y `replaced` = herramientas que había antes.
 - **La confirmación se ata a los bytes revisados**: `import_peek` devuelve un FNV-1a de 64 bits del
-  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:1959`) y el import lo compara antes de
+  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2041`) y el import lo compara antes de
   escribir, de modo que un reemplazo destructivo no puede aplicarse a un archivo que cambió después de
   la confirmación.
 - **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
@@ -287,10 +287,10 @@ y el `fs::write`, el archivo exportado es la instantánea que se leyó, no una m
 
 | Situación | Código | Dónde nace |
 |---|---|---|
-| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:1271` |
-| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:1239` |
+| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:1353` |
+| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:1321` |
 | el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `:1742`; `duplicate_tool_under_write_lock`, `:1868` |
-| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:1762` |
+| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:1816` |
 | la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `:1601`; `apply_kind_change`/`check_kind_invariants`, `:1767`, `:1802` |
 | la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `:1590`; `tool_write_error`, `:1603` |
 | la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `:1290`; `read_tool_library`, `:1313` |

@@ -135,7 +135,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   conmutatividad, idempotencia, determinismo y las dos de De Morgan, con 128 casos).
   **La reapertura del 2026-11-11 y su lección siguen en pie.** Construyendo el flash de una apertura
   circular de Gerber, `combine` rechazaba con "the arrangement revisits a piece" **todo** círculo hecho
-  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:2613`) agrupaba las piezas
+  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3445`) agrupaba las piezas
   por par de extremos, y las dos semicircunferencias de un mismo círculo comparten exactamente los dos
   puntos de costura, así que borraba una. El defecto era del motor y no del primitivo, y lo arregló
   `c3c1fb0`: dos piezas son la misma arista sólo si son la misma curva recorrida en el mismo sentido.
@@ -254,7 +254,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   modelo y los parámetros de operación la usan (`Document.exc_areas: Vec<Region>`, `:581`), y
   `Operation` (`:523`) lleva el parámetro de cada operación (`IsolationParams` en `:421`,
   `PanelizeParams` en `:505`): isolation y NCC ya tienen ejecutor
-  (`cam_ops::isolation::isolation_moves`, `src-tauri/crates/cam-ops/src/isolation.rs:638`;
+  (`cam_ops::isolation::isolation_moves`, `src-tauri/crates/cam-ops/src/isolation.rs:684`;
   `cam_ops::ncc::ncc_moves`, `src-tauri/crates/cam-ops/src/ncc.rs:561`; alcanzables como `cam-cli
   isolate` y `cam-cli ncc`, `src-tauri/crates/cam-cli/src/lib.rs:239`, `:240`), mientras `Paint` y
   `Panelize` siguen siendo structs de parámetros sin ejecutor. Esa ausencia está registrada como
@@ -306,7 +306,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
 ### Fase 3 — Operaciones PCB (el núcleo, y donde está el riesgo)
 
 - **G3.1 — Isolation. Estado: «ya no aplica».** Hay operación, comando CLI, tipo y ejecutor:
-  `cam_ops::isolation::isolation_moves` (`src-tauri/crates/cam-ops/src/isolation.rs:638`),
+  `cam_ops::isolation::isolation_moves` (`src-tauri/crates/cam-ops/src/isolation.rs:684`),
   `IsolationParams` en el modelo (`src-tauri/crates/cam-model/src/lib.rs:421`) y `cam-cli isolate`
   (`src-tauri/crates/cam-cli/src/lib.rs:239`), con la ejecución y su aceptación por simulación entrando
   en `e987296` (2026-11-20) y la polaridad de cobre derivada del anidamiento en `7714fc1` (2026-11-25).
@@ -348,14 +348,14 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   hallazgo: sí hay ordenamiento por cercanía, con presupuesto fijo en vez de por tiempo.
 - **G3.6 — Cutout. Estado: «ya no aplica».** Los tabs son feature de primera clase y los mouse-bites
   también: `CutoutParams` lleva `tabs: Vec<Tab>` y `tab_kind: TabKind`
-  (`src-tauri/crates/cam-model/src/lib.rs:460`, `:464`, `:466`), `TabKind` en `:398` y `Tab` en `:410`;
+  (`src-tauri/crates/cam-model/src/lib.rs:460`, `:464`, `:466`), `TabKind` en `:440` y `Tab` en `:452`;
   `cutout` y `profile` cortan con tabs y levantan sobre ellos
   (`src-tauri/crates/cam-ops/src/follow.rs:50`, `:231`), y `mouse_bite_drills` perfora las
   perforaciones de retención (`:100`, `:47-49`). Entró con `487a020` (2026-11-15) y `dc3196e`
   (2026-11-20, E2.3 con prueba de simulación). El perfil de `crates/cam-toolpath` que el hallazgo
   citaba ya no existe.
 - **G3.7 — Sin paint y sin panelize. Estado: «sigue siendo cierto».** Se re-midió: `PaintParams`
-  (`src-tauri/crates/cam-model/src/lib.rs:477`) y `PanelizeParams` (`:505`) existen como structs de
+  (`src-tauri/crates/cam-model/src/lib.rs:477`) y `PanelizeParams` (`:547`) existen como structs de
   parámetros y `Operation` las lleva (`:523`), pero **no hay ejecutor** en `cam-ops`
   (`grep -rn 'fn paint\|paint_moves\|panelize_moves' src-tauri/crates --include='*.rs'` no devuelve
   ninguno de operación; sólo utilidades de pintado de la UI) ni comando propio en `cam-cli`: lo único
@@ -419,10 +419,10 @@ picking en `cam-view`.
   dibujaba con `post: Option<String> = None` sin comando tampoco, porque la emisión con selección de
   preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). Hoy el botón empuja
   `UiAction::RequestGenerateProgram` (`src-tauri/crates/cam-ui/src/chrome/app_bar.rs:163`) y
-  `Shell::generate_program` (`src-tauri/crates/cam-ui/src/shell/action.rs:329`) escribe el programa por
+  `Shell::generate_program` (`src-tauri/crates/cam-ui/src/shell/action.rs:352`) escribe el programa por
   la API pública que comparte con la CLI (`cam_cli::emit_program`,
   `src-tauri/crates/cam-cli/src/lib.rs:39`), sin un emisor propio en `cam-ui`; el picker «Post…» también
-  está vivo (`Shell::choose_post`, `src-tauri/crates/cam-ui/src/shell/action.rs:297`, respuesta al botón
+  está vivo (`Shell::choose_post`, `src-tauri/crates/cam-ui/src/shell/action.rs:320`, respuesta al botón
   en `src-tauri/crates/cam-ui/src/chrome/app_bar.rs:180`) y el host sólo aporta la ruta
   (`src-tauri/crates/cam-desktop/src/main.rs:311`). Lo que sigue sin formulario es paint/panelize sin
   ejecutor, que es G3.7 y no este hallazgo.
@@ -467,8 +467,8 @@ cifra lleva el comando que la produjo.
 | Palanca                                               | 2026-05-09 (historia)                                                                                    | Evidencia y medición de 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Estado          |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | Paralelismo                                           | Ausente: «Sin `rayon` en ningún `Cargo.toml`; cero usos en `cam-geom`, `cam-toolpath`, `cam-sim`»        | `rayon` está en el workspace (`Cargo.toml:58`) y en `cam-ops` (`src-tauri/crates/cam-ops/Cargo.toml:16`), con **un solo** punto de uso: `src-tauri/crates/cam-ops/src/ncc.rs:18`, `:141` (`par_iter` sobre las islas del relleno NCC, `8d0ad9d`). `cam-geom` y `cam-sim` siguen sin ningún uso (`grep -rn 'rayon' src-tauri/crates --include='*.rs'` → 4 líneas, todas en `cam-ops`). Medido: el bench de tres islas **no gana con hilos** (3,72 ms a 1 hilo vs 3,83 ms a 16). `cam-toolpath` no existe (§1).                                                                                                                                                                                                                       | cambió de forma |
-| Índice espacial                                       | Ausente: «Sin `rstar`/`kdtree`; sin grilla propia»                                                       | `rstar`/`kdtree` siguen sin entrar (`grep -rn 'rstar' --include=Cargo.toml .` y `grep -rn 'kdtree' --include=Cargo.toml .` → sin coincidencias, código 1), pero **sí hay grilla propia**, y una por operación: `SpatialGrid` en `src-tauri/crates/cam-ops/src/ncc_index.rs:62` (E4.3, `8d0ad9d`) y `SegmentGrid` en `src-tauri/crates/cam-geom/src/boolean.rs:1368` («local to a single boolean operation», `b6f6643`), más la grilla de vértices de `src-tauri/crates/cam-geom/src/boolean.rs:925` (`139f299`). No hay índice compartido ni uso del mismo en `cam-model`. Medido en el bench del propio índice: 200 consultas AABB sobre el relleno NCC, **83,9 µs** recorriendo todos los segmentos vs **16,5 µs** con la grilla. | cambió de forma |
-| Algoritmos preparados para rest/offsets incrementales | Parcial: «Anillos de offset existen en `pocket`, sin acumulación multipasada ni rest entre herramientas» | Los anillos siguen en `pocket` (`src-tauri/crates/cam-ops/src/rings.rs:1-2`, `:90`) y ahora hay además ley de offset multipasada acumulada en isolation (`src-tauri/crates/cam-ops/src/isolation.rs:5-8`; `isolation_passes`, `:236`; `e91882b`) y rest machining de NCC (`src-tauri/crates/cam-ops/src/ncc.rs:345`; `ncc_rest_region`, `:349`; `8d0ad9d`), con su prueba en `src-tauri/crates/cam-ops/tests/ncc.rs:575`. Sigue siendo **por operación**: no hay un contrato de rest fuera de NCC ni de offset multipasada fuera de isolation.                                                                                                                                                                                      | cambió de forma |
+| Índice espacial                                       | Ausente: «Sin `rstar`/`kdtree`; sin grilla propia»                                                       | `rstar`/`kdtree` siguen sin entrar (`grep -rn 'rstar' --include=Cargo.toml .` y `grep -rn 'kdtree' --include=Cargo.toml .` → sin coincidencias, código 1), pero **sí hay grilla propia**, y una por operación: `SpatialGrid` en `src-tauri/crates/cam-ops/src/ncc_index.rs:62` (E4.3, `8d0ad9d`) y `SegmentGrid` en `src-tauri/crates/cam-geom/src/boolean.rs:1889-1895` («local to a single boolean operation», `b6f6643`), más la grilla de vértices de `src-tauri/crates/cam-geom/src/boolean.rs:925` (`139f299`). No hay índice compartido ni uso del mismo en `cam-model`. Medido en el bench del propio índice: 200 consultas AABB sobre el relleno NCC, **83,9 µs** recorriendo todos los segmentos vs **16,5 µs** con la grilla. | cambió de forma |
+| Algoritmos preparados para rest/offsets incrementales | Parcial: «Anillos de offset existen en `pocket`, sin acumulación multipasada ni rest entre herramientas» | Los anillos siguen en `pocket` (`src-tauri/crates/cam-ops/src/rings.rs:1-2`, `:90`) y ahora hay además ley de offset multipasada acumulada en isolation (`src-tauri/crates/cam-ops/src/isolation.rs:5-8`; `isolation_passes`, `:273`; `e91882b`) y rest machining de NCC (`src-tauri/crates/cam-ops/src/ncc.rs:345`; `ncc_rest_region`, `:349`; `8d0ad9d`), con su prueba en `src-tauri/crates/cam-ops/tests/ncc.rs:575`. Sigue siendo **por operación**: no hay un contrato de rest fuera de NCC ni de offset multipasada fuera de isolation.                                                                                                                                                                                      | cambió de forma |
 | Medición                                              | Ausente: «Sin `benches/`, sin CI, sin baseline»                                                          | `benches/` con baselines criterion comprometidos entró con `cfb7feb` (2026-11-13): `src-tauri/crates/cam-geom/benches/kernel.rs` (2 benches) y `src-tauri/crates/cam-ops/benches/toolpaths.rs` (5, los dos de NCC desde `8d0ad9d`, 2026-11-21); el CI entró con `65d1499` (2026-11-13). Límites medidos: el job `bench` es un placeholder que **no corre ningún bench** (`.github/workflows/ci.yml:110-121`), el baseline comprometido cubre 5 de los 7 benches —los dos de NCC no lo tienen— y `src-tauri/crates/cam-ops/benches/check_regression.sh:6` copia el baseline a `src-tauri/target/criterion` mientras cargo lee `target/criterion`, así que el script **aborta** sin comparar.                                         | ya no aplica    |
 
 **Qué mide el arnés y qué no.** `kernel.rs` mide dos operaciones del kernel sobre dos rectángulos de
@@ -541,7 +541,7 @@ medición de hoy contradice.
    `src-tauri/crates/cam-geom/src/region_offset.rs:181`), que es el hallazgo G3.2 y no este riesgo.
    **Estado:** «cambió de forma».
 2. **`EntityKind` — sumar una cuarta variante es una edición transversal.** Las variantes de hoy son
-   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:303`) y ahí está el tope de D3
+   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:345-367`) y ahí está el tope de D3
    (§6): la semántica PCB —rol de capa, apertura, herramienta, archivo de origen— vive en metadata
    (`Layer.role: LayerRole`, `:274`; `Entity.source: Provenance`, `:297`), no en variantes. Agregar
    una cuarta toca `cam-model`, `cam-app`, `cam-import`, `cam-export` (DXF, SVG, Gerber y Excellon),
@@ -607,7 +607,7 @@ se re-litiga por sus méritos.
   **596** líneas (cifra histórica de aquel árbol); hoy es más grande
   (`wc -l src-tauri/crates/cam-geom/src/boolean.rs` → **2.797**) y sigue cortando por fracciones,
   clasificando el lado material con probing y preservando arcos: `cut_fractions`
-  (`src-tauri/crates/cam-geom/src/boolean.rs:242`), `material_side` (`:565`), `assemble` (`:791`),
+  (`src-tauri/crates/cam-geom/src/boolean.rs:242`), `material_side` (`:819`), `assemble` (`:791`),
   `survives_the_bulge` (`:1286`), con la selección de tramos expuesta en `combine` (`:2265`) y el
   descarte de piezas repetidas en `dedup_pieces` (`:2613`). La alternativa sigue descartada y no está
   instalada (`grep -rn 'i_overlay\|clipper' Cargo.toml src-tauri/crates/*/Cargo.toml` → cero), y

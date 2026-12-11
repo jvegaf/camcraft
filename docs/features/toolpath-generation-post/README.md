@@ -22,7 +22,7 @@ el operador ve como «generar el programa».
 Casos de uso, uno por línea:
 
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
-  `cam_program` (`src-tauri/src/lib.rs:1194-1200`).
+  `cam_program` (`src-tauri/src/lib.rs:1276-1282`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
   (`src-tauri/src/lib.rs:1202-1209`).
 - Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`

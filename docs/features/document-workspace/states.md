@@ -39,17 +39,17 @@ stateDiagram-v2
 | Desde | A | Disparo | Guarda | Código |
 |---|---|---|---|---|
 | arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2126-2127` |
-| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:874`), `AppState::replace_document` (`cam-app/src/lib.rs:157`) |
-| Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:863`) |
-| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:891`, `:927-929`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
+| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:938`), `AppState::replace_document` (`cam-app/src/lib.rs:157`) |
+| Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:927`) |
+| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:955`, `:927-929`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
 | Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:207`) |
 | Modificado | Modificado | `undo` / `redo` | hay historial | `cam-app/src/lib.rs:218`, `:228` |
-| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:954`), `mark_saved` (`cam-app/src/lib.rs:189`) |
+| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1018`), `mark_saved` (`cam-app/src/lib.rs:189`) |
 
 Cada estado y su significado, en términos del código:
 
 - **Nuevo**: `dirty == false` y `RuntimeState::path == None`. Es el estado de arranque y el que deja
-  `new_document` (`src-tauri/src/lib.rs:869-871`).
+  `new_document` (`src-tauri/src/lib.rs:1078`).
 - **Limpio**: `dirty == false` y `path == Some(...)`. Se llega abriendo o guardando. El historial
   puede estar vacío (recién abierto) o lleno (recién guardado).
 - **Modificado**: `dirty == true`. El historial tiene al menos un paso, salvo que se haya agotado por
@@ -106,10 +106,10 @@ Hechos que el código fija:
   en `:618`). El lienzo la salta al dibujar (`src/lib/components/organisms/BoardCanvas.svelte:213`),
   así que la vista no se reencaja al ocultarla.
 - **Una capa inexistente se rechaza sin escribir nada**: `CommandError::UnknownLayer` llega como
-  `layer_unknown` (`src-tauri/src/lib.rs:646-653`) y la interfaz devuelve `false` sin instalar
+  `layer_unknown` (`src-tauri/src/lib.rs:710-717`) y la interfaz devuelve `false` sin instalar
   documento ni releer `cam_context` (`src/lib/components/workbench/workbench.svelte.ts:535-552`).
 - **Hoy no se puede deshacer desde la pantalla**: `AppState::undo` existe y las respuestas del comando
-  publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:570-578`), pero `undo` y `redo` no están en
+  publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:603-611`), pero `undo` y `redo` no están en
   la lista de comandos IPC registrados (`src-tauri/src/lib.rs:2169-2204`).
 
 ## Hallazgos
@@ -124,7 +124,7 @@ Hechos que el código fija:
   barra de estado lo lee, `workbench.svelte.ts:253`).
 - **`new_document` no tiene consumidor en la interfaz.** Sigue registrado y sigue dejando el documento
   en *Nuevo* con `Board::default_board()`, pero el `New` del ribbon pide la carpeta de fabricación y
-  llama `open_board_sources` (`src/routes/workbench/+page.svelte:176-180`); ninguna pantalla invoca
+  llama `open_board_sources` (`src/routes/workbench/+page.svelte:177-181`); ninguna pantalla invoca
   `new_document` (`workbench.svelte.ts` no lo menciona).
 - **`Back` cierra el proyecto solo en la pantalla.** `clearProject` pone a `null` el documento de la
   interfaz y vacía las filas de los paneles (`workbench.svelte.ts:285-299`), pero no invoca ningún
