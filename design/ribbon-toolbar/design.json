@@ -11,8 +11,8 @@
     },
     {
       "file": "02-tabbed-ribbon.html",
-      "title": "Ribbon con pestañas · 96 px colapsable",
-      "tradeoff": "Máxima discoverability (iconos de 20 px, label visible, pestañas como espacio de crecimiento) y el operador decide el costo de viewport colapsando a 34 px. Paga con el doble de cromo por defecto y una banda que se ve vacía con solo 8 comandos reales.",
+      "title": "Ribbon con pestañas · 112 px colapsable",
+      "tradeoff": "112 px de cromo por un label de 12 px y un glifo de 24 px: la banda gana lectura y el label no pisa al icono, pero se come 64 px de canvas por defecto (frente a los 48 px de hoy) y los nombres largos ensanchan el comando, apretando la banda a 1024 px. El colapso a 34 px devuelve el canvas.",
       "width": 1440,
       "height": 1500
     },

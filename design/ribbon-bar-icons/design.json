@@ -1,0 +1,28 @@
+{
+  "title": "Camcraft — Direcciones de iconos para el ribbon bar",
+  "brief": "Tres direcciones de lenguaje de icono para el set del ribbon (13 iconos, 11 comandos reales), dibujadas sobre la geometría S4 decidida (112 px de alto, banda 80 px, comando 72 × 62 px, glifo 24 px, label 12 px). La misma ribbon y los mismos comandos en las tres; solo cambia el lenguaje visual del icono. Incluye una tira de muestra a 24 / 32 / 48 px para comparar legibilidad real.",
+  "feature": "odd/tasks/137-ribbon-bar-visual.md",
+  "artboards": [
+    {
+      "file": "01-outline-lucide.html",
+      "title": "Contorno Lucide — trazo redondo, aire y legibilidad",
+      "tradeoff": "Limpio y familiar a 24 px con mínima carga visual; a cambio es genérico y los iconos simples llenan poco la caja.",
+      "width": 1440,
+      "height": 2040
+    },
+    {
+      "file": "02-solid-pictograms.html",
+      "title": "Pictogramas sólidos — peso lleno, lectura de taller",
+      "tradeoff": "Máxima presencia y lectura de un golpe (registro de toolbar CAD); a cambio los huecos internos se aprietan a 24 px y la banda pesa más.",
+      "width": 1440,
+      "height": 2040
+    },
+    {
+      "file": "03-machined-mono.html",
+      "title": "Mecanizado mono — trazo técnico, chaflanes y grilla de 24 px",
+      "tradeoff": "Identidad propia alineada al lenguaje de trazas/cobre de Camcraft; a cambio cada icono se mantiene a mano y las metáforas facetadas pierden suavidad.",
+      "width": 1440,
+      "height": 2040
+    }
+  ]
+}

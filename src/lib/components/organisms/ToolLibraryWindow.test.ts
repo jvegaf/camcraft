@@ -11,6 +11,7 @@ import {
   closeToolLibrary,
   openToolLibrary
 } from '../workbench/workbench.svelte';
+import { ICONS } from '../atoms/icons';
 import ToolLibraryWindow from './ToolLibraryWindow.svelte';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
@@ -224,8 +225,8 @@ describe('ToolLibraryWindow', () => {
     // The mark is the decorative icon immediately before the title.
     const mark = heading.previousElementSibling as HTMLElement | null;
     const path = mark?.querySelector('path');
-    expect(path?.getAttribute('d')).toBe(
-      'M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z'
-    );
+    // Shared contract: the title bar renders the tool-library pictogram from the icon set,
+    // not a hardcoded path, so the next icon swap cannot break this test.
+    expect(path?.getAttribute('d')).toBe(ICONS['tool-library'].shapes[0].d);
   });
 });

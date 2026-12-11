@@ -14,32 +14,22 @@ interface Props {
 
 let { name, size = 'md', label, class: className = '' }: Props = $props();
 
-let shapes = $derived(ICONS[name]);
+let def = $derived(ICONS[name]);
 </script>
 
 <svg
   class={cx(iconRecipe({ size }), className)}
-  viewBox="0 0 24 24"
+  viewBox={def.viewBox}
   data-icon={name}
   role={label ? 'img' : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : 'true'}
-  stroke="currentColor"
-  fill="none"
+  fill="currentColor"
+  stroke="none"
 >
-  {#each shapes as shape}
+  {#each def.shapes as shape}
     {#if shape.tag === 'path'}
       <path d={shape.d} />
-    {:else if shape.tag === 'circle'}
-      <circle cx={shape.cx} cy={shape.cy} r={shape.r} />
-    {:else}
-      <rect
-        x={shape.x}
-        y={shape.y}
-        width={shape.w}
-        height={shape.h}
-        rx={shape.rx}
-      />
     {/if}
   {/each}
 </svg>

@@ -57,8 +57,7 @@
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
   .row:last-child { margin-bottom:0; }
   .btn { height:30px; padding:0 12px; border-radius:var(--radius-control); border:1px solid var(--line-strong); background:var(--bg-raised); color:var(--text); font:500 12px var(--font); cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
-  .btn:hover { background:#252c35; color:var(--text-hi); }
-  [data-theme="light"] .btn:hover { background:#e8ecef; }
+  .btn:hover { background:var(--bg-raised); color:var(--text-hi); }
   .btn.primary { background:var(--cut-soft); color:var(--cut); border-color:color-mix(in srgb, var(--cut) 28%, transparent); }
   .btn.sel { background:var(--sel-soft); color:var(--sel); border-color:color-mix(in srgb, var(--sel) 28%, transparent); }
   .btn.ghost { background:transparent; border-color:transparent; color:var(--text-dim); }
@@ -235,9 +234,9 @@
           <div class="sw"><div class="c" style="background:#5f6b7a"></div><div class="m"><div class="n">textDim</div><div class="v">#5f6b7a</div></div></div>
           <div class="sw"><div class="c" style="background:#8b95a3"></div><div class="m"><div class="n">textOff</div><div class="v">#8b95a3</div></div></div>
           <div class="sw"><div class="c" style="background:#0d7c92"></div><div class="m"><div class="n">sel</div><div class="v">#0d7c92</div></div></div>
-          <div class="sw"><div class="c" style="background:rgba(13,124,146,.09); position:relative;"><span style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#f2f5f8 0 4px,#fff 4px 8px)"></span><span style="position:absolute;inset:0;background:rgba(13,124,146,.09)"></span></div><div class="m"><div class="n">selSoft</div><div class="v">rgba(13,124,146,.09)</div></div></div>
+          <div class="sw"><div class="c" style="background:rgba(13,124,146,.09); position:relative;"><span style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#f2f5f8 0 4px,#ffffff 4px 8px)"></span><span style="position:absolute;inset:0;background:rgba(13,124,146,.09)"></span></div><div class="m"><div class="n">selSoft</div><div class="v">rgba(13,124,146,.09)</div></div></div>
           <div class="sw"><div class="c" style="background:#8b5100"></div><div class="m"><div class="n">cut</div><div class="v">#8b5100</div></div></div>
-          <div class="sw"><div class="c" style="background:rgba(139,81,0,.08); position:relative;"><span style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#f2f5f8 0 4px,#fff 4px 8px)"></span><span style="position:absolute;inset:0;background:rgba(139,81,0,.08)"></span></div><div class="m"><div class="n">cutSoft</div><div class="v">rgba(139,81,0,.08)</div></div></div>
+          <div class="sw"><div class="c" style="background:rgba(139,81,0,.08); position:relative;"><span style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#f2f5f8 0 4px,#ffffff 4px 8px)"></span><span style="position:absolute;inset:0;background:rgba(139,81,0,.08)"></span></div><div class="m"><div class="n">cutSoft</div><div class="v">rgba(139,81,0,.08)</div></div></div>
           <div class="sw"><div class="c" style="background:#1f7a43"></div><div class="m"><div class="n">ok</div><div class="v">#1f7a43</div></div></div>
           <div class="sw"><div class="c" style="background:#96610a"></div><div class="m"><div class="n">warn</div><div class="v">#96610a</div></div></div>
           <div class="sw"><div class="c" style="background:#b3342f"></div><div class="m"><div class="n">danger</div><div class="v">#b3342f</div></div></div>
@@ -275,14 +274,14 @@
     <section class="card" aria-labelledby="spacing-title">
       <h2 id="spacing-title">Espaciado</h2>
       <div class="body">
-        <p class="note" style="margin-bottom:12px"><strong>No hay tokens de espaciado declarados por el proyecto</strong> en <code>camcraft.preset.ts</code> ni custom properties de spacing en <code>app.css</code>. El proyecto compone <code>preset-panda</code> (<code>panda.config.ts</code>). Abajo: valores de spacing usados en recipes (literales de componente, fuente: <code>primitives.ts</code> / <code>camcraft.preset.ts</code>), mostrados como referencia real.</p>
-        <div class="space-row"><span class="space-val">2px</span><div class="space-bar" style="width:2px"></div><span>gap mínimo (ribbon group row)</span></div>
-        <div class="space-row"><span class="space-val">4px</span><div class="space-bar" style="width:4px"></div><span>gap pequeño / padding fino</span></div>
-        <div class="space-row"><span class="space-val">6px</span><div class="space-bar" style="width:6px"></div><span>gap label/icono (atomButton)</span></div>
-        <div class="space-row"><span class="space-val">8px</span><div class="space-bar" style="width:8px"></div><span>gap estándar (button/search/row)</span></div>
-        <div class="space-row"><span class="space-val">10px</span><div class="space-bar" style="width:10px"></div><span>padding horizontal control/input</span></div>
-        <div class="space-row"><span class="space-val">12px</span><div class="space-bar" style="width:12px"></div><span>padding md / sección</span></div>
-        <div class="space-row"><span class="space-val">16px</span><div class="space-bar" style="width:16px"></div><span>padding de bloque / gutter</span></div>
+        <p class="note" style="margin-bottom:12px"><strong>No hay tokens de espaciado declarados por el proyecto</strong> en <code>camcraft.preset.ts</code> ni custom properties de spacing en <code>app.css</code>. El proyecto compone <code>preset-panda</code> (<code>panda.config.ts</code>). Abajo: literales de spacing usados en recipes (fuente: <code>primitives.ts</code> / <code>camcraft.preset.ts</code> / <code>templates.ts</code>), mostrados como referencia real.</p>
+        <div class="space-row"><span class="space-val">2px</span><div class="space-bar" style="width:2px"></div><span>gap mínimo (ribbon group row / badge py)</span></div>
+        <div class="space-row"><span class="space-val">4px</span><div class="space-bar" style="width:4px"></div><span>padding fino / gutter de viewport (panelSection px, template top)</span></div>
+        <div class="space-row"><span class="space-val">5px</span><div class="space-bar" style="width:5px"></div><span>padding horizontal keyHint</span></div>
+        <div class="space-row"><span class="space-val">6px</span><div class="space-bar" style="width:6px"></div><span>gap label/icono (atomButton), mb panelSection head</span></div>
+        <div class="space-row"><span class="space-val">8px</span><div class="space-bar" style="width:8px"></div><span>gap estándar (button/search/row/section head)</span></div>
+        <div class="space-row"><span class="space-val">10px</span><div class="space-bar" style="width:10px"></div><span>padding horizontal control/input/ribbon group</span></div>
+        <div class="space-row"><span class="space-val">12px</span><div class="space-bar" style="width:12px"></div><span>padding md / tab horizontal / section margin</span></div>
       </div>
     </section>
 
@@ -335,6 +334,11 @@
               <button type="button" class="btn primary">Acción CAM (Cut)</button>
               <button type="button" class="btn ghost">Ghost</button>
               <button type="button" class="btn" disabled>Disabled</button>
+            </div>
+            <div class="row">
+              <button type="button" class="btn" style="background:var(--bg-raised); color:var(--text-hi);">Hover likeness</button>
+              <button type="button" class="btn" style="outline:2px solid var(--sel); outline-offset:-1px;">Focus-visible likeness</button>
+              <span class="note">focus ring: 2px <code>sel</code>, offset −1px (recipes)</span>
             </div>
             <div class="row">
               <button type="button" class="icon-btn sm" aria-label="Icon button small">

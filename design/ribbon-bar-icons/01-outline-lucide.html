@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camcraft — 01 Iconos ribbon: contorno Lucide</title>
+<style>
+  :root {
+    --bg-app:#12151a; --bg-canvas:#0d1014; --bg-panel:#171b21; --bg-raised:#1e242b; --bg-overlay:#232a32;
+    --line-hair:#262d36; --line-strong:#35404c;
+    --text-hi:#e7ecf3; --text:#c3ccd8; --text-dim:#8b95a3; --text-off:#5c6673;
+    --sel:#6fd3e8; --sel-soft:rgba(111,211,232,.13);
+    --cut:#f5a623; --cut-soft:rgba(245,166,35,.13);
+    --ok:#5ec27f; --warn:#f0b429; --danger:#f2635f;
+    --text-disabled:#7c8694; /* AA-muted: passes 4.5:1 on panel, keeps disabled tone */
+    --radius-control:4px; --radius-panel:6px; --radius-overlay:8px; --radius-dialog:10px;
+    --shadow-float:0 1px 0 rgba(255,255,255,.03), 0 12px 32px rgba(0,0,0,.42);
+    --font: Inter, "Inter UI", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; } }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:#0a0c10; color:var(--text); font:13px/1.4 var(--font); }
+  button,input { font:inherit; color:inherit; background:none; border:none; }
+  button { cursor:pointer; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+  .page { padding:24px; display:flex; flex-direction:column; gap:20px; }
+  .intro { max-width:1440px; margin:0 auto; width:100%; display:flex; justify-content:space-between; gap:24px; align-items:flex-end; flex-wrap:wrap; }
+  .eyebrow { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--text-off); margin:0 0 6px; }
+  h1 { margin:0; font-size:28px; line-height:1.15; font-weight:600; color:var(--text-hi); }
+  .lede { margin:8px 0 0; max-width:820px; color:var(--text-dim); font-size:14px; line-height:1.5; }
+  .chip-row { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { padding:4px 10px; border-radius:999px; background:var(--bg-raised); border:1px solid var(--line-hair); font-size:11px; color:var(--text-dim); }
+  .chip strong { color:var(--text); font-weight:500; }
+  .chip.accent strong { color:var(--sel); }
+
+  /* Shell */
+  .shell { width:1440px; max-width:100%; height:900px; margin:0 auto; position:relative; overflow:hidden; border-radius:12px; border:1px solid var(--line-strong); box-shadow:0 24px 80px rgba(0,0,0,.45); background:var(--bg-canvas); }
+  .canvas-bg { position:absolute; inset:0; background:
+    linear-gradient(90deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
+    linear-gradient(180deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
+    radial-gradient(ellipse 70% 50% at 50% 40%, rgba(111,211,232,.035), transparent 70%), var(--bg-canvas); }
+  .board-svg { position:absolute; left:50%; top:calc(112px + (100% - 112px - 34px) / 2); transform:translate(-50%,-50%); width:520px; height:390px; }
+
+  /* ── Ribbon: geometría S4 (32px tabstrip + 80px banda = 112px) ──────────── */
+  .ribbon { position:absolute; top:0; left:0; right:0; background:rgba(23,27,33,.95); backdrop-filter:blur(8px); border-bottom:1px solid var(--line-hair); z-index:30; }
+  .tabstrip { height:32px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--line-hair); }
+  .mark { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; background:linear-gradient(180deg,#22303b,#18222b); border:1px solid var(--line-strong); color:var(--sel); font:700 11px var(--font); flex:none; }
+  .product { font-size:13px; font-weight:600; color:var(--text-hi); letter-spacing:-.01em; }
+  .doc { display:flex; align-items:center; gap:6px; padding:0 8px; height:24px; border-radius:var(--radius-panel); color:var(--text); font-size:12px; border:1px solid transparent; white-space:nowrap; }
+  .doc:hover { background:var(--bg-raised); border-color:var(--line-hair); }
+  .doc .dotdirty { color:var(--sel); } .doc .muted { color:var(--text-off); }
+  .sep { width:1px; height:16px; background:var(--line-hair); flex:none; }
+  .tabs { display:flex; align-items:stretch; gap:2px; height:32px; margin-left:4px; }
+  .tab { height:32px; padding:0 12px; font-size:12px; color:var(--text-dim); border-bottom:2px solid transparent; position:relative; top:1px; }
+  .tab:hover { color:var(--text); background:rgba(30,36,43,.5); }
+  .tab[aria-selected="true"] { color:var(--text-hi); border-bottom-color:var(--sel); }
+  .tabspacer { flex:1; }
+  .search { width:300px; height:26px; border-radius:var(--radius-panel); background:rgba(18,21,26,.75); border:1px solid var(--line-strong); display:flex; align-items:center; gap:7px; padding:0 9px; color:var(--text-dim); font-size:12px; flex:none; }
+  .search svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .search input { flex:1; min-width:0; color:var(--text); font-size:12px; }
+  .search input::placeholder { color:var(--text-off); }
+  .search kbd { font:10px var(--mono); color:var(--text-off); padding:1px 4px; border-radius:3px; background:var(--bg-raised); border:1px solid var(--line-hair); }
+  .icon-btn { width:26px; height:26px; display:grid; place-items:center; border-radius:var(--radius-panel); color:var(--text-dim); flex:none; }
+  .icon-btn:hover { background:var(--bg-raised); color:var(--text-hi); }
+  .icon-btn svg, .gbig svg, .gcap-btn svg { stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+
+  .band { height:80px; display:flex; align-items:stretch; padding:0 12px; }
+  .gbig { display:grid; grid-template-rows:62px 14px; align-content:center; padding:0 12px; border-left:1px solid var(--line-hair); flex:none; }
+  .gbig:first-of-type { border-left:none; }
+  .gbig:last-of-type { border-right:1px solid var(--line-hair); }
+  .bigrow { display:flex; align-items:center; gap:2px; }
+  .big { min-width:72px; height:62px; padding:0 7px; display:grid; grid-template-rows:26px 14px; align-content:center; justify-items:center; gap:7px; border-radius:var(--radius-panel); border:1px solid transparent; color:var(--text); }
+  .big .glyph { width:24px; height:24px; display:grid; place-items:center; }
+  .big .glyph svg { width:24px; height:24px; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; display:block; }
+  .big span.lbl { font-size:12px; line-height:1; color:var(--text-dim); white-space:nowrap; }
+  .big:hover { background:var(--bg-raised); border-color:var(--line-hair); color:var(--text-hi); }
+  .big:hover span.lbl { color:var(--text); }
+  .big:focus-visible, .tab:focus-visible, .doc:focus-visible, .mark:focus-visible, .icon-btn:focus-visible, .collapse:focus-visible, .search:focus-within, .mini:focus-visible { outline:2px solid var(--sel); outline-offset:-1px; }
+  .big[disabled] { color:var(--text-disabled); cursor:not-allowed; }
+  .big[disabled] span.lbl { color:var(--text-disabled); }
+  .big[disabled]:hover { background:transparent; border-color:transparent; }
+  .big.cut { color:var(--cut); }
+  .big.cut span.lbl { color:#d99620; }
+  .big.cut[disabled] { color:rgba(245,166,35,.72); }
+  .big.cut[disabled] span.lbl { color:rgba(245,166,35,.72); }
+  .groupcap { font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:var(--text-disabled); align-self:center; padding-left:2px; }
+  .bandspacer { flex:1; }
+  .bandright { display:flex; align-items:center; gap:8px; padding-left:10px; }
+  .collapse { width:26px; height:26px; display:grid; place-items:center; border-radius:var(--radius-panel); color:var(--text-dim); border:1px solid transparent; }
+  .collapse:hover { background:var(--bg-raised); border-color:var(--line-hair); color:var(--text-hi); }
+
+  /* Floating cards */
+  .float { position:absolute; background:rgba(23,27,33,.94); backdrop-filter:blur(10px); border:1px solid var(--line-strong); border-radius:var(--radius-overlay); box-shadow:var(--shadow-float); z-index:20; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .float .head { height:38px; padding:0 10px 0 12px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--line-hair); background:rgba(30,36,43,.35); flex:none; }
+  .float .head h2 { margin:0; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .float .head .meta { margin-left:auto; font:11px var(--mono); color:var(--text-off); }
+  .float .body { padding:10px; overflow:auto; min-height:0; }
+  .browser { top:128px; left:16px; width:284px; max-height:calc(100% - 178px); }
+  .inspector { top:128px; right:16px; width:324px; max-height:calc(100% - 178px); }
+  .section { margin-bottom:12px; } .section:last-child { margin-bottom:0; }
+  .section h3 { margin:0 0 6px; padding:0 4px; font-size:11px; color:var(--text-off); font-weight:500; text-transform:uppercase; letter-spacing:.04em; display:flex; align-items:center; gap:8px; }
+  .section h3::after { content:""; flex:1; height:1px; background:var(--line-hair); opacity:.9; }
+  .row { width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:5px; text-align:left; font-size:12px; color:var(--text); }
+  .row:hover { background:var(--bg-raised); }
+  .row[aria-current="true"] { background:var(--sel-soft); color:var(--text-hi); box-shadow:inset 0 0 0 1px rgba(111,211,232,.12); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--line-strong); flex:none; }
+  .dot.copper{background:#c47a2c}.dot.drill{background:#7cc7ff}.dot.cut{background:var(--cut)}.dot.ok{background:var(--ok)}
+  .count { margin-left:auto; font:11px var(--mono); color:var(--text-off); white-space:nowrap; }
+  .badge { font-size:10px; padding:1px 6px; border-radius:999px; border:1px solid var(--line-hair); color:var(--text-dim); }
+  .field { display:grid; gap:4px; margin-bottom:10px; }
+  .field label { font-size:11px; color:var(--text-dim); padding:0 1px; }
+  .input { height:30px; padding:0 10px; border-radius:var(--radius-control); background:rgba(18,21,26,.72); border:1px solid var(--line-strong); display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--text); }
+  .input .u { color:var(--text-off); font:11px var(--mono); }
+  .kv { display:grid; grid-template-columns:1fr auto; gap:6px 12px; font-size:12px; padding:10px 0 0; border-top:1px solid var(--line-hair); margin:2px 0 0; }
+  .kv dt { color:var(--text-dim); } .kv dd { margin:0; font:11px var(--mono); color:var(--text); }
+  .state-card { padding:10px; border-radius:6px; background:rgba(94,194,127,.08); border:1px solid rgba(94,194,127,.22); color:var(--text); font-size:12px; line-height:1.45; }
+  .state-card strong { color:var(--ok); font-weight:500; }
+  .hud { position:absolute; right:356px; top:128px; display:flex; gap:8px; z-index:20; }
+  .hud-card { padding:7px 10px; border-radius:6px; background:rgba(23,27,33,.9); border:1px solid var(--line-strong); font-size:11px; color:var(--text-dim); box-shadow:0 4px 16px rgba(0,0,0,.18); }
+  .hud-card b { color:var(--text); font-weight:500; } .hud-card .sel { color:var(--sel); }
+  .status { position:absolute; left:0; right:0; bottom:0; height:34px; display:flex; align-items:center; gap:12px; padding:0 14px; background:rgba(23,27,33,.92); backdrop-filter:blur(8px); border-top:1px solid var(--line-hair); font-size:11px; color:var(--text-dim); z-index:30; }
+  .status .mono { font:11px var(--mono); color:var(--text); }
+  .status .ok { color:var(--ok); }
+  .status .spacer { flex:1; }
+  .status .sep { width:1px; height:14px; background:var(--line-hair); }
+
+  /* Specimen strip */
+  .specimen { max-width:1440px; margin:0 auto; width:100%; background:var(--bg-panel); border:1px solid var(--line-strong); border-radius:var(--radius-panel); padding:20px; display:flex; flex-direction:column; gap:18px; }
+  .specimen-head { display:flex; justify-content:space-between; gap:24px; align-items:flex-start; flex-wrap:wrap; }
+  .specimen h2 { margin:0 0 6px; font-size:16px; font-weight:600; color:var(--text-hi); }
+  .specimen .sub { margin:0; color:var(--text-dim); font-size:13px; line-height:1.55; max-width:860px; }
+  .specimen-grid { display:flex; flex-direction:column; gap:14px; }
+  .specimen-row { display:flex; align-items:flex-start; gap:18px; flex-wrap:wrap; }
+  .specimen-row .row-label { width:120px; flex:none; font-size:11px; color:var(--text-off); text-transform:uppercase; letter-spacing:.06em; padding-top:8px; }
+  .specimen-icons { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-start; }
+  .specimen-cell { display:flex; flex-direction:column; align-items:center; gap:6px; min-width:72px; }
+  .specimen-cell .icon-box { display:grid; place-items:center; color:var(--text); background:rgba(30,36,43,.55); border:1px solid var(--line-hair); border-radius:6px; }
+  .specimen-cell .icon-box svg { display:block; stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+  .specimen-cell .name { font-size:10px; color:var(--text-off); text-align:center; line-height:1.3; max-width:86px; }
+  .size-24 .icon-box { width:40px; height:40px; } .size-24 .icon-box svg { width:24px; height:24px; }
+  .size-32 .icon-box { width:52px; height:52px; } .size-32 .icon-box svg { width:32px; height:32px; }
+  .size-48 .icon-box { width:72px; height:72px; } .size-48 .icon-box svg { width:48px; height:48px; }
+
+  /* Collapsed */
+  .collapsed-demo { max-width:1440px; margin:0 auto; width:100%; }
+  .collapsed-shell { width:1440px; max-width:100%; height:132px; border-radius:12px; border:1px solid var(--line-strong); background:var(--bg-canvas); position:relative; overflow:hidden; box-shadow:0 12px 40px rgba(0,0,0,.35); }
+  .collapsed-shell .strip { position:absolute; inset:0 0 auto 0; height:34px; display:flex; align-items:center; gap:8px; padding:0 12px; background:rgba(23,27,33,.95); border-bottom:1px solid var(--line-hair); }
+  .mini-cmdrow { display:flex; align-items:center; gap:2px; margin-left:6px; }
+  .mini { width:28px; height:24px; display:grid; place-items:center; border-radius:var(--radius-control); color:var(--text-dim); }
+  .mini:hover { background:var(--bg-raised); color:var(--text-hi); }
+  .mini[disabled] { color:var(--text-disabled); cursor:not-allowed; }
+  .mini.cut { color:rgba(245,166,35,.58); }
+  .mini svg { stroke:currentColor; fill:none; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; width:16px; height:16px; display:block; }
+  .strip .sep { height:14px; }
+  .collapsed-caption { position:absolute; left:12px; bottom:10px; font-size:11px; color:var(--text-off); }
+
+  /* Notes */
+  .notes { max-width:1440px; margin:0 auto; width:100%; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
+  .note { background:var(--bg-panel); border:1px solid var(--line-strong); border-radius:var(--radius-panel); padding:16px; }
+  .note h2 { margin:0 0 10px; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
+  .note ul { margin:0; padding-left:16px; font-size:12.5px; line-height:1.6; color:var(--text); }
+  .note li { margin-bottom:6px; } .note li:last-child { margin-bottom:0; }
+  .note .tag { font:10px var(--mono); color:var(--text-off); }
+  .note.win { border-color:rgba(94,194,127,.28); }
+  .note.cost { border-color:rgba(240,180,41,.28); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <div>
+      <p class="eyebrow">Camcraft · Ribbon bar · dirección de iconos 01</p>
+      <h1>Contorno Lucide — trazo redondo, aire y legibilidad</h1>
+      <p class="lede">El mismo ribbon (geometría S4: 112 px de alto, comandos de 72 × 62 px, glifo de 24 px, label de 12 px) con el set de iconos en trazo de contorno. La familia Lucide aporta un vocabulario conocido, neutro y consistente, con formas abiertas que no compiten con la densidad del canvas.</p>
+    </div>
+    <div class="chip-row">
+      <span class="chip accent"><strong>Lucide</strong> outline 1.75 px</span>
+      <span class="chip"><strong>112 px</strong> ribbon (32 + 80)</span>
+      <span class="chip"><strong>24 px</strong> glifo · 12 px label</span>
+      <span class="chip"><strong>13</strong> iconos del ribbon</span>
+    </div>
+  </div>
+  <div class="shell">
+    <div class="canvas-bg" aria-hidden="true"></div>
+
+    <svg class="board-svg" viewBox="0 0 560 420" aria-label="Board outline de controller-board.cam con trazas y taladros" role="img">
+      <rect x="60" y="40" width="440" height="340" rx="14" fill="rgba(196,122,44,.06)" stroke="#3a4652" stroke-width="1.5"/>
+      <path d="M78 58h404v304H78z" fill="none" stroke="rgba(245,166,35,.55)" stroke-width="1.2" stroke-dasharray="6 4"/>
+      <g stroke="rgba(196,122,44,.55)" stroke-width="1.1" fill="none">
+        <path d="M110 90h120v40h90"/><path d="M110 130h60v70h150v-30h70"/><path d="M140 220h80v60h140"/>
+        <path d="M110 320h130v-40h60"/><path d="M400 100v70h-60v50"/><path d="M420 330h-90v-60"/>
+      </g>
+      <g fill="rgba(124,199,255,.85)"><circle cx="110" cy="90" r="3"/><circle cx="320" cy="130" r="3"/><circle cx="390" cy="140" r="3"/><circle cx="220" cy="280" r="3"/><circle cx="360" cy="300" r="3"/><circle cx="340" cy="270" r="3"/></g>
+      <g stroke="rgba(196,122,44,.8)" stroke-width="1.6" fill="none"><rect x="240" y="180" width="70" height="46" rx="3"/><rect x="150" y="140" width="40" height="26" rx="2"/></g>
+      <circle cx="470" cy="70" r="7" fill="none" stroke="#3a4652" stroke-width="1.4"/>
+      <circle cx="470" cy="350" r="7" fill="none" stroke="#3a4652" stroke-width="1.4"/>
+    </svg>
+
+    <header class="ribbon" aria-label="Command bar">
+      <div class="tabstrip">
+        <button class="mark" aria-label="Home">C</button>
+        <div class="product">Camcraft</div>
+        <div class="sep" aria-hidden="true"></div>
+        <button class="doc" aria-label="Current project">
+          <span>controller-board.cam</span><span class="dotdirty">•</span><span class="muted">▾</span>
+        </button>
+        <div class="tabs" role="tablist" aria-label="Command tabs">
+          <button class="tab" role="tab" aria-selected="true">Home</button>
+        </div>
+        <div class="tabspacer"></div>
+        <div class="search" role="search" aria-label="Search command">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <input type="search" placeholder="Search command, layer or operation…" aria-label="Search command">
+          <kbd>⌘K</kbd>
+        </div>
+        <button class="icon-btn" aria-label="Theme">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+        </button>
+        <button class="collapse" aria-label="Collapse ribbon">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+        </button>
+      </div>
+
+      <div class="band" role="tabpanel" aria-label="Home commands">
+        <div class="gbig" role="group" aria-label="File">
+          <div class="bigrow">
+            <button class="big" aria-label="New">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span>
+              <span class="lbl">New</span>
+            </button>
+            <button class="big" aria-label="Open">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>
+              <span class="lbl">Open</span>
+            </button>
+            <button class="big" aria-label="Save">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></span>
+              <span class="lbl">Save</span>
+            </button>
+            <button class="big" aria-label="Save as">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h5"/><path d="M21.1 12.7a1 1 0 0 0-2.8 0l-4.9 4.9a2 2 0 0 0-.52.85l-.68 2.35.5.5 2.35-.68a2 2 0 0 0 .85-.52z"/></svg></span>
+              <span class="lbl">Save as</span>
+            </button>
+          </div>
+          <div class="groupcap">File</div>
+        </div>
+
+        <div class="gbig" role="group" aria-label="Board">
+          <div class="bigrow">
+            <button class="big" aria-label="Open board sources">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg></span>
+              <span class="lbl">Open board sources</span>
+            </button>
+            <button class="big" aria-label="Layers" disabled>
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg></span>
+              <span class="lbl">Layers</span>
+              <span class="sr-only">— not available yet: the layer tree is not wired.</span>
+            </button>
+            <button class="big" aria-label="Origin" disabled>
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg></span>
+              <span class="lbl">Origin</span>
+              <span class="sr-only">— not available yet: the setup origin is not wired.</span>
+            </button>
+          </div>
+          <div class="groupcap">Board</div>
+        </div>
+
+        <div class="gbig" role="group" aria-label="Job">
+          <div class="bigrow">
+            <button class="big cut" aria-label="Generate plan" disabled>
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+              <span class="lbl">Generate plan</span>
+              <span class="sr-only">— not available yet: the backend does not expose plan generation.</span>
+            </button>
+            <button class="big" aria-label="Export G-code">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></span>
+              <span class="lbl">Export G-code</span>
+            </button>
+          </div>
+          <div class="groupcap">Job</div>
+        </div>
+
+        <div class="gbig" role="group" aria-label="App">
+          <div class="bigrow">
+            <button class="big" aria-label="Tool library">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></svg></span>
+              <span class="lbl">Tool library</span>
+            </button>
+            <button class="big" aria-label="Settings">
+              <span class="glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></span>
+              <span class="lbl">Settings</span>
+            </button>
+          </div>
+          <div class="groupcap">App</div>
+        </div>
+
+        <div class="bandspacer"></div>
+        <div class="bandright"></div>
+      </div>
+    </header>
+
+    <aside class="float browser" aria-label="Project browser">
+      <div class="head"><h2>Browser</h2><span class="meta">controller-board.cam</span></div>
+      <div class="body">
+        <div class="section">
+          <h3>Board</h3>
+          <button class="row" aria-current="true"><span class="dot ok"></span>Outline<span class="count">1</span></button>
+          <button class="row"><span class="dot copper"></span>Top copper<span class="count">128</span></button>
+          <button class="row"><span class="dot copper"></span>Bottom copper<span class="count">94</span></button>
+          <button class="row"><span class="dot drill"></span>Drill<span class="count">61</span></button>
+          <button class="row"><span class="dot cut"></span>Cut outline<span class="count">1</span></button>
+        </div>
+        <div class="section">
+          <h3>Operations</h3>
+          <button class="row"><span class="dot cut"></span>Contour 3.17 mm<span class="count">5</span></button>
+          <button class="row"><span class="dot drill"></span>Drill 0.9 mm<span class="count">61</span></button>
+        </div>
+        <div class="section">
+          <h3>Tools</h3>
+          <button class="row">3.17 mm end mill<span class="badge">flat</span></button>
+          <button class="row">0.90 mm drill<span class="badge">drill</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <aside class="float inspector" aria-label="Inspector">
+      <div class="head"><h2>Inspector</h2><span class="meta">Contour</span></div>
+      <div class="body">
+        <div class="field"><label for="tool">Tool</label><div class="input" id="tool">3.17 mm end mill <span class="u">flat</span></div></div>
+        <div class="field"><label for="stepover">Stepover</label><div class="input" id="stepover">40 <span class="u">%</span></div></div>
+        <div class="field"><label for="stepdown">Stepdown</label><div class="input" id="stepdown">1.20 <span class="u">mm</span></div></div>
+        <div class="field"><label for="feed">Feed</label><div class="input" id="feed">900 <span class="u">mm/min</span></div></div>
+        <div class="field"><label for="plunge">Plunge</label><div class="input" id="plunge">300 <span class="u">mm/min</span></div></div>
+        <dl class="kv"><dt>Length</dt><dd>1 842.6 mm</dd><dt>Passes</dt><dd>4</dd><dt>Est. time</dt><dd>6 m 12 s</dd></dl>
+        <div class="state-card" style="margin-top:12px"><strong>Ready</strong> — 5 operations, 0 errors.</div>
+      </div>
+    </aside>
+
+    <div class="hud" aria-hidden="true">
+      <div class="hud-card"><b>2D Board</b> · Grid <span class="sel">1 mm</span></div>
+      <div class="hud-card">Origin <b>X 0 · Y 0</b></div>
+    </div>
+
+    <footer class="status">
+      <span class="mono">X 42.80 · Y 31.20</span><span class="sep"></span>
+      <span>controller-board.cam</span><span class="sep"></span><span>mm</span>
+      <span class="spacer"></span><span>5 operations</span><span class="sep"></span><span class="ok">Ready</span>
+    </footer>
+  </div>
+
+  <section class="specimen" aria-label="Muestra de iconos">
+    <div class="specimen-head">
+      <div>
+        <p class="eyebrow">Muestra comparativa</p>
+        <h2>Los 13 iconos del set, a 24 / 32 / 48 px</h2>
+        <p class="sub">El ribbon usa el glifo a 24 px dentro de una caja de 24 × 24. La fila de 32 px y la de 48 px muestran cuánto detalle aguanta el trazo antes de que el icono se vuelva ruido o, al contrario, se quede demasiado fino.</p>
+      </div>
+    </div>
+    <div class="specimen-grid">
+      <div class="specimen-row">
+        <div class="row-label">24 px — tamaño real en el ribbon</div>
+        <div class="specimen-icons">
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="name">arrow-right / Generate plan</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></div>
+            <div class="name">export-file / Export G-code</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></div>
+            <div class="name">folder / Open</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg></div>
+            <div class="name">import / Open board sources</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg></div>
+            <div class="name">layers / Layers</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg></div>
+            <div class="name">origin / Origin</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div>
+            <div class="name">plus / New</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></div>
+            <div class="name">save / Save</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h5"/><path d="M21.1 12.7a1 1 0 0 0-2.8 0l-4.9 4.9a2 2 0 0 0-.52.85l-.68 2.35.5.5 2.35-.68a2 2 0 0 0 .85-.52z"/></svg></div>
+            <div class="name">save-as / Save as</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></div>
+            <div class="name">search / Búsqueda</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></div>
+            <div class="name">settings / Settings</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></div>
+            <div class="name">theme / Tema</div>
+          </div>
+          <div class="specimen-cell size-24">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></svg></div>
+            <div class="name">tool-library / Tool library</div>
+          </div>
+        </div>
+      </div>
+      <div class="specimen-row">
+        <div class="row-label">32 px — lectura cómoda</div>
+        <div class="specimen-icons">
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="name">arrow-right / Generate plan</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></div>
+            <div class="name">export-file / Export G-code</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></div>
+            <div class="name">folder / Open</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg></div>
+            <div class="name">import / Open board sources</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg></div>
+            <div class="name">layers / Layers</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg></div>
+            <div class="name">origin / Origin</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div>
+            <div class="name">plus / New</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></div>
+            <div class="name">save / Save</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h5"/><path d="M21.1 12.7a1 1 0 0 0-2.8 0l-4.9 4.9a2 2 0 0 0-.52.85l-.68 2.35.5.5 2.35-.68a2 2 0 0 0 .85-.52z"/></svg></div>
+            <div class="name">save-as / Save as</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></div>
+            <div class="name">search / Búsqueda</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></div>
+            <div class="name">settings / Settings</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></div>
+            <div class="name">theme / Tema</div>
+          </div>
+          <div class="specimen-cell size-32">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></svg></div>
+            <div class="name">tool-library / Tool library</div>
+          </div>
+        </div>
+      </div>
+      <div class="specimen-row">
+        <div class="row-label">48 px — detalle / inspección</div>
+        <div class="specimen-icons">
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></div>
+            <div class="name">arrow-right / Generate plan</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></div>
+            <div class="name">export-file / Export G-code</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></div>
+            <div class="name">folder / Open</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg></div>
+            <div class="name">import / Open board sources</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg></div>
+            <div class="name">layers / Layers</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg></div>
+            <div class="name">origin / Origin</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div>
+            <div class="name">plus / New</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></div>
+            <div class="name">save / Save</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h5"/><path d="M21.1 12.7a1 1 0 0 0-2.8 0l-4.9 4.9a2 2 0 0 0-.52.85l-.68 2.35.5.5 2.35-.68a2 2 0 0 0 .85-.52z"/></svg></div>
+            <div class="name">save-as / Save as</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></div>
+            <div class="name">search / Búsqueda</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></div>
+            <div class="name">settings / Settings</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></div>
+            <div class="name">theme / Tema</div>
+          </div>
+          <div class="specimen-cell size-48">
+            <div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></svg></div>
+            <div class="name">tool-library / Tool library</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="sub"><strong style="color:var(--text-hi)">Compromiso.</strong> Trazo de 1.75 px, puntas redondas y formas abiertas: se lee limpio y familiar a 24 px y no pesa sobre el canvas. A cambio es el set más "genérico": comparte lenguaje con muchos productos y su silueta llena menos la caja que un pictograma sólido, sobre todo en iconos simples como <span class="tag">plus</span> o <span class="tag">arrow-right</span>.</p>
+  </section>
+
+  <div class="collapsed-demo">
+    <p class="eyebrow">Mismo ribbon, colapsado — la banda baja a 34 px y conserva los comandos con el mismo orden</p>
+    <div class="collapsed-shell">
+      <div class="strip">
+        <button class="mark" aria-label="Home">C</button>
+        <div class="product">Camcraft</div>
+        <div class="sep" aria-hidden="true"></div>
+        <div class="tabs" role="tablist" aria-label="Command tabs">
+          <button class="tab" role="tab" aria-selected="true">Home</button>
+        </div>
+        <div class="mini-cmdrow" role="group" aria-label="Home commands, collapsed">
+          <button class="mini" aria-label="New"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+          <button class="mini" aria-label="Open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
+          <button class="mini" aria-label="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg></button>
+          <button class="mini" aria-label="Save as"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V11"/><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h5"/><path d="M21.1 12.7a1 1 0 0 0-2.8 0l-4.9 4.9a2 2 0 0 0-.52.85l-.68 2.35.5.5 2.35-.68a2 2 0 0 0 .85-.52z"/></svg></button>
+          <div class="sep" aria-hidden="true"></div>
+          <button class="mini" aria-label="Open board sources"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg></button>
+          <button class="mini" aria-label="Layers" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></svg><span class="sr-only">— not available yet: the layer tree is not wired.</span></button>
+          <button class="mini" aria-label="Origin" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg><span class="sr-only">— not available yet: the setup origin is not wired.</span></button>
+          <div class="sep" aria-hidden="true"></div>
+          <button class="mini cut" aria-label="Generate plan" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg><span class="sr-only">— not available yet: the backend does not expose plan generation.</span></button>
+          <button class="mini" aria-label="Export G-code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg></button>
+          <div class="sep" aria-hidden="true"></div>
+          <button class="mini" aria-label="Tool library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/></svg></button>
+          <button class="mini" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
+        <div class="tabspacer"></div>
+        <div class="search"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg><input type="search" placeholder="Search…" aria-label="Search command"><kbd>⌘K</kbd></div>
+        <button class="icon-btn" aria-label="Theme"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></button>
+        <button class="icon-btn" aria-label="Expand ribbon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
+      <div class="canvas-bg" aria-hidden="true" style="inset:34px 0 0 0"></div>
+      <p class="collapsed-caption">Estado colapsado: 34 px. Los comandos quedan como iconos con el mismo orden, las mismas razones de deshabilitado y el acento <span style="color:rgba(245,166,35,.72)">cut</span> en Generate plan.</p>
+    </div>
+  </div>
+
+  <div class="notes">
+    <section class="note win">
+      <h2>Qué gana</h2>
+      <ul>
+        <li>Lectura inmediata: las siluetas de Lucide son conocidas y el trazo redondo no compite con la grilla del board.</li>
+        <li>Consistencia barata: una sola regla (contorno 1.75 px, esquinas redondas) cubre todo el set sin decidir caso por caso.</li>
+        <li>Escala bien: a 32 y 48 px el detalle se mantiene limpio, útil si algún icono sale del ribbon.</li>
+      </ul>
+    </section>
+    <section class="note cost">
+      <h2>Qué cuesta</h2>
+      <ul>
+        <li>Personalidad baja: se parece al lenguaje de muchos productos; no dice "herramienta de mecanizado" por sí mismo.</li>
+        <li>Peso visual ligero: iconos simples (<span class="tag">plus</span>, <span class="tag">arrow-right</span>) llenan poco la caja de 24 px frente a la banda oscura.</li>
+        <li>Depende de un set externo: para mantener coherencia, los iconos nuevos conviene tomarlos de la misma familia.</li>
+      </ul>
+    </section>
+    <section class="note">
+      <h2>Geometría S4 aplicada</h2>
+      <ul>
+        <li><span class="tag">112 px</span> total = 32 px tab strip + 80 px banda. Comando grande <span class="tag">72 × 62 px</span> (min-width).</li>
+        <li>Dos filas fijas: <span class="tag">26 px</span> glifo + <span class="tag">7 px</span> gap + <span class="tag">14 px</span> label = sin solape (S1).</li>
+        <li>Label <span class="tag">12 px / line-height 1</span>. Glifo <span class="tag">24 × 24</span>. 11 comandos reales, en el orden del componente.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+</body>
+</html>
