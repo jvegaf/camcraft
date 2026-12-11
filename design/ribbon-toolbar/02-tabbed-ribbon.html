@@ -39,9 +39,9 @@
     linear-gradient(90deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
     linear-gradient(180deg, rgba(38,45,54,.32) 1px, transparent 1px) 0 0/80px 80px,
     radial-gradient(ellipse 70% 50% at 50% 40%, rgba(111,211,232,.035), transparent 70%), var(--bg-canvas); }
-  .board-svg { position:absolute; left:50%; top:calc(96px + (100% - 96px - 34px) / 2); transform:translate(-50%,-50%); width:520px; height:390px; }
+  .board-svg { position:absolute; left:50%; top:calc(112px + (100% - 112px - 34px) / 2); transform:translate(-50%,-50%); width:520px; height:390px; }
 
-  /* ── Ribbon 02: pestañas (32px) + banda de comandos (64px), colapsable ──────── */
+  /* ── Ribbon 02: pestaña (32px) + banda de comandos (80px) = 112px, colapsable ─ */
   .ribbon { position:absolute; top:0; left:0; right:0; background:rgba(23,27,33,.95); backdrop-filter:blur(8px); border-bottom:1px solid var(--line-hair); z-index:30; }
   .tabstrip { height:32px; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--line-hair); }
   .mark { width:22px; height:22px; border-radius:6px; display:grid; place-items:center; background:linear-gradient(180deg,#22303b,#18222b); border:1px solid var(--line-strong); color:var(--sel); font:700 11px var(--font); flex:none; }
@@ -56,36 +56,39 @@
   .tab[aria-selected="true"] { color:var(--text-hi); border-bottom-color:var(--sel); }
   .tabspacer { flex:1; }
   .search { width:300px; height:26px; border-radius:var(--radius-panel); background:rgba(18,21,26,.75); border:1px solid var(--line-strong); display:flex; align-items:center; gap:7px; padding:0 9px; color:var(--text-dim); font-size:12px; flex:none; }
-  .search svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; flex:none; }
+  .search svg { fill:currentColor; stroke:none; flex:none; }
   .search input { flex:1; min-width:0; color:var(--text); font-size:12px; }
   .search input::placeholder { color:var(--text-off); }
   .search kbd { font:10px var(--mono); color:var(--text-off); padding:1px 4px; border-radius:3px; background:var(--bg-raised); border:1px solid var(--line-hair); }
   .icon-btn { width:26px; height:26px; display:grid; place-items:center; border-radius:var(--radius-panel); color:var(--text-dim); flex:none; }
   .icon-btn:hover { background:var(--bg-raised); color:var(--text-hi); }
-  .icon-btn svg, .gbig svg, .gcap-btn svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .icon-btn svg { fill:currentColor; stroke:none; display:block; }
 
-  .band { height:64px; display:flex; align-items:stretch; padding:0 12px; }
-  .gbig { display:grid; grid-template-rows:48px 14px; align-content:center; padding:0 10px; border-left:1px solid var(--line-hair); flex:none; }
+  .band { height:80px; display:flex; align-items:stretch; padding:0 12px; }
+  .gbig { display:grid; grid-template-rows:62px 14px; align-content:center; padding:0 10px; border-left:1px solid var(--line-hair); flex:none; }
   .gbig:first-of-type { border-left:none; }
   .gbig:last-of-type { border-right:1px solid var(--line-hair); }
   .bigrow { display:flex; align-items:center; gap:2px; }
-  .big { width:58px; height:48px; display:grid; grid-template-rows:20px 11px; align-content:center; justify-items:center; gap:5px; border-radius:var(--radius-panel); border:1px solid transparent; color:var(--text); }
-  .big span { font-size:10px; line-height:1; color:var(--text-dim); }
+  .big { min-width:72px; height:62px; padding:0 8px; display:grid; grid-template-rows:26px 14px; align-content:center; justify-items:center; gap:7px; border-radius:var(--radius-panel); border:1px solid transparent; color:var(--text); }
+  .big .glyph { width:24px; height:24px; display:grid; place-items:center; }
+  .big .glyph svg { width:24px; height:24px; fill:currentColor; stroke:none; display:block; }
+  .big span.lbl { font-size:12px; line-height:1; color:var(--text-dim); white-space:nowrap; }
   .big:hover { background:var(--bg-raised); border-color:var(--line-hair); color:var(--text-hi); }
-  .big:hover span { color:var(--text); }
-  .big:focus-visible, .tab:focus-visible, .doc:focus-visible, .mark:focus-visible, .icon-btn:focus-visible, .gcap-btn:focus-visible, .search:focus-within { outline:2px solid var(--sel); outline-offset:-1px; }
+  .big:hover span.lbl { color:var(--text); }
+  .big:focus-visible, .tab:focus-visible, .doc:focus-visible, .mark:focus-visible, .icon-btn:focus-visible, .collapse:focus-visible, .search:focus-within, .mini:focus-visible { outline:2px solid var(--sel); outline-offset:-1px; }
   .big[disabled] { color:var(--text-off); cursor:not-allowed; }
-  .big[disabled] span { color:var(--text-off); }
+  .big[disabled] span.lbl { color:var(--text-off); }
   .big[disabled]:hover { background:transparent; border-color:transparent; }
   .big.cut { color:var(--cut); }
-  .big.cut span { color:rgba(245,166,35,.8); }
+  .big.cut span.lbl { color:rgba(245,166,35,.8); }
   .big.cut[disabled] { color:rgba(245,166,35,.45); }
-  .big.cut[disabled] span { color:rgba(245,166,35,.4); }
+  .big.cut[disabled] span.lbl { color:rgba(245,166,35,.4); }
   .groupcap { font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:var(--text-off); align-self:center; padding-left:2px; }
   .bandspacer { flex:1; }
   .bandright { display:flex; align-items:center; gap:8px; padding-left:10px; }
   .collapse { width:26px; height:26px; display:grid; place-items:center; border-radius:var(--radius-panel); color:var(--text-dim); border:1px solid transparent; }
   .collapse:hover { background:var(--bg-raised); border-color:var(--line-hair); color:var(--text-hi); }
+  .collapse svg { fill:currentColor; stroke:none; display:block; }
 
   /* Floating cards */
   .float { position:absolute; background:rgba(23,27,33,.94); backdrop-filter:blur(10px); border:1px solid var(--line-strong); border-radius:var(--radius-overlay); box-shadow:var(--shadow-float); z-index:20; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
@@ -93,8 +96,8 @@
   .float .head h2 { margin:0; font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--text-dim); }
   .float .head .meta { margin-left:auto; font:11px var(--mono); color:var(--text-off); }
   .float .body { padding:10px; overflow:auto; min-height:0; }
-  .browser { top:112px; left:16px; width:284px; max-height:calc(100% - 162px); }
-  .inspector { top:112px; right:16px; width:324px; max-height:calc(100% - 162px); }
+  .browser { top:128px; left:16px; width:284px; max-height:calc(100% - 178px); }
+  .inspector { top:128px; right:16px; width:324px; max-height:calc(100% - 178px); }
   .section { margin-bottom:12px; } .section:last-child { margin-bottom:0; }
   .section h3 { margin:0 0 6px; padding:0 4px; font-size:11px; color:var(--text-off); font-weight:500; text-transform:uppercase; letter-spacing:.04em; display:flex; align-items:center; gap:8px; }
   .section h3::after { content:""; flex:1; height:1px; background:var(--line-hair); opacity:.9; }
@@ -113,7 +116,7 @@
   .kv dt { color:var(--text-dim); } .kv dd { margin:0; font:11px var(--mono); color:var(--text); }
   .state-card { padding:10px; border-radius:6px; background:rgba(94,194,127,.08); border:1px solid rgba(94,194,127,.22); color:var(--text); font-size:12px; line-height:1.45; }
   .state-card strong { color:var(--ok); font-weight:500; }
-  .hud { position:absolute; right:356px; top:112px; display:flex; gap:8px; z-index:20; }
+  .hud { position:absolute; right:356px; top:128px; display:flex; gap:8px; z-index:20; }
   .hud-card { padding:7px 10px; border-radius:6px; background:rgba(23,27,33,.9); border:1px solid var(--line-strong); font-size:11px; color:var(--text-dim); box-shadow:0 4px 16px rgba(0,0,0,.18); }
   .hud-card b { color:var(--text); font-weight:500; } .hud-card .sel { color:var(--sel); }
   .status { position:absolute; left:0; right:0; bottom:0; height:34px; display:flex; align-items:center; gap:12px; padding:0 14px; background:rgba(23,27,33,.92); backdrop-filter:blur(8px); border-top:1px solid var(--line-hair); font-size:11px; color:var(--text-dim); z-index:30; }
@@ -131,7 +134,7 @@
   .mini:hover { background:var(--bg-raised); color:var(--text-hi); }
   .mini[disabled] { color:var(--text-off); cursor:not-allowed; }
   .mini.cut { color:rgba(245,166,35,.45); }
-  .mini svg { stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .mini svg { fill:currentColor; stroke:none; width:14px; height:14px; display:block; }
   .strip .sep { height:14px; }
   .collapsed-caption { position:absolute; left:12px; bottom:10px; font-size:11px; color:var(--text-off); }
 
@@ -151,21 +154,21 @@
   <div class="intro">
     <div>
       <p class="eyebrow">Camcraft · Top bar → ribbon toolbar · dirección 02</p>
-      <h1>Ribbon con pestañas — 96 px, colapsable</h1>
-      <p class="lede">El patrón Office completo: una franja de pestañas (Home / Board / View) y una banda de comandos con iconos de 20 px y label visible. La banda se colapsa a 34 px cuando el operador quiere canvas, y la selección de pestaña decide qué grupos se ven.</p>
+      <h1>Ribbon con pestañas — 112 px, colapsable</h1>
+      <p class="lede">El patrón Office en la geometría que ya implementa el workbench: pestaña de 32 px y banda de 80 px (112 px en total). Comandos de 72 × 62 px mínimo, glifo de 24 px y label de 12 px sobre dos filas fijas, para que el nombre nunca pise al icono. La banda se colapsa a 34 px.</p>
     </div>
     <div class="chip-row">
-      <span class="chip"><strong>96 px</strong> de alto</span>
-      <span class="chip warn">+48 px vs. hoy</span>
+      <span class="chip"><strong>112 px</strong> de alto</span>
+      <span class="chip warn">+64 px vs. hoy</span>
       <span class="chip">colapsado: <strong>34 px</strong></span>
-      <span class="chip">3 pestañas · 5 grupos</span>
+      <span class="chip">1 pestaña · 4 grupos</span>
     </div>
   </div>
 
   <div class="shell">
     <div class="canvas-bg" aria-hidden="true"></div>
 
-    <svg class="board-svg" viewBox="0 0 560 420" aria-label="Board outline de controller-board.cmc con trazas y taladros" role="img">
+    <svg class="board-svg" viewBox="0 0 560 420" aria-label="Board outline de controller-board.cam con trazas y taladros" role="img">
       <rect x="60" y="40" width="440" height="340" rx="14" fill="rgba(196,122,44,.06)" stroke="#3a4652" stroke-width="1.5"/>
       <path d="M78 58h404v304H78z" fill="none" stroke="rgba(245,166,35,.55)" stroke-width="1.2" stroke-dasharray="6 4"/>
       <g stroke="rgba(196,122,44,.55)" stroke-width="1.1" fill="none">
@@ -185,72 +188,101 @@
         <div class="product">Camcraft</div>
         <div class="sep" aria-hidden="true"></div>
         <button class="doc" aria-label="Current project">
-          <span>controller-board.cmc</span><span class="dotdirty">•</span><span class="muted">▾</span>
+          <span>controller-board.cam</span><span class="dotdirty">•</span><span class="muted">▾</span>
         </button>
         <div class="tabs" role="tablist" aria-label="Command tabs">
           <button class="tab" role="tab" aria-selected="true">Home</button>
-          <button class="tab" role="tab" aria-selected="false">Board</button>
-          <button class="tab" role="tab" aria-selected="false">View</button>
         </div>
         <div class="tabspacer"></div>
         <div class="search" role="search" aria-label="Search command">
-          <svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg>
+          <svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z"/></svg>
           <input type="search" placeholder="Search command, layer or operation…" aria-label="Search command">
           <kbd>⌘K</kbd>
         </div>
-        <button class="icon-btn" aria-label="Theme"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="3.2"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1"/></svg></button>
+        <button class="icon-btn" aria-label="Theme"><svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M235.54,150.21a104.84,104.84,0,0,1-37,52.91A104,104,0,0,1,32,120,103.09,103.09,0,0,1,52.88,57.48a104.84,104.84,0,0,1,52.91-37,8,8,0,0,1,10,10,88.08,88.08,0,0,0,109.8,109.8,8,8,0,0,1,10,10Z"/></svg></button>
       </div>
 
       <div class="band" role="tabpanel" aria-label="Home commands">
         <div class="gbig" role="group" aria-label="File">
           <div class="bigrow">
-            <button class="big" aria-label="New"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 4v12M4 10h12"/></svg><span>New</span></button>
-            <button class="big" aria-label="Open"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M2.5 7A1.5 1.5 0 0 1 4 5.5h3.4l1.7 2h6.4A1.5 1.5 0 0 1 17 9v5.5A1.5 1.5 0 0 1 15.5 16h-11A1.5 1.5 0 0 1 3 14.5z"/></svg><span>Open</span></button>
-            <button class="big" aria-label="Save"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M4 4h9l3 3v9H4z"/><path d="M7 4v4h5V4M7 16v-4.5h6V16"/></svg><span>Save</span></button>
-            <button class="big" aria-label="Save as"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M4 4h8l3 3v4"/><path d="m14.5 11.5-4 4-.3 2 2-.3 4-4z"/></svg><span>Save as</span></button>
+            <button class="big" aria-label="New">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,136H136v48a8,8,0,0,1-16,0V136H72a8,8,0,0,1,0-16h48V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z"/></svg></span>
+              <span class="lbl">New</span>
+            </button>
+            <button class="big" aria-label="Open">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,88V200.89A15.13,15.13,0,0,1,216.89,216H40a16,16,0,0,1-16-16V64A16,16,0,0,1,40,48H93.33a16.12,16.12,0,0,1,9.6,3.2L130.67,72H216A16,16,0,0,1,232,88Z"/></svg></span>
+              <span class="lbl">Open</span>
+            </button>
+            <button class="big" aria-label="Save">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M219.31,72,184,36.69A15.86,15.86,0,0,0,172.69,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V83.31A15.86,15.86,0,0,0,219.31,72ZM208,208H184V152a16,16,0,0,0-16-16H88a16,16,0,0,0-16,16v56H48V48H172.69L208,83.31ZM160,72a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h56A8,8,0,0,1,160,72Z"/></svg></span>
+              <span class="lbl">Save</span>
+            </button>
+            <button class="big" aria-label="Save as">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M216,40H84.69A15.86,15.86,0,0,0,73.37,44.69L44.69,73.37A15.86,15.86,0,0,0,40,84.69V216a16,16,0,0,0,16,16H128a8,8,0,0,0,0-16H56V84.69L84.69,56H216v72a8,8,0,0,0,16,0V56A16,16,0,0,0,216,40ZM176,84a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h72A8,8,0,0,1,176,84Z"/><path d="M229.66,154.34l-20-20a8,8,0,0,0-11.32,0L140.69,192A15.86,15.86,0,0,0,136,203.31V224a16,16,0,0,0,16,16h20.69a15.86,15.86,0,0,0,11.31-4.69l57.66-57.66A8,8,0,0,0,241.66,154.34ZM172.69,224H152V203.31l48-48L220.69,176Z"/></svg></span>
+              <span class="lbl">Save as</span>
+            </button>
           </div>
           <div class="groupcap">File</div>
         </div>
 
         <div class="gbig" role="group" aria-label="Board">
           <div class="bigrow">
-            <button class="big" aria-label="Import"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 3v9M6.4 8.4 10 12l3.6-3.6M3.5 16h13"/></svg><span>Import</span></button>
-            <button class="big" aria-label="Layers" disabled><svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 3 17 7l-7 4-7-4z"/><path d="m3 11 7 4 7-4"/></svg><span>Layers</span><span class="sr-only">— not available yet: the layer tree is not wired.</span></button>
-            <button class="big" aria-label="Origin" disabled><svg viewBox="0 0 20 20" width="20" height="20"><path d="M10 3v14M3 10h14"/><circle cx="10" cy="10" r="3"/></svg><span>Origin</span><span class="sr-only">— not available yet: the setup origin is not wired.</span></button>
+            <button class="big" aria-label="Open board sources">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM90.34,114.34a8,8,0,0,1,11.32,0L120,132.69V72a8,8,0,0,1,16,0v60.69l18.34-18.35a8,8,0,0,1,11.32,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32A8,8,0,0,1,90.34,114.34ZM208,208H48V168H76.69L96,187.32A15.89,15.89,0,0,0,107.31,192h41.38A15.86,15.86,0,0,0,160,187.31L179.31,168H208v40Z"/></svg></span>
+              <span class="lbl">Open board sources</span>
+            </button>
+            <button class="big" aria-label="Layers" disabled>
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M220,169.09l-92,53.65L36,169.09A8,8,0,0,0,28,182.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,169.09Z"/><path d="M220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09Z"/><path d="M28,86.91l96,56a8,8,0,0,0,8.06,0l96-56a8,8,0,0,0,0-13.82l-96-56a8,8,0,0,0-8.06,0l-96,56a8,8,0,0,0,0,13.82Z"/></svg></span>
+              <span class="lbl">Layers</span>
+              <span class="sr-only">— not available yet: the layer tree is not wired.</span>
+            </button>
+            <button class="big" aria-label="Origin" disabled>
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z"/></svg></span>
+              <span class="lbl">Origin</span>
+              <span class="sr-only">— not available yet: the setup origin is not wired.</span>
+            </button>
           </div>
           <div class="groupcap">Board</div>
         </div>
 
         <div class="gbig" role="group" aria-label="Job">
           <div class="bigrow">
-            <button class="big cut" aria-label="Generate plan" disabled><svg viewBox="0 0 20 20" width="20" height="20"><path d="M3 10h11M10.5 5l4.5 5-4.5 5"/></svg><span>Generate<br>plan</span><span class="sr-only">— not available yet: the backend does not expose plan generation.</span></button>
+            <button class="big cut" aria-label="Generate plan" disabled>
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z"/></svg></span>
+              <span class="lbl">Generate plan</span>
+              <span class="sr-only">— not available yet: the backend does not expose plan generation.</span>
+            </button>
+            <button class="big" aria-label="Export G-code">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34Zm-56,83.32-24,24a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L120,164.69V120a8,8,0,0,1,16,0v44.69l10.34-10.35a8,8,0,0,1,11.32,11.32ZM152,88V44l44,44Z"/></svg></span>
+              <span class="lbl">Export G-code</span>
+            </button>
           </div>
           <div class="groupcap">Job</div>
         </div>
 
-        <div class="gbig" role="group" aria-label="Workspace">
-          <div class="bigrow">
-            <button class="big" aria-label="Floating layout"><svg viewBox="0 0 20 20" width="20" height="20"><rect x="3" y="4" width="14" height="12" rx="1.8"/><path d="M3 8h14"/></svg><span>Layout</span></button>
-          </div>
-          <div class="groupcap">Workspace</div>
-        </div>
-
         <div class="gbig" role="group" aria-label="App">
           <div class="bigrow">
-            <button class="big" aria-label="Settings"><svg viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="10" r="2.75"/><path d="M10 2.75 11.25 5l2.375-.625 2 2L15 8.75l2.25 1.25-1.25 2.5-2.625-.25-1.125 2.375H10l-1.125-2.375-2.625.25-1.25-2.5L7.5 8.75 5 6.375l2-2L9.375 5z"/></svg><span>Settings</span></button>
+            <button class="big" aria-label="Tool library">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,96a72,72,0,0,1-100.94,66L79,222.22c-.12.14-.26.29-.39.42a32,32,0,0,1-45.26-45.26c.14-.13.28-.27.43-.39L94,124.94a72.07,72.07,0,0,1,83.54-98.78,8,8,0,0,1,3.93,13.19L144,80l5.66,26.35L176,112l40.65-37.52a8,8,0,0,1,13.19,3.93A72.6,72.6,0,0,1,232,96Z"/></svg></span>
+              <span class="lbl">Tool library</span>
+            </button>
+            <button class="big" aria-label="Settings">
+              <span class="glyph"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/></svg></span>
+              <span class="lbl">Settings</span>
+            </button>
           </div>
           <div class="groupcap">App</div>
         </div>
 
         <div class="bandspacer"></div>
         <div class="bandright">
-          <button class="collapse" aria-label="Collapse ribbon"><svg viewBox="0 0 16 16" width="15" height="15"><path d="m4 10 4-4 4 4"/></svg></button>
+          <button class="collapse" aria-label="Collapse ribbon" aria-expanded="true"><svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true" style="transform:rotate(-90deg)"><path d="M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z"/></svg></button>
         </div>
       </div>
     </header>
 
     <aside class="float browser" aria-label="Project browser">
-      <div class="head"><h2>Browser</h2><span class="meta">controller-board.cmc</span></div>
+      <div class="head"><h2>Browser</h2><span class="meta">controller-board.cam</span></div>
       <div class="body">
         <div class="section">
           <h3>Board</h3>
@@ -293,13 +325,13 @@
 
     <footer class="status">
       <span class="mono">X 42.80 · Y 31.20</span><span class="sep"></span>
-      <span>controller-board.cmc</span><span class="sep"></span><span>mm</span>
+      <span>controller-board.cam</span><span class="sep"></span><span>mm</span>
       <span class="spacer"></span><span>5 operations</span><span class="sep"></span><span class="ok">Ready</span>
     </footer>
   </div>
 
   <div class="collapsed-demo">
-    <p class="eyebrow">Mismo ribbon, colapsado — la banda baja a iconos de 24 px y el canvas recupera 62 px</p>
+    <p class="eyebrow">Mismo ribbon, colapsado — la banda baja a 34 px y conserva los comandos con el mismo orden</p>
     <div class="collapsed-shell">
       <div class="strip">
         <button class="mark" aria-label="Home">C</button>
@@ -307,29 +339,30 @@
         <div class="sep" aria-hidden="true"></div>
         <div class="tabs" role="tablist" aria-label="Command tabs">
           <button class="tab" role="tab" aria-selected="true">Home</button>
-          <button class="tab" role="tab" aria-selected="false">Board</button>
-          <button class="tab" role="tab" aria-selected="false">View</button>
         </div>
         <div class="mini-cmdrow" role="group" aria-label="Home commands, collapsed">
-          <button class="mini" aria-label="New"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 3v10M3 8h10"/></svg></button>
-          <button class="mini" aria-label="Open"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h2.7l1.4 1.6h4.9A1.5 1.5 0 0 1 14 7.1v4.4A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/></svg></button>
-          <button class="mini" aria-label="Save"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M3 3h7l3 3v7H3z"/></svg></button>
-          <button class="mini" aria-label="Save as"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M3 3h6l3 3v3.5"/><path d="M11.6 9.2 8.6 12.2l-.2 1.6 1.6-.2 3-3z"/></svg></button>
+          <button class="mini" aria-label="New"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,136H136v48a8,8,0,0,1-16,0V136H72a8,8,0,0,1,0-16h48V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z"/></svg></button>
+          <button class="mini" aria-label="Open"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,88V200.89A15.13,15.13,0,0,1,216.89,216H40a16,16,0,0,1-16-16V64A16,16,0,0,1,40,48H93.33a16.12,16.12,0,0,1,9.6,3.2L130.67,72H216A16,16,0,0,1,232,88Z"/></svg></button>
+          <button class="mini" aria-label="Save"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M219.31,72,184,36.69A15.86,15.86,0,0,0,172.69,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V83.31A15.86,15.86,0,0,0,219.31,72ZM208,208H184V152a16,16,0,0,0-16-16H88a16,16,0,0,0-16,16v56H48V48H172.69L208,83.31ZM160,72a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h56A8,8,0,0,1,160,72Z"/></svg></button>
+          <button class="mini" aria-label="Save as"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M216,40H84.69A15.86,15.86,0,0,0,73.37,44.69L44.69,73.37A15.86,15.86,0,0,0,40,84.69V216a16,16,0,0,0,16,16H128a8,8,0,0,0,0-16H56V84.69L84.69,56H216v72a8,8,0,0,0,16,0V56A16,16,0,0,0,216,40ZM176,84a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h72A8,8,0,0,1,176,84Z"/><path d="M229.66,154.34l-20-20a8,8,0,0,0-11.32,0L140.69,192A15.86,15.86,0,0,0,136,203.31V224a16,16,0,0,0,16,16h20.69a15.86,15.86,0,0,0,11.31-4.69l57.66-57.66A8,8,0,0,0,241.66,154.34ZM172.69,224H152V203.31l48-48L220.69,176Z"/></svg></button>
           <div class="sep" aria-hidden="true"></div>
-          <button class="mini" aria-label="Import"><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 2.5v7M5.2 6.6 8 9.4l2.8-2.8M3 12.5h10"/></svg></button>
-          <button class="mini" aria-label="Layers" disabled><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 2.5 14 6 8 9.5 2 6z"/></svg></button>
-          <button class="mini" aria-label="Origin" disabled><svg viewBox="0 0 16 16" width="15" height="15"><path d="M8 2.5v11M2.5 8h11"/></svg></button>
+          <button class="mini" aria-label="Open board sources"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM90.34,114.34a8,8,0,0,1,11.32,0L120,132.69V72a8,8,0,0,1,16,0v60.69l18.34-18.35a8,8,0,0,1,11.32,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32A8,8,0,0,1,90.34,114.34ZM208,208H48V168H76.69L96,187.32A15.89,15.89,0,0,0,107.31,192h41.38A15.86,15.86,0,0,0,160,187.31L179.31,168H208v40Z"/></svg></button>
+          <button class="mini" aria-label="Layers" disabled><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M220,169.09l-92,53.65L36,169.09A8,8,0,0,0,28,182.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,169.09Z"/><path d="M220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09Z"/><path d="M28,86.91l96,56a8,8,0,0,0,8.06,0l96-56a8,8,0,0,0,0-13.82l-96-56a8,8,0,0,0-8.06,0l-96,56a8,8,0,0,0,0,13.82Z"/></svg><span class="sr-only">— not available yet: the layer tree is not wired.</span></button>
+          <button class="mini" aria-label="Origin" disabled><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z"/></svg><span class="sr-only">— not available yet: the setup origin is not wired.</span></button>
           <div class="sep" aria-hidden="true"></div>
-          <button class="mini cut" aria-label="Generate plan" disabled><svg viewBox="0 0 16 16" width="15" height="15"><path d="M2.5 8h9M8.5 4l4 4-4 4"/></svg></button>
+          <button class="mini cut" aria-label="Generate plan" disabled><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z"/></svg><span class="sr-only">— not available yet: the backend does not expose plan generation.</span></button>
+          <button class="mini" aria-label="Export G-code"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34Zm-56,83.32-24,24a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L120,164.69V120a8,8,0,0,1,16,0v44.69l10.34-10.35a8,8,0,0,1,11.32,11.32ZM152,88V44l44,44Z"/></svg></button>
           <div class="sep" aria-hidden="true"></div>
-          <button class="mini" aria-label="Settings"><svg viewBox="0 0 16 16" width="15" height="15"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2 9 4l1.9-.5 1.6 1.6L12 7l1.8 1-1 2-2.1-.2-.9 1.9H8l-.9-1.9-2.1.2-1-2L6 7 4 5.1l1.6-1.6L7.5 4z"/></svg></button>
+          <button class="mini" aria-label="Tool library"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M232,96a72,72,0,0,1-100.94,66L79,222.22c-.12.14-.26.29-.39.42a32,32,0,0,1-45.26-45.26c.14-.13.28-.27.43-.39L94,124.94a72.07,72.07,0,0,1,83.54-98.78,8,8,0,0,1,3.93,13.19L144,80l5.66,26.35L176,112l40.65-37.52a8,8,0,0,1,13.19,3.93A72.6,72.6,0,0,1,232,96Z"/></svg></button>
+          <button class="mini" aria-label="Settings"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/></svg></button>
         </div>
         <div class="tabspacer"></div>
-        <div class="search"><svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3 3"/></svg><input type="search" placeholder="Search…" aria-label="Search command"><kbd>⌘K</kbd></div>
-        <button class="icon-btn" aria-label="Expand ribbon"><svg viewBox="0 0 16 16" width="15" height="15"><path d="m4 6 4 4 4-4"/></svg></button>
+        <div class="search"><svg viewBox="0 0 256 256" width="14" height="14" aria-hidden="true"><path d="M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z"/></svg><input type="search" placeholder="Search…" aria-label="Search command"><kbd>⌘K</kbd></div>
+        <button class="icon-btn" aria-label="Theme"><svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true"><path d="M235.54,150.21a104.84,104.84,0,0,1-37,52.91A104,104,0,0,1,32,120,103.09,103.09,0,0,1,52.88,57.48a104.84,104.84,0,0,1,52.91-37,8,8,0,0,1,10,10,88.08,88.08,0,0,0,109.8,109.8,8,8,0,0,1,10,10Z"/></svg></button>
+        <button class="icon-btn" aria-label="Expand ribbon" aria-expanded="false"><svg viewBox="0 0 256 256" width="16" height="16" aria-hidden="true" style="transform:rotate(90deg)"><path d="M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z"/></svg></button>
       </div>
       <div class="canvas-bg" aria-hidden="true" style="inset:34px 0 0 0"></div>
-      <p class="collapsed-caption">Estado colapsado: los comandos quedan como iconos con el mismo orden y los mismos deshabilitados. La preferencia se recuerda por operador.</p>
+      <p class="collapsed-caption">Estado colapsado: 34 px. Los comandos quedan como iconos con el mismo orden, las mismas razones de deshabilitado y el acento <span style="color:rgba(245,166,35,.72)">cut</span> en Generate plan.</p>
     </div>
   </div>
 
@@ -337,25 +370,25 @@
     <section class="note win">
       <h2>Qué gana</h2>
       <ul>
-        <li>Máxima discoverability: grupos con caption, iconos de 20 px y label visible. Es el único patrón que hace legible un comando nuevo sin hover.</li>
-        <li>La pestaña es un espacio de crecimiento: Board y View no se inventan ahora, se declaran y quedan vacías hasta que existan sus comandos.</li>
-        <li>El colapso deja la elección de costo de viewport en el operador, no en el diseñador.</li>
+        <li>El label y el glifo no se pisan: dos filas fijas (26 px glifo + 14 px label, 7 px de gap) dentro de un comando de 62 px de alto.</li>
+        <li>Lectura mayor: glifo de 24 px y label de 12 px con line-height 1; el ancho mínimo de 72 px deja crecer nombres largos sin montar al vecino.</li>
+        <li>Los pictogramas sólidos (el set que ya usa el workbench) se leen de un vistazo y mantienen el mismo dibujo en banda y fila colapsada.</li>
       </ul>
     </section>
     <section class="note cost">
       <h2>Qué cuesta</h2>
       <ul>
-        <li><span class="tag">96 px</span> es el doble del cromo de hoy: <span class="tag">48 px</span> menos de canvas en la pantalla de trabajo por defecto.</li>
-        <li>Con 8 comandos reales, la banda se ve mayormente vacía o deshabilitada. Un ribbon Office se justifica con 40 comandos, no con 8.</li>
-        <li>Dos filas + pestañas = dos decisiones más de estado que persisten (pestaña activa, colapsado) y que hoy la app no tiene.</li>
+        <li><span class="tag">112 px</span> de cromo por defecto: <span class="tag">64 px</span> menos de canvas que hoy (48 px en vez de 112). A 1024 px la banda se siente apretada.</li>
+        <li>El comando crece a lo ancho con el label: nombres largos comen banda y reducen cuántos comandos caben por grupo.</li>
+        <li>Los pictogramas llenos pierden aire en sus huecos internos a 24 px y pesan más que un trazo.</li>
       </ul>
     </section>
     <section class="note">
       <h2>Contenido real vs. deshabilitado</h2>
       <ul>
-        <li><strong>Reales:</strong> New, Open, Save, Save as, Import, Theme, Settings, Layout.</li>
+        <li><strong>Reales:</strong> New, Open, Save, Save as, Open board sources, Export G-code, Tool library, Settings, Theme.</li>
         <li><strong>Deshabilitados con razón en el DOM:</strong> Layers, Origin, Generate plan.</li>
-        <li><strong>Pestañas Board / View:</strong> en este artboard son estructura, no contenido. Implementarlas sin comandos detrás sería exactamente la mentira de affordance que el sistema prohíbe: o quedan fuera, o nacen con un estado “sin comandos todavía”.</li>
+        <li><strong>Colapsado:</strong> los mismos comandos, en el mismo orden, como iconos de 14 px dentro de la tira de 34 px; la preferencia la recuerda el operador.</li>
       </ul>
     </section>
   </div>
