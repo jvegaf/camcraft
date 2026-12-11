@@ -66,7 +66,7 @@ montan la misma página (`src/routes/+page.svelte:10`, `src/routes/workspace/+pa
 que el documento recién abierto se ve donde se estaba.
 
 El orden importa: se parsea y valida **antes** de tomar el cerrojo (`open_document_impl`,
-`src-tauri/src/lib.rs:938-947`), así que un archivo ilegible no bloquea el estado ni deja el documento
+`src-tauri/src/lib.rs:946-955`), así que un archivo ilegible no bloquea el estado ni deja el documento
 anterior a medias. Al fallar, el documento abierto sigue siendo el de antes. La interfaz no distingue
 el código del error: escribe el rechazo tal cual en la barra de estado
 (`src/routes/workbench/+page.svelte:86-88`).
@@ -118,12 +118,12 @@ deja el documento anterior legible y un `.tmp` huérfano (`write_atomically`,
 `cam-store/src/document.rs:176-204`).
 
 El guardado escribe una **copia** del documento tomada bajo el cerrojo y solo después marca
-`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1018-1039`), así que un comando de edición no puede
+`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1026-1047`), así que un comando de edición no puede
 colarse entre lo que se escribió y lo que se marcó como guardado.
 
 La guarda de la interfaz (`src/routes/workbench/+page.svelte:136-139`, `:156-159`) no es defensa
 redundante: `save_document` cae a `state.path` cuando el argumento es `null`
-(`src-tauri/src/lib.rs:1026-1031`), así que guardar un proyecto cerrado volvería a escribir el
+(`src-tauri/src/lib.rs:1034-1039`), así que guardar un proyecto cerrado volvería a escribir el
 documento anterior. Con un documento instalado, `Save` pasa `document.path ?? null` (`src/routes/workbench/+page.svelte:141`); si ese
 documento viene de una importación y nunca se guardó, la ruta es `null` tanto en la interfaz como en
 el host y la respuesta es `document_path_missing`, que la interfaz muestra como `Error: …`. Para ese
@@ -161,8 +161,8 @@ sequenceDiagram
 
 El botón solo existe en las filas de capa (`src/lib/components/organisms/CamObjectBrowser.svelte:309`)
 y su etiqueta alterna `Hide layer …` / `Show layer …` según el estado publicado
-(`:303-306`). El comando (`src-tauri/src/lib.rs:1258-1265`) delega en
-`geometry_edit_impl_with` (`:589-612`), que ejecuta `Command::SetLayerVisible`
+(`:303-306`). El comando (`src-tauri/src/lib.rs:1273-1280`) delega en
+`geometry_edit_impl_with` (`:597-620`), que ejecuta `Command::SetLayerVisible`
 (`src-tauri/crates/cam-app/src/command.rs:806-814`) y responde con el documento ya escrito.
 
 La interfaz nunca cambia la fila por su cuenta: instala el `DocumentStatusDto` que el comando
@@ -179,5 +179,5 @@ la pantalla (`:529-534`).
 - `lastOpened` de los recientes no se rellena (`src-tauri/src/lib.rs:92`), así que la lista no ordena
   por fecha real, sino por el orden de inserción.
 - Ningún comando IPC expone `undo`/`redo`: la lista registrada
-  (`src-tauri/src/lib.rs:2266-2303`) no los incluye, así que el paso de historial que crea
+  (`src-tauri/src/lib.rs:2281-2318`) no los incluye, así que el paso de historial que crea
   `layer_set_visible` no se puede deshacer desde la interfaz todavía.

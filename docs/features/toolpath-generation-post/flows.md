@@ -68,7 +68,7 @@ Lo que este diagrama fija además:
   mensaje, no las vuelve a decidir. `cam_program` sigue sin consumidor en `src/` (la búsqueda de
   `cam_program` sólo encuentra el sufijo `_write`), así que la segunda secuencia describe el contrato
   de IPC y la CLI, no una pantalla. Los comandos están registrados y probados contra la misma lista
-  que sirve la ventana (`src-tauri/src/lib.rs:2169-2204`).
+  que sirve la ventana (`src-tauri/src/lib.rs:2281-2318`).
 
 Determinismo: el emisor no lee reloj ni ordena por hash, y `ProgramMeta::default()` deja nombre y ruta
 vacíos, así que la misma entrada produce el mismo texto (`cam-post/src/emit.rs:12-16`). No hay

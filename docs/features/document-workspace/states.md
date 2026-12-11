@@ -17,7 +17,7 @@ status: current
 El ciclo de vida vive en `AppState` (`src-tauri/crates/cam-app/src/lib.rs:113`): una bandera `dirty`
 y un historial de instantáneas. Lo que decide cada transición es el método de `AppState` que se
 llama, no la interfaz: la ruta del archivo la pone el host (`RuntimeState::path`,
-`src-tauri/src/lib.rs:142`) y `AppState` nunca la ve.
+`src-tauri/src/lib.rs:150`) y `AppState` nunca la ve.
 
 ## Documento
 
@@ -38,7 +38,7 @@ stateDiagram-v2
 
 | Desde | A | Disparo | Guarda | Código |
 |---|---|---|---|---|
-| arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2126-2127` |
+| arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2239-2240` |
 | Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:946`), `AppState::replace_document` (`cam-app/src/lib.rs:157`) |
 | Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:935`) |
 | Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:963`, `:999-1001`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
@@ -57,7 +57,7 @@ Cada estado y su significado, en términos del código:
 
 Una importación de carpeta sobre un documento **no** intacto también deja el documento en
 *Modificado*, pero por el otro camino: clona el documento abierto, le añade las capas y lo instala con
-`replace_document_undoable`, conservando la ruta (`src-tauri/src/lib.rs:930-936`). Los detalles de
+`replace_document_undoable`, conservando la ruta (`src-tauri/src/lib.rs:938-944`). Los detalles de
 esa transición están en [board-import/flows.md](../board-import/flows.md).
 
 ## Qué reinicia el historial
@@ -89,17 +89,17 @@ stateDiagram-v2
 
 | Desde | A | Disparo | Qué queda en el documento | `dirty` | Código |
 |---|---|---|---|---|---|
-| Visible | Oculta | `layer_set_visible { layerId, visible: false }` | la geometría intacta; solo cambia la bandera; la caja del tablero no se mueve | `true` | `cam-app/src/command.rs:806-814`, `src-tauri/src/lib.rs:1176-1183` |
+| Visible | Oculta | `layer_set_visible { layerId, visible: false }` | la geometría intacta; solo cambia la bandera; la caja del tablero no se mueve | `true` | `cam-app/src/command.rs:806-814`, `src-tauri/src/lib.rs:1191-1198` |
 | Oculta | Visible | `layer_set_visible { layerId, visible: true }` | ídem, al revés | `true` | ídem |
 | cualquiera | cualquiera | `undo` sobre el paso | la instantánea previa vuelve con su bandera | `true` | `cam-app/src/lib.rs:218-225` |
 
 Hechos que el código fija:
 
 - **Es un paso de historial, no un ajuste de vista.** `geometry_edit_impl_with`
-  (`src-tauri/src/lib.rs:556-579`) llama `execute_with_outcome`, que apila la instantánea previa
+  (`src-tauri/src/lib.rs:564-587`) llama `execute_with_outcome`, que apila la instantánea previa
   (`cam-app/src/lib.rs:207-216`), y la etiqueta de ese paso es `change layer visibility`
   (`cam-app/src/command.rs:501`). Las pruebas de la propia capa afirman que el `undo` la trae de
-  vuelta (`src-tauri/src/lib.rs:6743-6746`).
+  vuelta (`src-tauri/src/lib.rs:6870-6873`).
 - **Ocultar no borra.** La capa sigue en `document.layers`, sigue contando para los bounds del tablero
   y sigue publicándose en `board_geometry` con sus primitivas y su `visible: false`
   (`src-tauri/src/board_geometry.rs:113-174`, prueba `hiding_a_layer_keeps_global_and_layer_bounds_and_primitives`
@@ -110,7 +110,7 @@ Hechos que el código fija:
   documento ni releer `cam_context` (`src/lib/components/workbench/workbench.svelte.ts:535-552`).
 - **Hoy no se puede deshacer desde la pantalla**: `AppState::undo` existe y las respuestas del comando
   publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:611-619`), pero `undo` y `redo` no están en
-  la lista de comandos IPC registrados (`src-tauri/src/lib.rs:2169-2204`).
+  la lista de comandos IPC registrados (`src-tauri/src/lib.rs:2184-2219`).
 
 ## Hallazgos
 
@@ -132,7 +132,7 @@ Hechos que el código fija:
   devuelve el documento anterior.
 - **`new_document` deja el documento sin ruta y sin stock propio**: usa `Board::default_board()`, así
   que el tamaño del tablero de un documento nuevo es el del modelo (1219 × 2438 × 18 mm) hasta que un
-  import o un documento abierto lo sustituya (`src-tauri/src/lib.rs:863-872`).
+  import o un documento abierto lo sustituya (`src-tauri/src/lib.rs:871-880`).
 - **El contador de ids de entidad se recalcula al cargar**: `next_free_entity_number` toma el mayor
   `E<n>` del documento y arranca en el siguiente (`cam-app/src/lib.rs:304`), de modo que un documento
   cargado nunca reusa un id.

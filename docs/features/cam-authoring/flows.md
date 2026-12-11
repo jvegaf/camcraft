@@ -64,10 +64,10 @@ La respuesta no es un booleano: es la lista de toolpaths que la página vuelve a
 inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1145`).
 
 El payload va envuelto en `request` porque el comando toma un único `AddToolpathRequestDto`
-(`src-tauri/src/lib.rs:1140`, `:436-460`). Ese DTO acepta las dos formas de selección —`entityIds` o
+(`src-tauri/src/lib.rs:1155`, `:444-468`). Ese DTO acepta las dos formas de selección —`entityIds` o
 `layerId`, nunca las dos—, pero el inspector manda siempre `layerId`, la capa seleccionada en el
 navegador (`OperationInspector.svelte:769-805`). `toolpath_set_selection` acepta las mismas dos formas
-y ninguna página lo llama hoy (`src-tauri/src/lib.rs:1153`).
+y ninguna página lo llama hoy (`src-tauri/src/lib.rs:1168`).
 
 ## Qué operación se puede elegir
 
@@ -128,14 +128,14 @@ sequenceDiagram
 
 Cada edición es **un** paso de deshacer, aunque consuma varias entidades: el `removed_entities` que la
 respuesta publica lo calcula el adaptador del payload —combinar consume todas menos la primera, restar
-consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/lib.rs:581-646`).
+consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/lib.rs:589-654`).
 
 ## Qué no ocurre
 
 - **No hay reintento ni fusión de ediciones**: una negativa se informa y la persona vuelve a
   seleccionar.
 - **Los cuatro comandos `geometry_*` no tienen hoy ningún consumidor en la interfaz**: están
-  registrados (`src-tauri/src/lib.rs:2284-2289`) y probados por el host, pero ninguna página los
+  registrados (`src-tauri/src/lib.rs:2299-2304`) y probados por el host, pero ninguna página los
   invoca (`grep geometry_move|geometry_delete|geometry_combine|geometry_subtract` sobre `src/` no
   devuelve llamadas). El camino de la persona para editar geometría hoy es el dibujo y el borrado por
   comando interno, no estos payloads.

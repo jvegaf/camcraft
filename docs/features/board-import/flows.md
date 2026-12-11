@@ -76,10 +76,10 @@ sequenceDiagram
 
 ## Por qué el orden es este
 
-- **Parsear antes de tomar el cerrojo** (`src-tauri/src/lib.rs:916-925`). `import_folder` puede tardar
+- **Parsear antes de tomar el cerrojo** (`src-tauri/src/lib.rs:924-933`). `import_folder` puede tardar
   lo que tarden los archivos; hacerlo bajo el `Mutex` del estado bloquearía todos los comandos durante
   toda la lectura del directorio. El estado solo se toca cuando ya hay un documento que aplicar.
-- **El merge se hace sobre un clon** (`src-tauri/src/lib.rs:930-934`). `merge_into_document` puede
+- **El merge se hace sobre un clon** (`src-tauri/src/lib.rs:938-942`). `merge_into_document` puede
   fallar validando; el clon se descarta y el documento real nunca se toca
   (`cam-import/src/document.rs:104-135`).
 - **La sustitución es un paso de historial** (`replace_document_undoable`,
@@ -105,7 +105,7 @@ sequenceDiagram
   único punto de cancelación es el diálogo de directorio, que no invoca nada
   (`src/routes/workbench/+page.svelte:97-98`).
 - La ruta del documento **no** se rellena al sustituir un documento intacto: `path = None`
-  (`src-tauri/src/lib.rs:929`), así que un proyecto importado sigue sin ruta hasta el primer
+  (`src-tauri/src/lib.rs:937`), así que un proyecto importado sigue sin ruta hasta el primer
   *Guardar como* —`Save` responde `document_path_missing`
   ([document-workspace/flows.md](../document-workspace/flows.md))—. En el camino del merge, en cambio,
-  se conserva la ruta del proyecto abierto (`:935`).
+  se conserva la ruta del proyecto abierto (`:943`).

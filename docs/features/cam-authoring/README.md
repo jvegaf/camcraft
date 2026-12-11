@@ -25,7 +25,7 @@ Casos de uso, uno por línea:
 - **Añadir un toolpath** sobre una selección de entidades o sobre una capa entera, con su operación,
   su nombre y su número de herramienta (`Command::AddToolpath`, `command.rs:410`).
 - **Re-apuntar** un toolpath a otra selección sin cambiar su identidad (`SetToolpathSelection`,
-  `command.rs:445`). El comando está registrado (`src-tauri/src/lib.rs:1153`) pero hoy ninguna página
+  `command.rs:445`). El comando está registrado (`src-tauri/src/lib.rs:1168`) pero hoy ninguna página
   lo invoca: la interfaz re-apunta creando un toolpath nuevo sobre la capa seleccionada.
 - **Cambiar la operación** de un toolpath (`SetToolpathOperation`, `command.rs:456`), **renombrarlo**
   (`SetToolpathName`, `command.rs:468`), **reasignar su herramienta** (`SetToolpathToolNumber`,
@@ -65,8 +65,8 @@ flowchart TB
 | `Command` | Una variante por edición; ninguna genera ids ni valida el documento resultante | `src-tauri/crates/cam-app/src/command.rs:114` |
 | `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:207` |
 | `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1343` |
-| `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1140-1265` |
-| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2266-2303` |
+| `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1155-1280` |
+| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2281-2318` |
 
 Las formas de los payloads y los códigos de error de cada comando están en
 [docs/api/tauri-ipc.md](../../api/tauri-ipc.md), y las variantes que los producen en el
@@ -95,7 +95,7 @@ y `mask` son los roles que el modelo marca como no mecanizables (`cam-model/src/
 `keepout` lo es porque el rol define «áreas donde la herramienta no debe entrar»; la máscara de
 soldadura y la serigrafía, porque se exponen y se imprimen y no las toca ningún cortador. El contorno
 sigue siendo mecanizable: `cutout` lo sigue para cortar la placa. `authoring_error` traduce cada
-variante a su código IPC estable (`src-tauri/src/lib.rs:736-751`), así que la página recibe el
+variante a su código IPC estable (`src-tauri/src/lib.rs:744-759`), así que la página recibe el
 nombre de la regla y no solo la frase.
 
 ## Un cambio, un paso de deshacer
@@ -104,7 +104,7 @@ Cada mutación que sobrevive a la validación se aplica a la copia del documento
 instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:207`); el historial
 retiene como máximo `MAX_HISTORY` = `128` pasos y descarta los más viejos al crecer
 (`cam-app/src/lib.rs:39`, `:82`). `can_undo`, `can_redo` y `history_depth` se publican en el payload de
-geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:555-565`).
+geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:563-573`).
 
 La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la búsqueda de `undo` en
 `src/` no devuelve más que comentarios (`workbench.svelte.ts:525`, `SettingsDialog.svelte:114`,
