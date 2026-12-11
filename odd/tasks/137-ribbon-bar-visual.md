@@ -36,6 +36,8 @@ geometría nueva, la elección del set de iconos y la verificación visual contr
 - **T4** — Set de iconos elegido dentro de `icons.ts` (viewBox 24, claves `IconName` estables),
   cubriendo todos los nombres que hoy usa el ribbon. Tests de `Icon` actualizados. Route: writer.
   Commit: sí.
+- **T3b** — Ancho del comando: `min-width` en vez de ancho fijo, para que un label largo no invada al
+  comando vecino (hallazgo visual, ver L5). Route: writer. Commit: sí, junto con T3 o aparte.
 - **T5** — Artboard de referencia actualizado a la geometría y los iconos finales
   (`design/ribbon-toolbar/`), y `design.json` con su `tradeoff` nuevo. Route: writer. Commit: sí.
 - **T6** — Verificación visual del ribbon implementado contra el artboard, con captura y diff,
@@ -57,3 +59,14 @@ geometría nueva, la elección del set de iconos y la verificación visual contr
   `font-size:10px` en el label; `src/app.css:37` fija `--ribbon-h: 96px`. No hay librería de iconos
   instalada (`package.json`, `node_modules`). `design/system.md` está más viejo que `src/app.css` y
   `styled-system/types/tokens.d.ts`: no se sincronizó y sus tokens se consideran desactualizados.
+- **L5** — Verificación visual (T6, primera pasada): captura real a 1440×900 en
+  `target/ui-review-diffs/ribbon-1440.png` y recorte de la banda en `ribbon-crop.png`. El apilado
+  vertical quedó resuelto —el label ya no pisa el glifo—, pero aparece un defecto que ningún test
+  podía ver: con `w: 72px` fijo y `white-space: nowrap`, los labels largos desbordan el box y se
+  montan sobre el comando vecino. «Open board sources» se superpone con Layers y «Generate plan» con
+  «Export G-code». Apertura de **S1**: el label de un comando tampoco puede tocar el de otro. Se
+  corrige en T3b con `min-width` y padding horizontal, sin truncar ni acortar labels.
+- **L6** — Incidente de entorno, no del repo: `scripts/ui-review-svelte.sh` no puede correr porque
+  `sway` no está instalado y no hay Playwright ni navegadores en caché. La captura se hizo con
+  `firefox --headless --window-size=1440,900`, que es el camino «manual» del skill de revisión
+  visual; no se instaló nada.
