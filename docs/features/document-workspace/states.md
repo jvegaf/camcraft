@@ -41,7 +41,7 @@ stateDiagram-v2
 | arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2126-2127` |
 | Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:938`), `AppState::replace_document` (`cam-app/src/lib.rs:157`) |
 | Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:927`) |
-| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:955`, `:927-929`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
+| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:955`, `:991-993`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
 | Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:207`) |
 | Modificado | Modificado | `undo` / `redo` | hay historial | `cam-app/src/lib.rs:218`, `:228` |
 | Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1018`), `mark_saved` (`cam-app/src/lib.rs:189`) |
@@ -71,7 +71,7 @@ esa transición están en [board-import/flows.md](../board-import/flows.md).
 | `mark_saved` | no cambia | no cambia | `false` | `cam-app/src/lib.rs:189` |
 
 `MAX_HISTORY = 128` pasos (`cam-app/src/lib.rs:39`); al desbordar se descarta el más viejo y se cuenta
-en `history_dropped` (`cam-app/src/lib.rs:79-87`, `:258`).
+en `history_dropped` (`cam-app/src/lib.rs:79-86`, `:258`).
 
 ## Visibilidad de una capa
 

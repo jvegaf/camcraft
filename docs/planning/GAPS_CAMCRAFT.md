@@ -171,11 +171,11 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `cam-gerber` lee el dialecto medido del proyecto real (`cc78d52`) y evalúa geometría:
   `Gerber::image` (`src-tauri/crates/cam-gerber/src/lib.rs:206`) construye la imagen de una capa, con
   material dark sumando y clear restando sobre el motor de conjuntos (`c45a0f9`, `fb206c8`), y la
-  polaridad es `Command::Polarity` en el flujo de comandos (`:165`, `Polarity` en `:97`) y no texto en
+  polaridad es `Command::Polarity` en el flujo de comandos (`:190`, `Polarity` en `:122`) y no texto en
   `attributes` (`2026335`). Se midió qué de lo que el hallazgo listaba como faltante ya está:
   **las aperturas `O`** se construyen como flash y como trazo (`obround_region`/`obround_stroke`,
   `:534`, `:1167`), **las que nombran una macro** se expanden en el punto del flash o a lo largo del
-  trazo (`macro_region`, `:926`, `:1156`), y **un `D02` dentro de `G36`/`G37`** cierra el contorno
+  trazo (`macro_region`, `:767`, `:1831`), y **un `D02` dentro de `G36`/`G37`** cierra el contorno
   dibujado y empieza otro de la misma región (`src-tauri/crates/cam-gerber/src/lib.rs:266-274`).
   `RoundRect` **sí** se construye cuando su definición viene en el archivo: KiCad emite
   `%AMRoundRect` y el lector expande la macro como cualquier otra
@@ -251,9 +251,9 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   (`grep -rc 'EntityKind::' src-tauri/crates --include='*.rs' | grep -v ':0' | wc -l`), así que una
   cuarta variante es una edición de todo eso a la vez. Lo que la preocupación de fondo todavía cubre no
   es G2.1 sino la geometría de área con agujeros para isolation, NCC y paint: `Region` ya existe en el
-  modelo y los parámetros de operación la usan (`Document.exc_areas: Vec<Region>`, `:581`), y
-  `Operation` (`:523`) lleva el parámetro de cada operación (`IsolationParams` en `:421`,
-  `PanelizeParams` en `:505`): isolation y NCC ya tienen ejecutor
+  modelo y los parámetros de operación la usan (`Document.exc_areas: Vec<Region>`, `:623`), y
+  `Operation` (`:565`) lleva el parámetro de cada operación (`IsolationParams` en `:463`,
+  `PanelizeParams` en `:547`): isolation y NCC ya tienen ejecutor
   (`cam_ops::isolation::isolation_moves`, `src-tauri/crates/cam-ops/src/isolation.rs:684`;
   `cam_ops::ncc::ncc_moves`, `src-tauri/crates/cam-ops/src/ncc.rs:561`; alcanzables como `cam-cli
   isolate` y `cam-cli ncc`, `src-tauri/crates/cam-cli/src/lib.rs:239`, `:240`), mientras `Paint` y
@@ -277,9 +277,9 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   y nada más: `Board` (`src-tauri/crates/cam-model/src/lib.rs:117`) lleva espesor (`:123`), el origen
   de la placa con tres esquinas (`OriginCorner`, `:32`; `pub origin`, `:125`) y qué cara mira arriba
   (`BoardSideUp`, `:45`; `pub side_up`, `:127`), con `Frame` (`:63`) como único mapa documento↔máquina
-  —incluida la reflexión en Y cuando el origen es `top_left` (`is_reflection`, `:109`)—, y `Layer`
-  (`:270`) declara `role: LayerRole` (`:274`), `side: Side` (`:276`, `Top`/`Bottom`/`Both`) y
-  `color: String` (`:278`). Eso entró con `7add080` (2026-11-11), `2c29e36` (2026-11-17, E1.1) y
+  —incluida la reflexión en Y cuando el origen es `top_left` (`is_reflection`, `:110`)—, y `Layer`
+  (`:291`) declara `role: LayerRole` (`:299`), `side: Side` (`:301`, `Top`/`Bottom`/`Both`) y
+  `color: String` (`:303`). Eso entró con `7add080` (2026-11-11), `2c29e36` (2026-11-17, E1.1) y
   `5a95d49` (2026-11-22, E6.1). Lo que **sigue faltando** es lo que el hallazgo nombraba y la medición
   no encuentra: no hay stackup de placa (ningún conteo de cobre ni orden de capas), `BoardSideUp` sólo
   admite `Top`, y no hay espejado de bottom —la reflexión de `Frame` es del sistema de coordenadas, no
@@ -348,7 +348,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   hallazgo: sí hay ordenamiento por cercanía, con presupuesto fijo en vez de por tiempo.
 - **G3.6 — Cutout. Estado: «ya no aplica».** Los tabs son feature de primera clase y los mouse-bites
   también: `CutoutParams` lleva `tabs: Vec<Tab>` y `tab_kind: TabKind`
-  (`src-tauri/crates/cam-model/src/lib.rs:460`, `:464`, `:466`), `TabKind` en `:440` y `Tab` en `:452`;
+  (`src-tauri/crates/cam-model/src/lib.rs:502`, `:506`, `:508`), `TabKind` en `:440` y `Tab` en `:452`;
   `cutout` y `profile` cortan con tabs y levantan sobre ellos
   (`src-tauri/crates/cam-ops/src/follow.rs:50`, `:231`), y `mouse_bite_drills` perfora las
   perforaciones de retención (`:100`, `:47-49`). Entró con `487a020` (2026-11-15) y `dc3196e`
@@ -567,15 +567,15 @@ medición de hoy contradice.
    otra superficie: `Frame` (`:63`) mapea ese único tablero al origen de máquina con tres esquinas de
    origen (`OriginCorner`, `:32`) y un espejo de Y (`is_reflection`, `:110`), así que «múltiples
    orígenes» es hoy tres casos y no un contrato; panelizar vive sólo como parámetros
-   (`Operation::Panelize`, `:535`, validado en `check_panelize`, `:2041`) sin ejecutor (§3, G3.7), y la
-   sección `Nesting` del documento (`:597`) es dato: no hay nester en el árbol
+   (`Operation::Panelize`, `:577`, validado en `check_panelize`, `:2119`) sin ejecutor (§3, G3.7), y la
+   sección `Nesting` del documento (`:619`) es dato: no hay nester en el árbol
    (`find src-tauri -name '*nest*'` → vacío; `17b9c44` retiró `nest`/`nest_profile`). **INFERIDO**
    sigue siendo el costo, no la existencia del límite. **Estado:** «cambió de forma».
 5. **Undo por snapshot del `Document` completo.** Sigue cierto y se midió: `History` guarda
-   `VecDeque<Document>` y `Vec<Document>` (`src-tauri/crates/cam-app/src/lib.rs:62-66`), y cada comando
-   que se aplica paga **un** clon del documento, el del candidato (`execute_with_outcome`, `:199`). El
-   documento reemplazado no se copia: `std::mem::replace` lo devuelve (`:202`) y `record` (`:203`, y
-   `:70-77`) lo empuja al pasado sin clonar, descartando la rama de redo. Los clones de undo y redo son
+   `VecDeque<Document>` y `Vec<Document>` (`src-tauri/crates/cam-app/src/lib.rs:71-75`), y cada comando
+   que se aplica paga **un** clon del documento, el del candidato (`execute_with_outcome`, `:207`). El
+   documento reemplazado no se copia: `std::mem::replace` lo devuelve (`:211`) y `record` (`:212`, y
+   `:79-86`) lo empuja al pasado sin clonar, descartando la rama de redo. Los clones de undo y redo son
    aparte, al deshacer y al rehacer (`:82`, `:93`). El tope son 128 niveles con descarte contado
    (`MAX_HISTORY: usize = 128`, `:30`). El riesgo era **INFERIDO** con documentos
    de miles de polígonos; lo medido hoy es el mecanismo, no el costo. **Estado:** «sigue siendo
@@ -607,9 +607,9 @@ se re-litiga por sus méritos.
   **596** líneas (cifra histórica de aquel árbol); hoy es más grande
   (`wc -l src-tauri/crates/cam-geom/src/boolean.rs` → **2.797**) y sigue cortando por fracciones,
   clasificando el lado material con probing y preservando arcos: `cut_fractions`
-  (`src-tauri/crates/cam-geom/src/boolean.rs:242`), `material_side` (`:819`), `assemble` (`:791`),
-  `survives_the_bulge` (`:1286`), con la selección de tramos expuesta en `combine` (`:2265`) y el
-  descarte de piezas repetidas en `dedup_pieces` (`:2613`). La alternativa sigue descartada y no está
+  (`src-tauri/crates/cam-geom/src/boolean.rs:450`), `material_side` (`:819`), `assemble` (`:1169`),
+  `survives_the_bulge` (`:1698`), con la selección de tramos expuesta en `combine` (`:3026`) y el
+  descarte de piezas repetidas en `dedup_pieces` (`:3445`). La alternativa sigue descartada y no está
   instalada (`grep -rn 'i_overlay\|clipper' Cargo.toml src-tauri/crates/*/Cargo.toml` → cero), y
   `proptest` está en el workspace (`Cargo.toml:53`) con las siete propiedades de 128 casos de §3
   (G0.1). _Umbral de abandono:_ el «corpus de 200 operaciones booleanas contra áreas conocidas»
@@ -637,11 +637,11 @@ se re-litiga por sus méritos.
   `src-tauri/crates/cam-store/tests/document.rs:212-230` (un `c2d/document@1` sale con su schema en el
   mensaje) y en el rechazo del modelo a cualquier schema distinto del suyo
   (`src-tauri/crates/cam-model/src/lib.rs:1283`). Los hechos que la deciden se re-midieron: el kernel
-  conoce una primitiva de área y una de camino; el documento lleva `board: Board` (`:564`), `Frame`
+  conoce una primitiva de área y una de camino; el documento lleva `board: Board` (`:606`), `Frame`
   (`:63`) y dimensiones, espesor y origen en `Board` (`:117`); la regla de metadata se cumple —
-  `Layer.role` (`:274`), `Entity.source` (`:297`) y `EntityKind` con exactamente
-  `Contour`/`Drill`/`Slot` (`:303`)—; y `Operation` crece con las operaciones PCB: hoy son **seis**
-  variantes, las cinco que la decisión nombra más `Drilling` (`:523-536`). **Estado:** «sigue siendo
+  `Layer.role` (`:299`), `Entity.source` (`:339`) y `EntityKind` con exactamente
+  `Contour`/`Drill`/`Slot` (`:345-367`)—; y `Operation` crece con las operaciones PCB: hoy son **seis**
+  variantes, las cinco que la decisión nombra más `Drilling` (`:565-578`). **Estado:** «sigue siendo
   cierto».
 - **D4. Dominio general — conservar, congelar, sacarlo de la UI principal.** El cambio es de tamaño: la
   decisión describía congelar el dominio de madera con su core en CLI y su UI en un modo avanzado, y el

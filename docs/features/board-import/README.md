@@ -78,7 +78,7 @@ Los campos de lo importado —capa, entidad, procedencia, unidades— están en
 ## Detección de rol y de lado
 
 El nombre manda y el contenido confirma. La decisión completa está en
-`detect_role` (`folder.rs:239`) y sus dos mitades:
+`detect_role` (`folder.rs:243`) y sus dos mitades:
 
 - **Por nombre** (`detect_role_by_name`, `folder.rs:256`): extensiones y familias de nombres conocidas,
   de la más específica a la más general —máscara y serigrafía antes de cobre genérico—. Resultado:
