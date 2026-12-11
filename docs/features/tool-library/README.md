@@ -40,20 +40,20 @@ Casos de uso, uno por línea:
   (`routes/+layout.svelte:24`) y solo dibuja algo mientras `workbenchState.toolLibraryOpen` es `true`
   (`ToolLibraryWindow.svelte:215`).
 - **Ver la biblioteca** agrupada por tipo de herramienta, con su número y un resumen
-  (`tool_library_tree`, `src-tauri/src/lib.rs:1612`; `tool_tree_impl`, `:1496`).
+  (`tool_library_tree`, `src-tauri/src/lib.rs:1627`; `tool_tree_impl`, `:1511`).
 - **Filtrar** por el buscador de la barra de título (`⌘F` / `Ctrl+F`): el texto filtra nombre, número,
   el resumen de la fila, la etiqueta del grupo y el *slug* del tipo (`ToolLibraryPanel.svelte:183`,
   `ToolLibraryWindow.svelte:34`).
 - **Ver una herramienta** con su geometría, sus avances y un dibujo de su zona de corte (`tool_detail`,
   `src-tauri/src/lib.rs:1617`; `ToolLibraryPreview.svelte:318`).
 - **Editar** nombre, número, filos, tipo y los siete campos de geometría, y guardarlos
-  (`tool_library_save`, `src-tauri/src/lib.rs:1963`).
-- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1971`).
-- **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1979`).
+  (`tool_library_save`, `src-tauri/src/lib.rs:1978`).
+- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1986`).
+- **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1994`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
-  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2182`; `tool_library_import_peek`, `:2215`;
+  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2197`; `tool_library_import_peek`, `:2230`;
   `tool_library_export`, `:2190`).
-- **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:1645`).
+- **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:1660`).
 
 ## Componentes (C4 nivel 3)
 
@@ -164,7 +164,7 @@ Qué es editable y qué no lo decide el contrato, no una preferencia de la inter
 
 El *stepover* se expresa en milímetros (el valor real del store), no como porcentaje: el backend publica
 `stepoverPercent` como `null` por diseño, porque el modelo guarda una longitud y no una fracción del
-diámetro (`tool_detail_of`, `src-tauri/src/lib.rs:1569`).
+diámetro (`tool_detail_of`, `src-tauri/src/lib.rs:1584`).
 
 ## La vista previa y su silueta por tipo
 
@@ -200,7 +200,7 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
   devuelve `count` y `fingerprint`), pide confirmación con un `ask` de `@tauri-apps/plugin-dialog`
   (`ToolLibraryPanel.svelte:155`) y luego importa con `mode: 'replace'` y `expectedFingerprint`. El host
   rechaza el archivo si cambió desde la confirmación
-  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2104`). Tras reemplazar, la selección se
+  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2119`). Tras reemplazar, la selección se
   limpia porque puede apuntar a una herramienta que ya no existe (`ToolLibraryPanel.svelte:379`).
 - **Exportar…** pide una ruta con el nombre por defecto `tool-library.json`, llama a
   `tool_library_export` y avisa cuántas herramientas escribió (`ToolLibraryPanel.svelte:390`).
@@ -209,7 +209,7 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
 
 El modal solo dibuja lo que respalda un comando. Siguen sin existir: **borrar** una herramienta (el
 store tiene `remove_tool`, `cam-store/src/tool_edit.rs:265`, pero ningún comando lo expone — la lista de
-`invoke_handler`, `src-tauri/src/lib.rs:2264`, no lo registra), el panel `Used by`, el selector de fuente
+`invoke_handler`, `src-tauri/src/lib.rs:2279`, no lo registra), el panel `Used by`, el selector de fuente
 de biblioteca y la edición de los avances o de `spindle_dir`.
 
 Tampoco hay confirmación al cerrar: `Close`, `Escape` y el clic en el fondo cierran el modal
@@ -222,10 +222,10 @@ panel.
   solo lectura, sin crear directorio, sin crear archivo y **sin migrar**. Se niega, nombrando el
   motivo, si el archivo está en modo WAL o si tiene un `-wal` al lado, porque leerlo crearía sus
   acompañantes (`-shm`, `-wal`) y una lectura nunca escribe. Un archivo que no existe no es error: es
-  la biblioteca vacía (`read_tool_library`, `src-tauri/src/lib.rs:1382`).
+  la biblioteca vacía (`read_tool_library`, `src-tauri/src/lib.rs:1397`).
 - **Escribir** usa `ToolLibrary::open` (`cam-store/src/tools.rs:458`): crea el archivo si falta y
   aplica todas las migraciones pendientes. Es el único lugar del host donde una herramienta puede
-  crear o migrar la biblioteca (`open_tool_library_for_write`, `src-tauri/src/lib.rs:1669`).
+  crear o migrar la biblioteca (`open_tool_library_for_write`, `src-tauri/src/lib.rs:1684`).
 
 Una consecuencia deliberada: una biblioteca de un build anterior **se rechaza** al leerla en vez de
 repararse en silencio. Quien la posee la migra al escribirla.
@@ -233,11 +233,11 @@ repararse en silencio. Quien la posee la migra al escribirla.
 ## El cerrojo de escritura
 
 Un `Mutex` estático del proceso cubre el ciclo completo leer-modificar-escribir
-(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1313`; `with_tool_library_write`, `:1346`). No es
+(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1328`; `with_tool_library_write`, `:1361`). No es
 redundante con la transacción del store: la lectura va por una conexión aparte que ninguna transacción
 de escritura abarca, así que sin el cerrojo dos guardados podrían partir de la misma instantánea y uno
 devolvería los valores viejos de los campos que no editó. Un cerrojo envenenado no se limpia: se
-responde `tool_library_write_poisoned` y no se escribe (`lock_or_refuse`, `src-tauri/src/lib.rs:1321`).
+responde `tool_library_write_poisoned` y no se escribe (`lock_or_refuse`, `src-tauri/src/lib.rs:1336`).
 
 Los cuatro comandos que escriben lo toman: guardar, crear, duplicar e importar en cualquiera de sus dos
 modos. Leer el árbol, leer el detalle, listar tipos, exportar y leer la cabecera de un archivo de

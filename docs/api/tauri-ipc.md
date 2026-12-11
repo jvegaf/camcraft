@@ -76,7 +76,7 @@ Forma de las respuestas (`src-tauri/src/lib.rs`):
 | `DocumentStatusDto` | `schema` (`"cam-document-status@1"`), `documentSchema`, `dirty`, `path`, `layerCount`, `toolpathCount`, `boardWidthMm`, `boardHeightMm`, `boardThicknessMm` | 152 |
 | `BoardSourcesDto` | `schema` (`"cam-board-sources@1"`), `document`, `importedCount`, `unrecognizedCount`, `warningCount` | 171 |
 | `RecentProjectDto` | `name`, `path`, `lastOpened` | 42 |
-| `SettingsDto` | `theme` | 100 |
+| `SettingsDto` | `theme`, `postProcessorPath` (`null` mientras no se haya elegido un `.pp`) | 100 |
 
 Notas de comportamiento, leídas del cuerpo de cada impl:
 
@@ -96,8 +96,15 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   descarta (`src-tauri/src/lib.rs:record_recent`), uno al escribir settings se propaga
   (`src-tauri/src/lib.rs:write_settings`). Los recientes se recortan a `MAX_RECENTS = 10`
   (`src-tauri/src/lib.rs:38`).
-- `SettingsDto` hoy solo lleva `theme` (`src-tauri/src/lib.rs:SettingsDto`), por defecto `"dark"`
-  (`src-tauri/src/lib.rs:SettingsDto::default`).
+- `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:111`) y
+  `postProcessorPath`, la ruta del último `.pp` que se eligió para `Export G-code`
+  (`src-tauri/src/lib.rs:100`). La clave es opcional en la entrada (`#[serde(default)]`) porque las
+  superficies del tema envían solo `theme` (`src/lib/ds/theme.ts`, `SettingsDialog`): un
+  `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1065`), y sin ninguna
+  guardada el valor es `null`, nunca `""` (`:124-131`). La página la usa como `defaultPath` del
+  diálogo abierto y guarda la ruta elegida antes de `cam_program_write`, para que un export que el
+  comando rechaza no olvide el archivo que la persona sí eligió
+  (`src/routes/workbench/+page.svelte:205-238`).
 
 ## Estado CAM
 
@@ -180,7 +187,7 @@ mismo payload que publica `cam_operations` (la lista entera de toolpaths,
 `geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`,
 `layer_set_visible`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:736`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:744`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -245,7 +252,7 @@ un `EntityCitedByToolpath` sale como `geometry_entity_cited` y el documento no c
 el documento y sigue contando para los bounds del board (comentario de
 `src-tauri/src/lib.rs:layer_set_visible`).
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:571`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:579`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -255,7 +262,7 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:710`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:718`).
 
 ## Biblioteca de herramientas
 

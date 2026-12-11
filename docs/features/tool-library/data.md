@@ -47,7 +47,7 @@ host Tauri:
 |---|---|---|
 | `save_tool` (`tool_edit.rs:250`) | Una herramienta: valida, abre transacción y hace tres *upserts* | `tool_library_save`, `_create` y `_duplicate` (`src-tauri/src/lib.rs:1734`, `:1826`, `:1859`); también `cam-ui` y `cam-cli tools add` |
 | `replace_tools` (`tool_edit.rs:310`) | La biblioteca entera: valida **todas** las herramientas antes de borrar nada y escribe todas en una transacción | `tool_library_import`, en los dos modos (`src-tauri/src/lib.rs:2008`); también `cam-ui` |
-| `remove_tool` (`tool_edit.rs:265`) | Una herramienta y sus datos de corte | `cam-ui`; **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:2264`) |
+| `remove_tool` (`tool_edit.rs:265`) | Una herramienta y sus datos de corte | `cam-ui`; **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:2279`) |
 | `put_geometry`, `put_cutting_data` (`tools.rs:665`, `:734`) | Una fila suelta, sin validar y sin transacción | solo los tests del host y del store |
 | `put_material`, `put_machine` (`tools.rs:893`, `:906`) | Una fila de `material` o `machine` | solo los tests del store: no hay comando |
 
@@ -61,7 +61,7 @@ guarda en `tool_id`.
 
 | Columna | Tipo | Significado | Valores válidos | Unidades | Migración | Escritor |
 |---|---|---|---|---|---|---|
-| `id` | TEXT PK | Identidad estable de la geometría | libre; `tool-<n>` en lo que crea la aplicación (`fresh_tool_id`, `src-tauri/src/lib.rs:1770`) | — | v1 | `put_geometry`, `write_tool` |
+| `id` | TEXT PK | Identidad estable de la geometría | libre; `tool-<n>` en lo que crea la aplicación (`fresh_tool_id`, `src-tauri/src/lib.rs:1785`) | — | v1 | `put_geometry`, `write_tool` |
 | `name_format` | TEXT NOT NULL | Plantilla del nombre visible; guarda tanto una plantilla como un nombre plano | texto arbitrario; la forma la decide `rendered_name` (`tool_edit.rs:936`) | — | v1 | ídem |
 | `notes` | TEXT | Notas libres | **siempre NULL**: `write_tool` inserta el literal `NULL` y ninguna actualización lo toca (`tool_edit.rs:346`) | — | v1 | nadie |
 | `tool_type` | INTEGER NOT NULL | El tipo de herramienta, como código | `1`…`7` = `ToolKind::raw`; `0` = `LEGACY_RAW`, «quien escribió no lo dijo» (`tools.rs:170`, `:184`) | — | v1 | `put_geometry`, `write_tool`, `apply_kind_change` (`tool_edit.rs:852`) |
@@ -93,7 +93,7 @@ geometría en las rutas que escriben hoy: `<id>-cut` (`new_tool`, `tool_edit.rs:
 | `stepdown` | REAL | Profundidad de corte por pasada | si está, `> 0` y finito (`StepdownNotPositive`) | mm | v1 | `put_cutting_data`, `write_tool` |
 | `stepover` | REAL | Paso lateral entre pasadas | si está, `> 0` y `<= diameter` (`StepoverNotPositive`, `StepoverWiderThanDiameter`) | mm | v1 | ídem |
 | `clear_stepover` | REAL | Paso lateral al despejar | si está, sin regla en `validate_tool`; `new_tool` y `from_json` lo dejan en `None` | mm | v1 | ídem |
-| `tool_number` | INTEGER | Número con que el programa nombra la herramienta | obligatorio y `>= 1` (`NoToolNumber`, `ToolNumberNotPositive`); único en la práctica (`free_tool_number`, `src-tauri/src/lib.rs:1787`; `next_tool_number`, `tool_edit.rs:905`) | — | v1 | ídem |
+| `tool_number` | INTEGER | Número con que el programa nombra la herramienta | obligatorio y `>= 1` (`NoToolNumber`, `ToolNumberNotPositive`); único en la práctica (`free_tool_number`, `src-tauri/src/lib.rs:1802`; `next_tool_number`, `tool_edit.rs:905`) | — | v1 | ídem |
 | `notes` | TEXT | Notas libres | `write_tool` la escribe desde `CuttingData::notes`; `new_tool` y `from_json` la dejan en `None` | — | v1 | `write_tool` |
 
 ## `material` — 2 columnas y `machine` — 9 columnas

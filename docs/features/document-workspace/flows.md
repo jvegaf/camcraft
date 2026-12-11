@@ -18,7 +18,7 @@ status: current
 Tres flujos son críticos: abrir un documento que ya existe, guardarlo y cambiar la visibilidad de una
 capa. Los tres pasan por el mismo cerrojo del proceso (`AppRuntime::0`, un `Mutex`), así que cada uno
 es una sección crítica completa: mientras corre, ningún otro comando IPC toca el estado
-(`RuntimeState` en `src-tauri/src/lib.rs:140`, `AppRuntime(Mutex<RuntimeState>)` en `:148`).
+(`RuntimeState` en `src-tauri/src/lib.rs:148`, `AppRuntime(Mutex<RuntimeState>)` en `:156`).
 
 El flujo de creación —importar la carpeta Gerber/Excellon— es de
 [board-import/flows.md](../board-import/flows.md); lo disparan el `New` del ribbon, `Open board

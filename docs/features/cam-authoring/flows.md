@@ -61,7 +61,7 @@ sequenceDiagram
 
 Los pasos de la guarda y sus códigos de error están en la tabla de [README](README.md).
 La respuesta no es un booleano: es la lista de toolpaths que la página vuelve a pintar, porque el
-inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1130`).
+inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1145`).
 
 El payload va envuelto en `request` porque el comando toma un único `AddToolpathRequestDto`
 (`src-tauri/src/lib.rs:1140`, `:436-460`). Ese DTO acepta las dos formas de selección —`entityIds` o
