@@ -304,9 +304,10 @@ export const commandSearchRecipe = defineSlotRecipe({
 
 // --- Ribbon toolbar (124 T1 + T2, S3; 137 T3, S4) ----------------------------------------------
 // Geometry (137 S4, "max legibility"): the band is 80px (112px total − 32px tab strip). A group is
-// a 62px commands row plus a 14px caption (76px, centred in the 80px band). A big command is
-// 72×62 with two fixed rows — 26px glyph and 14px label — and a 7px gap; the fixed row pair keeps
-// the 12px/1 label from ever overlapping the 24px glyph (S1). The collapsed strip keeps the 28×24
+// a 62px commands row plus a 14px caption (76px, centred in the 80px band). A big command is at
+// least 72px wide (it grows to the label, never clips it) and 62px high, with two fixed rows —
+// 26px glyph and 14px label — a 7px gap and 8px horizontal padding; the fixed row pair keeps the
+// 12px/1 label from ever overlapping the 24px glyph (S1). The collapsed strip keeps the 28×24
 // icon-only mini command.
 
 export const ribbonCommandRecipe = defineRecipe({
@@ -348,7 +349,7 @@ export const ribbonCommandRecipe = defineRecipe({
   },
   variants: {
     size: {
-      big: { w: '72px', h: '62px', gridTemplateRows: '26px 14px' },
+      big: { minW: '72px', h: '62px', gridTemplateRows: '26px 14px', px: '8px' },
       mini: { w: '28px', h: '24px', gridTemplateRows: '14px' }
     },
     // The primary CAM action (`Generate plan`) wears the Cut accent the design system reserves for

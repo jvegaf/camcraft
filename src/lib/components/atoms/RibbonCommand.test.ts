@@ -32,24 +32,33 @@ describe('RibbonCommand', () => {
     expect(button.textContent?.trim()).toBe('New');
   });
 
-  // 137 T3 (S1 + S4): the big command is 72×62 with two fixed rows — 26px glyph, 14px label —
-  // and a 7px gap. The fixed row pair is the whole S1 fix: the label row is explicit, never driven
-  // by the text's line-height, so the label can never share pixels with the glyph. The label is 12px
-  // with a unitless line-height of 1 (12px content inside a 14px row: no overflow, no clip).
-  it('declares the S4 big geometry: 72×62, 26px/14px rows, 7px gap, 12px label line-height 1', () => {
+  // 137 T3 (S1 + S4) + T3b (S1 horizontal): the big command is at least 72px wide (never a fixed
+  // width — a long label grows the box instead of spilling into its neighbour) and 62px high, with
+  // two fixed rows — 26px glyph, 14px label — a 7px gap, and 8px horizontal padding so a wide label
+  // never touches the box edge. The fixed row pair keeps the label from sharing pixels with the
+  // glyph; the min-width keeps it from sharing pixels with the next command. The label is 12px with
+  // a unitless line-height of 1 and is never truncated (no ellipsis, no overflow clip).
+  it('declares the S4 big geometry: minW 72×62, 26px/14px rows, 7px gap, 8px padding, 12px label line-height 1, no truncation', () => {
     const recipe = ribbonCommandRecipe as unknown as {
       base: Record<string, unknown> & { '& span'?: Record<string, unknown> };
       variants: { size: Record<string, Record<string, string>> };
     };
 
     expect(recipe.variants.size.big).toEqual({
-      w: '72px',
+      minW: '72px',
       h: '62px',
-      gridTemplateRows: '26px 14px'
+      gridTemplateRows: '26px 14px',
+      px: '8px'
     });
+    expect(recipe.variants.size.big).not.toHaveProperty('w');
     expect(recipe.base.gap).toBe('7px');
     expect(recipe.base['& span']?.fontSize).toBe('12px');
     expect(recipe.base['& span']?.lineHeight).toBe('1');
+    expect(recipe.base['& span']?.whiteSpace).toBe('nowrap');
+    // The label grows the box; it is never clipped or ellipsised.
+    expect(recipe.base['& span']).not.toHaveProperty('overflow');
+    expect(recipe.base['& span']).not.toHaveProperty('textOverflow');
+    expect(recipe.base).not.toHaveProperty('overflow');
     // Mini stays the 34px-strip icon-only command (S7): small glyph row, no label.
     expect(recipe.variants.size.mini).toEqual({
       w: '28px',
