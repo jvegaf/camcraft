@@ -45,14 +45,14 @@ Casos de uso, uno por línea:
   el resumen de la fila, la etiqueta del grupo y el *slug* del tipo (`ToolLibraryPanel.svelte:183`,
   `ToolLibraryWindow.svelte:34`).
 - **Ver una herramienta** con su geometría, sus avances y un dibujo de su zona de corte (`tool_detail`,
-  `src-tauri/src/lib.rs:1535`; `ToolLibraryPreview.svelte:318`).
+  `src-tauri/src/lib.rs:1617`; `ToolLibraryPreview.svelte:318`).
 - **Editar** nombre, número, filos, tipo y los siete campos de geometría, y guardarlos
   (`tool_library_save`, `src-tauri/src/lib.rs:1963`).
 - **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:1971`).
 - **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:1979`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
   **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2182`; `tool_library_import_peek`, `:2215`;
-  `tool_library_export`, `:2108`).
+  `tool_library_export`, `:2190`).
 - **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:1645`).
 
 ## Componentes (C4 nivel 3)
@@ -201,7 +201,7 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
   (`ToolLibraryPanel.svelte:155`) y luego importa con `mode: 'replace'` y `expectedFingerprint`. El host
   rechaza el archivo si cambió desde la confirmación
   (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2104`). Tras reemplazar, la selección se
-  limpia porque puede apuntar a una herramienta que ya no existe (`:379`).
+  limpia porque puede apuntar a una herramienta que ya no existe (`ToolLibraryPanel.svelte:379`).
 - **Exportar…** pide una ruta con el nombre por defecto `tool-library.json`, llama a
   `tool_library_export` y avisa cuántas herramientas escribió (`ToolLibraryPanel.svelte:390`).
 
@@ -233,7 +233,7 @@ repararse en silencio. Quien la posee la migra al escribirla.
 ## El cerrojo de escritura
 
 Un `Mutex` estático del proceso cubre el ciclo completo leer-modificar-escribir
-(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1231`; `with_tool_library_write`, `:1346`). No es
+(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1313`; `with_tool_library_write`, `:1346`). No es
 redundante con la transacción del store: la lectura va por una conexión aparte que ninguna transacción
 de escritura abarca, así que sin el cerrojo dos guardados podrían partir de la misma instantánea y uno
 devolvería los valores viejos de los campos que no editó. Un cerrojo envenenado no se limpia: se
@@ -246,7 +246,7 @@ importación no lo toman, porque no escriben.
 ## Cómo se ata una herramienta a un toolpath
 
 El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la biblioteca) y
-`tool_number` (`cam-model/src/lib.rs:580-593`). Al generar el programa:
+`tool_number` (`cam-model/src/lib.rs:582-595`). Al generar el programa:
 
 - si hay `tool_id`, es la atadura autoritativa; un id que la biblioteca no tiene es
   `UnknownTool` (`cam-app/src/generate.rs:278-281`);

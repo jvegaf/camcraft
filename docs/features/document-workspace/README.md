@@ -36,9 +36,9 @@ Casos de uso, uno por línea:
 
 - **Crear** un proyecto: el comando `New` del ribbon pide primero la carpeta con los archivos
   Gerber/Excellon y la importa (`handleNew` → `handleOpenBoardSources`,
-  `src/routes/workbench/+page.svelte:176-180`). No se crea un documento vacío: el tablero es el que
+  `src/routes/workbench/+page.svelte:177-181`). No se crea un documento vacío: el tablero es el que
   dibuja la carpeta. El comando IPC `new_document` sigue registrado
-  (`src-tauri/src/lib.rs:863`, `:2171`) pero ninguna pantalla lo invoca.
+  (`src-tauri/src/lib.rs:1078`, `:2268`) pero ninguna pantalla lo invoca.
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta

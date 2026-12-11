@@ -25,11 +25,11 @@ Casos de uso, uno por línea:
 - **Añadir un toolpath** sobre una selección de entidades o sobre una capa entera, con su operación,
   su nombre y su número de herramienta (`Command::AddToolpath`, `command.rs:410`).
 - **Re-apuntar** un toolpath a otra selección sin cambiar su identidad (`SetToolpathSelection`,
-  `command.rs:441`). El comando está registrado (`src-tauri/src/lib.rs:1088`) pero hoy ninguna página
+  `command.rs:445`). El comando está registrado (`src-tauri/src/lib.rs:1153`) pero hoy ninguna página
   lo invoca: la interfaz re-apunta creando un toolpath nuevo sobre la capa seleccionada.
 - **Cambiar la operación** de un toolpath (`SetToolpathOperation`, `command.rs:456`), **renombrarlo**
   (`SetToolpathName`, `command.rs:468`), **reasignar su herramienta** (`SetToolpathToolNumber`,
-  `command.rs:424`) o **borrarlo** (`DeleteToolpath`, `command.rs:475`).
+  `command.rs:428`) o **borrarlo** (`DeleteToolpath`, `command.rs:475`).
 - **Editar geometría**: mover (`TransformEntities`, `command.rs:286`), borrar
   (`DeleteEntities`, `command.rs:246`), combinar (`CombineEntities`, `command.rs:257`) y restar
   (`SubtractEntities`, `command.rs:270`). El kernel hace la geometría; `cam-app` la valida y guarda lo
@@ -62,11 +62,11 @@ flowchart TB
 | Componente | Responsabilidad | Código |
 |---|---|---|
 | `authoring` | Resuelve la selección (entidades o capa), comprueba que cada entidad sirve para la operación y recién entonces aplica el comando | `src-tauri/crates/cam-app/src/authoring.rs` |
-| `Command` | Una variante por edición; ninguna genera ids ni valida el documento resultante | `src-tauri/crates/cam-app/src/command.rs:110` |
+| `Command` | Una variante por edición; ninguna genera ids ni valida el documento resultante | `src-tauri/crates/cam-app/src/command.rs:114` |
 | `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:207` |
-| `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1341` |
-| `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1076-1185` |
-| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2184-2219` |
+| `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1343` |
+| `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1140-1265` |
+| `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2266-2303` |
 
 Las formas de los payloads y los códigos de error de cada comando están en
 [docs/api/tauri-ipc.md](../../api/tauri-ipc.md), y las variantes que los producen en el
@@ -75,27 +75,27 @@ Las formas de los payloads y los códigos de error de cada comando están en
 ## Las guardas de autoría
 
 La guarda vive en `authoring.rs` y corre **antes** del comando, para poder decir qué entidad falló y
-qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:9-24`).
+qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:10-25`).
 
 | Guarda | Cuándo | Error / código IPC | Código |
 |---|---|---|---|
-| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` | `authoring.rs:347` |
-| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous`; `MissingSelection` / `toolpath_selection_missing` | `authoring.rs:221-235` |
-| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` | `authoring.rs:240` |
-| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` | `authoring.rs:405` |
-| La entidad existe | un id de la selección no está en el documento | `UnknownEntity` / `toolpath_entity_unknown` | `authoring.rs:413`, `:438` |
-| El tipo encaja con la operación | `Isolation`, `NonCopperClear` y `Cutout` consumen contornos; `Drilling` consume agujeros | `WrongEntityKind` / `toolpath_entity_kind_mismatch` | `authoring.rs:428`, `:469` |
-| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` | `authoring.rs:423` |
-| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` | `authoring.rs:444`, `cam-model/src/lib.rs:241` |
-| La operación tiene estrategia | `Paint` o `Panelize` | `UnsupportedOperation` / `toolpath_operation_unsupported` | `authoring.rs:398`, `:469-481` |
-| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` | `authoring.rs:201-203`, `command.rs:891` |
+| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` | `authoring.rs:358` |
+| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous`; `MissingSelection` / `toolpath_selection_missing` | `authoring.rs:232-246` |
+| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` | `authoring.rs:251` |
+| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` | `authoring.rs:416` |
+| La entidad existe | un id de la selección no está en el documento | `UnknownEntity` / `toolpath_entity_unknown` | `authoring.rs:424`, `:449` |
+| El tipo encaja con la operación | `Isolation`, `NonCopperClear` y `Cutout` consumen contornos; `Drilling` consume agujeros | `WrongEntityKind` / `toolpath_entity_kind_mismatch` | `authoring.rs:439`, `:487` |
+| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` | `authoring.rs:434` |
+| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` | `authoring.rs:455`, `cam-model/src/lib.rs:241` |
+| La operación tiene estrategia | `Paint` o `Panelize` | `UnsupportedOperation` / `toolpath_operation_unsupported` | `authoring.rs:409`, `:487-502` |
+| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` | `authoring.rs:212-214`, `command.rs:891` |
 
 La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: `keepout`, `silk`
 y `mask` son los roles que el modelo marca como no mecanizables (`cam-model/src/lib.rs:241`).
 `keepout` lo es porque el rol define «áreas donde la herramienta no debe entrar»; la máscara de
 soldadura y la serigrafía, porque se exponen y se imprimen y no las toca ningún cortador. El contorno
 sigue siendo mecanizable: `cutout` lo sigue para cortar la placa. `authoring_error` traduce cada
-variante a su código IPC estable (`src-tauri/src/lib.rs:672-687`), así que la página recibe el
+variante a su código IPC estable (`src-tauri/src/lib.rs:736-751`), así que la página recibe el
 nombre de la regla y no solo la frase.
 
 ## Un cambio, un paso de deshacer
@@ -127,7 +127,7 @@ ni paso de historial (`cam-app/src/lib.rs:207-216`):
 `Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:595`).
 La autoría **no** consulta la biblioteca: `cam-app` no depende de `cam-store`, así que un número que
 ninguna herramienta lleva se rechaza en la generación, donde la biblioteca sí se lee
-(`Command::AddToolpath`, `command.rs:406-420`; `cam-app/src/generate.rs:255-290`). Cómo se ata un
+(`Command::AddToolpath`, `command.rs:410-423`; `cam-app/src/generate.rs:255-290`). Cómo se ata un
 toolpath a una herramienta de la biblioteca está en [tool-library](../tool-library/README.md).
 
 ## Archivos opcionales de esta carpeta
