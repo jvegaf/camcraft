@@ -570,13 +570,18 @@ expect_not_contains "the marked claim prints no miss" "$WORK/out" "symbol-miss"
 expect_empty "the marked claim is not a defect" "$WORK/err"
 
 # The mark buys the symbol claim and nothing else: the citation on the marked line is still read, so a
-# number the file does not reach is still the defect it would be without the mark.
+# number the file does not reach is still the defect it would be without the mark. The gate prints
+# exactly two stderr lines here: the `line …` defect, naming the page line and the file line it could not
+# reach, and the `N defect(s) in citations (…)` summary that counts it. Both are asserted, so a case
+# that lost either one, or that grew a third, fails.
 build_fixture
 page 'Pasado el final: `read_dir_sorted` (`src/symbols.rs:9`). <!-- citations-check: no-symbol -->'
 expect_exit "a no-symbol mark does not stop the line check" 1 gate --symbols-strict
 expect_contains "the marked line is still checked against its file" "$WORK/err" \
   "line  docs/page.md:1  \`src/symbols.rs:9\` line 9 is past EOF (the file has 4 lines)"
-expect_err_lines "the marked line's past-EOF citation is the only defect" 2
+expect_contains "the marked line's defect is the one the summary counts" "$WORK/err" \
+  "1 defect(s) in citations (0 verified, 0 skipped (0 bare with no anchor, 0 ambiguous, 0 unanchored), 1 file(s) judged, 0 excluded)"
+expect_err_lines "the marked line prints the defect and the summary, and nothing else" 2
 
 # The mark is the line's, not the page's: the unmarked line beside it is judged exactly as before.
 build_fixture
