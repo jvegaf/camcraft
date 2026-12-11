@@ -115,7 +115,7 @@ just dev
 - **Escritorio:** `just tauri-dev` abre una ventana titulada `camcraft` de 800x600
   (`src-tauri/tauri.conf.json:13-18`) en el workbench, sin documento abierto: `/` monta
   `src/routes/workbench/+page.svelte` (`src/routes/+page.svelte:2-8`) sobre el documento vacío con el
-  que arranca el host (`src-tauri/src/lib.rs:2141-2147`). La pantalla de inicio ya no existe.
+  que arranca el host (`src-tauri/src/lib.rs:2239-2240`). La pantalla de inicio ya no existe.
 - **Gate completo:** `just check` (`justfile:11-12`) ejecuta `./scripts/check.sh`, que corre en
   orden: `scripts/check.sh:6-7` (gate de worktree), `:9-10` (`check-docs.sh`) y `:12-14` (el gate de
   citas: resuelve cada `path:line` y exige que la línea nombrada lleve el símbolo), después
