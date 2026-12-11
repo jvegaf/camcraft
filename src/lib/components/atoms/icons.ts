@@ -1,10 +1,9 @@
-// Icon set used by the workbench chrome. Every drawing is a 24x24 stroked path in the same style as
-// `design/camcraft-workbench-v2/02-floating-studio.html`, so no icon font or external file is loaded.
-// Shapes are data, not logic: the `Icon` atom just renders them.
-//
-// 095 T5 (L8d): the artboard draws no save action, so `save` (floppy) and `save-as` (floppy with a
-// pen on its open right side) are drawn here for the two TopBar file actions that were sharing the
-// `import` glyph. They are distinct drawings, not a relabelled copy of the same shape.
+// Icon set used by the workbench chrome (137 T4, S3-S6): solid pictograms chosen from the
+// `design/ribbon-bar-icons/02-solid-pictograms.html` artboard. Glyph geometry comes from Phosphor
+// Icons `@phosphor-icons/core@2.1.1` (MIT, fill weight, 256×256 viewBox) vendored as path data —
+// no runtime dependency, no hand rescale. Glyphs without an upstream Phosphor equivalent
+// (`save-as`) are drawn in the same solid language. Shapes are data, not logic: the `Icon` atom
+// just renders them.
 export type IconName =
   | 'arrow-right'
   | 'export-file'
@@ -20,86 +19,153 @@ export type IconName =
   | 'theme'
   | 'tool-library';
 
-type PathShape = { tag: 'path'; d: string };
-type CircleShape = { tag: 'circle'; cx: number; cy: number; r: number };
-type RectShape = {
-  tag: 'rect';
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rx?: number;
+export type IconShape = { tag: 'path'; d: string };
+
+export type IconDef = {
+  // Native coordinate space for the glyph. Phosphor fill paths use 256×256; keep it native so the
+  // browser scales once at render time (no hand-rescaled coordinates).
+  viewBox: string;
+  shapes: IconShape[];
 };
 
-export type IconShape = PathShape | CircleShape | RectShape;
+const PHOSPHOR_VIEWBOX = '0 0 256 256';
 
-export const ICONS: Record<IconName, IconShape[]> = {
-  'arrow-right': [{ tag: 'path', d: 'M5 12h14M13 6l6 6-6 6' }],
+export const ICONS: Record<IconName, IconDef> = {
+  'arrow-right': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z'
+      }
+    ]
+  },
   // 129 T6 (S4 + S9): `Export G-code` writes the program to a file the operator picked, so it
   // draws a document with an arrow going into it — the same rule as `save`/`save-as`: two commands
   // of one band group are two drawings, never one shape relabelled.
-  'export-file': [
-    {
-      tag: 'path',
-      d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'
-    },
-    { tag: 'path', d: 'M14 3v5h5' },
-    { tag: 'path', d: 'M12 10v7M9 14l3 3 3-3' }
-  ],
-  folder: [
-    {
-      tag: 'path',
-      d: 'M4 7h6l2 2h8v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z'
-    }
-  ],
-  import: [{ tag: 'path', d: 'M12 3v12M8 11l4 4 4-4M4 19h16' }],
-  layers: [
-    { tag: 'rect', x: 4, y: 4, w: 16, h: 16, rx: 2 },
-    { tag: 'path', d: 'M4 9h16M9 4v16' }
-  ],
-  origin: [
-    { tag: 'circle', cx: 12, cy: 12, r: 7 },
-    { tag: 'path', d: 'M12 5v2M12 17v2M5 12h2M17 12h2' }
-  ],
-  plus: [{ tag: 'path', d: 'M12 5v14M5 12h14' }],
-  save: [
-    {
-      tag: 'path',
-      d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z'
-    },
-    { tag: 'path', d: 'M17 21v-8H7v8' },
-    { tag: 'path', d: 'M7 3v5h8' }
-  ],
-  'save-as': [
-    // Floppy open on its right side, where the pen writes: the file goes to a new path.
-    {
-      tag: 'path',
-      d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8l4 4v2'
-    },
-    { tag: 'path', d: 'M7 3v5h5' },
-    {
-      tag: 'path',
-      d: 'M20.8 11.2a1.7 1.7 0 0 0-2.4 0l-5 5-.6 3 3-.6 5-5a1.7 1.7 0 0 0 0-2.4z'
-    }
-  ],
-  search: [
-    { tag: 'circle', cx: 11, cy: 11, r: 6 },
-    { tag: 'path', d: 'M20 20l-4.2-4.2' }
-  ],
-  settings: [
-    { tag: 'circle', cx: 12, cy: 12, r: 3 },
-    {
-      tag: 'path',
-      d: 'M19 12a7 7 0 0 0-.1-1l2-1.5-1.8-3.1-2.3.8a7 7 0 0 0-1.7-1l-.3-2.4h-3.6l-.3 2.4a7 7 0 0 0-1.7 1l-2.3-.8L4.1 9.5 6.1 11a7 7 0 0 0 0 2l-2 1.5 1.8 3.1 2.3-.8a7 7 0 0 0 1.7 1l.3 2.4h3.6l.3-2.4a7 7 0 0 0 1.7-1l2.3.8 1.8-3.1-2-1.5c.1-.3.1-.7.1-1z'
-    }
-  ],
-  theme: [{ tag: 'path', d: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z' }],
-  // 041 T2 (S2): library mark from design/tool-library-window/01-window-master-detail.html.
-  // Same drawing as the window's own appmark so ribbon and window share one glyph.
-  'tool-library': [
-    {
-      tag: 'path',
-      d: 'M14.7 6.3a4 4 0 0 0-5.66 5.66L3 18l3 3 6.04-6.04a4 4 0 0 0 5.66-5.66l-3 3-2.7-2.7z'
-    }
-  ]
+  'export-file': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34Zm-56,83.32-24,24a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L120,164.69V120a8,8,0,0,1,16,0v44.69l10.34-10.35a8,8,0,0,1,11.32,11.32ZM152,88V44l44,44Z'
+      }
+    ]
+  },
+  folder: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M232,88V200.89A15.13,15.13,0,0,1,216.89,216H40a16,16,0,0,1-16-16V64A16,16,0,0,1,40,48H93.33a16.12,16.12,0,0,1,9.6,3.2L130.67,72H216A16,16,0,0,1,232,88Z'
+      }
+    ]
+  },
+  import: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM90.34,114.34a8,8,0,0,1,11.32,0L120,132.69V72a8,8,0,0,1,16,0v60.69l18.34-18.35a8,8,0,0,1,11.32,11.32l-32,32a8,8,0,0,1-11.32,0l-32-32A8,8,0,0,1,90.34,114.34ZM208,208H48V168H76.69L96,187.32A15.89,15.89,0,0,0,107.31,192h41.38A15.86,15.86,0,0,0,160,187.31L179.31,168H208v40Z'
+      }
+    ]
+  },
+  // Phosphor names this concept `stack` (there is no `layers-fill`); the Camcraft key stays `layers`.
+  layers: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M220,169.09l-92,53.65L36,169.09A8,8,0,0,0,28,182.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,169.09Z'
+      },
+      {
+        tag: 'path',
+        d: 'M220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09Z'
+      },
+      {
+        tag: 'path',
+        d: 'M28,86.91l96,56a8,8,0,0,0,8.06,0l96-56a8,8,0,0,0,0-13.82l-96-56a8,8,0,0,0-8.06,0l-96,56a8,8,0,0,0,0,13.82Z'
+      }
+    ]
+  },
+  origin: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-32,16h7.6A80.15,80.15,0,0,1,136,207.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16Zm-32-8a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z'
+      }
+    ]
+  },
+  plus: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M208,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM184,136H136v48a8,8,0,0,1-16,0V136H72a8,8,0,0,1,0-16h48V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z'
+      }
+    ]
+  },
+  save: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M219.31,72,184,36.69A15.86,15.86,0,0,0,172.69,32H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V83.31A15.86,15.86,0,0,0,219.31,72ZM208,208H184V152a16,16,0,0,0-16-16H88a16,16,0,0,0-16,16v56H48V48H172.69L208,83.31ZM160,72a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h56A8,8,0,0,1,160,72Z'
+      }
+    ]
+  },
+  // 095 T5 (L8d): drawn in the same solid language as the Phosphor set — no upstream "save as"
+  // fill. Floppy open on its lower-right side, where the pen writes: the file goes to a new path.
+  'save-as': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M216,40H84.69A15.86,15.86,0,0,0,73.37,44.69L44.69,73.37A15.86,15.86,0,0,0,40,84.69V216a16,16,0,0,0,16,16H128a8,8,0,0,0,0-16H56V84.69L84.69,56H216v72a8,8,0,0,0,16,0V56A16,16,0,0,0,216,40ZM176,84a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h72A8,8,0,0,1,176,84Z'
+      },
+      {
+        tag: 'path',
+        d: 'M229.66,154.34l-20-20a8,8,0,0,0-11.32,0L140.69,192A15.86,15.86,0,0,0,136,203.31V224a16,16,0,0,0,16,16h20.69a15.86,15.86,0,0,0,11.31-4.69l57.66-57.66A8,8,0,0,0,241.66,154.34ZM172.69,224H152V203.31l48-48L220.69,176Z'
+      }
+    ]
+  },
+  search: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      }
+    ]
+  },
+  settings: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z'
+      }
+    ]
+  },
+  theme: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M235.54,150.21a104.84,104.84,0,0,1-37,52.91A104,104,0,0,1,32,120,103.09,103.09,0,0,1,52.88,57.48a104.84,104.84,0,0,1,52.91-37,8,8,0,0,1,10,10,88.08,88.08,0,0,0,109.8,109.8,8,8,0,0,1,10,10Z'
+      }
+    ]
+  },
+  // 041 T2 (S2): library mark shared by the ribbon command and the tool-library window. Same
+  // Phosphor wrench-fill glyph as the artboard so ribbon and window keep one drawing.
+  'tool-library': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M232,96a72,72,0,0,1-100.94,66L79,222.22c-.12.14-.26.29-.39.42a32,32,0,0,1-45.26-45.26c.14-.13.28-.27.43-.39L94,124.94a72.07,72.07,0,0,1,83.54-98.78,8,8,0,0,1,3.93,13.19L144,80l5.66,26.35L176,112l40.65-37.52a8,8,0,0,1,13.19,3.93A72.6,72.6,0,0,1,232,96Z'
+      }
+    ]
+  }
 };

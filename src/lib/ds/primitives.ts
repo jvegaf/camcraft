@@ -23,14 +23,10 @@ const focusRing = {
 
 export const iconRecipe = defineRecipe({
   className: 'icon',
-  description: 'Camcraft inline icon (stroke drawn in currentColor)',
+  description: 'Camcraft inline icon (solid, filled in currentColor)',
   base: {
     flex: 'none',
-    stroke: 'currentColor',
-    fill: 'none',
-    strokeWidth: '1.6',
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round'
+    fill: 'currentColor'
   },
   variants: {
     size: {
