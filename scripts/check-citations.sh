@@ -14,6 +14,39 @@
 # of a real file passes here even if the line moved; the truth of the sentence is still a person's job.
 # The final success line says so out loud.
 #
+# `--symbols` measures a part of that second half, and only measures it. The pages very often name the
+# identifier beside the number — `` `open_document` (`lib.rs:1083`) `` — and that name can be looked for
+# in the cited line. With the flag, every verified citation is classified as `matched` (the cited line
+# contains the identifier), `not-in-line` (the page named one and the line does not carry it) or
+# `no-symbol` (no identifier sits beside the number); the three counts print after the usual summary,
+# and up to 20 `not-in-line` citations print under them, as `symbol-miss  <page>:<line>  <symbol> →
+# <cited path>:<line>`, so a person can judge them. It exits 0 whatever it finds: it is a measurement of
+# what a symbol check would buy and cost, not a gate, and its line says so. `--symbols-strict` runs the
+# same pass as a defect and exits 1 on a miss; it exists so the shape can be adopted once the numbers
+# justify it, and it is wired into nothing. Without either flag none of this runs.
+#
+# What counts as the identifier beside a number — the shapes the pages actually write, read off `docs/`
+# instead of guessed: `` `ident` (`path:N`) ``, `` (`ident`, `path:N`) `` and the table row
+# `` | `ident` | `path:N` | ``, all of which put the name and the number in one claim. So the symbol is
+# the code span immediately before the citation on the same line, joined to it by nothing except that
+# punctuation: `(`, `,`, `|`, `en` (the Spanish pages write "`checksum` en `:1123`") or a lone space
+# where the page wraps both in one paren group. Anything else between them — prose, a full stop, another
+# clause — means the page did not name the identifier *beside this number*, and the citation is
+# `no-symbol`. The span must also look like an identifier, `snake_case`, `CamelCase` or `Type::method`,
+# so a path, a crate name in kebab-case (`cam-units`), a flag, a message shape or call syntax
+# (`effective_name()`) is not compared: those are the page's words, not its claim about the line.
+#
+# Two readings keep the measure from lying about what it compared. A range is read whole: the name may
+# sit on any line of the span, because a page cites a span of an impl block or a struct and the member is
+# rarely on its first line. A qualified name is looked for as written *and* by its last `::` segment,
+# because the pages qualify a member with the type it lives in (`Failure::input`, `Document::validate`)
+# while the line writes only the member (`pub fn input`, `pub fn validate`). What remains naive is the
+# claim itself: a citation at the call site of a symbol defined elsewhere, a page that names a symbol and
+# cites a different file for context, and a page that names one span while the citation belongs to
+# another on the same line (a table cell, a list of numbers) all land in `not-in-line`. Those shapes are
+# what a person has to read before any of this could become a gate, which is why `--symbols` reports and
+# `--symbols-strict` is not wired in.
+#
 # What counts as a citation — and every one of them is counted, in one of the classes the summary names:
 #   * an inline code span whose whole content is `path:items`, where `items` is one line (`1180`), one
 #     range (`1180-1194`) or a comma-separated list of those (`45,139,170`). Every number of a list is
@@ -70,11 +103,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-python3 - <<'PY'
+python3 - "$@" <<'PY'
 import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
+
+MEASURE = "--symbols"
+STRICT_FLAG = "--symbols-strict"
+ARGS = sys.argv[1:]
+UNKNOWN = [arg for arg in ARGS if arg not in (MEASURE, STRICT_FLAG)]
+if UNKNOWN:
+    # A gate with a flag that fails the tree must not swallow a typo of it: `--symbol-strict` would
+    # otherwise run the plain gate and pass. Two verdicts are the gate's (0 and 1); a bad argument is a
+    # third exit that never means "citations are fine".
+    print(f"check-citations: unknown argument `{UNKNOWN[0]}`\n"
+          f"usage: scripts/check-citations.sh [{MEASURE} | {STRICT_FLAG}]", file=sys.stderr)
+    sys.exit(2)
+SYMBOLS = MEASURE in ARGS or STRICT_FLAG in ARGS
+STRICT = STRICT_FLAG in ARGS
 
 ROOT = Path.cwd()
 SPAN = re.compile(r"`([^`\n]*)`")
@@ -94,6 +141,15 @@ SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 SKIP_MARKER = "docs-check: ignore"
 # Pages that describe the tree as it was, not as it is. See the header: they are counted, never judged.
 HISTORICAL = ("odd/", "docs/old/")
+# The forms a page names an identifier in: `snake_case`, `CamelCase` and `Type::method`. Everything else
+# a page sets in code style — a path, a kebab-case crate, a flag, a message shape — is prose here.
+SYMBOL = re.compile(
+    r"^(?:[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z][A-Za-z0-9_]*)+"
+    r"|[A-Z][A-Za-z0-9]*"
+    r"|[a-z][a-z0-9]*(?:_[a-z0-9]+)+)$")
+# What may sit between the name and the number that cites it, once the spaces and the parentheses of the
+# group are stripped: ` (`, `, `, ` | ` (and `) | ` at a table cell's end) and ` en `. See the header.
+JOINS = frozenset({"", ",", "|", "en"})
 
 
 def tracked(patterns):
@@ -115,17 +171,23 @@ for name in tracked(()):
     for start in range(len(parts)):
         suffixes.setdefault("/".join(parts[start:]), []).append(name)
 
-_line_counts = {}
+_file_lines = {}
+
+
+def file_lines(name):
+    """The file's lines, or `None` when it cannot be read. Read once: several citations share a file."""
+    if name not in _file_lines:
+        try:
+            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+            _file_lines[name] = text.splitlines()
+        except OSError:
+            _file_lines[name] = None
+    return _file_lines[name]
 
 
 def line_count(name):
-    if name not in _line_counts:
-        try:
-            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
-            _line_counts[name] = len(text.splitlines())
-        except OSError:
-            _line_counts[name] = None
-    return _line_counts[name]
+    lines = file_lines(name)
+    return None if lines is None else len(lines)
 
 
 def locate(rel):
@@ -153,6 +215,48 @@ def defect_key(defect):
     rule, where, detail = defect
     page, _, number = where.rpartition(":")
     return (page or where, int(number) if number.isdigit() else 0, rule, detail)
+
+
+def symbol_before(spans, index, line):
+    """The identifier the page writes beside the citation at `spans[index]`, or `None`.
+
+    `None` covers both the citation nothing is named beside and the span that is not an identifier:
+    the caller does not have to tell those apart, they are the same `no-symbol` class.
+    """
+    if index == 0:
+        return None
+    span, _, end = spans[index - 1]
+    # Only the punctuation the pages join a name to its number with, and nothing else, between them.
+    if line[end:spans[index][1]].strip(" \t()") not in JOINS:
+        return None
+    return span if SYMBOL.match(span) else None
+
+
+def carries(symbol, name, first, last):
+    """Whether the cited lines carry `symbol` as a whole identifier, boundaries included.
+
+    A range is read whole: the page cites a span of an impl block or a struct and the name may sit on
+    any of its lines. A qualified name is also looked for by its last `::` segment, because the pages
+    qualify a member with the type it lives in (`Failure::input`) while the line writes only the member
+    (`pub fn input`).
+    """
+    lines = file_lines(name)
+    if lines is None or last > len(lines):
+        return False
+    wanted = [symbol]
+    if "::" in symbol:
+        wanted.append(symbol.rsplit("::", 1)[1])
+    return any(
+        re.search(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", text)
+        for word in wanted
+        for text in lines[first - 1:last])
+
+
+def miss_key(miss):
+    """Order the misses the way a reader opens the pages, like `defect_key` does for defects."""
+    where, symbol, cited = miss
+    page, _, number = where.rpartition(":")
+    return (page or where, int(number) if number.isdigit() else 0, symbol, cited)
 
 
 def out_of_range(name, first, last):
@@ -184,6 +288,10 @@ def main():
     ambiguous = []
     unanchored = []
     defects = []
+    # `(where, symbol, cited file, first cited line, last cited line)` for every verified citation that
+    # names a symbol. The symbol measure reads it after the gate has decided which citations are real,
+    # so a citation the gate rejected is never compared with anything.
+    named = []
 
     for page in judged:
         path = ROOT / page
@@ -256,6 +364,7 @@ def main():
                     unanchored_skips += len(items)
                     unanchored.append(f"{where}: {span}")
                 elif why is None:
+                    symbol = symbol_before(spans, index, line)
                     for item in items:
                         first, _, last = item.partition("-")
                         problem = out_of_range(resolved, int(first), int(last) if last else None)
@@ -263,6 +372,9 @@ def main():
                             defects.append(("line", where, f"`{resolved}:{item}` {problem}"))
                         else:
                             verified += 1
+                            if symbol is not None:
+                                named.append((where, symbol, resolved, int(first),
+                                              int(last) if last else int(first)))
                 index += consumed
 
     # The same citation twice on one line is one line and one defect, so the count is the lines printed.
@@ -276,16 +388,45 @@ def main():
         print(f"ambiguous  {item}")
     for item in sorted(unanchored):
         print(f"unanchored  {item}")
+    verdict = 0
     if printed:
         for rule, where, detail in printed:
             print(f"{rule}  {where}  {detail}", file=sys.stderr)
         print(f"{len(printed)} defect(s) in citations ({verified} verified, {skipped} skipped"
               f"{skipped_detail}, {len(judged)} file(s) judged, {excluded} excluded)", file=sys.stderr)
-        return 1
-    print(f"citations ok: {verified} verified, {skipped} skipped{skipped_detail}, "
-          f"{len(judged)} file(s) judged, {excluded} excluded (odd/, docs/old/) — "
-          f"paths and line numbers only, not what the lines say")
-    return 0
+        verdict = 1
+    else:
+        print(f"citations ok: {verified} verified, {skipped} skipped{skipped_detail}, "
+              f"{len(judged)} file(s) judged, {excluded} excluded (odd/, docs/old/) — "
+              f"paths and line numbers only, not what the lines say")
+
+    if SYMBOLS:
+        # The counts are per verified citation, so the three classes add up to `verified`; the printed
+        # lines are one per distinct (page line, name, cited span), the way a repeated defect is printed
+        # once.
+        matched = sum(1 for claim in named if carries(*claim[1:]))
+        not_in_line = len(named) - matched
+        misses = sorted({(where, symbol, f"{name}:{first}" if first == last
+                          else f"{name}:{first}-{last}")
+                         for where, symbol, name, first, last in named
+                         if not carries(symbol, name, first, last)}, key=miss_key)
+        no_symbol = verified - len(named)
+        if STRICT:
+            note = (f"strict: {not_in_line} miss(es) are defects" if misses
+                    else "strict: no miss(es), nothing to fail")
+            shown = misses
+        else:
+            note = "measurement only: it reports, it does not fail"
+            if not_in_line > 20:
+                note += f" (showing 20 of {not_in_line})"
+            shown = misses[:20]
+        print(f"symbols: {matched} matched, {not_in_line} not-in-line, {no_symbol} no-symbol"
+              f" — {note}")
+        for where, symbol, cited in shown:
+            print(f"symbol-miss  {where}  {symbol} → {cited}")
+        if STRICT and misses:
+            verdict = 1
+    return verdict
 
 
 sys.exit(main())

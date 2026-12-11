@@ -21,7 +21,8 @@ MAIN="$WORK/citations"
 DOC="$MAIN/docs/page.md"
 
 # Exit codes and message shapes are what the CI step and `scripts/check.sh` consume, so they are
-# asserted exactly. The gate has only two verdicts (0 and 1): a third one would be a crash.
+# asserted exactly. The gate's verdicts are 0 and 1; the only other exit is 2, for an argument it does
+# not know, which is a usage error and never means "citations are fine".
 expect_exit() {
   local label=$1 want=$2
   shift 2
@@ -53,13 +54,36 @@ expect_empty() {
   else pass "$label"; fi
 }
 
-# The gate reads the tree it is run from, so the fixture is the working directory.
+# The counterpart of `expect_contains`: a line the gate must *not* print, so "it reported nothing" is
+# asserted instead of being read into an empty file.
+expect_not_contains() {
+  local label=$1 file=$2 needle=$3
+  if grep -Fq -- "$needle" "$file" 2>/dev/null; then
+    fail "$label («$needle» is in $file)"
+    sed 's/^/      /' "$file" >&2
+  else pass "$label"; fi
+}
+
+# The default output is what `scripts/check.sh` and the CI step consume, so it is compared whole: a
+# measurement line leaking onto stdout without `--symbols` would be a change in the interface, not a
+# cosmetic difference.
+expect_stdout_is() {
+  local label=$1 want=$2
+  if diff -u <(printf '%s\n' "$want") "$WORK/out" >"$WORK/diff" 2>&1; then pass "$label"; else
+    fail "$label (stdout is not exactly the expected line)"
+    sed 's/^/      /' "$WORK/diff" >&2
+  fi
+}
+
+# The gate reads the tree it is run from, so the fixture is the working directory. Its flags are
+# passed through: `--symbols` and `--symbols-strict` are the two the symbol measure reads.
 gate() {
-  ( cd "$MAIN" && ./scripts/check-citations.sh )
+  ( cd "$MAIN" && ./scripts/check-citations.sh "$@" )
 }
 
 # A repository-shaped tree: the gate, a three-line C-like file, a four-line one that only the crate's
-# own path names, a root file a page may name without its directory (`justfile`), three files that share
+# own path names, a four-line file that carries identifiers a page can name beside the number
+# (`symbols.rs`), a root file a page may name without its directory (`justfile`), three files that share
 # a suffix (two `util.rs`, two `document.rs`, so those names alone name no single file), and one tracked
 # markdown page whose body each case rewrites. `git ls-files` is how the gate finds both the pages and
 # the files they cite, so the fixture really is a repository.
@@ -71,6 +95,10 @@ build_fixture() {
   chmod +x "$MAIN/scripts/check-citations.sh"
   printf 'one\ntwo\nthree\n' >"$MAIN/src/lib.rs"
   printf 'alpha\nbeta\ngamma\ndelta\n' >"$MAIN/src-tauri/crates/cam-store/src/document.rs"
+  # Line 2 carries `open_document` and not `read_dir_sorted`; line 3 carries `read_dir_sorted`. The
+  # symbol cases cite one name at the other line, which is the difference the measure has to tell apart.
+  printf '// fixture\nfn open_document(store: &Store) {}\nfn read_dir_sorted(path: &Path) {}\nstruct Board;\n' \
+    >"$MAIN/src/symbols.rs"
   printf 'x\n' >"$MAIN/src/util.rs"
   printf 'x\n' >"$MAIN/other/src/util.rs"
   printf 'x\n' >"$MAIN/other/document.rs"
@@ -308,6 +336,126 @@ page 'Roto a propósito: `src/lib.rs:9`. <!-- docs-check: ignore -->'
 expect_exit "a marked line is skipped" 0 gate
 expect_contains "a marked line is not counted" "$WORK/out" "citations ok: 0 verified, 0 skipped"
 expect_empty "a marked line is not a defect" "$WORK/err"
+
+# ---------------------------------------------------------------- the symbol measure
+# A page that names a symbol beside the number claims more than "the line exists": that the line is
+# about that name. `--symbols` measures that claim and exits 0 whatever it finds, so the shape can be
+# judged on the real pages before anything fails on it; `--symbols-strict` is the same pass as a defect.
+# Neither runs without its flag, which the default-output case at the end of this block proves.
+build_fixture
+page 'Nombrado: `open_document` (`src/symbols.rs:2`).'
+expect_exit "--symbols passes when the cited line carries the symbol" 0 gate --symbols
+expect_contains "the matched citation is counted" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+expect_contains "the measure says it does not fail" "$WORK/out" \
+  "measurement only: it reports, it does not fail"
+expect_not_contains "a match prints no symbol-miss" "$WORK/out" "symbol-miss"
+expect_empty "a match is not a defect" "$WORK/err"
+expect_exit "--symbols-strict passes when the symbol is in the line" 0 gate --symbols-strict
+expect_contains "a strict pass with no miss says it has nothing to fail" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol — strict: no miss(es), nothing to fail"
+
+# A symbol the page names beside the number, on a line that does not carry it: the measure reports it
+# and keeps exiting 0, because the false-positive rate of the shape is the open question.
+build_fixture
+page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "a symbol the cited line does not carry does not fail the measure" 0 gate --symbols
+expect_contains "the miss is counted apart from the matches" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 0 no-symbol"
+expect_contains "the miss names the page, the symbol and the line" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  read_dir_sorted → src/symbols.rs:2"
+expect_empty "the measure prints no defect" "$WORK/err"
+
+# The strict flag is the same pass turned into a defect. It is implemented and tested so the shape can
+# be adopted once the numbers say it is worth it, and it is wired into nothing.
+build_fixture
+page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "--symbols-strict fails on the miss" 1 gate --symbols-strict
+expect_contains "the strict line says the misses are defects" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 0 no-symbol — strict: 1 miss(es) are defects"
+expect_contains "strict prints the same miss line" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  read_dir_sorted → src/symbols.rs:2"
+
+# A citation the page writes with no name beside the number is counted in its own class: the measure has
+# to say how much of the repository it can even look at, or "N matched" would be read as "N citations
+# checked against their sentence".
+build_fixture
+page 'Sin nombre: `src/symbols.rs:2`.'
+expect_exit "a citation with no symbol beside it does not fail" 0 gate --symbols
+expect_contains "a citation with no symbol is counted as such" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 1 no-symbol"
+expect_not_contains "a no-symbol citation prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "a no-symbol citation is not a defect" "$WORK/err"
+
+# Only a name that looks like an identifier is compared. A crate in kebab-case, a prose word set in code
+# style and the call syntax `read_dir_sorted()` are the page's own words, not its claim about the line,
+# so they leave the citation `no-symbol` instead of manufacturing a miss.
+build_fixture
+page 'Crate: `cam-units` (`src/symbols.rs:2`) y prosa `read_dir_sorted` y luego `src/symbols.rs:2`.'
+expect_exit "a non-identifier beside the number does not fail" 0 gate --symbols
+expect_contains "a kebab-case crate name and prose between the spans are no symbol" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 2 no-symbol"
+expect_not_contains "a non-identifier prints no miss" "$WORK/out" "symbol-miss"
+
+# A page names an identifier with its qualification and the line writes only the member: the last `::`
+# segment is compared as well as the whole path, because `Failure::input` over `pub fn input` is exactly
+# what the pages mean. This is the largest single class of false positive the measurement found.
+build_fixture
+page 'Cualificado: `Store::open_document` (`src/symbols.rs:2`).'
+expect_exit "a qualified name matches its line's bare member" 0 gate --symbols
+expect_contains "the qualified name is counted as matched" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+expect_not_contains "a matched qualified name prints no miss" "$WORK/out" "symbol-miss"
+
+# And the last segment is not a wildcard: a name whose member is not on the line is still a miss, and the
+# miss quotes the name as the page wrote it.
+build_fixture
+page 'Cualificado y ausente: `Board::read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "a qualified name whose member is absent is still a miss" 0 gate --symbols
+expect_contains "the qualified miss is counted" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 0 no-symbol"
+expect_contains "the qualified miss quotes the whole name" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  Board::read_dir_sorted → src/symbols.rs:2"
+expect_empty "a qualified miss is not a defect in the measure" "$WORK/err"
+
+# A range is read whole: the identifier may sit on any line of it, which is how `Document::validate`
+# over a span of an impl block is meant to be judged. `read_dir_sorted` is on the second line here.
+build_fixture
+page 'Rango: `read_dir_sorted` (`src/symbols.rs:2-3`).'
+expect_exit "a range whose symbol is deeper inside it passes" 0 gate --symbols
+expect_contains "the range is judged over all its lines" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+expect_not_contains "a range that carries the symbol prints no miss" "$WORK/out" "symbol-miss"
+
+# The range is still a bound, not the whole file: `Board` is on line 4 and the citation ends at 3, so it
+# misses, and the miss line names the range that was read instead of only its first line.
+build_fixture
+page 'Rango corto: `Board` (`src/symbols.rs:2-3`).'
+expect_exit "a symbol outside the cited range is a miss" 0 gate --symbols
+expect_contains "the out-of-range symbol is counted as a miss" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 0 no-symbol"
+expect_contains "the miss names the range it read" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  Board → src/symbols.rs:2-3"
+
+# Without either flag the gate is the gate it was: on the fixture that misses under `--symbols`, the
+# default run prints today's one summary line and nothing else, and exits 0.
+build_fixture
+page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "the default gate passes the fixture that misses under --symbols" 0 gate
+expect_stdout_is "the default run prints today's summary and nothing more" \
+  "citations ok: 1 verified, 0 skipped (0 bare with no anchor, 0 ambiguous, 0 unanchored), 1 file(s) judged, 0 excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say"
+expect_empty "the default run prints no defect" "$WORK/err"
+
+# A flag that exists to fail a tree must not swallow a typo of itself: `--symbol-strict` would
+# otherwise run the plain gate, print `citations ok` and exit 0 on a page full of misses.
+build_fixture
+page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "an unknown flag is a usage error, not a verdict" 2 gate --symbol-strict
+expect_contains "the usage error names the argument it did not understand" "$WORK/err" \
+  "check-citations: unknown argument \`--symbol-strict\`"
+expect_contains "the usage error names the flags the gate knows" "$WORK/err" \
+  "usage: scripts/check-citations.sh [--symbols | --symbols-strict]"
+expect_empty "a usage error prints nothing on stdout" "$WORK/out"
 
 # ---------------------------------------------------------------- the summary
 summary
