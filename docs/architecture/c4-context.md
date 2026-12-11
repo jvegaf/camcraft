@@ -21,7 +21,7 @@ status: current
 camcraft es una aplicación de escritorio para mecanizar placas PCB. Recibe los archivos de una placa
 (Gerber RS-274X, taladrado Excellon, DXF, SVG), deja editarlos y emite el G-code que la mecaniza. El
 **sistema en alcance** es la aplicación completa: el host Tauri (`src-tauri/src/main.rs:4-6` llama a
-`camcraft_lib::run`, que vive en `src-tauri/src/lib.rs:2125`) y la SPA SvelteKit que ese host carga
+`camcraft_lib::run`, que vive en `src-tauri/src/lib.rs:2237`) y la SPA SvelteKit que ese host carga
 (`src/routes/**`), montados sobre los crates del workspace (`Cargo.toml:3-22`).
 
 El host tiene tres módulos propios: `src-tauri/src/lib.rs` (comandos IPC y estado de la aplicación),
@@ -63,7 +63,7 @@ flowchart LR
 
 | Actor o sistema | Rol | Integración | Dueño en código |
 |---|---|---|---|
-| Usuario de PCB-CAM | Importa los archivos de la placa, edita geometrías, mantiene la librería de herramientas y emite el G-code | Ventana Tauri (WebView con la SPA); la ventana de librería de herramientas se dibuja dentro de la misma ventana (`src/lib/components/organisms/ToolLibraryWindow.svelte`, `role="dialog"`, montada en `src/routes/+layout.svelte:24`) | `src-tauri/src/lib.rs:2125`, `src/routes/**` |
+| Usuario de PCB-CAM | Importa los archivos de la placa, edita geometrías, mantiene la librería de herramientas y emite el G-code | Ventana Tauri (WebView con la SPA); la ventana de librería de herramientas se dibuja dentro de la misma ventana (`src/lib/components/organisms/ToolLibraryWindow.svelte`, `role="dialog"`, montada en `src/routes/+layout.svelte:24`) | `src-tauri/src/lib.rs:2237`, `src/routes/**` |
 | Gerber RS-274X | Fuente de las capas de cobre, máscara y serigrafía | Archivo en disco, leído como texto | `cam-gerber` (`src-tauri/crates/cam-gerber/src/`) |
 | Taladrado Excellon | Fuente de los agujeros de taladrado | Archivo en disco, leído como texto | `cam-excellon` (`src-tauri/crates/cam-excellon/src/`) |
 | DXF | Geometría de entrada en formato CAD | Archivo en disco, ASCII | `cam-import/src/dxf.rs` |
@@ -88,8 +88,8 @@ flowchart LR
 - **La frontera es el sistema de archivos.** Todo lo externo entra o sale como archivo: los seis
   formatos de la tabla.
 - **El estado propio vive en el directorio de datos de la aplicación.** `recents.json`
-  (`src-tauri/src/lib.rs:48-49`), `settings.json` (`:112-113`) y la librería de herramientas
-  `tools.sqlite` (`:1218`, `:1275`) se guardan bajo `app_data_dir()/camcraft` (`:2137`) y no salen de
+  (`src-tauri/src/lib.rs:48-49`), `settings.json` (`:120-121`) y la librería de herramientas
+  `tools.sqlite` (`:1315`, `:1368`) se guardan bajo `app_data_dir()/camcraft` (`:2249`) y no salen de
   la máquina.
 
 > Inferred: el motor CAM vive en crates separados del host (`cam-app`, `cam-ops`, `cam-store`, …)

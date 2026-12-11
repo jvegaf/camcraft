@@ -45,8 +45,8 @@ host Tauri:
 
 | Escritor | Qué escribe | Quién lo llama |
 |---|---|---|
-| `save_tool` (`tool_edit.rs:250`) | Una herramienta: valida, abre transacción y hace tres *upserts* | `tool_library_save`, `_create` y `_duplicate` (`src-tauri/src/lib.rs:1734`, `:1826`, `:1859`); también `cam-ui` y `cam-cli tools add` |
-| `replace_tools` (`tool_edit.rs:310`) | La biblioteca entera: valida **todas** las herramientas antes de borrar nada y escribe todas en una transacción | `tool_library_import`, en los dos modos (`src-tauri/src/lib.rs:2008`); también `cam-ui` |
+| `save_tool` (`tool_edit.rs:250`) | Una herramienta: valida, abre transacción y hace tres *upserts* | `tool_library_save`, `_create` y `_duplicate` (`src-tauri/src/lib.rs:1978`, `:1986`, `:1994`); también `cam-ui` y `cam-cli tools add` |
+| `replace_tools` (`tool_edit.rs:310`) | La biblioteca entera: valida **todas** las herramientas antes de borrar nada y escribe todas en una transacción | `tool_library_import`, en los dos modos (`src-tauri/src/lib.rs:2023`); también `cam-ui` |
 | `remove_tool` (`tool_edit.rs:265`) | Una herramienta y sus datos de corte | `cam-ui`; **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:2279`) |
 | `put_geometry`, `put_cutting_data` (`tools.rs:665`, `:734`) | Una fila suelta, sin validar y sin transacción | solo los tests del host y del store |
 | `put_material`, `put_machine` (`tools.rs:893`, `:906`) | Una fila de `material` o `machine` | solo los tests del store: no hay comando |
@@ -134,7 +134,7 @@ migración **v2** (`tools.rs:113`). La lectura ordena por `id` de esta tabla (`t
 orden de la biblioteca es el orden lexicográfico de `<geometry_id>-link`, no una columna de orden. Ese
 orden es también el que publica el árbol y el que agrupa las filas por tipo: los grupos aparecen en el
 orden en que la primera herramienta de cada tipo aparece en la lectura (`tool_tree_impl`,
-`src-tauri/src/lib.rs:1414`).
+`src-tauri/src/lib.rs:1511`).
 
 ## `tool_tree_entry` — 7 columnas
 
@@ -152,7 +152,7 @@ expansión.
 | `expanded` | INTEGER | Si el nodo está desplegado | `0`/`1` o NULL | v1 | nadie |
 
 `tool_library_tree` **no** lee esta tabla: agrupa en memoria por `ToolKind` y cuenta
-(`src-tauri/src/lib.rs:1414`). La tabla existe en el esquema y no tiene escritor en este build.
+(`src-tauri/src/lib.rs:1511`). La tabla existe en el esquema y no tiene escritor en este build.
 
 ## `tool_name_format` — 3 columnas
 

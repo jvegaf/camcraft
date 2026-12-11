@@ -99,7 +99,7 @@ Los toolpaths no son de esta capacidad: sus campos están en
 
 `Provenance::is_empty` decide si el campo se omite al serializar (`cam-model/src/lib.rs:276`), y el
 comando `cam_context` publica los cuatro campos tal cual, con `null` en los ausentes
-(`src-tauri/src/lib.rs:184`).
+(`src-tauri/src/lib.rs:192`).
 
 ## Unidades y colocación
 

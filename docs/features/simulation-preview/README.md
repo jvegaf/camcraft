@@ -25,7 +25,7 @@ Dos capacidades distintas viven bajo este nombre y **no comparten camino de dato
 
 La ventana Tauri **no simula**: no enlaza `cam-sim` ni `cam-view` (`src-tauri/Cargo.toml:29-36`) y su
 comando de estado de la simulación contesta siempre `NotAvailableInBuild`
-(`CamOutputDto`, `src-tauri/src/lib.rs:874-897`). El visor 3D con `three.js` y la escena fija de
+(`CamOutputDto`, `src-tauri/src/lib.rs:882-905`). El visor 3D con `three.js` y la escena fija de
 `scene_snapshot` ya no existen: esa escena era de `cam-view`, y con ella se fue el comando
 (`grep scene_snapshot` sobre `src/` y `src-tauri/src/` no devuelve nada).
 
@@ -192,7 +192,7 @@ Leído del código, no supuesto:
   superficie de simulación del producto.
 - `Resuelto por el código actual`: la pregunta anterior sobre `scene_snapshot` («sirve una escena fija y
   no el documento abierto») ya no aplica — el comando y el visor 3D se retiraron, y el viewport pide
-  `board_geometry` del documento (`src-tauri/src/lib.rs:276-284`).
+  `board_geometry` del documento (`src-tauri/src/lib.rs:284-292`).
 - `TBD (owner: TBD)`: la derivación de objetivos por operación figura como no implementada
   (`src-tauri/crates/cam-sim/src/target.rs:1-5`) y hoy todo se mide contra el corte declarado más
   profundo del documento. Ninguna fuente fija cuándo llega el objetivo por operación.

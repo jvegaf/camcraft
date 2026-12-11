@@ -24,14 +24,14 @@ Casos de uso, uno por línea:
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
   `cam_program` (`src-tauri/src/lib.rs:1291-1297`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
-  (`src-tauri/src/lib.rs:1284-1290`).
+  (`src-tauri/src/lib.rs:1299-1305`).
 - Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`
-  (`src-tauri/src/lib.rs:1267-1269`).
+  (`src-tauri/src/lib.rs:1282-1284`).
 - Emitir el mismo movimiento desde la CLI (`cam-cli cutout`, `isolate`, `ncc`, `drill`, `program`),
   que llama al **mismo** emisor (`src-tauri/crates/cam-post/src/emit.rs:79`).
 
 Los tres comandos IPC están registrados en la lista única del host
-(`src-tauri/src/lib.rs:2169-2204`) y los tres están probados contra ella. **`cam_program_write` ya lo
+(`src-tauri/src/lib.rs:2281-2318`) y los tres están probados contra ella. **`cam_program_write` ya lo
 invoca la interfaz**: el comando `Export G-code` del ribbon (`Job`) llama `handleExportGcode`
 (`src/routes/workbench/+page.svelte`), que pide el `.pp` con un diálogo de apertura y el destino con
 un diálogo de guardado filtrado a `.gcode`/`.nc` —las dos rutas que `ProgramWriteRequest` espera— y
@@ -158,7 +158,7 @@ y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
 ## Open questions
 
 - `TBD (owner: TBD)`: `CamOutputDto` se documenta a sí mismo diciendo que el build de escritorio «no
-  enlaza `cam-export` ni `cam-post`» (`src-tauri/src/lib.rs:807-810`), pero `src-tauri/Cargo.toml:32`
+  enlaza `cam-export` ni `cam-post`» (`src-tauri/src/lib.rs:879-880`), pero `src-tauri/Cargo.toml:32`
   sí enlaza `cam-post` —de ahí sale `cam_program`— y no enlaza `cam-export`. Ninguna fuente decide si
   lo obsoleto es el comentario o la dependencia.
 - `TBD (owner: TBD)`: `cam-cli` conserva copias privadas de `emit_program` en `commands::isolate` y
