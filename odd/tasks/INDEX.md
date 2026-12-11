@@ -134,4 +134,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 134 | [architecture-docs-update](134-architecture-docs-update.md)                          | delivered (6 unidades, 10 commits; seguridad aprobada por revisión nativa)    | 2026-12-10 | `b29ff5e`     |
 | 135 | [replace-fingerprint-required](135-replace-fingerprint-required.md)                 | delivered (revisión nativa aprobada; 5 hallazgos no bloqueantes)              | 2026-12-10 | `4507b05`     |
 | 136 | [fingerprint-guard-followups](136-fingerprint-guard-followups.md)                   | delivered (revisión nativa aprobada; 2 hallazgos corregidos)                  | 2026-12-10 | `ca4dc85`     |
-| 137 | [ribbon-bar-visual](137-ribbon-bar-visual.md)                                       | in progress (T1: tres direcciones de iconos)                                  | 2026-12-10 | —             |
+| 137 | [ribbon-bar-visual](137-ribbon-bar-visual.md)                                       | in progress (T1 y T3 entregados; T2 elige iconos)                             | 2026-12-10 | `5dcceab`     |
