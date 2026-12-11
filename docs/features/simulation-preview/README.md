@@ -25,7 +25,7 @@ Dos capacidades distintas viven bajo este nombre y **no comparten camino de dato
 
 La ventana Tauri **no simula**: no enlaza `cam-sim` ni `cam-view` (`src-tauri/Cargo.toml:29-36`) y su
 comando de estado de la simulación contesta siempre `NotAvailableInBuild`
-(`CamOutputDto`, `src-tauri/src/lib.rs:782-833`). El visor 3D con `three.js` y la escena fija de
+(`CamOutputDto`, `src-tauri/src/lib.rs:874-897`). El visor 3D con `three.js` y la escena fija de
 `scene_snapshot` ya no existen: esa escena era de `cam-view`, y con ella se fue el comando
 (`grep scene_snapshot` sobre `src/` y `src-tauri/src/` no devuelve nada).
 
@@ -40,7 +40,7 @@ Casos de uso, uno por línea:
 - Ver el desbaste de un programa con su reporte de volúmenes y desvíos, en el shell de escritorio
   (`Shell::set_preview`, `src-tauri/crates/cam-ui/src/shell/mod.rs:686`).
 - Simular los toolpaths del documento abierto sin salir de la ventana de escritorio
-  (`Shell::simulate_pcb_preview`, `src-tauri/crates/cam-ui/src/view3d/shell.rs:531`).
+  (`Shell::simulate_pcb_preview`, `src-tauri/crates/cam-ui/src/view3d/shell.rs:533`).
 - Reproducir el programa con un cursor y velocidad ajustable, quitando material a medida que avanza
   (`Preview3d::advance`, `src-tauri/crates/cam-ui/src/view3d/playback.rs:326`).
 
@@ -133,7 +133,7 @@ Leído del código, no supuesto:
 - **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
   como líneas de extremos redondeados (`BoardCanvas.svelte:229-241`), todo en el plano del tablero.
   No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
-  `NotAvailableInBuild` (`src-tauri/src/lib.rs:820-833`).
+  `NotAvailableInBuild` (`src-tauri/src/lib.rs:884-897`).
 - **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva
   espesor ni Z de ningún tipo (`BoardGeometryDto`, `src-tauri/src/board_geometry.rs:87-95`), así que
   el cursor publica `x`/`y` y no una altura (`PointerPosition`, `workbench.svelte.ts:5-14`).
@@ -201,7 +201,7 @@ Leído del código, no supuesto:
 
 `data.md` no existe aquí: la simulación no persiste nada — el campo de alturas vive en memoria y
 `Document` no guarda resultado de simulación, que es exactamente lo que publica `cam_output` como
-`NotAvailableInBuild` (`src-tauri/src/lib.rs:820-833`); la vista 2D tampoco persiste: su payload se
+`NotAvailableInBuild` (`src-tauri/src/lib.rs:884-897`); la vista 2D tampoco persiste: su payload se
 deriva del documento en cada lectura. `states.md` tampoco: la reproducción tiene un cursor y una
 velocidad, no una máquina de estados con transiciones que documentar, y la vista 2D tiene una
 transformación de vista (escala y desplazamiento), no estados.

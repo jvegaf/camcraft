@@ -71,7 +71,7 @@ movimiento (`GenerateError`) y lo que se rechaza al derivar el despeje de cobre 
 
 | Enum y variante | Qué significa | Qué ve la persona | ¿Reintentar? |
 |---|---|---|---|
-| `CommandError::Invalid` (`command.rs:847`) | El documento quedaría inválido, así que el comando no se aplicó; envuelve un `ModelError` | `the command was refused: {mensaje de la capa de dominio}` | No: corregir lo que el mensaje de dominio nombra |
+| `CommandError::Invalid` (`command.rs:851`) | El documento quedaría inválido, así que el comando no se aplicó; envuelve un `ModelError` | `the command was refused: {mensaje de la capa de dominio}` | No: corregir lo que el mensaje de dominio nombra |
 | `CommandError::UnknownLayer` (:850) | La capa destino no existe | `layer "…" does not exist` | No |
 | `CommandError::UnknownEntity` (:853) | La entidad destino no existe | `entity "…" does not exist` | No |
 | `CommandError::EntityCitedByToolpath` (:858) | Borrar la entidad dejaría una herramienta colgando | `entity "…" is cited by toolpath […]; re-point or delete the toolpath first` | Sí, después de re-apuntar o borrar la herramienta |

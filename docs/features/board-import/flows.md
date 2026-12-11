@@ -87,7 +87,7 @@ sequenceDiagram
   trae el documento anterior. Abrir un archivo, en cambio, sí reinicia el historial
   ([document-workspace/states.md](../document-workspace/states.md)).
 - **El resultado se cuenta, no se resume**: `importedCount`, `unrecognizedCount` y `warningCount`
-  salen de `FolderImport` (`src-tauri/src/lib.rs:919-921`) y la página los escribe en la barra de
+  salen de `FolderImport` (`src-tauri/crates/cam-import/src/folder.rs:61`) y la página los escribe en la barra de
   estado junto con el número de capas del documento resultante
   (`boardSourcesSummary`, `src/routes/workbench/+page.svelte:53-55`, `:106`).
 - **La vista 2D se entera por una revisión**: una importación puede dejar el mismo `path` (`null`) y

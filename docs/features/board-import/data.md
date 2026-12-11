@@ -86,7 +86,7 @@ capas y recibe las nuevas después (`merge_into_document`,
 
 Los toolpaths no son de esta capacidad: sus campos están en
 [cam-authoring](../cam-authoring/README.md), y la operación que los une a estas entidades la valida
-`Document::validate` (`cam-model/src/lib.rs:1339`).
+`Document::validate` (`cam-model/src/lib.rs:1343`).
 
 ## Diccionario: procedencia
 
