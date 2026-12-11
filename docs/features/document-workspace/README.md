@@ -101,9 +101,9 @@ flowchart TB
 | `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:140` |
 | `AppState` | Documento, selección, historial de instantáneas y bandera `dirty` | `src-tauri/crates/cam-app/src/lib.rs:113` |
 | `cam_store::document` | El contenedor `.cmc`: ZIP con `document.json`, escritura atómica | `src-tauri/crates/cam-store/src/document.rs` |
-| `WorkbenchPage` | La pantalla única: manejadores Tauri, montaje del estado y las regiones del `WorkbenchTemplate` | `src/routes/workbench/+page.svelte:1` |
+| `WorkbenchPage` | La pantalla única: manejadores Tauri, montaje del estado y las regiones del `WorkbenchTemplate` | `src/routes/workbench/+page.svelte:1` | <!-- citations-check: no-symbol -->
 | `BoardEmptyState` | Estado vacío del visor: dos formas de abrir un proyecto y la lista de recientes | `src/lib/components/organisms/BoardEmptyState.svelte:102` |
-| `BoardCanvas` | La vista 2D del tablero sobre `Canvas2D` | `src/lib/components/organisms/BoardCanvas.svelte:1` |
+| `BoardCanvas` | La vista 2D del tablero sobre `Canvas2D` | `src/lib/components/organisms/BoardCanvas.svelte:1` | <!-- citations-check: no-symbol -->
 | `boardView.ts` | La aritmética de la vista: mundo↔pantalla, encaje, zoom, paneo, rejilla | `src/lib/components/organisms/boardView.ts:1` |
 | `ViewportHud` | Tres tarjetas: `2D Board`, el punto del cursor en mm y el zoom en px/mm | `src/lib/components/organisms/ViewportHud.svelte:50` |
 | `SettingsDialog` | Diálogo de ajustes: solo el tema, confirmado con *Save changes* | `src/lib/components/organisms/SettingsDialog.svelte:551` |

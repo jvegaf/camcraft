@@ -105,6 +105,13 @@ build_fixture() {
   printf 'recipe:\n\tpnpm tauri dev\n' >"$MAIN/justfile"
   # A second file of the same name in a subdirectory: the root one is still the one a bare name means.
   printf 'old recipe:\n' >"$MAIN/prev/justfile"
+  # Three files the skip rules need: an axis label a page may name beside a number (`Y` is on line 2), a
+  # component named after its own file, and a struct whose field sits on a line of the range a page
+  # cites instead of on its first line.
+  printf 'X axis\nY axis\n' >"$MAIN/src/axes.rs"
+  printf '<script>let ViewportHud = 1;</script>\n' >"$MAIN/src/ViewportHud.svelte"
+  printf 'pub struct Board {\n    pub geometry: Option<u8>,\n    pub flat_diameter: f64,\n    pub width: f64,\n}\n' \
+    >"$MAIN/src/board.rs"
   printf 'Placeholder: `src/lib.rs:1`.\n' >"$DOC"
   git -C "$MAIN" init -q
   git -C "$MAIN" add -A
@@ -366,8 +373,9 @@ expect_contains "the miss names the page, the symbol and the line" "$WORK/out" \
   "symbol-miss  docs/page.md:1  read_dir_sorted → src/symbols.rs:2"
 expect_empty "the measure prints no defect" "$WORK/err"
 
-# The strict flag is the same pass turned into a defect. It is implemented and tested so the shape can
-# be adopted once the numbers say it is worth it, and it is wired into nothing.
+# The strict flag is the same pass turned into a defect: it is the gate, wired into `scripts/check.sh`
+# and into both cheap jobs of the workflow. The claims it cannot pair are recorded by the page itself
+# with the narrow marker tested at the end of this block.
 build_fixture
 page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`).'
 expect_exit "--symbols-strict fails on the miss" 1 gate --symbols-strict
@@ -484,6 +492,137 @@ expect_exit "the same page passes the default gate" 0 gate
 expect_stdout_is "the default gate prints the summary and no trace of the measure" \
   "citations ok: 22 verified, 0 skipped (0 bare with no anchor, 0 ambiguous, 0 unanchored), 1 file(s) judged, 0 excluded (odd/, docs/old/) — paths and line numbers only, not what the lines say"
 expect_empty "the default gate prints no defect either" "$WORK/err"
+
+# ---------------------------------------------------------------- the shapes the pairing must not guess
+# Some pages put a name and a number next to each other without pairing them, and the pass cannot read
+# which number the name claims. Those shapes are skipped as `no-symbol` instead of being reported as a
+# miss the measure cannot justify. Each case names a symbol its cited line really carries, so what it
+# proves is the *pairing*: before the rule the first four counted as `matched`. The prose mention was
+# skipped already, and its case pins where that boundary lies, which is where the residue stays.
+#
+# A page that lists names and then numbers pairs them by order, and the name the pass finds beside the
+# first number belongs to another one of the list: `alpha_name`, `open_document` (`src/symbols.rs:2`,
+# `:3`) says nothing about line 2.
+build_fixture
+page 'Lista de nombres: `alpha_name`, `open_document` (`src/symbols.rs:2`, `:3`).'
+expect_exit "a names-then-numbers list does not fail the measure" 0 gate --symbols
+expect_contains "a name in a run beside a run of numbers is not compared" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 2 no-symbol"
+expect_not_contains "the skipped list prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "a skipped list is not a defect" "$WORK/err"
+
+# The same list wrapped over two lines, which is how the pages write a long enumeration: the name opens
+# the second line, so the run it belongs to ends the line above.
+build_fixture
+printf 'Lista: `alpha_name`, `undo_name` /\n`open_document` (`src/symbols.rs:2`, `:3`).\n' >"$DOC"
+expect_exit "a wrapped names-then-numbers list does not fail the measure" 0 gate --symbols
+expect_contains "a name opening the second line joins the run above it" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 2 no-symbol"
+expect_not_contains "the wrapped list prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "a wrapped list is not a defect" "$WORK/err"
+
+# A name that is the cited file's own name is a reference to the file, not a claim about a line of it:
+# `ViewportHud` over `ViewportHud.svelte`. The file is named after the component and its body has no
+# reason to write the word again, so the line cannot be asked to carry it.
+build_fixture
+page 'Componente: `ViewportHud` (`src/ViewportHud.svelte:1`).'
+expect_exit "a component name beside its own file does not fail the measure" 0 gate --symbols
+expect_contains "a name equal to the cited file's stem is not compared" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 1 no-symbol"
+expect_not_contains "the file reference prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "the file reference is not a defect" "$WORK/err"
+
+# A one-character span is an axis label or a table cell — `X`, `Y` — not an identifier a page claims a
+# line for, even where the line happens to carry the letter.
+build_fixture
+page 'Etiqueta: `Y` (`src/axes.rs:2`).'
+expect_exit "a one-character span does not fail the measure" 0 gate --symbols
+expect_contains "a one-character span is not compared" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 1 no-symbol"
+expect_not_contains "the axis label prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "the axis label is not a defect" "$WORK/err"
+
+# A prose mention is skipped rather than guessed: the name sits in the sentence but not beside the
+# number, so nothing says which line the sentence means. `board_geometry` (`workbench.svelte.ts:218`)
+# and `Path` (`src-tauri/src/lib.rs:938`) are this shape in the real pages, and the measure cannot tell
+# them from a claim — which is why a person has to read them, and why the page that has read one says
+# so on the line with `citations-check: no-symbol` (the block below this one).
+build_fixture
+page 'La función `open_document` es la que lee el fichero (`src/symbols.rs:2`).'
+expect_exit "a prose mention does not fail the measure" 0 gate --symbols
+expect_contains "a name separated from its number by prose is not compared" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 1 no-symbol"
+expect_empty "a prose mention is not a defect" "$WORK/err"
+
+# ---------------------------------------------------------------- the narrow marker
+# A page can say on the line that its number is right and the pairing is not knowable:
+# `citations-check: no-symbol`. It is the narrow counterpart of `docs-check: ignore`, which stops the
+# line from being read at all: this one speaks only to the symbol pass, so the citation is still
+# verified, still fails past EOF, and only the name beside the number stops being compared. It exists
+# for the name the pass cannot pair — a signature in a table cell, the type of an error a line reports
+# — and the page, not the script, is where that judgement belongs.
+build_fixture
+page 'Desplazado: `read_dir_sorted` (`src/symbols.rs:2`). <!-- citations-check: no-symbol -->'
+expect_exit "a no-symbol mark clears a symbol miss" 0 gate --symbols-strict
+expect_contains "the marked claim is counted as no-symbol" "$WORK/out" \
+  "symbols: 0 matched, 0 not-in-line, 1 no-symbol — strict: no miss(es), nothing to fail"
+expect_not_contains "the marked claim prints no miss" "$WORK/out" "symbol-miss"
+expect_empty "the marked claim is not a defect" "$WORK/err"
+
+# The mark buys the symbol claim and nothing else: the citation on the marked line is still read, so a
+# number the file does not reach is still the defect it would be without the mark.
+build_fixture
+page 'Pasado el final: `read_dir_sorted` (`src/symbols.rs:9`). <!-- citations-check: no-symbol -->'
+expect_exit "a no-symbol mark does not stop the line check" 1 gate --symbols-strict
+expect_contains "the marked line is still checked against its file" "$WORK/err" \
+  "line  docs/page.md:1  \`src/symbols.rs:9\` line 9 is past EOF (the file has 4 lines)"
+expect_err_lines "the marked line's past-EOF citation is the only defect" 2
+
+# The mark is the line's, not the page's: the unmarked line beside it is judged exactly as before.
+build_fixture
+{
+  printf 'Sin marca: `read_dir_sorted` (`src/symbols.rs:2`).\n'
+  printf 'Con marca: `Board` (`src/symbols.rs:2`). <!-- citations-check: no-symbol -->\n'
+} >"$DOC"
+expect_exit "a line without the mark still fails beside a marked one" 1 gate --symbols-strict
+expect_contains "the unmarked line is still a miss" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  read_dir_sorted → src/symbols.rs:2"
+expect_contains "the marked line beside it is counted as no-symbol" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 1 no-symbol — strict: 1 miss(es) are defects"
+expect_not_contains "the marked line prints no miss of its own" "$WORK/out" \
+  "symbol-miss  docs/page.md:2"
+
+# The shapes that must keep matching, one per kind, so a later skip cannot swallow them: a function
+# definition beside its line, a struct field inside a cited range (the range is read whole and the field
+# is not on its first line) and a qualified name whose line writes only the member.
+build_fixture
+page 'Definición: `open_document` (`src/symbols.rs:2`).'
+expect_exit "a function definition beside its line still passes" 0 gate --symbols
+expect_contains "a function definition is still matched" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+expect_not_contains "a function definition prints no miss" "$WORK/out" "symbol-miss"
+
+build_fixture
+page 'Campo: `flat_diameter` (`src/board.rs:1-4`).'
+expect_exit "a field inside a cited range still passes" 0 gate --symbols
+expect_contains "a field inside a range is still matched" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+
+build_fixture
+page 'Cualificado: `Store::open_document` (`src/symbols.rs:2`).'
+expect_exit "a qualified name still passes" 0 gate --symbols
+expect_contains "a qualified name is still matched" "$WORK/out" \
+  "symbols: 1 matched, 0 not-in-line, 0 no-symbol"
+
+# The skips move no defect line: `--symbols-strict` still fails on the miss and still passes over the
+# shapes this unit taught the pass to leave alone.
+build_fixture
+page 'Etiqueta: `Y` (`src/axes.rs:2`) y desplazado `read_dir_sorted` (`src/symbols.rs:2`).'
+expect_exit "strict still fails only on the miss" 1 gate --symbols-strict
+expect_contains "the skipped shape is counted, not failed" "$WORK/out" \
+  "symbols: 0 matched, 1 not-in-line, 1 no-symbol — strict: 1 miss(es) are defects"
+expect_contains "strict prints the miss it fails on" "$WORK/out" \
+  "symbol-miss  docs/page.md:1  read_dir_sorted → src/symbols.rs:2"
 
 # ---------------------------------------------------------------- the summary
 summary

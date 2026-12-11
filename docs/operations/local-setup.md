@@ -117,11 +117,12 @@ just dev
   `src/routes/workbench/+page.svelte` (`src/routes/+page.svelte:2-8`) sobre el documento vacío con el
   que arranca el host (`src-tauri/src/lib.rs:2126-2132`). La pantalla de inicio ya no existe.
 - **Gate completo:** `just check` (`justfile:11-12`) ejecuta `./scripts/check.sh`, que corre en
-  orden: gate de worktree (`scripts/check.sh:6-7`), `check-docs.sh` (`:9-10`), `check-gaps-states.sh`
-  (`:12-13`), `check-records.sh` (`:15-16`), el arnés de tooling (`:18-25`), `pnpm lint` (`:27-32`),
-  `pnpm check` (`:34-39`), `cargo check --workspace` (`:41-46`), `cargo test --manifest-path
-  src-tauri/Cargo.toml` (`:48-53`) y `pnpm test` (`:55-67`). Termina imprimiendo
-  `all gates green` (`scripts/check.sh:69`).
+  orden: `scripts/check.sh:6-7` (gate de worktree), `:9-10` (`check-docs.sh`) y `:12-14` (el gate de
+  citas: resuelve cada `path:line` y exige que la línea nombrada lleve el símbolo), después
+  `scripts/check.sh:16-17` (GAPS), `:19-20` (records) y `:22-29` (el arnés de tooling),
+  `scripts/check.sh:31-36` (`pnpm lint`), `:38-43` (`pnpm check`) y `:45-50` (`cargo check --workspace`),
+  `scripts/check.sh:52-57` (`cargo test --manifest-path src-tauri/Cargo.toml`) y `:59-71` (`pnpm test`).
+  Termina imprimiendo `all gates green` (`scripts/check.sh:73`).
 
 Recetas sueltas del mismo gate, para correr una sola cosa:
 

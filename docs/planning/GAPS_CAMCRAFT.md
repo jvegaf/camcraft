@@ -169,7 +169,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
 
 - **G1.1 — Parser Gerber. Estado: «cambió de forma» (lector cerrado, evaluación avanzada).**
   `cam-gerber` lee el dialecto medido del proyecto real (`cc78d52`) y evalúa geometría:
-  `Gerber::image` (`src-tauri/crates/cam-gerber/src/lib.rs:206`) construye la imagen de una capa, con
+  `Gerber::image` (`src-tauri/crates/cam-gerber/src/lib.rs:231`) construye la imagen de una capa, con
   material dark sumando y clear restando sobre el motor de conjuntos (`c45a0f9`, `fb206c8`), y la
   polaridad es `Command::Polarity` en el flujo de comandos (`:190`, `Polarity` en `:122`) y no texto en
   `attributes` (`2026335`). Se midió qué de lo que el hallazgo listaba como faltante ya está:
@@ -535,7 +535,7 @@ medición de hoy contradice.
    `src-tauri/crates/cam-geom/src/tolerance.rs:12`) y el offset de regiones conserva arcos
    (`src-tauri/crates/cam-geom/src/region_offset.rs:47-49`). Los dos consumidores que el riesgo daba
    por caros existen —isolation y NCC (§3, G3.1 y G3.3)— y el importador Gerber ya emite en el formato
-   del kernel (`Gerber::image`, `src-tauri/crates/cam-gerber/src/lib.rs:206`). Lo que sigue parcial no
+   del kernel (`Gerber::image`, `src-tauri/crates/cam-gerber/src/lib.rs:231`). Lo que sigue parcial no
    es el motor de conjuntos sino el **offset**: uno que atraviesa la forma se rechaza en vez de
    devolver un resultado (`GeomError::EditRefused`,
    `src-tauri/crates/cam-geom/src/region_offset.rs:181`), que es el hallazgo G3.2 y no este riesgo.

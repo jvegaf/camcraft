@@ -72,7 +72,7 @@ flowchart TB
 
 `just check` corre `scripts/check.sh`, el gate local, en este orden: worktree, docs, citas, estados de
 GAPS, records, tooling, `pnpm lint`, `pnpm check`, `cargo check --workspace`, `cargo test
---manifest-path src-tauri/Cargo.toml` y `pnpm test` (`scripts/check.sh:6-70`).
+--manifest-path src-tauri/Cargo.toml` y `pnpm test` (`scripts/check.sh:6-73`).
 
 En CI el paraguas es el job `gate` (`.github/workflows/ci.yml:41-128`): depende por `needs` de
 `changes`, `frontend`, `rust-a`, `rust-b` y `policy` (`ci.yml:43`), corre `if: always()` (`ci.yml:44`)

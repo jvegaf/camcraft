@@ -141,7 +141,7 @@ consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/li
   comando interno, no estos payloads.
 - **La vista no se entera de una edición de geometría**: ninguna página llama a `geometry_*`, así que
   tampoco hay quien incremente `boardRevision`, la señal con la que `BoardCanvas` vuelve a pedir
-  `board_geometry` (`workbench.svelte.ts:218`). Lo único que hoy la incrementa es la importación de una
+  `board_geometry` (`workbench.svelte.ts:230`). Lo único que hoy la incrementa es la importación de una <!-- citations-check: no-symbol -->
   carpeta y el cambio de visibilidad de una capa (`workbench.svelte.ts:546`).
 - **La herramienta se escoge, no se valida**: `toolpath_add` y `toolpath_set_tool` aceptan cualquier
   número; el rechazo por número inexistente ocurre al generar el programa

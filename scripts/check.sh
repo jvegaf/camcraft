@@ -11,6 +11,7 @@ echo "== docs =="
 
 echo "== citations =="
 ./scripts/check-citations.sh
+./scripts/check-citations.sh --symbols-strict
 
 echo "== gaps =="
 ./scripts/check-gaps-states.sh

@@ -117,7 +117,7 @@ movimiento (`GenerateError`) y lo que se rechaza al derivar el despeje de cobre 
 
 ## Capa de línea de comandos — `cam-cli`
 
-El contrato está en la constante `HELP` (`src-tauri/crates/cam-cli/src/lib.rs:60-155`): salida de
+El contrato está en la constante `HELP` (`src-tauri/crates/cam-cli/src/lib.rs:60-155`): salida de <!-- citations-check: no-symbol -->
 máquina (informe, documento, G-code, CSV, HTML) por **stdout**, diagnósticos humanos por **stderr**.
 
 | Código | Significado | Qué va a stdout | Qué va a stderr | ¿Reintentar? |
