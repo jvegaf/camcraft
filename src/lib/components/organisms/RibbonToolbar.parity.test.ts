@@ -85,12 +85,12 @@ describe('RibbonToolbar parity', () => {
     const topGap = 16;
     const bottomGap = 16;
     const status = 34;
-    const ribbon = 96;
+    const ribbon = 112;
     const reservation = topGap + bottomGap + status;
 
     // The proof the old literal was the 48px ribbon plus this same reservation.
     expect(48 + reservation).toBe(114);
-    expect(ribbon + reservation).toBe(162);
+    expect(ribbon + reservation).toBe(178);
 
     for (const path of [
       'src/lib/components/organisms/CamObjectBrowser.svelte',
@@ -285,7 +285,7 @@ describe('RibbonToolbar parity', () => {
 
   it('declares --ribbon-h once and has every consumer read it', () => {
     const app = sourceOf('src/app.css');
-    expect(app).toContain('--ribbon-h: 96px;');
+    expect(app).toContain('--ribbon-h: 112px;');
     expect(app).toContain('--ribbon-h-collapsed: 34px;');
     expect(app).toContain("[data-ribbon='collapsed']");
     expect(app).toContain('--ribbon-h: var(--ribbon-h-collapsed);');

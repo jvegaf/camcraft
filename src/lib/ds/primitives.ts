@@ -36,7 +36,7 @@ export const iconRecipe = defineRecipe({
     size: {
       sm: { w: '14px', h: '14px' },
       md: { w: '16px', h: '16px' },
-      lg: { w: '20px', h: '20px' }
+      lg: { w: '24px', h: '24px' }
     }
   },
   defaultVariants: { size: 'md' }
@@ -306,10 +306,12 @@ export const commandSearchRecipe = defineSlotRecipe({
   }
 });
 
-// --- Ribbon toolbar (124 T1 + T2, S3) -----------------------------------------------------------
-// Geometry from `design/ribbon-toolbar/02-tabbed-ribbon.html`. The band is 64px: the group is a
-// 48px commands row plus a 14px caption; a big command is 58×48 with a 20px icon and a 10px label
-// stacked; the collapsed strip swaps the big command for a 28×24 icon-only one.
+// --- Ribbon toolbar (124 T1 + T2, S3; 137 T3, S4) ----------------------------------------------
+// Geometry (137 S4, "max legibility"): the band is 80px (112px total − 32px tab strip). A group is
+// a 62px commands row plus a 14px caption (76px, centred in the 80px band). A big command is
+// 72×62 with two fixed rows — 26px glyph and 14px label — and a 7px gap; the fixed row pair keeps
+// the 12px/1 label from ever overlapping the 24px glyph (S1). The collapsed strip keeps the 28×24
+// icon-only mini command.
 
 export const ribbonCommandRecipe = defineRecipe({
   className: 'ribbonCommand',
@@ -318,7 +320,7 @@ export const ribbonCommandRecipe = defineRecipe({
     display: 'grid',
     alignContent: 'center',
     justifyItems: 'center',
-    gap: '5px',
+    gap: '7px',
     flex: 'none',
     border: '1px solid transparent',
     borderRadius: 'panel',
@@ -330,7 +332,7 @@ export const ribbonCommandRecipe = defineRecipe({
       'background 120ms ease, color 120ms ease, border-color 120ms ease',
     // The visible label is dimmer than the glyph until the command is hovered.
     '& span': {
-      fontSize: '10px',
+      fontSize: '12px',
       lineHeight: '1',
       color: 'textDim',
       whiteSpace: 'nowrap'
@@ -350,7 +352,7 @@ export const ribbonCommandRecipe = defineRecipe({
   },
   variants: {
     size: {
-      big: { w: '58px', h: '48px', gridTemplateRows: '20px 11px' },
+      big: { w: '72px', h: '62px', gridTemplateRows: '26px 14px' },
       mini: { w: '28px', h: '24px', gridTemplateRows: '14px' }
     },
     // The primary CAM action (`Generate plan`) wears the Cut accent the design system reserves for
@@ -418,7 +420,7 @@ export const ribbonGroupRecipe = defineSlotRecipe({
   base: {
     root: {
       display: 'grid',
-      gridTemplateRows: '48px 14px',
+      gridTemplateRows: '62px 14px',
       alignContent: 'center',
       px: '10px',
       flex: 'none',

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
+import { iconRecipe } from '../../ds/primitives';
 import Icon from './Icon.svelte';
 
 // Atom contract: an inline svg drawn in currentColor, decorative by default, with an accessible
@@ -34,6 +35,21 @@ describe('Icon', () => {
     expect(document.querySelector('svg')?.getAttribute('class')).toContain(
       'icon--size_sm'
     );
+  });
+
+  // 137 T3 (S4): the big ribbon command's glyph box is 24×24 px. The `lg` size is that box; `sm`
+  // stays the mini-strip glyph.
+  it('declares the lg glyph box as 24px and keeps sm/md unchanged', () => {
+    const recipe = iconRecipe as unknown as {
+      base: Record<string, unknown>;
+      variants: { size: Record<string, { w: string; h: string }> };
+    };
+
+    expect(recipe.variants.size.lg).toEqual({ w: '24px', h: '24px' });
+    expect(recipe.variants.size.md).toEqual({ w: '16px', h: '16px' });
+    expect(recipe.variants.size.sm).toEqual({ w: '14px', h: '14px' });
+    // The recipe still owns the drawing contract (stroke, currentColor).
+    expect(recipe.base.stroke).toBe('currentColor');
   });
 
   // 095 T5 (L8d): «Guardar» and «Guardar como» were sharing the import glyph because the set had no

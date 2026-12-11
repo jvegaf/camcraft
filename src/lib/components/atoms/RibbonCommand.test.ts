@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { ribbonCommandRecipe } from '../../ds/primitives';
 import RibbonCommand from './RibbonCommand.svelte';
 
 // Atom contract (124 T1, S3 + S5): one command of the ribbon band. It draws a real button and its
@@ -19,7 +20,7 @@ describe('RibbonCommand', () => {
     expect(button.hasAttribute('disabled')).toBe(false);
   });
 
-  it('draws the 20px icon and the visible label in the big size', () => {
+  it('draws the 24px icon and the visible label in the big size', () => {
     render(RibbonCommand, { icon: 'folder', label: 'New' });
 
     const button = screen.getByRole('button', { name: 'New' });
@@ -29,6 +30,32 @@ describe('RibbonCommand', () => {
     // The icon is decoration: the button already owns the name.
     expect(svg?.getAttribute('aria-hidden')).toBe('true');
     expect(button.textContent?.trim()).toBe('New');
+  });
+
+  // 137 T3 (S1 + S4): the big command is 72×62 with two fixed rows — 26px glyph, 14px label —
+  // and a 7px gap. The fixed row pair is the whole S1 fix: the label row is explicit, never driven
+  // by the text's line-height, so the label can never share pixels with the glyph. The label is 12px
+  // with a unitless line-height of 1 (12px content inside a 14px row: no overflow, no clip).
+  it('declares the S4 big geometry: 72×62, 26px/14px rows, 7px gap, 12px label line-height 1', () => {
+    const recipe = ribbonCommandRecipe as unknown as {
+      base: Record<string, unknown> & { '& span'?: Record<string, unknown> };
+      variants: { size: Record<string, Record<string, string>> };
+    };
+
+    expect(recipe.variants.size.big).toEqual({
+      w: '72px',
+      h: '62px',
+      gridTemplateRows: '26px 14px'
+    });
+    expect(recipe.base.gap).toBe('7px');
+    expect(recipe.base['& span']?.fontSize).toBe('12px');
+    expect(recipe.base['& span']?.lineHeight).toBe('1');
+    // Mini stays the 34px-strip icon-only command (S7): small glyph row, no label.
+    expect(recipe.variants.size.mini).toEqual({
+      w: '28px',
+      h: '24px',
+      gridTemplateRows: '14px'
+    });
   });
 
   it('renders the collapsed mini size icon-only and keeps the accessible name', () => {
