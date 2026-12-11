@@ -156,6 +156,21 @@ expect_contains "a missing file is reported as missing" "$WORK/err" \
   "missing  docs/page.md:1  \`src/nope.rs:1\` names no tracked file"
 expect_err_lines "a missing file is the only defect" 2
 
+# A missing file followed by a bare continuation is one defect, not two: the full `path:N` is the
+# citation that names no file, and the `:N` after it belongs to that anchor — printed as a skip, the
+# way a bare span on any other anchor this gate cannot read is, instead of reading as a second,
+# unrelated error.
+build_fixture
+page 'Ancla rota (`src/nope.rs:1`, `:9`).'
+expect_exit "a missing anchor with a continuation fails once" 1 gate
+expect_contains "the missing file is the defect" "$WORK/err" \
+  "missing  docs/page.md:1  \`src/nope.rs:1\` names no tracked file"
+expect_contains "the continuation is reported as belonging to the missing anchor" "$WORK/out" \
+  "unanchored  docs/page.md:1: :9"
+expect_err_lines "the missing anchor is one defect, not two" 2
+expect_contains "the continuation is counted as skipped, not as a defect" "$WORK/err" \
+  "1 defect(s) in citations (0 verified, 1 skipped (0 bare with no anchor, 0 ambiguous, 1 unanchored)"
+
 # The defect names the file the bare citation inherited, not just the `:N` the page happens to write.
 build_fixture
 page 'Continuación rota (`src/lib.rs:2`, `:9`).'
@@ -251,6 +266,16 @@ expect_exit "an en-dash range past EOF fails" 1 gate
 expect_contains "the en-dash range is checked against the file" "$WORK/err" \
   "line  docs/page.md:1  \`src/lib.rs:2-9\` line 9 is past EOF (the file has 3 lines)"
 expect_err_lines "the en-dash range is the only defect" 2
+
+# Only the typographic dash joins two spans. An ASCII `-` between a citation and a plain number is how
+# a page writes "citation - 2024" (a year, a count), so it is not read as a range: the citation on the
+# left is verified on its own and the number is not a citation end nobody claimed.
+build_fixture
+page 'Cita y año: `src/lib.rs:2` - `2024`.'
+expect_exit "an ASCII hyphen between spans does not make a range" 0 gate
+expect_contains "the citation is verified on its own, not as a range to 2024" "$WORK/out" \
+  "citations ok: 1 verified, 0 skipped"
+expect_empty "the ASCII-hyphen shape is not a defect" "$WORK/err"
 
 # The count in the summary is the number of lines printed: the same broken citation twice on one line is
 # one defect line, and the summary says one.

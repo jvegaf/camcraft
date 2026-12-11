@@ -20,12 +20,18 @@
 #     its own citation, so a list of five is five citations, each checked on its own.
 #   * the upper end of an en-dash range written as two spans, `` `document.rs:29`–`33` ``: the plain
 #     number belongs to the citation on its left and is checked against the same file, as one range.
+#     Only the typographic dashes (en `–` and em `—`) join two spans. An ASCII hyphen does not: `-`
+#     after a citation is punctuation or an arithmetic dash far more often than a range, and the plain
+#     number that follows one (a year, a count) is not a line the page claimed. Left unjoined, the
+#     citation keeps its own number and nothing is read as a range that ends at that number.
 #   * a bare `:items` span attaches to the file named by the nearest preceding `path:items` citation
 #     **on the same line**. A bare citation with no such anchor on its line is `unattributable`: printed
 #     on stdout and counted as skipped, never as a defect, because the gate cannot see which file it
 #     means. A bare citation whose anchor is not a claim about this repository — an absolute path, a URL,
 #     a name that matches no tracked file — is `unanchored`: printed and counted the same way, because
-#     the file it continues is not one this gate can read.
+#     the file it continues is not one this gate can read. A continuation of a `missing` file is
+#     `unanchored` too: the full `path:N` is the one defect that file costs, and the `:N` after it is
+#     reported as belonging to that anchor instead of reading as a second, unrelated error.
 #
 # A path resolves to the one tracked file whose path ends with it, because the docs cite a crate from
 # the crate's own root (`cam-store/src/document.rs`) while the file lives under `src-tauri/crates/`.
@@ -79,7 +85,9 @@ FULL = re.compile(rf"^(\S+?):({ITEM}(?:,{ITEM})*)$")
 BARE = re.compile(rf"^:({ITEM}(?:,{ITEM})*)$")
 # The upper end of an en-dash range is a plain number in its own span.
 UPPER = re.compile(r"^\d+$")
-DASHES = ("–", "—", "-")
+# The typographic dashes only: an ASCII `-` between two spans is punctuation or arithmetic far more
+# often than a range, and the number after it is nobody's cited line. See the header.
+DASHES = ("–", "—")
 # `https:`, `mailto:`, `C:` — anything with a scheme is not a path of this repository.
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 # The same marker `check-docs.sh` honours, because it is the same kind of example to quote.
@@ -235,7 +243,13 @@ def main():
                     ambiguous_skips += len(items)
                     ambiguous.append(f"{where}: {span}")
                 elif why == "missing":
-                    defects.append(("missing", where, f"`{span}` names no tracked file"))
+                    if full:
+                        defects.append(("missing", where, f"`{span}` names no tracked file"))
+                    else:
+                        # The file the bare `:N` continues is not one this gate can read, so the
+                        # continuation is reported with the anchor's class and not as a second defect.
+                        unanchored_skips += len(items)
+                        unanchored.append(f"{where}: {span}")
                 elif why == "not-a-claim" and not full:
                     # A bare span that continues a path this gate cannot read. A full `path:N` that is
                     # not a claim of this repository is not a citation at all, and is not counted.
