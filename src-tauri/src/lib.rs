@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -148,6 +149,14 @@ fn write_settings(data_dir: &Path, settings: &SettingsDto) -> Result<(), Command
 struct RuntimeState {
   app: AppState,
   path: Option<PathBuf>,
+  /// The archive entries this build does not interpret, carried from the last open.
+  ///
+  /// They belong to the file `path` names, so the two are written as a pair and nowhere else:
+  /// `open_document_impl` fills both, `new_document_impl` and a pristine import clear both, and a
+  /// save only names a file its entries came from or is about to be written into. There are entries
+  /// only while there is a file to write them into, which is what keeps a save from copying one
+  /// document's entries into another's archive.
+  extras: BTreeMap<String, Vec<u8>>,
   data_dir: Option<PathBuf>,
   recents: Vec<RecentProjectDto>,
   settings: SettingsDto,
@@ -939,7 +948,9 @@ fn new_document_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, CommandE
     .map_err(|_| CommandErrorDto::state_poisoned())?;
   let doc = Document::new(Board::default_board());
   state.app.replace_document(doc);
+  // A new document is not made from a file, so it has neither a path nor that file's entries.
   state.path = None;
+  state.extras = BTreeMap::new();
   Ok(snapshot(&state))
 }
 
@@ -947,15 +958,22 @@ fn open_document_impl(
   runtime: &AppRuntime,
   path: String,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
-  let doc = cam_store::document::load_document(&path)
+  // `DocumentFile::load` and not `load_document`: the entries this build does not interpret are part
+  // of the document rather than something to drop on the floor, so the runtime carries them and the
+  // next save writes them back under their own names.
+  let cam_store::document::DocumentFile {
+    document,
+    extras: carried,
+  } = cam_store::document::DocumentFile::load(&path)
     .map_err(|e| CommandErrorDto::new("document_open_failed", e.to_string()))?;
   let mut state = runtime
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  state.app.replace_document(doc);
+  state.app.replace_document(document);
   let pb = PathBuf::from(path);
   state.path = Some(pb.clone());
+  state.extras = carried;
   record_recent(&mut state, &pb);
   Ok(snapshot(&state))
 }
@@ -998,7 +1016,10 @@ fn open_board_sources_impl(
 
   if is_pristine_default_document(&state) {
     state.app.replace_document_undoable(import.document);
+    // The drawing comes from a folder now, not from the file the state named, so the path and the
+    // entries that belong to it go together — exactly as `new_document_impl` leaves them.
     state.path = None;
+    state.extras = BTreeMap::new();
   } else {
     let mut merged = state.app.document().clone();
     cam_import::merge_into_document(&mut merged, import.document)
@@ -1037,8 +1058,16 @@ fn save_document_impl(
     .ok_or_else(|| {
       CommandErrorDto::new("document_path_missing", "no document path; use save as")
     })?;
-  let doc = state.app.document().clone();
-  cam_store::document::save_document(&target, &doc)
+  // `DocumentFile::save` and not `save_document`: the entries belong to the file the document was
+  // opened from, and a writer that does not carry them is a writer that drops them. The store
+  // validates the document before it writes and renames a sibling temporary into place, so a refused
+  // save leaves both the file on disk and the entries in this state exactly as they were.
+  let file = cam_store::document::DocumentFile {
+    document: state.app.document().clone(),
+    extras: state.extras.clone(),
+  };
+  file
+    .save(&target)
     .map_err(|e| CommandErrorDto::new("document_save_failed", e.to_string()))?;
   state.path = Some(target.clone());
   state.app.mark_saved();
@@ -2238,6 +2267,7 @@ pub fn run() {
   let initial = RuntimeState {
     app: AppState::new(Document::new(Board::default_board())),
     path: None,
+    extras: BTreeMap::new(),
     data_dir: None,
     recents: Vec::new(),
     settings: SettingsDto::default(),
@@ -2344,6 +2374,7 @@ mod tests {
     AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(document),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -2520,6 +2551,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -2614,6 +2646,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -2708,6 +2741,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -2768,6 +2802,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -2937,6 +2972,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc.clone()),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3169,6 +3205,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3372,6 +3409,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(doc),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3434,6 +3472,132 @@ mod tests {
     let rt = runtime();
     let err = save_document_impl(&rt, None).expect_err("missing path");
     assert_eq!(err.code, "document_path_missing");
+  }
+
+  #[test]
+  fn opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret() {
+    let directory = std::env::temp_dir().join(format!(
+      "camcraft-tauri-extras-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("mkdir");
+
+    // The .cmc a newer build would produce: a valid document archive plus one entry this build does
+    // not interpret, written by the store's own writer so the file is a real document.
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff];
+    let path = directory.join("project.cmc");
+    let mut file = cam_store::document::DocumentFile {
+      document: Document::new(Board::default_board()),
+      extras: std::collections::BTreeMap::new(),
+    };
+    file
+      .extras
+      .insert("assets/logo.png".to_owned(), asset.clone());
+    file
+      .save(&path)
+      .expect("the archive with its asset is written");
+
+    // The window's cycle: the open command, then the save command without a path of its own.
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    save_document_impl(&rt, None).expect("save");
+
+    let saved = cam_store::document::DocumentFile::load(&path).expect("the saved archive loads");
+    assert_eq!(
+      saved.extras.get("assets/logo.png"),
+      Some(&asset),
+      "saving a .cmc from the window must keep an entry this build does not interpret"
+    );
+
+    // Save As writes the same document to another file, and the entries belong to the document.
+    let copy = directory.join("copy.cmc");
+    save_document_impl(&rt, Some(copy.to_string_lossy().into_owned())).expect("save as");
+    let copied = cam_store::document::DocumentFile::load(&copy).expect("the save-as archive loads");
+    assert_eq!(
+      copied.extras.get("assets/logo.png"),
+      Some(&asset),
+      "a save as must keep the entries the document carries"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own() {
+    let directory = std::env::temp_dir().join(format!(
+      "camcraft-tauri-refused-save-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("mkdir");
+
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let path = directory.join("project.cmc");
+    let mut file = cam_store::document::DocumentFile {
+      document: Document::new(Board::default_board()),
+      extras: std::collections::BTreeMap::new(),
+    };
+    file.extras.insert("assets/logo.png".to_owned(), asset);
+    file
+      .save(&path)
+      .expect("the archive with its asset is written");
+
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    let before_bytes = fs::read(&path).expect("the file as it was before the save");
+
+    // The model refuses this document, and no command can produce one — that is the point — so the
+    // break is written into the state the commands read. The runtime still holds the path and the
+    // entries of the file it opened, exactly as a save of an invalid document would find them.
+    let mut broken = {
+      let state = rt.0.lock().expect("lock");
+      state.app.document().clone()
+    };
+    broken.schema = "c2d/document@1".to_owned();
+    {
+      let mut state = rt.0.lock().expect("lock");
+      state.app.replace_document(broken);
+    }
+
+    let in_place = save_document_impl(&rt, None).expect_err("an invalid document must not save");
+    assert_eq!(in_place.code, "document_save_failed");
+    assert_eq!(
+      fs::read(&path).expect("the file as it was after the refused save"),
+      before_bytes,
+      "a refused save edits nothing on disk"
+    );
+
+    let never_written = directory.join("never-written.cmc");
+    let elsewhere = save_document_impl(&rt, Some(never_written.to_string_lossy().into_owned()))
+      .expect_err("an invalid document must not save anywhere");
+    assert_eq!(elsewhere.code, "document_save_failed");
+    assert!(
+      !never_written.exists(),
+      "a refused save must not create the file it was pointed at"
+    );
+
+    let mut names: Vec<String> = fs::read_dir(&directory)
+      .expect("the directory lists")
+      .filter_map(|entry| entry.ok())
+      .map(|entry| entry.file_name().to_string_lossy().into_owned())
+      .collect();
+    names.sort();
+    assert_eq!(
+      names,
+      vec!["project.cmc".to_owned()],
+      "a refused save leaves no temporary and writes no archive"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
   }
 
   #[test]
@@ -3657,6 +3821,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3670,6 +3835,7 @@ mod tests {
     let rt2 = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3698,6 +3864,7 @@ mod tests {
     let rt = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -3719,6 +3886,7 @@ mod tests {
     let rt2 = AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: read_settings(&dir),
@@ -3749,6 +3917,7 @@ mod tests {
     AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: read_settings(dir),
@@ -3861,6 +4030,7 @@ mod tests {
     AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(Document::new(Board::default_board())),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
@@ -6791,6 +6961,7 @@ mod tests {
     AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(document),
       path: None,
+      extras: BTreeMap::new(),
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
