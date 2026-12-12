@@ -73,10 +73,10 @@ alineado— y 9 son artefactos de la shell de FlatCAM que D1 rechaza (`08` §6).
 
 - **3 son divergencia deliberada** frente a FlatCAM, razonada en `02` §5.2 y §5.3: C-IMP-20, C-IMP-35 y
   C-IMP-37. Cuentan como decididas por escrito y no se programan. Quedan **86**.
-- De esas 86, **8 son divergencias docs↔código** (`06` §2): 7 son deuda de documentación y una
-  —C-EXP-01— es un defecto del código. Se cierran corrigiendo la frase o el código que nombra `06` §6, no
-  con una ola: tres arrastran además un gap propio (`G-IMP-07`, `G-DOC-10` y `G-EXP-14`) y C-JOB-24 lo
-  toca `G-JOB-15`. Son el inciso (d) de §1.5.
+- De esas 86, **8 son divergencias docs↔código** (`06` §2): 6 son deuda de documentación y dos
+  —C-EXP-01 (DIV-DOC-1) y C-JOB-24 (DIV-JOB-1)— son defectos del código. Se cierran corrigiendo la frase
+  o el código que nombra `06` §6, no con una ola: tres arrastran además un gap propio (`G-IMP-07`,
+  `G-DOC-10` y `G-EXP-14`) y C-JOB-24 lo toca `G-JOB-15`. Son el inciso (d) de §1.5.
 - Las **78 filas `parcial`/`ausente`** restantes se reparten así: **5 están renunciadas** por una decisión
   escrita (§8.2), **9 no tienen gap entero** (§8.3 y §8.4: 6 sin gap y 3 con gap parcial) y **64 son el
   sujeto de alguno de los 60 gaps vivos** de capacidad. No hay biyección entre gaps y filas y esta página

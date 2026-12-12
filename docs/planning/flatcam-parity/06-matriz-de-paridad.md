@@ -41,13 +41,15 @@ más lejano es `05`.
 
 **Tres cosas que un lector asumiría mal.**
 
-1. **Que `divergente` es un defecto.** No lo es en 7 de sus 11 filas: son deuda de documentación —
+1. **Que `divergente` es un defecto.** No lo es en 6 de sus 11 filas: son deuda de documentación —
    líneas desplazadas, símbolos renombrados, una ayuda que enumera menos de lo que el código hace—, y
-   la capacidad existe. La octava es C-EXP-01, y en ella el documento promete una conservación que el
-   código no cumple (DIV-DOC-1): el defecto está del lado del código. Las otras 3 (C-IMP-20, C-IMP-35,
-   C-IMP-37) son divergencias **deliberadas** de comportamiento frente a FlatCAM, y de ésas sólo
-   C-IMP-35 arrastra gap (G-IMP-10). Los defectos de verdad —código que incumple una garantía que el
-   producto promete— son 6 filas de §6, no las 11 de aquí.
+   la capacidad existe. Otras dos van al revés: en C-EXP-01 el documento promete una conservación que
+   el código no cumple (DIV-DOC-1) y en C-JOB-24 la tarjeta de herramienta promete un tiempo estimado
+   que el código nunca dibuja (DIV-JOB-1), así que en ésas el defecto está del lado del código. Las
+   otras 3 (C-IMP-20, C-IMP-35, C-IMP-37) son divergencias **deliberadas** de comportamiento frente a
+   FlatCAM, y de ésas sólo C-IMP-35 arrastra gap (G-IMP-10). Los defectos de verdad —código que
+   incumple una garantía que el producto promete— son 6 filas de §6, no las 11 de aquí, y dos de esas
+   seis —C-EXP-01 (DIV-DOC-1) y C-JOB-24 (DIV-JOB-1)— están también entre las once.
 2. **Que `fuera-de-alcance` significa «capacidad rechazada».** Lo es en 24 de sus 29 filas —4 por D1 o
    una decisión anterior (C-DOC-07, C-DOC-11, C-DOC-19, C-EXP-20) y 20 por S6 (§2)—. Las otras 5
    **delegan** la fila a otro documento del set, y las cinco tienen ya fila correspondiente en el
@@ -87,18 +89,18 @@ usan `02`–`05` sin redefinirlos.
 | `paridad` | Existe código de Camcraft que hace lo mismo que el documento de FlatCAM declara | No dice que el camino, el formato o el contrato sean los mismos: C-IMP-16 conserva el arco donde FlatCAM lo aplana, y C-JOB-01 comparte la ley de offset con otro parámetro de entrada |
 | `parcial` | Existe un ángulo o una parte de la capacidad, no la capacidad entera | Tampoco dice lo contrario: por convención de `01`, una capacidad completa que sólo vive en la shell egui también se marca `parcial`, porque el producto es el host Tauri |
 | `ausente` | No hay código que la haga | No dice que sea difícil, ni que FlatCAM la haga bien |
-| `divergente` | Los documentos de Camcraft dicen una cosa y el código otra | Que el código esté mal: en 7 de las 11 filas el que está desfasado es el documento; en C-EXP-01 el que incumple la promesa es el código (§6, DIV-DOC-1). `02` usa además el token para la divergencia deliberada de comportamiento (§5.2, §5.3); los dos sentidos y el reparto por fila están en §7 y en el párrafo siguiente |
+| `divergente` | Los documentos de Camcraft dicen una cosa y el código otra | Que el código esté mal: en 6 de las 11 filas el que está desfasado es el documento; en C-EXP-01 y C-JOB-24 el que incumple la promesa es el código (§6, DIV-DOC-1 y DIV-JOB-1). `02` usa además el token para la divergencia deliberada de comportamiento (§5.2, §5.3); los dos sentidos y el reparto por fila están en §7 y en el párrafo siguiente |
 | `sustituido` | Camcraft la cubre con otro mecanismo, por decisión D1 o D3 del set | Que sea equivalente byte a byte: C-DOC-18 y C-EXP-31 cubren el caso con otro contenedor y otro contrato |
 | `fuera-de-alcance` | La capacidad se rechazó a propósito: por D1, por una decisión de `GAPS_CAMCRAFT.md` o por la decisión de producto S6 | Que no exista en el mundo: 5 de las 29 filas están delegadas a otro documento del set, no rechazadas, y las cinco tienen fila en su dueño (§7). Tampoco dice «no pudimos»: 20 de las 24 rechazadas se renunciaron con la razón escrita en su fila y `retirado (S6)` en el gap (§2) |
 
 **`divergente` nombra dos cosas, y el contador no las separa.** (i) *docs↔código*: la documentación
 de Camcraft afirma una cosa y el código hace otra —C-IMP-24, C-GEO-31, C-GEO-32, C-GEO-41, C-JOB-24,
-C-EXP-01, C-EXP-05 y C-EXP-07—, y de ellas sólo en C-EXP-01 el defecto está del lado del código: las
-otras siete son deuda de documentación. (ii) *divergencia deliberada frente a FlatCAM*: el
-comportamiento de Camcraft difiere a propósito y el §5 del documento dueño lo razona —C-IMP-20 (§5.2 de
-`02`), C-IMP-35 y C-IMP-37 (§5.3 de `02`)—. El «divergente 11» de §3 suma los dos sentidos: siete filas
-de deuda documental, una garantía incumplida y tres decisiones. El sentido (i) no dice que el código
-esté mal; el (ii) no es deuda.
+C-EXP-01, C-EXP-05 y C-EXP-07—, y de ellas sólo dos tienen el defecto del lado del código —C-EXP-01
+(DIV-DOC-1) y C-JOB-24 (DIV-JOB-1)—: las otras seis son deuda de documentación. (ii) *divergencia
+deliberada frente a FlatCAM*: el comportamiento de Camcraft difiere a propósito y el §5 del documento
+dueño lo razona —C-IMP-20 (§5.2 de `02`), C-IMP-35 y C-IMP-37 (§5.3 de `02`)—. El «divergente 11» de
+§3 suma los dos sentidos: seis filas de deuda documental, dos garantías incumplidas y tres decisiones.
+El sentido (i) no dice que el código esté mal; el (ii) no es deuda.
 
 **S6 no es evidencia nueva sobre el código: es un objetivo nuevo.** Diecinueve filas de
 `03-geometria-y-autoria.md` —dibujar, editar, transformar, unir, restar, fundir, explotar, simplificar,
