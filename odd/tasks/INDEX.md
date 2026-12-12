@@ -135,3 +135,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 135 | [replace-fingerprint-required](135-replace-fingerprint-required.md)                 | delivered (revisión nativa aprobada; 5 hallazgos no bloqueantes)              | 2026-12-10 | `4507b05`     |
 | 136 | [fingerprint-guard-followups](136-fingerprint-guard-followups.md)                   | delivered (revisión nativa aprobada; 2 hallazgos corregidos)                  | 2026-12-10 | `ca4dc85`     |
 | 137 | [ribbon-bar-visual](137-ribbon-bar-visual.md)                                       | delivered (T1-T6; 5 reviews nativos aprobados, 4 deudas declaradas)           | 2026-12-10 | `95f3c5d`     |
+| 138 | [flatcam-parity](138-flatcam-parity.md)                                             | delivered                                                                     | 2026-12-12 | `c2a0097`     |

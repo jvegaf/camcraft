@@ -112,3 +112,12 @@ distancia en un roadmap de paridad funcional.
   origen de trabajo tampoco se escribe en la app, y la doble cara no se alinea en ella), mientras entran
   la calculadora de V-bit y las pantallas de distribución. El roadmap se reescribe contra estas
   respuestas; la columna `propuesta` del inventario deja de valer donde las contradiga.
+- **L5** — Cierre del set (2026-12-12). El cambio total son 4.667 líneas autoradas en 10 commits sobre
+  `docs/138-flatcam-parity`, muy por encima del slice de ~400: **la frontera de slice es un documento**
+  (`odd/tasks/138`, 01, 02, 03, 04, 05, 06, 08, 07, correcciones del C4), no un recorte inventado a
+  mitad de una comparación. El set no se parte más porque cada documento es la unidad que un revisor
+  puede leer de una vez; publicarlo como un solo PR es la consecuencia y se decide al publicar, no acá.
+  Método elegido en L2 y sostenido: docs de FlatCAM como índice, código de Camcraft como verdad —
+  encontró 28 divergencias doc↔código (seis de ellas garantías que el código no cumple) y tres
+  consecuencias de producto que la documentación propia ocultaba: el `.cmc` que pierde los extras, el
+  reporte de baseline equivocado en bloque y las aperturas Gerber descartadas al importar.

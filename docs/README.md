@@ -91,8 +91,8 @@ El vocabulario de todas ellas —capa, entidad, toolpath, operación, avance, `.
 
 ### `docs/planning/` — planificación viva
 
-Los cinco documentos de planificación se movieron aquí desde la raíz de `docs/`; siguen en uso y sus
-referencias cruzadas apuntan a este árbol.
+Los cinco primeros documentos de planificación se movieron aquí desde la raíz de `docs/`; siguen en uso
+y sus referencias cruzadas apuntan a este árbol.
 
 | Documento | Qué responde |
 |---|---|
@@ -101,6 +101,7 @@ referencias cruzadas apuntan a este árbol.
 | [Roadmap](planning/ROADMAP_CAMCRAFT.md) | El plan de ejecución por fases y el orden en que se cierran los huecos. |
 | [Migración a Tauri 2](planning/MIGRATION_TAURI.md) | Cómo se reemplaza el shell egui por Tauri 2, fase por fase. |
 | [Integración de dominio](planning/DOMAIN_INTEGRATION_TAURI.md) | Cómo se integran los crates de `src-tauri/crates` al stack Tauri. |
+| [Paridad con FlatCAM](planning/flatcam-parity/README.md) | Qué puede hacer FlatCAM que Camcraft no puede invocar hoy, medido en 190 filas de capacidad y 154 comandos, y las 34 olas que cierran la distancia. |
 
 ### `docs/old/` — historia (`status: stale`)
 
