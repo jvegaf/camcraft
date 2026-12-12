@@ -98,6 +98,114 @@ pub struct LayerTiming {
   pub seconds: f64,
 }
 
+/// What one Excellon file's tool table and body come to.
+///
+/// The three counts the corpus harness and FlatCAM both report for a drill file (`tools` and
+/// `features`, with the features split into the holes and the slots this reader distinguishes). The
+/// document layer carries the geometry; this carries the table the geometry is cut with, which a
+/// layer of drill entities has nowhere to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrillTally {
+  /// Tools the file declares, in the file's own order.
+  pub tools: usize,
+  /// Plunge holes the file asks for.
+  pub holes: usize,
+  /// Routed slots the file asks for.
+  pub slots: usize,
+}
+
+/// The result of importing one loose fabrication artefact.
+///
+/// The single-file half of [`FolderImport`], and deliberately the same shape: a board assembled from
+/// one Gerber or one Excellon file, what was left out of it, and what the reader made of it. The
+/// `file` is the one entry [`FolderImport::imported`] would have had.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArtifactImport {
+  /// The assembled PCB document: one layer, because one file is one role and one side.
+  pub document: Document,
+  /// The file that produced it, with the role it was recognized as and how.
+  pub file: GroupedFile,
+  /// Non-fatal issues the reader raised about this file, each naming it.
+  pub warnings: Vec<String>,
+  /// What the import produced, and every construct it skipped instead of turning into geometry.
+  pub report: ImportReport,
+  /// The tool table and the feature counts, when the artefact is an Excellon drill file.
+  ///
+  /// `None` for a Gerber layer: an aperture table is a different thing (it is the layer's, and it
+  /// belongs to `G-IMP-06`), and reporting an empty tally would say "no tools" where the truth is
+  /// "no tool table in this file".
+  pub drill: Option<DrillTally>,
+}
+
+/// Import one loose fabrication artefact — a single Gerber or Excellon file — as a board.
+///
+/// The counterpart of [`import_folder`] for the person holding one file: the role and side are
+/// decided by [`detect_role`] from the name and the content, exactly as they are inside a folder, and
+/// the file is read by the same reader, so the two entries cannot disagree about what a file is.
+///
+/// # Errors
+///
+/// * [`ImportError::Io`] when the file cannot be read.
+/// * [`ImportError::Refused`] when neither the file name nor its `%TF.FileFunction` places it on the
+///   board. A document layer carries a [`LayerRole`] and a [`Side`], and guessing them would paint
+///   the wrong side of the board; the message names both things that would decide it.
+/// * [`ImportError::Refused`] when the reader refuses the file, with the reader's own reason.
+/// * [`ImportError::NothingImported`] when the file is recognized but yields no geometry, so a
+///   successful call never hands back an empty board.
+pub fn import_artifact(
+  path: &Path,
+  options: &crate::ImportOptions,
+) -> Result<ArtifactImport, ImportError> {
+  let bytes = std::fs::read(path).map_err(|error| ImportError::Io {
+    path: path.display().to_string(),
+    message: error.to_string(),
+  })?;
+  let file_name = path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .unwrap_or_default()
+    .to_string();
+  let (role, detection) = detect_role(&file_name, &bytes);
+  let Some(role) = role else {
+    return Err(ImportError::Refused {
+      format: "artifact",
+      reason: format!(
+        "{}: neither the file name nor a %TF.FileFunction identifies a board layer, and every \
+         document layer has a role and a side",
+        path.display()
+      ),
+    });
+  };
+  let grouped = GroupedFile {
+    path: path.to_path_buf(),
+    file_name,
+    role: Some(role),
+    detection,
+  };
+  let format = layer_format(path, role);
+  let mut warnings: Vec<String> = Vec::new();
+  let mut report = ImportReport::new("artifact", options.tolerance);
+  let parsed = parse_layer(path, &bytes, role, options.tolerance, &mut warnings, &mut report)
+    .map_err(|message| ImportError::Refused {
+      format,
+      reason: message,
+    })?
+    .ok_or_else(|| ImportError::NothingImported {
+      format,
+      reason: "the file is recognized but produced no geometry".to_string(),
+    })?;
+
+  let drill = parsed.drill;
+  let document = assemble_document(&[(grouped.clone(), parsed)], options.tolerance)?;
+  Ok(ArtifactImport {
+    document,
+    file: grouped,
+    warnings,
+    report,
+    drill,
+  })
+}
+
 /// Scan `dir` and import it as a PCB board.
 ///
 /// Recognized fabrication files are grouped by role (`top`/`bottom`/`mask`/`silk`/`outline`/`drill`)
@@ -216,6 +324,8 @@ struct ParsedLayer {
   role: BoardRole,
   kinds: Vec<EntityKind>,
   provenance: Provenance,
+  /// The tool table and the feature counts, when this layer came from an Excellon file.
+  drill: Option<DrillTally>,
 }
 
 fn read_dir_sorted(dir: &Path) -> Result<Vec<PathBuf>, ImportError> {
@@ -562,6 +672,21 @@ fn file_function_role(value: &str) -> Option<BoardRole> {
   None
 }
 
+/// The reader a file of this name and role is delivered to: its extension decides, and the role
+/// decides when the extension says nothing (`docs/planning/flatcam-parity/02-…md` §3, divergence 3).
+fn layer_format(path: &Path, role: BoardRole) -> &'static str {
+  let extension = path
+    .extension()
+    .and_then(|extension| extension.to_str())
+    .map(|extension| extension.to_ascii_lowercase())
+    .unwrap_or_default();
+  if matches!(role.role, LayerRole::Drill) || matches!(extension.as_str(), "drl" | "xln" | "exc") {
+    "excellon"
+  } else {
+    "gerber"
+  }
+}
+
 fn parse_layer(
   path: &Path,
   bytes: &[u8],
@@ -572,19 +697,13 @@ fn parse_layer(
 ) -> Result<Option<ParsedLayer>, String> {
   let text = String::from_utf8_lossy(bytes);
   let source = path.display().to_string();
-  let ext = path
-    .extension()
-    .and_then(|s| s.to_str())
-    .map(|s| s.to_ascii_lowercase())
-    .unwrap_or_default();
+  let is_drill = layer_format(path, role) == "excellon";
 
-  let is_drill =
-    matches!(role.role, LayerRole::Drill) || matches!(ext.as_str(), "drl" | "xln" | "exc");
-
-  let kinds = if is_drill {
-    parse_drill(&text, &source, warnings)?
+  let (kinds, drill) = if is_drill {
+    let (kinds, tally) = parse_drill(&text, &source, warnings)?;
+    (kinds, Some(tally))
   } else {
-    parse_gerber(&text, tolerance, &source, report)?
+    (parse_gerber(&text, tolerance, &source, report)?, None)
   };
   report.contours += kinds.len();
 
@@ -602,6 +721,7 @@ fn parse_layer(
     role,
     kinds,
     provenance,
+    drill,
   }))
 }
 
@@ -638,9 +758,11 @@ fn parse_drill(
   text: &str,
   source: &str,
   warnings: &mut Vec<String>,
-) -> Result<Vec<EntityKind>, String> {
+) -> Result<(Vec<EntityKind>, DrillTally), String> {
   let excellon = cam_excellon::parse(text).map_err(|e| e.to_string())?;
   let mut kinds = Vec::new();
+  let mut holes = 0;
+  let mut slots = 0;
   let tools = excellon.tools;
   for feature in &excellon.features {
     match *feature {
@@ -649,6 +771,7 @@ fn parse_drill(
           return Err(undefined_tool(tool));
         };
         let diameter = diameter.max(0.002);
+        holes += 1;
         kinds.push(EntityKind::Drill {
           center: at,
           diameter: Length::from_mm(diameter),
@@ -668,11 +791,13 @@ fn parse_drill(
             "{source}: a zero-length slot is imported as a {diameter:.3} mm hole"
           ));
           let mid = Point2::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+          holes += 1;
           kinds.push(EntityKind::Drill {
             center: mid,
             diameter: Length::from_mm(diameter),
           });
         } else {
+          slots += 1;
           kinds.push(EntityKind::Slot {
             start: from,
             end: to,
@@ -682,7 +807,14 @@ fn parse_drill(
       }
     }
   }
-  Ok(kinds)
+  Ok((
+    kinds,
+    DrillTally {
+      tools: tools.len(),
+      holes,
+      slots,
+    },
+  ))
 }
 
 /// The error a feature that names a tool the file never defines reports.

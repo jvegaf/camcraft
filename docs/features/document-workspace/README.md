@@ -38,11 +38,11 @@ Casos de uso, uno por línea:
   Gerber/Excellon y la importa (`handleNew` → `handleOpenBoardSources`,
   `src/routes/workbench/+page.svelte:177-181`). No se crea un documento vacío: el tablero es el que
   dibuja la carpeta. El comando IPC `new_document` sigue registrado
-  (`src-tauri/src/lib.rs:1122`, `:2313`) pero ninguna pantalla lo invoca.
+  (`src-tauri/src/lib.rs:1136`, `:2313`) pero ninguna pantalla lo invoca.
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1047`).
+  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1061`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
   (`handleBack`, `src/routes/workbench/+page.svelte:260-263`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).

@@ -236,15 +236,20 @@ fn parses_region_with_exactly_two_lines_inside() {
   );
 }
 
+// Task 141 T1 (S2): the zero-suppression letter stopped being a refusal. `FSTAX` is one of the five
+// writer dialects `G-IMP-08` names, and `tests/dialects.rs` holds the reader to it (and to `FSDAX`)
+// against the same board. What stays a refusal on the same statement is the coordinate **mode**: this
+// reader has no incremental arithmetic, so a relative format is refused by name and by line instead
+// of being read as if it were absolute.
 #[test]
-fn refuses_trailing_zero_suppression_naming_its_line() {
-  let err = parse("%FSTAX24Y24*%\n").expect_err("trailing zeros refused");
+fn refuses_incremental_coordinates_naming_its_line() {
+  let err = parse("%FSLIX24Y24*%\n%MOMM*%\n").expect_err("incremental coordinates refused");
   assert!(
     matches!(err, GerberError::Unsupported { line: 1, .. }),
     "{err:?}"
   );
   let msg = err.to_string();
-  assert!(msg.contains("1"), "{msg}");
+  assert!(msg.contains("incremental"), "{msg}");
 }
 
 #[test]

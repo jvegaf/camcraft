@@ -125,32 +125,37 @@ flujo de comandos en una imagen booleana y devuelve **qué constructo se saltó 
 `Feature::Hole` y `Feature::Slot` (`cam-excellon/src/lib.rs:45-63`), en milímetros, con el número de
 herramienta en cada feature.
 
-**Un único camino documental: la carpeta.** `import_folder` lee un directorio, sólo su primer nivel,
-ordenado por nombre (`cam-import/src/folder.rs:112,125,221-240`); `detect_role` decide rol y lado por nombre
-y por contenido (`cam-import/src/folder.rs:243`); `parse_layer` elige el lector por rol o extensión
-(`cam-import/src/folder.rs:581-587`); `assemble_document` agrupa por par `(role, side)`
-(`cam-import/src/folder.rs:746`) y descarta capas sin entidades (`cam-import/src/folder.rs:785`). No hay
-entrada para un Gerber o Excellon suelto: `detect` sólo conoce `dxf` y `svg` (`cam-import/src/lib.rs:68,208`)
-y la documentación lo dice igual (`docs/features/board-import/README.md:30`).
+**Dos caminos documentales: la carpeta y el archivo suelto.** `import_folder` lee un directorio, sólo su primer nivel,
+ordenado por nombre (`cam-import/src/folder.rs:220,241,221-240`); `detect_role` decide rol y lado por nombre
+y por contenido (`cam-import/src/folder.rs:353`); `parse_layer` elige el lector por extensión y rol
+(`cam-import/src/folder.rs:700-706`); `assemble_document` agrupa por par `(role, side)`
+(`cam-import/src/folder.rs:878`) y descarta capas sin entidades (`cam-import/src/folder.rs:917`). Desde
+`G-IMP-02` un Gerber o Excellon suelto tiene entrada propia: `import_artifact`
+(`cam-import/src/folder.rs:155`) usa el mismo `detect_role`, el mismo `parse_layer` y el mismo
+`assemble_document`, así que las dos entradas no pueden discrepar sobre qué es un archivo ni sobre qué
+rol tiene; el comando `open_board_sources` recibe una ruta y despacha por lo que nombra
+(`src-tauri/src/lib.rs:1005-1025`). `detect` sigue conociendo sólo `dxf` y `svg`
+(`cam-import/src/lib.rs:209`), porque un archivo de fabricación suelto entra por su lector y no por esa
+detección.
 
 **Roles y lados como tipos del modelo.** `LayerRole` tiene siete variantes —`CopperTop`, `CopperBottom`,
 `Mask`, `Silk`, `Outline`, `Drill`, `Keepout`— (`cam-model/src/lib.rs:177`), `Side` tiene tres
 (`cam-model/src/lib.rs:247`) y `Provenance` cuatro campos opcionales (`cam-model/src/lib.rs:259`). La
 detección por nombre cubre extensiones por rol (`gts`, `gto`, `gm1`, `drl`, `gtl`, `gbl`, …) y familias de
-nombres (`cam-import/src/folder.rs:256-486`); la de contenido lee `%TF.FileFunction` —`profile`, `copper`,
+nombres (`cam-import/src/folder.rs:366-596`); la de contenido lee `%TF.FileFunction` —`profile`, `copper`,
 `soldermask`, `legend`/`silkscreen`, `plated`/`nonplated`/`drill`— y la firma `M48`
-(`cam-import/src/folder.rs:487-563`). El cobre interno se rechaza explícitamente: `inr`/`inner` devuelve
-`None` (`cam-import/src/folder.rs:536-537`), y ningún detector de nombre lo cubre.
+(`cam-import/src/folder.rs:597-635`). El cobre interno se rechaza explícitamente: `inr`/`inner` devuelve
+`None` (`cam-import/src/folder.rs:646-647`), y ningún detector de nombre lo cubre.
 
 **Diagnóstico como dato, no como mensaje.** `ImportReport` cuenta contornos, curvas aplanadas,
 constructos convertidos y guarda la lista de `Skipped` con su ubicación (`cam-import/src/report.rs:15-43`);
 `FolderImport` devuelve además `unrecognized`, `warnings` y un tiempo por capa
 (`cam-import/src/folder.rs:61-88`). Lo que no se puede leer no se adivina: un diámetro de agujero nunca baja
-de 0,002 mm (`cam-import/src/folder.rs:651`), una ranura de longitud cero se importa como agujero y se avisa
-(`cam-import/src/folder.rs:665-678`), y una feature que nombra una herramienta indefinida rechaza la capa
-entera con su razón (`cam-import/src/folder.rs:686-692`). Los rechazos de carpeta son dos y nombrados:
-`ImportError::Io` y `NothingImported` (`cam-import/src/folder.rs:196`); el host los publica como
-`board_sources_import_failed` (`src-tauri/src/lib.rs:1008`).
+de 0,002 mm (`cam-import/src/folder.rs:773`), una ranura de longitud cero se importa como agujero y se avisa
+(`cam-import/src/folder.rs:788-801`), y una feature que nombra una herramienta indefinida rechaza la capa
+entera con su razón (`cam-import/src/folder.rs:825-831`). Los rechazos de carpeta son dos y nombrados:
+`ImportError::Io` y `NothingImported` (`cam-import/src/folder.rs:304`); el host los publica como
+`board_sources_import_failed` (`src-tauri/src/lib.rs:1014-1040`).
 
 ### 3.2 Números medidos sobre el corpus
 
@@ -181,7 +186,7 @@ lo informa sin fallar (`scripts/parity/README.md:121`). En tres capas el conteo 
 Los 16 rechazos no son una sola causa y el corpus la acota. Ocho llevan macros `%AM` (`RoundRect`,
 `FreePoly`); en `kicad-4l-pours/top` la apertura es `%ADD12FreePoly0,180.000000*%` y la primitiva 4 del macro
 usa ese `$1` como rotación, que el lector rechaza por nombre
-(`cam-gerber/src/lib.rs:1653-1666,1719`). Seis no contienen ningún constructo que `parse` rechace —sólo
+(`cam-gerber/src/lib.rs:1702-1715,1719`). Seis no contienen ningún constructo que `parse` rechace —sólo
 `%FS`, `%MO`, `%LP`, `%AD` con `C`/`O`/`R`, `G01`, `G04`, `G36` y `G37`—, así que el rechazo ocurre al
 componer la imagen y no al leerla: `the arrangement revisits a piece`
 (`cam-geom/src/boolean.rs:1256`). Dos (`kicad-4l-pours/silk-bottom`, `substitute-eagle/silk-bottom`) traen
@@ -200,13 +205,13 @@ arcos `G02` con `G75` y sólo aperturas `C`.
    `docs/features/board-import/data.md:67` enumera los roles que una carpeta puede producir y
    `docs/features/board-import/README.md:83-92` describe las dos mitades del detector, pero ninguna dice que
    `detect_role_by_content` **devuelva `None` a propósito** para `copper,...Inr`/`inner`
-   (`cam-import/src/folder.rs:536-537`). Consecuencia no documentada: en un tablero de cuatro capas el cobre
+   (`cam-import/src/folder.rs:646-647`). Consecuencia no documentada: en un tablero de cuatro capas el cobre
    interno se cuenta como `unrecognized` y no llega al tablero.
 3. **La detección de taladro X2 no hace lo que la documentación sugiere.** El README mapea
    `%TF.FileFunction … plated/drill` al rol de taladro (`docs/features/board-import/README.md:86-89`) y el
-   código lo cumple (`cam-import/src/folder.rs:487-563`), pero después `parse_layer` decide el lector por
+   código lo cumple (`cam-import/src/folder.rs:597-635`), pero después `parse_layer` decide el lector por
    **rol**, no por formato real: un Gerber detectado como taladro se entrega a `cam_excellon::parse`
-   (`cam-import/src/folder.rs:581-587,637`) y termina como «recognized as Drill/Both but produced no
+   (`cam-import/src/folder.rs:700-706,637`) y termina como «recognized as Drill/Both but produced no
    geometry» o como aviso de parseo, mientras FlatCAM convierte ese archivo en objeto Excellon
    (`flatcam:docs/features/gerber/flows.md:70`). La
    documentación describe el mapeo de rol y no su consecuencia.
@@ -220,33 +225,33 @@ arcos `G02` con `G75` y sólo aperturas `C`.
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-IMP-01 | Abrir un Gerber suelto como objeto, por extensión del filtro (`.gbr .gtl .gbl .pho .art …`) | `flatcam:docs/features/gerber/README.md:34,105` | Sin entrada documental: sólo carpeta (`cam-import/src/folder.rs:112`); `detect` sólo conoce dxf/svg (`cam-import/src/lib.rs:68`) | ausente | G-IMP-02 |
-| C-IMP-02 | Abrir un Excellon suelto (`.drl .txt .xln .drd .tap .exc .ncd`) | `flatcam:docs/features/excellon/README.md:34,100` | El lector existe (`cam-excellon/src/lib.rs:146`) y sólo lo llaman la carpeta y la CLI (`cam-import/src/folder.rs:637`) | ausente | G-IMP-02 |
+| C-IMP-01 | Abrir un Gerber suelto como objeto, por extensión del filtro (`.gbr .gtl .gbl .pho .art …`) | `flatcam:docs/features/gerber/README.md:34,105` | `import_artifact` (`cam-import/src/folder.rs:155`) lee el archivo suelto con el mismo `detect_role` y el mismo `parse_layer` que la carpeta, y `open_board_sources` despacha por lo que la ruta nombra (`src-tauri/src/lib.rs:1005-1025`) | sustituido | G-IMP-02 (T1); §5.1: la unidad es la capa de un documento, no un objeto suelto |
+| C-IMP-02 | Abrir un Excellon suelto (`.drl .txt .xln .drd .tap .exc .ncd`) | `flatcam:docs/features/excellon/README.md:34,100` | El lector existe (`cam-excellon/src/lib.rs:146`) y un `.drl` suelto entra por `import_artifact` (`cam-import/src/folder.rs:155`), que publica la tabla de herramientas y los recuentos en `DrillTally` (`cam-import/src/folder.rs:108-116`) | sustituido | G-IMP-02 (T1); §5.1 |
 | C-IMP-03 | Nombrar la capa desde el archivo y desambiguar colisiones | `flatcam:docs/features/gerber/data.md:76` | `file_stem_name` y `unique_layer_name` (`cam-import/src/naming.rs:8-24`) | paridad | |
-| C-IMP-04 | `%FS` con supresión de ceros L, T y D | `flatcam:docs/features/gerber/data.md:82` | Sólo `FSLAX…Y…` (implica L); `FSTAX` rechazado por nombre (`cam-gerber/src/lib.rs:2750,2760`) | parcial | G-IMP-08 |
-| C-IMP-05 | Variantes de formato `%FS`: OrCAD y Allegro `%FS…MO` | `flatcam:docs/features/gerber/states.md:81` | Un solo formato cuadrado (`cam-gerber/src/lib.rs:2770-2794`) | ausente | G-IMP-08 |
-| C-IMP-06 | Unidades `%MOMM`/`%MOIN` y códigos obsoletos `G70`/`G71` | `flatcam:docs/features/gerber/data.md:81` | `%MO` sí (`cam-gerber/src/lib.rs:2664`); `G70`/`G71` rechazados (`cam-gerber/src/lib.rs:2480-2486`) | parcial | G-IMP-08 |
-| C-IMP-07 | Aperturas `C`, `R` y `O` con sus medidas, en flash y en trazo | `flatcam:docs/features/gerber/data.md:88` | `parse_add` (`cam-gerber/src/lib.rs:2800`), lista cerrada de plantillas (`cam-gerber/src/lib.rs:2840-2847`) y ambas formas (`cam-gerber/src/lib.rs:661,1758`) | paridad | |
-| C-IMP-08 | Apertura de polígono regular `P` | `flatcam:docs/features/gerber/data.md:88` | Rechaza el archivo entero (`cam-gerber/src/lib.rs:2840-2847`) | ausente | G-IMP-01 |
-| C-IMP-09 | Macro `%AM`: cuerpo acumulado y evaluado cuando una apertura la usa | `flatcam:docs/features/gerber/data.md:95` | `parse_am` (`cam-gerber/src/lib.rs:2870,2727`) y `macro_region` (`cam-gerber/src/lib.rs:1598`) | paridad | |
-| C-IMP-10 | Primitivas de macro 1 (círculo), 20 (línea), 21 (rectángulo) y 4 (contorno) | `flatcam:docs/features/gerber/README.md:93` | Implementadas en `cam-gerber/src/lib.rs:1671,1687,1696,1702` | paridad | |
-| C-IMP-11 | Resto de primitivas de macro (2, 5, 6, 7) | `flatcam:docs/features/gerber/README.md:93` | Rechazadas por nombre (`cam-gerber/src/lib.rs:1743-1752`) | parcial | la fuente no enumera el conjunto de FlatCAM |
-| C-IMP-12 | Macro rotada (rotación ≠ 0 en una primitiva) | `flatcam:docs/features/gerber/README.md:93` | `no_rotation` la rechaza (`cam-gerber/src/lib.rs:1653-1666`); causa medida en `kicad-4l-pours/top` | ausente | G-IMP-03 |
-| C-IMP-13 | Polaridad `%LPD`/`%LPC`: materia y vaciado en orden de archivo | `flatcam:docs/glossary.md:221`, `flatcam:docs/features/gerber/data.md:83` | `Command::Polarity` (`cam-gerber/src/lib.rs:190,2700`) aplicada en la composición (`cam-gerber/src/lib.rs:402`) | paridad | |
-| C-IMP-14 | Regiones rellenas `G36`/`G37`, con varias partes | `flatcam:docs/glossary.md:251`, `flatcam:docs/features/gerber/states.md:86` | `RegionBegin`/`RegionEnd` (`cam-gerber/src/lib.rs:2469-2476`) y cierre por contornos (`cam-gerber/src/lib.rs:432`) | paridad | |
+| C-IMP-04 | `%FS` con supresión de ceros L, T y D | `flatcam:docs/features/gerber/data.md:82` | `parse_fs` lee la letra (`cam-gerber/src/lib.rs:2937`) y `parse_coordinate_number` aplica las tres: `L` y `D` dejan los dígitos escritos en su sitio y `T` rellena por la derecha antes de poner el punto (`cam-gerber/src/lib.rs:3217`) | paridad | G-IMP-08 (T1) |
+| C-IMP-05 | Variantes de formato `%FS`: OrCAD y Allegro `%FS…MO` | `flatcam:docs/features/gerber/states.md:81` | `process_extended_statement` parte un bloque `%…%` en sus comandos —Allegro escribe formato y unidades en uno (`cam-gerber/src/lib.rs:2843`)— y `logical_lines` entrega el bloque que va detrás de G-codes —OrCAD `G75*%FSLAX24Y24*%`— (`cam-gerber/src/lib.rs:2720`) | paridad | G-IMP-08 (T1) |
+| C-IMP-06 | Unidades `%MOMM`/`%MOIN` y códigos obsoletos `G70`/`G71` | `flatcam:docs/features/gerber/data.md:81` | `%MO` (`cam-gerber/src/lib.rs:2852`) y `G70`/`G71`, que declaran lo mismo (`cam-gerber/src/lib.rs:2522-2529`) | paridad | G-IMP-08 (T1) |
+| C-IMP-07 | Aperturas `C`, `R` y `O` con sus medidas, en flash y en trazo | `flatcam:docs/features/gerber/data.md:88` | `parse_add` (`cam-gerber/src/lib.rs:3015`), plantillas estándar `C`/`O`/`R`/`P` (`cam-gerber/src/lib.rs:3058`) y ambas formas (`cam-gerber/src/lib.rs:661,1758`) | paridad | |
+| C-IMP-08 | Apertura de polígono regular `P` | `flatcam:docs/features/gerber/data.md:88` | `P` es plantilla estándar (`cam-gerber/src/lib.rs:3058`) y el flash construye el polígono inscrito en el diámetro declarado, con su rotación (`cam-gerber/src/lib.rs:757-804`) | parcial | G-IMP-01 (T1); un trazo con `P` se rechaza por nombre, no se aproxima |
+| C-IMP-09 | Macro `%AM`: cuerpo acumulado y evaluado cuando una apertura la usa | `flatcam:docs/features/gerber/data.md:95` | `parse_am` (`cam-gerber/src/lib.rs:3088,2816`) y `macro_region` (`cam-gerber/src/lib.rs:1647`) | paridad | |
+| C-IMP-10 | Primitivas de macro 1 (círculo), 20 (línea), 21 (rectángulo) y 4 (contorno) | `flatcam:docs/features/gerber/README.md:93` | Implementadas en `cam-gerber/src/lib.rs:1720,1736,1745,1751` | paridad | |
+| C-IMP-11 | Resto de primitivas de macro (2, 5, 6, 7) | `flatcam:docs/features/gerber/README.md:93` | Rechazadas por nombre (`cam-gerber/src/lib.rs:1792-1801`) | parcial | la fuente no enumera el conjunto de FlatCAM |
+| C-IMP-12 | Macro rotada (rotación ≠ 0 en una primitiva) | `flatcam:docs/features/gerber/README.md:93` | `no_rotation` la rechaza (`cam-gerber/src/lib.rs:1702-1715`); causa medida en `kicad-4l-pours/top` | ausente | G-IMP-03 |
+| C-IMP-13 | Polaridad `%LPD`/`%LPC`: materia y vaciado en orden de archivo | `flatcam:docs/glossary.md:221`, `flatcam:docs/features/gerber/data.md:83` | `Command::Polarity` (`cam-gerber/src/lib.rs:190,2888`) aplicada en la composición (`cam-gerber/src/lib.rs:402`) | paridad | |
+| C-IMP-14 | Regiones rellenas `G36`/`G37`, con varias partes | `flatcam:docs/glossary.md:251`, `flatcam:docs/features/gerber/states.md:86` | `RegionBegin`/`RegionEnd` (`cam-gerber/src/lib.rs:2531-2538`) y cierre por contornos (`cam-gerber/src/lib.rs:432`) | paridad | |
 | C-IMP-15 | Trazo `D01`, movimiento `D02` y flash `D03` con apertura seleccionada | `flatcam:docs/features/gerber/states.md:83`, `flatcam:docs/glossary.md:130` | `Line`/`Move`/`Flash` (`cam-gerber/src/lib.rs:162-186,661`) | paridad | |
-| C-IMP-16 | Arcos `G02`/`G03` multi-cuadrante (`G75`) | `flatcam:docs/features/gerber/README.md:114` | Arco nativo, centro derivado de `I`/`J` (`cam-gerber/src/lib.rs:1389`); `G74` rechazado (`cam-gerber/src/lib.rs:2463`) | paridad | FlatCAM lo aplana; aquí se conserva |
+| C-IMP-16 | Arcos `G02`/`G03` multi-cuadrante (`G75`) | `flatcam:docs/features/gerber/README.md:114` | Arco nativo, centro derivado de `I`/`J` (`cam-gerber/src/lib.rs:1438`); `G74` rechazado (`cam-gerber/src/lib.rs:2513`) | paridad | FlatCAM lo aplana; aquí se conserva |
 | C-IMP-17 | Relleno por unión con buffer y simplificación configurables | `flatcam:docs/features/gerber/README.md:115-118` | Composición propia por lotes, sin opciones de usuario (`cam-gerber/src/lib.rs:358`, `cam-geom/src/boolean.rs:1256`) | sustituido | §5.4 |
-| C-IMP-18 | Exponer la tabla de aperturas y no arrastrar las que no producen geometría | `flatcam:docs/features/gerber/README.md:36`, `flatcam:docs/features/gerber/README.md:119` | Se parsea (`cam-gerber/src/lib.rs:131`) y se descarta: la capa sólo lleva contornos (`cam-import/src/folder.rs:611-635`) | ausente | G-IMP-06 |
+| C-IMP-18 | Exponer la tabla de aperturas y no arrastrar las que no producen geometría | `flatcam:docs/features/gerber/README.md:36`, `flatcam:docs/features/gerber/README.md:119` | Se parsea (`cam-gerber/src/lib.rs:131`) y se descarta: la capa sólo lleva contornos (`cam-import/src/folder.rs:731-755`) | ausente | G-IMP-06 |
 | C-IMP-19 | Geometría `solid`/`clear`/`follow` por apertura, con línea central de cada camino | `flatcam:docs/features/gerber/data.md:86,95` | El modelo tiene contorno, agujero y ranura (`cam-model/src/lib.rs:343-365`); no hay línea central | ausente | su consumidor es la operación Follow (04) |
-| C-IMP-20 | Apertura `Dnn` indefinida: objeto creado con aviso «DAMAGED» | `flatcam:docs/features/gerber/flows.md:69`, `flatcam:docs/features/gerber/states.md:44` | `UnknownAperture` rechaza el archivo (`cam-gerber/src/lib.rs:2557`); la carpeta lo salta con aviso (`cam-import/src/folder.rs:184`) | divergente | §5.2 |
-| C-IMP-21 | Rechazar un archivo que no es Gerber, diciendo en qué línea | `flatcam:docs/features/gerber/flows.md:56` | `GerberError` con línea (`cam-gerber/src/lib.rs:17`) y aviso por archivo (`cam-import/src/folder.rs:184-191`) | paridad | |
-| C-IMP-22 | No producir objeto si no hay geometría | `flatcam:docs/features/gerber/flows.md:68` | `Ok(None)` produce aviso y queda fuera del documento (`cam-import/src/folder.rs:175-183`); sin nada → `NothingImported` (`cam-import/src/folder.rs:196`) | paridad | |
-| C-IMP-23 | Unidades y ceros por defecto cuando el archivo no los declara | `flatcam:docs/features/gerber/README.md:112-113` | Exige `%FS` y `%MO` antes de la primera coordenada (`cam-gerber/src/lib.rs:2500-2518,2610-2618`) | ausente | G-IMP-08, §5.3 |
-| C-IMP-24 | `%TF.FileFunction` de taladro: convertir el Gerber en objeto Excellon | `flatcam:docs/features/gerber/flows.md:70` | Se detecta el rol de taladro (`cam-import/src/folder.rs:487`) y el archivo se entrega al lector Excellon, que no lo lee (`cam-import/src/folder.rs:581-587`) | divergente | G-IMP-07, §3 divergencia 3 |
+| C-IMP-20 | Apertura `Dnn` indefinida: objeto creado con aviso «DAMAGED» | `flatcam:docs/features/gerber/flows.md:69`, `flatcam:docs/features/gerber/states.md:44` | `UnknownAperture` rechaza el archivo (`cam-gerber/src/lib.rs:2637`); la carpeta lo salta con aviso (`cam-import/src/folder.rs:292`) | divergente | §5.2 |
+| C-IMP-21 | Rechazar un archivo que no es Gerber, diciendo en qué línea | `flatcam:docs/features/gerber/flows.md:56` | `GerberError` con línea (`cam-gerber/src/lib.rs:17`) y aviso por archivo (`cam-import/src/folder.rs:292-299`) | paridad | |
+| C-IMP-22 | No producir objeto si no hay geometría | `flatcam:docs/features/gerber/flows.md:68` | `Ok(None)` produce aviso y queda fuera del documento (`cam-import/src/folder.rs:283-291`); sin nada → `NothingImported` (`cam-import/src/folder.rs:304`) | paridad | |
+| C-IMP-23 | Unidades y ceros por defecto cuando el archivo no los declara | `flatcam:docs/features/gerber/README.md:112-113` | Exige la unidad —`%MO` o `G70`/`G71`— antes de la primera coordenada (`cam-gerber/src/lib.rs:2561-2571`), y `%FS` sólo cuando la coordenada no trae punto decimal: con punto, el número declara su propia escala (`cam-gerber/src/lib.rs:2574-2580`) | ausente | G-IMP-08 (T1) para el lado del `%FS`; la unidad no declarada sigue rechazándose, §5.3 |
+| C-IMP-24 | `%TF.FileFunction` de taladro: convertir el Gerber en objeto Excellon | `flatcam:docs/features/gerber/flows.md:70` | Se detecta el rol de taladro (`cam-import/src/folder.rs:597`) y el archivo se entrega al lector Excellon, que no lo lee (`cam-import/src/folder.rs:700-706`) | divergente | G-IMP-07, §3 divergencia 3 |
 | C-IMP-25 | Importar SVG y DXF como geometría de una capa | `flatcam:docs/features/gerber/README.md:106-107` | Lectores propios, sin pasar por el lector Gerber (`cam-import/src/lib.rs:152-183`) | sustituido | con rol y lado explícitos o heurística heredada |
-| C-IMP-26 | Abrir varios archivos en una operación, con un solo redibujo | `flatcam:docs/architecture/nfr.md:38`, `flatcam:docs/features/gerber/README.md:90` | Un directorio entero por llamada (`cam-import/src/folder.rs:112`) | paridad | granularidad distinta: §5.1 |
-| C-IMP-27 | Editor de aperturas, trazos, pads y regiones del objeto Gerber | `flatcam:docs/features/gerber/README.md:98` | El modelo no tiene objeto Gerber: las entidades son contorno, taladro y ranura (`cam-model/src/lib.rs:349-365`) y la tabla de aperturas se descarta al importar (`cam-import/src/folder.rs:624-636`) | ausente | Ningún documento del set tiene editor de objetos importados; T11 lo reclasificó aquí (§7 C-2 de `06`) |
+| C-IMP-26 | Abrir varios archivos en una operación, con un solo redibujo | `flatcam:docs/architecture/nfr.md:38`, `flatcam:docs/features/gerber/README.md:90` | Un directorio entero por llamada (`cam-import/src/folder.rs:220`) | paridad | granularidad distinta: §5.1 |
+| C-IMP-27 | Editor de aperturas, trazos, pads y regiones del objeto Gerber | `flatcam:docs/features/gerber/README.md:98` | El modelo no tiene objeto Gerber: las entidades son contorno, taladro y ranura (`cam-model/src/lib.rs:349-365`) y la tabla de aperturas se descarta al importar (`cam-import/src/folder.rs:744-756`) | ausente | Ningún documento del set tiene editor de objetos importados; T11 lo reclasificó aquí (§7 C-2 de `06`) |
 | C-IMP-28 | Exportar el objeto de vuelta a Gerber | `flatcam:docs/features/gerber/flows.md:80` | — | fuera-de-alcance | ficha 05 |
 | C-IMP-29 | Tabla de herramientas `TnC<dia>` en cabecera `M48` | `flatcam:docs/features/excellon/data.md:90-91` | `tool_definition` (`cam-excellon/src/lib.rs:377`) | paridad | 6 de 6 taladros idénticos |
 | C-IMP-30 | Agujeros `X..Y..` asignados a su herramienta | `flatcam:docs/features/excellon/data.md:92` | `Feature::Hole` (`cam-excellon/src/lib.rs:45-52`) | paridad | 6 de 6, mismas features |
@@ -257,12 +262,12 @@ arcos `G02` con `G75` y sólo aperturas `C`.
 | C-IMP-35 | Supresión de ceros `LZ`/`TZ` y dígitos de formato por preferencia | `flatcam:docs/features/excellon/README.md:109-111`, `flatcam:docs/features/excellon/data.md:83-84` | Exige formato declarado en el archivo, por `;FILE_FORMAT=` o patrón de ceros (`cam-excellon/src/lib.rs:384,397,483`) | divergente | G-IMP-10, §5.3 |
 | C-IMP-36 | Cabecera sin `M48` (*headerless*) con herramientas en el cuerpo | `flatcam:docs/features/excellon/states.md:69,85` | La cabecera sólo cierra con `%` (`cam-excellon/src/lib.rs:173-179`); un `TnC` en cuerpo es `MalformedTool` (`cam-excellon/src/lib.rs:264`) | ausente | G-IMP-09 |
 | C-IMP-37 | Archivo sin diámetros: diámetros sintéticos con aviso | `flatcam:docs/features/excellon/flows.md:62` | Sin diámetro no hay herramienta: la entrada de cabecera se rechaza (`cam-excellon/src/lib.rs:208-217`) | divergente | §5.3 |
-| C-IMP-38 | Probar `cp1252`, `cp850`, `utf-8` al decodificar | `flatcam:docs/features/excellon/README.md:101` | `from_utf8_lossy` sobre el archivo entero (`cam-import/src/folder.rs:573`) | sustituido | decodificación tolerante con pérdida, sin lista de codepages |
+| C-IMP-38 | Probar `cp1252`, `cp850`, `utf-8` al decodificar | `flatcam:docs/features/excellon/README.md:101` | `from_utf8_lossy` sobre el archivo entero (`cam-import/src/folder.rs:698`) | sustituido | decodificación tolerante con pérdida, sin lista de codepages |
 | C-IMP-39 | Detectar G-code (`G20`/`G21`) y rechazar el archivo | `flatcam:docs/features/excellon/flows.md:61` | `UnknownWord` con línea (`cam-excellon/src/lib.rs:306`) | paridad | rechaza limpio; FlatCAM avisa y sigue |
-| C-IMP-40 | Rechazar cuando ninguna herramienta tiene geometría | `flatcam:docs/features/excellon/flows.md:64` | Aviso y capa fuera del documento (`cam-import/src/folder.rs:175`); sin nada → `NothingImported` (`cam-import/src/folder.rs:196`) | paridad | |
-| C-IMP-41 | Materializar agujeros y ranuras como geometría del tablero | `flatcam:docs/features/excellon/README.md:112` | Entidades nativas con diámetro, mínimo 0,002 mm (`cam-import/src/folder.rs:651,665-678`) | sustituido | entidad, no polígono |
-| C-IMP-42 | Unir dos archivos de taladro en un solo objeto | `flatcam:docs/features/excellon/README.md:124` | Automático: agrupa por `(role, side)`, dos `.drl` → una capa `drill` (`cam-import/src/folder.rs:746`) | paridad | |
-| C-IMP-43 | Cargar la base de herramientas por diámetro al importar (`autoload_db`) | `flatcam:docs/features/excellon/README.md:94,104` | El import no consulta `tools.sqlite`: los diámetros salen del archivo (`cam-import/src/folder.rs:697`) y la biblioteca se ata al generar por `tool_id` (`cam-store/src/tools.rs:1008`) | ausente | La biblioteca es de `03` (C-GEO-29, C-GEO-37); la carga al importar es de este documento (T11, §7 C-2 de `06`) |
+| C-IMP-40 | Rechazar cuando ninguna herramienta tiene geometría | `flatcam:docs/features/excellon/flows.md:64` | Aviso y capa fuera del documento (`cam-import/src/folder.rs:283`); sin nada → `NothingImported` (`cam-import/src/folder.rs:304`) | paridad | |
+| C-IMP-41 | Materializar agujeros y ranuras como geometría del tablero | `flatcam:docs/features/excellon/README.md:112` | Entidades nativas con diámetro, mínimo 0,002 mm (`cam-import/src/folder.rs:773,665-678`) | sustituido | entidad, no polígono |
+| C-IMP-42 | Unir dos archivos de taladro en un solo objeto | `flatcam:docs/features/excellon/README.md:124` | Automático: agrupa por `(role, side)`, dos `.drl` → una capa `drill` (`cam-import/src/folder.rs:878`) | paridad | |
+| C-IMP-43 | Cargar la base de herramientas por diámetro al importar (`autoload_db`) | `flatcam:docs/features/excellon/README.md:94,104` | El import no consulta `tools.sqlite`: los diámetros salen del archivo (`cam-import/src/folder.rs:829`) y la biblioteca se ata al generar por `tool_id` (`cam-store/src/tools.rs:1008`) | ausente | La biblioteca es de `03` (C-GEO-29, C-GEO-37); la carga al importar es de este documento (T11, §7 C-2 de `06`) |
 | C-IMP-44 | Editor Excellon: diámetros, arrays, copias, resize | `flatcam:docs/features/excellon/README.md:36` | Los agujeros son entidades con diámetro (`cam-model/src/lib.rs:349-359`) y ningún `Command` lo edita (`cam-app/src/command.rs:114`) | ausente | No hay editor de objeto Excellon en ninguna de las dos superficies (T11, §7 C-2 de `06`) |
 | C-IMP-45 | Exportar el objeto a Excellon | `flatcam:docs/features/excellon/flows.md:72` | — | fuera-de-alcance | ficha 05 |
 | C-IMP-46 | Generar el G-code de taladrado del objeto importado | `flatcam:docs/features/excellon/README.md:34` | — | fuera-de-alcance | ficha 04 |
@@ -272,22 +277,24 @@ arcos `G02` con `G75` y sólo aperturas `C`.
 1. **Una carpeta es un tablero, no N objetos.** FlatCAM abre un objeto por archivo y el usuario los
    mantiene a mano (`flatcam:docs/features/gerber/README.md:90`). Camcraft convierte el directorio
    en un `Document` con una capa por par
-   `(role, side)` (`cam-import/src/folder.rs:746`), porque su modelo tiene rol y lado como tipos
+   `(role, side)` (`cam-import/src/folder.rs:878`), porque su modelo tiene rol y lado como tipos
    (`cam-model/src/lib.rs:177,247`) y no tiene «objetos sueltos» en el proyecto. Dos archivos del mismo par
    se funden en una capa y cada entidad conserva su archivo de origen, porque `Entity.source` copia el
-   `Provenance` de la capa de la que vino (`cam-import/src/folder.rs:773-780`). No es un gap: es la unidad
+   `Provenance` de la capa de la que vino (`cam-import/src/folder.rs:899-911`). Un archivo suelto es el
+   caso de un solo elemento: `import_artifact` produce un documento con una capa, no un objeto suelto
+   (`cam-import/src/folder.rs:155`). No es un gap: es la unidad
    de trabajo del producto, y perder la identidad de archivo dentro de un rol es el precio de agrupar por
    rol y lado.
 2. **Un archivo dudoso se rechaza; FlatCAM crea el objeto y avisa.** Donde FlatCAM deja un objeto
    «defective» con un aviso (`flatcam:docs/features/gerber/flows.md:69`), este árbol rechaza el
    archivo entero: apertura indefinida
-   (`cam-gerber/src/lib.rs:2557`), herramienta indefinida en un taladro
-   (`cam-import/src/folder.rs:686-692`), constructo que no puede construir. La razón está escrita en el
+   (`cam-gerber/src/lib.rs:2637`), herramienta indefinida en un taladro
+   (`cam-import/src/folder.rs:825-831`), constructo que no puede construir. La razón está escrita en el
    código: una capa de taladro a la que le faltan agujeros llega a la máquina como un tablero con agujeros
    de menos. Un tablero incompleto es peor que un rechazo.
 3. **No se inventa la escala.** Sin unidades, o sin formato de dígitos para una coordenada sin punto
    decimal, el lector rechaza en vez de asumir `IN`/`L` o `2:4` (`cam-excellon/src/lib.rs:483`,
-   `cam-gerber/src/lib.rs:2500-2518`); tampoco inventa diámetros cuando el archivo no los trae
+   `cam-gerber/src/lib.rs:2570-2596`); tampoco inventa diámetros cuando el archivo no los trae
    (`cam-excellon/src/lib.rs:208-217`). FlatCAM resuelve los tres casos con preferencias
    (`flatcam:docs/features/gerber/README.md:112-113`,
    `flatcam:docs/features/excellon/README.md:108-111`,
@@ -314,7 +321,7 @@ arcos `G02` con `G75` y sólo aperturas `C`.
    (`flatcam:docs/features/gerber/flows.md:63-70`), aquí el resultado del import lleva
    `ImportReport` con cada constructo saltado y su
    ubicación (`cam-import/src/report.rs:15-43`) y un tiempo por capa (`cam-import/src/folder.rs:61-88`), y el
-   host publica los contadores (`src-tauri/src/lib.rs:1009-1011`). Es la capacidad «nada se pierde en
+   host publica los contadores (`src-tauri/src/lib.rs:1019-1023`). Es la capacidad «nada se pierde en
    silencio» cubierta con otro mecanismo.
 
 ## 6. Gaps priorizables

@@ -44,12 +44,12 @@ stateDiagram-v2
 | Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:981`, `:1017-1021`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
 | Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:207`) |
 | Modificado | Modificado | `undo` / `redo` | hay historial | `cam-app/src/lib.rs:218`, `:228` |
-| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1047`), `mark_saved` (`cam-app/src/lib.rs:189`) |
+| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1061`), `mark_saved` (`cam-app/src/lib.rs:189`) |
 
 Cada estado y su significado, en términos del código:
 
 - **Nuevo**: `dirty == false` y `RuntimeState::path == None`. Es el estado de arranque y el que deja
-  `new_document` (`src-tauri/src/lib.rs:1122`).
+  `new_document` (`src-tauri/src/lib.rs:1136`).
 - **Limpio**: `dirty == false` y `path == Some(...)`. Se llega abriendo o guardando. El historial
   puede estar vacío (recién abierto) o lleno (recién guardado).
 - **Modificado**: `dirty == true`. El historial tiene al menos un paso, salvo que se haya agotado por

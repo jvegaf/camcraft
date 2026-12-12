@@ -367,8 +367,8 @@ los ajustes escriben preferencias (`src/lib/components/organisms/SettingsDialog.
 
 **Los comandos IPC registrados son más que los invocables.** `invoke_handler()` registra 35 comandos
 (`src-tauri/src/lib.rs:2311-2348`). De ellos, seis de geometría (`geometry_move`, `geometry_delete`,
-`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2329-2334`) y
-`cam_program` (`src-tauri/src/lib.rs:2337`) **no tienen una sola invocación en `src/`**: existen, están
+`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2343-2348`) y
+`cam_program` (`src-tauri/src/lib.rs:2351`) **no tienen una sola invocación en `src/`**: existen, están
 probados y la ventana no los llama. La capacidad está en el motor y la superficie no la publica.
 
 **La otra shell.** `cam-ui` (la shell egui anterior) sí tiene un enum de acciones completo —`UiAction`,
@@ -418,10 +418,10 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | New > Excellon | `File > New` | Ídem: el rol `drill` existe, la capa vacía no | fuera-de-alcance | descartar | S6: el objeto Excellon vacío es autoría; el rol `drill` entra con la capa importada |
 | — | New > Document | `File > New` | No hay objeto de notas en el modelo: `src-tauri/crates/cam-model/src/lib.rs:345` cierra el conjunto de entidades | ausente | descartar | §6 |
 | — | Open Project | `File > Open` | `Open` → `open` → `open_document`: `src/routes/workbench/+page.svelte:72`, `src-tauri/src/lib.rs:2314` | paridad | imprescindible | |
-| → G-IMP-02 | Open Gerber | `File > Open` | El lector existe (`src-tauri/crates/cam-gerber/src/lib.rs:2354`) y no hay entrada por archivo: la única es la carpeta (`src-tauri/crates/cam-import/src/folder.rs:112`) | ausente | imprescindible | C-IMP-01 |
+| → G-IMP-02 | Open Gerber | `File > Open` | El lector existe (`src-tauri/crates/cam-gerber/src/lib.rs:2403`) y no hay entrada por archivo: la única es la carpeta (`src-tauri/crates/cam-import/src/folder.rs:220`) | ausente | imprescindible | C-IMP-01 |
 | → G-IMP-02 | Open Excellon | `File > Open` | El lector existe (`src-tauri/crates/cam-excellon/src/lib.rs:146`) y sólo lo llaman la carpeta y la CLI (`src-tauri/crates/cam-import/src/folder.rs:637`) | ausente | imprescindible | C-IMP-02 |
 | G-UI-01 | Open G-Code | `File > Open` | No hay lector de un programa: `src-tauri/crates/cam-post/src/parser.rs:1` lee el dialecto del post-procesador, no un G-code ajeno | ausente | deseable | C-JOB-31 lo difiere a intercambio de archivos y `05` no lo cuenta: por eso esta fila crea brecha |
-| → G-EXP-12 | Open Config | `File > Open` | Las preferencias son dos claves versionadas sin importador: `src-tauri/src/lib.rs:101`, `src-tauri/src/lib.rs:1094` | ausente | deseable | C-EXP-29, C-EXP-30 |
+| → G-EXP-12 | Open Config | `File > Open` | Las preferencias son dos claves versionadas sin importador: `src-tauri/src/lib.rs:101`, `src-tauri/src/lib.rs:1108` | ausente | deseable | C-EXP-29, C-EXP-30 |
 | — | Recent projects | `File` | `list_recents` con tope: `src-tauri/src/lib.rs:2317`, `src/lib/components/organisms/BoardEmptyState.svelte:117` | paridad | imprescindible | |
 | — | Recent files | `File` | Sólo se abren proyectos: `src/routes/workbench/+page.svelte:72` | fuera-de-alcance | descartar | C-DOC-11 decide que la entrada es la carpeta de fabricación |
 | — | Save Project | `File > Save` | `Save` → `save_document`: `src/routes/workbench/+page.svelte:132`, `src-tauri/src/lib.rs:2316` | paridad | imprescindible | Escritura atómica: C-DOC-17 |
@@ -440,9 +440,9 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | → G-EXP-03 | Export > Export PNG | `File > Export` | No hay escritor de vista: `src-tauri/crates/cam-export/src/lib.rs:113` escribe geometría | ausente | deseable | C-EXP-12 |
 | → G-EXP-02 | Export > Export Excellon | `File > Export` | `src-tauri/crates/cam-export/src/excellon.rs:37` por CLI | sustituido | imprescindible | C-EXP-07; el taladro es entregable |
 | → G-EXP-02 | Export > Export Gerber | `File > Export` | `src-tauri/crates/cam-export/src/gerber.rs:12` por CLI, sin aperturas ni flashes | sustituido | deseable | C-EXP-05, G-EXP-14 |
-| → G-EXP-12 | Backup > Import Preferences from file | `File > Backup` | No existe importador: `src-tauri/src/lib.rs:1094` sólo escribe su archivo | ausente | deseable | C-EXP-30 |
+| → G-EXP-12 | Backup > Import Preferences from file | `File > Backup` | No existe importador: `src-tauri/src/lib.rs:1108` sólo escribe su archivo | ausente | deseable | C-EXP-30 |
 | → G-EXP-12 | Backup > Export Preferences to file | `File > Backup` | Ídem | ausente | deseable | C-EXP-30 |
-| — | Backup > Save Preferences | `File > Backup` | Escribir es aplicar: `src-tauri/src/lib.rs:1094` | sustituido | descartar | No hay nada que guardar aparte |
+| — | Backup > Save Preferences | `File > Backup` | Escribir es aplicar: `src-tauri/src/lib.rs:1108` | sustituido | descartar | No hay nada que guardar aparte |
 | → G-EXP-04 | Print (PDF) | `File` | Ningún escritor de PDF: `src-tauri/Cargo.toml` no enlaza uno y `cam-export` no lo tiene (`src-tauri/crates/cam-export/src/lib.rs:113`) | ausente | deseable | C-EXP-13 |
 | — | Exit | `File` | Cerrar la ventana es del host: `src-tauri/src/lib.rs:2266` | parcial | imprescindible | Sin gancho de salida: C-DOC-23 |
 | — | Save (Export Code) del CNCJob | panel del objeto | `Export G-code` de la ribbon escribe el programa: `src/routes/workbench/+page.svelte:237` | paridad | imprescindible | C-EXP-16 |
@@ -496,7 +496,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | G-UI-12 | Zoom Fit | `View`, barra `View` | `fitToBounds` existe (`src/lib/components/organisms/boardView.ts:80`) y sólo se usa al cargar y al redimensionar; el lienzo no tiene más gesto que paneo y zoom (`src/lib/components/organisms/BoardCanvas.svelte:391`) | parcial | imprescindible | Encuadrar es el primer gesto de un visor |
 | G-UI-13 | Zoom In / Zoom Out | `View`, barra `View` | La rueda acerca y aleja (`src/lib/components/organisms/BoardCanvas.svelte:391`); no hay comando con paso fijo | parcial | imprescindible | Una brecha cubre las dos direcciones |
 | — | Redraw All | `View`, barra `View` | El lienzo es reactivo: `src/lib/components/organisms/BoardCanvas.svelte:273` relee al cambiar el documento | sustituido | descartar | No hay nada que redibujar a mano |
-| → G-JOB-17 | Toggle Code Editor | `View` | `cam_program` devuelve el texto y la SPA no lo muestra: `src-tauri/src/lib.rs:2337` sin invocador en `src/` | ausente | deseable | C-JOB-23 |
+| → G-JOB-17 | Toggle Code Editor | `View` | `cam_program` devuelve el texto y la SPA no lo muestra: `src-tauri/src/lib.rs:2351` sin invocador en `src/` | ausente | deseable | C-JOB-23 |
 | G-UI-14 | Toggle FullScreen | `View` | No hay comando de pantalla completa: `src-tauri/tauri.conf.json` fija la ventana y ningún componente la alterna | ausente | imprescindible |  |
 | G-UI-15 | Toggle Plot Area | `View` | La ribbon se pliega (`src/lib/components/organisms/RibbonToolbar.svelte:355`) y el inspector se cierra; el lienzo no se maximiza | parcial | imprescindible | Cubre también Toggle Project/Properties/Tool |
 | G-UI-15 | Toggle Project/Properties/Tool | `View`, menú contextual | Ídem: los paneles son fijos (`src/lib/components/organisms/CamObjectBrowser.svelte:337`) | ausente | imprescindible | Misma brecha |
