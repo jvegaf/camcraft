@@ -58,9 +58,9 @@ del usuario, y es el único gap del set que no es deuda de paridad.
 - **L4** — Entrega en curso: el cambio se parte en dos commits por una razón de revisión, no de
   estilo — la review nativa lo rechazó completo con `lens_context_budget_exceeded`, porque el
   re-anclaje mecánico de citas (~700 líneas de dígitos en 32 páginas) no cabe junto al código en el
-  presupuesto de contexto del revisor. Commit A: el comportamiento, sus dos tests y `data.md`. Commit
-  B: el barrido de citas, sin prosa tocada (verificable con `--numstat` 1:1 por página y diff
-  sólo-dígitos).
+  presupuesto de contexto del revisor. **Commit A (`63262e3`, 315 líneas)**: el comportamiento, sus
+  dos tests y `data.md` — es el candidato que la review nativa juzga. **Commit B (`a9d22b6`)**: el
+  barrido de citas, sin prosa tocada (verificable con `--numstat` 1:1 por página y diff sólo-dígitos).
 - **L5** — El gate de registros estaba **rojo en `master` antes de esta ficha**: 137 y 138 no tenían
   `## Surfaces`. Se agregó la sección a las dos (y a esta y a la 140), así el gate queda verde en vez
   de sumar dos problemas más a los dos que ya había.

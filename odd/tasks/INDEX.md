@@ -136,3 +136,5 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 136 | [fingerprint-guard-followups](136-fingerprint-guard-followups.md)                   | delivered (revisión nativa aprobada; 2 hallazgos corregidos)                  | 2026-12-10 | `ca4dc85`     |
 | 137 | [ribbon-bar-visual](137-ribbon-bar-visual.md)                                       | delivered (T1-T6; 5 reviews nativos aprobados, 4 deudas declaradas)           | 2026-12-10 | `95f3c5d`     |
 | 138 | [flatcam-parity](138-flatcam-parity.md)                                             | delivered                                                                     | 2026-12-12 | `c2a0097`     |
+| 139 | [cmc-extras-preserved](139-cmc-extras-preserved.md)                                 | delivered (T1; wave O2 / `G-DOC-10`)                                          | 2026-12-12 | `63262e3`     |
+| 140 | [parity-oracle](140-parity-oracle.md)                                               | delivered (T1; wave O1 / `G-JOB-18`)                                          | 2026-12-12 | `45b11d0`     |

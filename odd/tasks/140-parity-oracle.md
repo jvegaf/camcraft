@@ -88,7 +88,7 @@ dentro de la suite: es el único gap cuya ausencia debilita a todos los demás (
 - **L7** — Las filas «veredicto» pinnean el mensaje de error **verbatim**: cambiar el fraseo de
   `GenerateError` hace fallar el test. Es deliberado — un cambio de estado tiene que ser un diff
   revisado — y está dicho para que nadie lo lea como fragilidad.
-- **L8** — Entrega: `d35907c`, **1.056 líneas autoradas en un test nuevo** (965 el arnés, más la línea
+- **L8** — Entrega: `45b11d0`, **1.056 líneas autoradas en un test nuevo** (965 el arnés, más la línea
   de `dev-dependencies` y su `Cargo.lock`), muy por encima del slice de ~400 y por encima de las
   150–300 que el roadmap estimó. La causa no es adorno: S4 exige probar los 48 casos
   board×operación×métrica, y la tabla de dos columnas pide 12 filas con nombre. Partirlo significaría

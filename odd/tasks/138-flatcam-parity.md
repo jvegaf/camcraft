@@ -6,6 +6,14 @@ FlatCAM (Plus 1.3.6) tiene una documentación C4 completa en `/home/th3g3ntl3man
 Esta ficha compara ambos conjuntos capacidad por capacidad, documenta el resultado y convierte la
 distancia en un roadmap de paridad funcional.
 
+## Surfaces
+
+- `docs/planning/flatcam-parity/` (README + 01–08)
+- `docs/README.md`, `odd/tasks/INDEX.md`
+- correcciones del C4 que la comparativa falsificó: `docs/api/cli.md`, `docs/architecture/c4-containers.md`,
+  `docs/features/document-workspace/data.md`, `odd/reports/flatcam-baseline.md`
+- `odd/tasks/138-flatcam-parity.md`
+
 ## Specs
 
 - **S1** — Leer la documentación C4 de FlatCAM y compararla con lo que Camcraft tiene hoy. Origen:
