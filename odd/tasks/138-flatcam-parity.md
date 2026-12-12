@@ -121,3 +121,18 @@ distancia en un roadmap de paridad funcional.
   encontró 28 divergencias doc↔código (seis de ellas garantías que el código no cumple) y tres
   consecuencias de producto que la documentación propia ocultaba: el `.cmc` que pierde los extras, el
   reporte de baseline equivocado en bloque y las aperturas Gerber descartadas al importar.
+- **L6** — Primer CI del PR #52 (2026-12-12): `policy` y `gate` fallan porque
+  `bash scripts/check-citations.sh --symbols-strict` da 30 `symbol-miss`. El modo estricto exige que el
+  símbolo nombrado aparezca en la línea citada y nunca había juzgado este set: se escribió sin
+  trackear, así que el gate local no estricto pasaba. Corregido en la fuente en `4e5d204`: 27 citas
+  apuntaban una línea al lado, dos nombraban el símbolo en el archivo equivocado (`MoveStream` citado
+  en `cam-app/src/ncc.rs`, que no lo define; `FOOTER` donde no existe — su definición es
+  `src-tauri/crates/cam-post/src/lib.rs:219`) y una fila emparejaba `save_tool` con un documento que no
+  lo nombra. Final: `symbols: 298 matched, 0 not-in-line, 2499 no-symbol — strict: no miss(es)`. Ninguna
+  cita se borró para poner el gate verde; el set quedó con cuatro citas más que antes (1577 → 1581). La
+  negativa `01:222` (`ExitRequested` no aparece bajo `src-tauri/src`) conserva su identificador como
+  prosa con `run()` de evidencia, porque ninguna cita puede cargar una ausencia. Lección, una vez y
+  clara: **un set de documentación escrito antes de trackearse no lo juzga ningún gate estricto, y su
+  precisión de citas queda sin verificar hasta el primer CI** — quien escriba el siguiente debe correr
+  `--symbols-strict` antes de declarar los gates en verde, porque el gate no estricto en verde no
+  prueba que una cita apunte a la línea correcta.
