@@ -61,12 +61,16 @@
 //! Every row is pinned; not every row carries a number, because this tree does not measure every
 //! operation on every board yet. That is the finding, and the table states it rather than a zero:
 //!
-//! * **Isolation — refused on all six boards.** Three boards' `top.gbr` are refused by the reader
+//! * **Isolation — refused on all six boards.** Three boards' `top.gbr` are refused by the import
 //!   (`kicad-4l-pours`, `substitute-eagle`, `substitute-easyeda`), and on the three that do read
 //!   (`kicad-2l-simple`, `kicad-large-pours`, `substitute-altium`) the operation itself refuses: the
 //!   kernel cannot offset that layer's arrangement at this tolerance, cannot chain its swept cut
-//!   closed, or meets a degenerate arc. Each row carries the tree's own words, so a change of state —
-//!   a refusal becoming a measurement, or a different refusal — is a named drift and not silence.
+//!   closed, or meets a degenerate arc. The three import refusals are **not** one cause and do not wear
+//!   one label (S11): each carries the stage that refused the file — `parse`, or `composition` — and the
+//!   refusal that proves it, so a reader refusal stays distinguishable from a failure to build the
+//!   image out of what the reader accepted. Each row carries the tree's own words, so a change of
+//!   state — a refusal becoming a measurement, a different refusal, or the same file refused at the
+//!   other stage — is a named drift and not silence.
 //! * **Drilling — measured on two boards, a verdict on four.** The four verdicts are the slot gap:
 //!   their `drill.drl` carries slot features, and a `Drilling` toolpath refuses a `Slot` entity
 //!   (`generate.rs:547`, C-JOB-29 / G-JOB-13). Measuring only the holes would be a number for a job
@@ -82,7 +86,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{atomic::AtomicU64, atomic::Ordering, OnceLock};
 
 use cam_app::generate::{generate, GenerateRequest};
-use cam_import::{import_folder, ImportOptions};
+use cam_import::{import_folder, FolderImport, ImportOptions};
 use cam_model::{
   Document, DrillingParams, EntityKind, IsolationKind, IsolationParams, LayerRole, MillingDirection,
   Operation, Toolpath,
@@ -138,11 +142,27 @@ impl Counts {
   }
 }
 
+/// Which stage of the import refused `top.gbr`. Two different defects with two different owners: a
+/// reader that cannot read the file, and a reader that read it and could not build its image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+  /// The file was refused while it was being read, so no command stream was ever produced.
+  Parse,
+  /// The file was read and the commands could not be composed into geometry.
+  Composition,
+}
+
 /// Why an operation could not be measured on a board. A verdict is not a zero: it names the defect.
 #[derive(Clone, Debug, PartialEq)]
 enum Verdict {
-  /// This tree's reader refuses `top.gbr`, so there is no isolation to run.
-  RefusesTop,
+  /// This tree's import refuses `top.gbr`, so there is no top layer and no isolation to run. The stage
+  /// names which half of the import refused it, and the error is the refusal that proves it.
+  RefusesTop {
+    /// Which stage refused the file.
+    stage: Stage,
+    /// The refusal, verbatim from the import.
+    error: String,
+  },
   /// `drill.drl` carries slot features, which a `Drilling` toolpath rejects (C-JOB-29, G-JOB-13).
   SlotsNotMachinable {
     /// How many slot features the import produced.
@@ -160,7 +180,10 @@ impl Verdict {
   /// changes its words is a diff to review, not a state that changed silently.
   fn kind(&self) -> &'static str {
     match self {
-      Self::RefusesTop => "tree refuses top.gbr",
+      Self::RefusesTop { stage, .. } => match stage {
+        Stage::Parse => "top.gbr is refused while parsing it",
+        Stage::Composition => "top.gbr is refused while composing its image",
+      },
       Self::SlotsNotMachinable { .. } => {
         "drill slots are not machinable from the document (C-JOB-29, G-JOB-13)"
       }
@@ -170,10 +193,49 @@ impl Verdict {
 
   fn detail(&self) -> String {
     match self {
-      Self::RefusesTop => self.kind().to_owned(),
+      Self::RefusesTop { error, .. } => format!("{}: {error}", self.kind()),
       Self::SlotsNotMachinable { slots } => format!("{}: {slots} slot feature(s)", self.kind()),
       Self::Refused { reason } => format!("{}: {reason}", self.kind()),
     }
+  }
+}
+
+/// The refusal of a board's `top.gbr`, as the folder import wrote it down: which stage refused it, and
+/// the refusal that proves it.
+///
+/// `cam_import::import_folder` reports a layer it could not build as one warning of a fixed shape,
+/// `<path>: recognized as <role>/<side> but skipped: <error>` (the `Err(message)` arm of its per-layer
+/// outcome), so the proof of the stage is the error inside that warning. The path it names is the
+/// scratch copy's, so only the error is kept and only the error is pinned.
+fn top_refusal(imported: &FolderImport) -> Option<(Stage, String)> {
+  const REFUSED_TOP: &str = "top.gbr: recognized as CopperTop/Top but skipped: ";
+  imported
+    .warnings
+    .iter()
+    .find_map(|warning| {
+      warning
+        .find(REFUSED_TOP)
+        .map(|at| &warning[at + REFUSED_TOP.len()..])
+    })
+    .map(|error| (stage_of(error), error.to_owned()))
+}
+
+/// Which stage refused the file, read from the refusal itself.
+///
+/// Both stages arrive through the same warning, so the stage is read from where `cam-gerber` says the
+/// refusal was made. `line 0` is a refusal the reader reached once the whole file had been read: it
+/// then knows the command whose material it could not place, or the image it could not represent, and
+/// not the source line, so every refusal the image builder raises is written at `line 0` —
+/// `combine_into` is the shape of them, including one that names no command at all for an aperture the
+/// command stream never selected. A refusal that carries a source line is one the reader raised while
+/// reading, and that line is 1-based because `parse` numbers the lines as it goes. A message that stops
+/// carrying the marker it is pinned with changes the pinned verdict, so it is a diff somebody reviews
+/// and not a silent reclassification.
+fn stage_of(error: &str) -> Stage {
+  if error.starts_with("line 0: ") {
+    Stage::Composition
+  } else {
+    Stage::Parse
   }
 }
 
@@ -301,9 +363,30 @@ fn pins() -> Vec<Columns> {
   const ARC: &str = "toolpath \"isolation\" cannot be generated: the tool does not fit: degenerate arc: \
      consecutive vertices coincide";
 
+  // The three refusals the import carries instead: the error inside its layer warning, word for word.
+  // Each names the command whose material could not be placed and each was written at `line 0`, which
+  // is what makes all three refusals to *compose* and not to read — see [`stage_of`].
+  const KICAD_4L_TOP: &str = "line 0: command 20150: polarity could not be applied: edit refused: the \
+     arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the merge \
+     of commands 20150 and 20167";
+  const EAGLE_TOP: &str = "line 0: command 8627: polarity could not be applied: edit refused: the \
+     arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the merge \
+     of commands 5556 and 8627";
+  const EASYEDA_TOP: &str = "line 0: command 837: polarity could not be applied: edit refused: the \
+     arrangement is finer than the tolerance can resolve; the batch refused the merge of commands 481 \
+     and 679";
+
+  let refused_at_composition = |error: &str| {
+    Row::Verdict(Verdict::RefusesTop {
+      stage: Stage::Composition,
+      error: error.to_owned(),
+    })
+  };
+
   let mut pins = Vec::new();
   for (board, operation, camcraft, golden) in [
-    // Isolation: refused on every board of the corpus today — three at the reader, three at the
+    // Isolation: refused on every board of the corpus today — three at the import (all three of them
+    // while composing, which the old "refused by the reader" label got wrong) and three at the
     // operation. The verdict carries the tree's own words; a change of state is a named drift.
     (
       "kicad-2l-simple",
@@ -316,7 +399,7 @@ fn pins() -> Vec<Columns> {
     (
       "kicad-4l-pours",
       "isolation",
-      Row::Verdict(Verdict::RefusesTop),
+      refused_at_composition(KICAD_4L_TOP),
       flatcam(835, 417, 418, 4737.029411327716),
     ),
     (
@@ -338,13 +421,13 @@ fn pins() -> Vec<Columns> {
     (
       "substitute-eagle",
       "isolation",
-      Row::Verdict(Verdict::RefusesTop),
+      refused_at_composition(EAGLE_TOP),
       flatcam(375, 187, 188, 2223.867488616539),
     ),
     (
       "substitute-easyeda",
       "isolation",
-      Row::Verdict(Verdict::RefusesTop),
+      refused_at_composition(EASYEDA_TOP),
       flatcam(313, 156, 157, 2831.9322541153306),
     ),
     // Drilling: measured on the two boards whose drill file carries no slot feature, a verdict on the
@@ -571,9 +654,20 @@ fn top_layer(document: &Document) -> Option<&cam_model::Layer> {
   })
 }
 
-fn measure_isolation(document: &mut Document, golden: &Golden) -> Result<Row, String> {
+fn measure_isolation(
+  document: &mut Document,
+  golden: &Golden,
+  refusal: Option<(Stage, String)>,
+) -> Result<Row, String> {
   let Some(layer) = top_layer(document) else {
-    return Ok(Row::Verdict(Verdict::RefusesTop));
+    return match refusal {
+      Some((stage, error)) => Ok(Row::Verdict(Verdict::RefusesTop { stage, error })),
+      // A top layer that never appeared, with nothing in the import's warnings to explain it, is not a
+      // verdict this table can state: naming no stage would be the collapse S11 removed.
+      None => Err(
+        "the top layer produced no contour and the import named no refusal for it".to_string(),
+      ),
+    };
   };
   let parameters = &golden.parameters;
   let tools = [tool(
@@ -700,8 +794,10 @@ fn measure_board(board: &str, golden: &Golden) -> Result<(Row, Row), String> {
   let outcome = (|| {
     let imported = import_folder(&directory, &ImportOptions::default())
       .map_err(|error| format!("{board}: import failed: {error}"))?;
+    let refusal = top_refusal(&imported);
     let mut document = imported.document;
-    let isolation = measure_isolation(&mut document, golden)?;
+    let isolation = measure_isolation(&mut document, golden, refusal)
+      .map_err(|error| format!("{board}: {error}"))?;
     let drill = measure_drill(&mut document, golden)?;
     Ok((isolation, drill))
   })();
@@ -885,6 +981,92 @@ fn failures(found: &[Drift]) -> String {
     })
     .collect::<Vec<_>>()
     .join("\n")
+}
+
+/// S11: a refused `top.gbr` used to carry one verdict, `RefusesTop`, whose message called every cause
+/// "refused by the reader". That is wrong for two of the three boards and describes none of them: the
+/// stage that refused the file and the refusal that proves it are both part of the verdict now, so the
+/// oracle stops calling a composition failure a reader refusal.
+#[test]
+fn a_refused_top_layer_names_the_stage_that_refused_it() {
+  let live = harness(&baseline_dir()).expect("the corpus measures");
+  for (board, stage, proof) in [
+    (
+      "kicad-4l-pours",
+      Stage::Composition,
+      "command 20150: polarity could not be applied",
+    ),
+    (
+      "substitute-eagle",
+      Stage::Composition,
+      "command 8627: polarity could not be applied",
+    ),
+    (
+      "substitute-easyeda",
+      Stage::Composition,
+      "command 837: polarity could not be applied",
+    ),
+  ] {
+    let row = live
+      .iter()
+      .find(|row| row.board == board && row.operation == "isolation")
+      .unwrap_or_else(|| panic!("{board} / isolation is not in the run"));
+    let Row::Verdict(Verdict::RefusesTop {
+      stage: named,
+      error,
+    }) = &row.camcraft
+    else {
+      panic!(
+        "{board} / isolation carries no `top.gbr` refusal, and reads {:?}",
+        row.camcraft.kind()
+      )
+    };
+    assert_eq!(
+      *named, stage,
+      "{board}: the verdict names the wrong stage for this refusal: {error}"
+    );
+    assert!(
+      error.contains(proof),
+      "{board}: the verdict must carry the refusal that proves it, and reads {error:?}"
+    );
+  }
+}
+
+/// The other stage, which no board of the corpus hits today: a file the reader refuses *while reading*
+/// is not a file it read and could not compose. Measured on a file written here — three commands the
+/// reader refuses at the third line — next to a real drill file, so the folder import itself answers.
+#[test]
+fn a_file_refused_while_reading_is_not_called_a_composition_failure() {
+  let directory = scratch("parse-refusal");
+  std::fs::create_dir_all(&directory).expect("a scratch directory");
+  std::fs::write(
+    directory.join("top.gbr"),
+    "%FSLAX24Y24*%\n%MOMM*%\n%FOOBAR*%\n",
+  )
+  .expect("the file writes");
+  std::fs::copy(
+    corpus_dir().join("kicad-2l-simple/drill.drl"),
+    directory.join("drill.drl"),
+  )
+  .expect("the drill copies");
+
+  let imported = import_folder(&directory, &ImportOptions::default());
+  let _ = std::fs::remove_dir_all(&directory);
+  let imported = imported.expect("the folder imports");
+
+  assert!(
+    top_layer(&imported.document).is_none(),
+    "the refused file produced no top layer"
+  );
+  // The stage is the claim; the error is the proof, and it is the source line the reader was reading
+  // when it refused. The wording after the line is the reader's own and is pinned verbatim in the
+  // corpus rows above; here it is only what makes the location a *line* and not `line 0`.
+  let (stage, error) = top_refusal(&imported).expect("the import refused the top layer");
+  assert_eq!(stage, Stage::Parse, "{error}");
+  assert!(
+    error.starts_with("line 3: "),
+    "a refusal raised while reading names the line it was reading: {error:?}"
+  );
 }
 
 #[test]
