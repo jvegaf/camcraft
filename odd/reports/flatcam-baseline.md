@@ -22,18 +22,31 @@ tree reading **12** artefacts, refusing **24**, and **18** that do not terminate
 the eighteen timeouts are not a property of the corpus and not a property of Gerber: the reference
 implementation reads those same files in seconds, and the bound exists because our kernel does not finish
 them. E1.4's exit criterion — _the six corpus boards produce geometry that passes E0.4 against FlatCAM_ —
-was blocked on an oracle that did not exist; it now has numbers to be measured against, and the thirty-eight
-artefacts we do not read are a defect with a size, not an unknown.
+was blocked on an oracle that did not exist; it now has numbers to be measured against, and the **sixteen**
+artefacts we do not read are a defect with a size, not an unknown. (This paragraph said thirty-eight when it
+was written, against the twelve the E0.4 pin recorded. The committed goldens now pin **38 `parsed` and 16
+`refused`**, with no `timeout`, `skipped` or `error` anywhere — `fixtures/corpus/*/parity.json` read at
+`730f398`, and `scripts/parity/README.md:203-208` records the same two counts. Sixteen of the fifty-one
+FlatCAM reads are still refused here.)
 
-Where the two implementations **do** overlap, they agree, and that is the first external evidence this port
-has that its geometry is right rather than merely self-consistent:
+Where the two implementations **do** overlap, they mostly agree, and that is the first external evidence this
+port has that its geometry is right rather than merely self-consistent:
 
 - all six drill files: the tool count and the feature count are **identical** to the last one;
-- every Gerber layer both of them read: the **ring count is identical** and the sum of absolute ring areas
-  matches within 0.02 %, the residue of FlatCAM flattening arcs in Shapely and the workspace tessellating
-  them at its own tolerance;
-- two refusals are shared: `kicad-2l-simple/bottom` and `kicad-2l-simple/mask-bottom` are rejected by both,
-  which is worth knowing before anyone spends a day on them.
+- the 29 Gerber layers both of them read: **26 have the same ring count** and **25 have a total ring area
+  within 0.1 %** — read row by row from `fixtures/corpus/*/parity.json` against `fixtures/baseline/*.json`
+  at `730f398`, and listed per layer in §4. The earlier figure here said the ring count was identical in
+  every layer and the area matched within 0.02 %; the committed goldens no longer say that. Three layers
+  differ in count (`kicad-2l-simple/top` 35 vs 36, `kicad-4l-pours/silk-top` 1824 vs 1893,
+  `substitute-eagle/mask-bottom` 608 vs 620) and four exceed 0.1 % in area (`kicad-2l-simple/silk-bottom`
+  −1.17 %, `kicad-4l-pours/mask-top` −2.24 %, `kicad-large-pours/silk-top` −0.58 %,
+  `substitute-eagle/mask-bottom` −1.42 %). FlatCAM flattening arcs in Shapely while the workspace
+  tessellates them at its own tolerance is still why the small residues are not zero, and there is no
+  measured explanation on record for those four;
+- **no refusal is shared.** FlatCAM refuses three artefacts — `kicad-2l-simple/bottom`,
+  `kicad-2l-simple/mask-bottom` and `substitute-easyeda/silk-bottom` — and the tree parses all three. The
+  earlier sentence here said the first two were rejected by both, which is what `parity.json` recorded at
+  the time this baseline was measured and is not what it records now.
 
 One disagreement runs the other way and is the most interesting line in the table:
 `substitute-easyeda/silk-bottom` is **refused by FlatCAM** and our reader reports it as `parsed` with zero
@@ -83,70 +96,80 @@ needs 835: the corpus' spread is two orders of magnitude, so a single number wil
 
 ## 4. Where camcraft and FlatCAM agree, and where they do not
 
-Left column is what `fixtures/corpus/<board>/parity.json` recorded for the tree, right column what FlatCAM
-measured today. Rows where both read the layer compare ring counts and area; rows where they differ say so.
+Left column is what `fixtures/corpus/<board>/parity.json` records for the tree at `730f398`, right column
+what FlatCAM measured on 2026-11-15 and `fixtures/baseline/<board>.json` pins. Rows where both read the layer
+compare ring counts and area; rows where they differ say so.
 
-| Artefact                         | camcraft               | FlatCAM                | Agreement                    |
-| -------------------------------- | ---------------------- | ---------------------- | ---------------------------- |
-| `kicad-2l-simple/bottom`         | refused                | refused                | **both refuse**              |
-| `kicad-2l-simple/drill`          | 3 tools, 88 features   | 3 tools, 88 features   | **identical**                |
-| `kicad-2l-simple/mask-bottom`    | refused                | refused                | **both refuse**              |
-| `kicad-2l-simple/mask-top`       | refused                | parsed (126 rings)     | **disagree**                 |
-| `kicad-2l-simple/outline`        | refused                | parsed (2 rings)       | **disagree**                 |
-| `kicad-2l-simple/silk-bottom`    | refused                | parsed (347 rings)     | **disagree**                 |
-| `kicad-2l-simple/silk-top`       | timeout                | parsed (152 rings)     | **disagree**                 |
-| `kicad-2l-simple/top`            | timeout                | parsed (36 rings)      | **disagree**                 |
-| `kicad-4l-pours/bottom`          | timeout                | parsed (341 rings)     | **disagree**                 |
-| `kicad-4l-pours/drill`           | 6 tools, 692 features  | 6 tools, 692 features  | **identical**                |
-| `kicad-4l-pours/inner1`          | timeout                | parsed (841 rings)     | **disagree**                 |
-| `kicad-4l-pours/inner2`          | timeout                | parsed (839 rings)     | **disagree**                 |
-| `kicad-4l-pours/mask-bottom`     | 144 rings, 427.898 mm² | 144 rings, 427.860 mm² | same ring count, area -0.01% |
-| `kicad-4l-pours/mask-top`        | refused                | parsed (567 rings)     | **disagree**                 |
-| `kicad-4l-pours/outline`         | refused                | parsed (2 rings)       | **disagree**                 |
-| `kicad-4l-pours/silk-bottom`     | refused                | parsed (1026 rings)    | **disagree**                 |
-| `kicad-4l-pours/silk-top`        | refused                | parsed (1893 rings)    | **disagree**                 |
-| `kicad-4l-pours/top`             | refused                | parsed (533 rings)     | **disagree**                 |
-| `kicad-large-pours/bottom`       | timeout                | parsed (266 rings)     | **disagree**                 |
-| `kicad-large-pours/drill`        | 13 tools, 251 features | 13 tools, 251 features | **identical**                |
-| `kicad-large-pours/mask-bottom`  | refused                | parsed (246 rings)     | **disagree**                 |
-| `kicad-large-pours/mask-top`     | refused                | parsed (245 rings)     | **disagree**                 |
-| `kicad-large-pours/outline`      | refused                | parsed (2 rings)       | **disagree**                 |
-| `kicad-large-pours/silk-bottom`  | 6 rings, 12.389 mm²    | 6 rings, 12.389 mm²    | same ring count, area +0.00% |
-| `kicad-large-pours/silk-top`     | refused                | parsed (395 rings)     | **disagree**                 |
-| `kicad-large-pours/top`          | timeout                | parsed (397 rings)     | **disagree**                 |
-| `substitute-altium/bottom`       | refused                | parsed (569 rings)     | **disagree**                 |
-| `substitute-altium/drill`        | 10 tools, 526 features | 10 tools, 526 features | **identical**                |
-| `substitute-altium/inner1`       | timeout                | parsed (553 rings)     | **disagree**                 |
-| `substitute-altium/inner2`       | timeout                | parsed (642 rings)     | **disagree**                 |
-| `substitute-altium/mask-bottom`  | timeout                | parsed (301 rings)     | **disagree**                 |
-| `substitute-altium/mask-top`     | timeout                | parsed (793 rings)     | **disagree**                 |
-| `substitute-altium/outline`      | refused                | parsed (2 rings)       | **disagree**                 |
-| `substitute-altium/silk-bottom`  | timeout                | parsed (100 rings)     | **disagree**                 |
-| `substitute-altium/silk-top`     | timeout                | parsed (1383 rings)    | **disagree**                 |
-| `substitute-altium/top`          | refused                | parsed (634 rings)     | **disagree**                 |
-| `substitute-eagle/bottom`        | refused                | parsed (393 rings)     | **disagree**                 |
-| `substitute-eagle/drill`         | 12 tools, 445 features | 12 tools, 445 features | **identical**                |
-| `substitute-eagle/inner1`        | timeout                | parsed (406 rings)     | **disagree**                 |
-| `substitute-eagle/inner2`        | timeout                | parsed (297 rings)     | **disagree**                 |
-| `substitute-eagle/mask-bottom`   | refused                | parsed (620 rings)     | **disagree**                 |
-| `substitute-eagle/mask-top`      | refused                | parsed (62 rings)      | **disagree**                 |
-| `substitute-eagle/outline`       | refused                | parsed (2 rings)       | **disagree**                 |
-| `substitute-eagle/silk-bottom`   | refused                | parsed (1252 rings)    | **disagree**                 |
-| `substitute-eagle/silk-top`      | timeout                | parsed (119 rings)     | **disagree**                 |
-| `substitute-eagle/top`           | timeout                | parsed (194 rings)     | **disagree**                 |
-| `substitute-easyeda/bottom`      | refused                | parsed (175 rings)     | **disagree**                 |
-| `substitute-easyeda/drill`       | 7 tools, 165 features  | 7 tools, 165 features  | **identical**                |
-| `substitute-easyeda/mask-bottom` | 165 rings, 434.138 mm² | 165 rings, 434.099 mm² | same ring count, area -0.01% |
-| `substitute-easyeda/mask-top`    | 165 rings, 434.138 mm² | 165 rings, 434.099 mm² | same ring count, area -0.01% |
-| `substitute-easyeda/outline`     | 2 rings, 16114.899 mm² | 2 rings, 16114.899 mm² | same ring count, area +0.00% |
-| `substitute-easyeda/silk-bottom` | parsed (0 rings)       | refused                | **disagree**                 |
-| `substitute-easyeda/silk-top`    | refused                | parsed (586 rings)     | **disagree**                 |
-| `substitute-easyeda/top`         | timeout                | parsed (188 rings)     | **disagree**                 |
+The camcraft column below was written against the E0.4 pin — 12 `parsed`, 24 `refused`, 18 `timeout` — and
+kept saying that after the goldens moved. Re-read from the committed `parity.json` it is **38 `parsed` and
+16 `refused`**, with no `timeout` and no refusal shared with FlatCAM. Only the left column and the verdicts
+changed what they say; the right column is the same measurement, now shown with the ring area its golden
+already pinned for every row.
 
-The shape of that table is the work plan: 40 layers the reference reads and we do not (18 of them timeouts,
-22 refusals), 6 drill files already identical, 5 Gerber layers agreeing on geometry within a hundredth of a
-percent, 2 shared refusals, and 1 layer where our reader produces nothing and FlatCAM produces nothing
-either but refuses to pretend otherwise.
+| Artefact                         | camcraft                 | FlatCAM                  | Agreement |
+| -------------------------------- | ------------------------ | ------------------------ | --- |
+| `kicad-2l-simple/bottom`         | 64 rings, 901.413 mm²    | refused                  | **FlatCAM refuses it** |
+| `kicad-2l-simple/drill`          | 3 tools, 88 features     | 3 tools, 88 features     | **identical** |
+| `kicad-2l-simple/mask-bottom`    | 169 rings, 99.111 mm²    | refused                  | **FlatCAM refuses it** |
+| `kicad-2l-simple/mask-top`       | 126 rings, 140.737 mm²   | 126 rings, 140.729 mm²   | same ring count, area +0.01% |
+| `kicad-2l-simple/outline`        | 2 rings, 1210.594 mm²    | 2 rings, 1210.579 mm²    | same ring count, area +0.00% |
+| `kicad-2l-simple/silk-bottom`    | 347 rings, 70.437 mm²    | 347 rings, 71.271 mm²    | same ring count, **area -1.17%** |
+| `kicad-2l-simple/silk-top`       | 152 rings, 36.961 mm²    | 152 rings, 36.973 mm²    | same ring count, area -0.03% |
+| `kicad-2l-simple/top`            | 35 rings, 482.197 mm²    | 36 rings, 482.213 mm²    | **rings 35 vs 36**, area -0.00% |
+| `kicad-4l-pours/bottom`          | refused                  | parsed (341 rings)       | **disagree** |
+| `kicad-4l-pours/drill`           | 6 tools, 692 features    | 6 tools, 692 features    | **identical** |
+| `kicad-4l-pours/inner1`          | refused                  | parsed (841 rings)       | **disagree** |
+| `kicad-4l-pours/inner2`          | refused                  | parsed (839 rings)       | **disagree** |
+| `kicad-4l-pours/mask-bottom`     | 144 rings, 427.898 mm²   | 144 rings, 427.860 mm²   | same ring count, area +0.01% |
+| `kicad-4l-pours/mask-top`        | 567 rings, 938.968 mm²   | 567 rings, 960.493 mm²   | same ring count, **area -2.24%** |
+| `kicad-4l-pours/outline`         | 2 rings, 16790.592 mm²   | 2 rings, 16790.502 mm²   | same ring count, area +0.00% |
+| `kicad-4l-pours/silk-bottom`     | refused                  | parsed (1026 rings)      | **disagree** |
+| `kicad-4l-pours/silk-top`        | 1824 rings, 3248.034 mm² | 1893 rings, 3250.167 mm² | **rings 1824 vs 1893**, area -0.07% |
+| `kicad-4l-pours/top`             | refused                  | parsed (533 rings)       | **disagree** |
+| `kicad-large-pours/bottom`       | refused                  | parsed (266 rings)       | **disagree** |
+| `kicad-large-pours/drill`        | 13 tools, 251 features   | 13 tools, 251 features   | **identical** |
+| `kicad-large-pours/mask-bottom`  | 246 rings, 839.719 mm²   | 246 rings, 839.654 mm²   | same ring count, area +0.01% |
+| `kicad-large-pours/mask-top`     | 245 rings, 836.044 mm²   | 245 rings, 835.979 mm²   | same ring count, area +0.01% |
+| `kicad-large-pours/outline`      | 2 rings, 31703.180 mm²   | 2 rings, 31703.180 mm²   | same ring count, area -0.00% |
+| `kicad-large-pours/silk-bottom`  | 6 rings, 12.389 mm²      | 6 rings, 12.389 mm²      | same ring count, area -0.00% |
+| `kicad-large-pours/silk-top`     | 395 rings, 8662.349 mm²  | 395 rings, 8712.902 mm²  | same ring count, **area -0.58%** |
+| `kicad-large-pours/top`          | 397 rings, 1115.564 mm²  | 397 rings, 1115.654 mm²  | same ring count, area -0.01% |
+| `substitute-altium/bottom`       | refused                  | parsed (569 rings)       | **disagree** |
+| `substitute-altium/drill`        | 10 tools, 526 features   | 10 tools, 526 features   | **identical** |
+| `substitute-altium/inner1`       | refused                  | parsed (553 rings)       | **disagree** |
+| `substitute-altium/inner2`       | refused                  | parsed (642 rings)       | **disagree** |
+| `substitute-altium/mask-bottom`  | 301 rings, 807.129 mm²   | 301 rings, 807.058 mm²   | same ring count, area +0.01% |
+| `substitute-altium/mask-top`     | 793 rings, 1404.620 mm²  | 793 rings, 1404.484 mm²  | same ring count, area +0.01% |
+| `substitute-altium/outline`      | 2 rings, 28800.202 mm²   | 2 rings, 28800.202 mm²   | same ring count, area -0.00% |
+| `substitute-altium/silk-bottom`  | 100 rings, 29.173 mm²    | 100 rings, 29.182 mm²    | same ring count, area -0.03% |
+| `substitute-altium/silk-top`     | 1383 rings, 4344.157 mm² | 1383 rings, 4343.675 mm² | same ring count, area +0.01% |
+| `substitute-altium/top`          | 634 rings, 2478.897 mm²  | 634 rings, 2479.216 mm²  | same ring count, area -0.01% |
+| `substitute-eagle/bottom`        | refused                  | parsed (393 rings)       | **disagree** |
+| `substitute-eagle/drill`         | 12 tools, 445 features   | 12 tools, 445 features   | **identical** |
+| `substitute-eagle/inner1`        | refused                  | parsed (406 rings)       | **disagree** |
+| `substitute-eagle/inner2`        | refused                  | parsed (297 rings)       | **disagree** |
+| `substitute-eagle/mask-bottom`   | 608 rings, 674.458 mm²   | 620 rings, 684.168 mm²   | **rings 608 vs 620**, area -1.42% |
+| `substitute-eagle/mask-top`      | 62 rings, 355.731 mm²    | 62 rings, 355.735 mm²    | same ring count, area -0.00% |
+| `substitute-eagle/outline`       | 2 rings, 13410.712 mm²   | 2 rings, 13410.659 mm²   | same ring count, area +0.00% |
+| `substitute-eagle/silk-bottom`   | refused                  | parsed (1252 rings)      | **disagree** |
+| `substitute-eagle/silk-top`      | 119 rings, 353.197 mm²   | 119 rings, 353.091 mm²   | same ring count, area +0.03% |
+| `substitute-eagle/top`           | refused                  | parsed (194 rings)       | **disagree** |
+| `substitute-easyeda/bottom`      | refused                  | parsed (175 rings)       | **disagree** |
+| `substitute-easyeda/drill`       | 7 tools, 165 features    | 7 tools, 165 features    | **identical** |
+| `substitute-easyeda/mask-bottom` | 165 rings, 434.138 mm²   | 165 rings, 434.099 mm²   | same ring count, area +0.01% |
+| `substitute-easyeda/mask-top`    | 165 rings, 434.138 mm²   | 165 rings, 434.099 mm²   | same ring count, area +0.01% |
+| `substitute-easyeda/outline`     | 2 rings, 16114.899 mm²   | 2 rings, 16114.899 mm²   | same ring count, area -0.00% |
+| `substitute-easyeda/silk-bottom` | 0 rings, 0.000 mm²       | refused                  | **FlatCAM refuses it** |
+| `substitute-easyeda/silk-top`    | 586 rings, 1760.227 mm²  | 586 rings, 1759.995 mm²  | same ring count, area +0.01% |
+| `substitute-easyeda/top`         | refused                  | parsed (188 rings)       | **disagree** |
+
+The shape of that table is the work plan: 16 layers the reference reads and this tree does not, three layers
+this tree reads and the reference refuses, 6 drill files already identical down to the tool and the feature
+count, 29 Gerber layers read by both where 26 agree on ring count and 25 on area within 0.1 %, no shared
+refusal, and one layer — `substitute-easyeda/silk-bottom` — where the tree accepts the file and produces
+nothing while FlatCAM refuses it. The earlier version of this paragraph said 40 layers we do not read (18
+timeouts, 22 refusals), 5 Gerber layers agreeing within a hundredth of a percent, and 2 shared refusals; none
+of those four figures survives the current goldens.
 
 ## 5. What this baseline does not measure
 

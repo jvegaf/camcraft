@@ -10,7 +10,7 @@ sources:
   - src/routes/**
   - svelte.config.js
   - vite.config.js
-verified: 0c19419
+verified: 730f398
 status: current
 ---
 
@@ -51,8 +51,8 @@ flowchart LR
 |---|---|---|---|---|
 | Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa) y `program` (G-code) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2237`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/Cargo.toml:20-36` | Proceso del bundle `pnpm tauri build` |
 | SPA SvelteKit | Svelte 5, SvelteKit, adapter-static, Panda CSS | Interfaz: workbench (`/`, `/workbench`, `/workspace`), ajustes (`/settings`), librería de herramientas (`/tool-library`) y catálogo del design system (`/ds`, sólo desarrollo); `ToolLibraryWindow` y `SettingsDialog` se montan una vez en el layout | `src/routes/**`, `src/routes/+layout.svelte:22-24`, `svelte.config.js:11-19` | Estático embebido en el bundle (`frontendDist: "../build"`, `src-tauri/tauri.conf.json:10`) |
-| CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `program`, `postp validate`, `tools`, `parts`, `cutlist`, `report` y `script` | `src-tauri/crates/cam-cli/src/lib.rs:1-2` (comandos), `:7-9` (códigos de salida), `src-tauri/crates/cam-cli/src/main.rs:8-15` | Binario del workspace |
-| Shell egui heredado | `eframe`/`egui` 0.37, `cam-ui` | Editor CAD de documento único; **deprecated**, no recibe trabajo nuevo | `src-tauri/crates/cam-desktop/Cargo.toml:16`, `src-tauri/crates/cam-ui/` | Binario del workspace; su retiro queda atado a la cadena del workflow nuevo (`odd/tasks/129-pcb-workflow-spine.md:3,18`) |
+| CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `program`, `isolate`, `ncc`, `postp validate`, `tools`, `parts`, `cutlist`, `report` y `script` | `src-tauri/crates/cam-cli/src/lib.rs:240-268` (despacho), `:7-9` (códigos de salida), `src-tauri/crates/cam-cli/src/main.rs:8-15` | Binario del workspace |
+| Shell egui heredado | `eframe`/`egui` 0.37, `cam-ui` | Editor CAD de documento único; **deprecated**, no recibe trabajo nuevo — su estado real está en disputa (*Open questions*) | `src-tauri/crates/cam-desktop/Cargo.toml:16`, `src-tauri/crates/cam-ui/` | Binario del workspace; su retiro queda atado a la cadena del workflow nuevo (`odd/tasks/129-pcb-workflow-spine.md:3,18`) |
 | Servidor de desarrollo Vite | Vite + plugin SvelteKit | Sirve la SPA con HMR en el puerto 1420; sólo desarrollo, `devUrl: http://localhost:1420` | `vite.config.js:17-35`, `src-tauri/tauri.conf.json:8` | Proceso local (`pnpm dev`), nunca empaquetado |
 
 ## Rutas de la SPA
@@ -138,6 +138,15 @@ flowchart TB
 
 - No hay una fuente que declare cuál es el contenedor "soportado" entre el bundle Tauri y el shell
   egui. `odd/tasks/129-pcb-workflow-spine.md:3,18` declara egui deprecated y lo retira cuando la
-  cadena nueva esté viva; la fecha no está escrita. `TBD (owner: TBD)`.
+  cadena nueva esté viva; la fecha no está escrita. La tensión no la resuelve este documento: la fila
+  «Shell egui heredado» lo declara sin trabajo nuevo, mientras
+  `docs/features/simulation-preview/README.md:24` y `docs/planning/GAPS_CAMCRAFT.md:398` presentan
+  `cam-ui` como la interfaz con el preview 3D integrado, y el código no decide la disputa — la
+  capacidad de 3D y de simulación existe **sólo** ahí
+  (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`) y el host del producto no enlaza `cam-view` ni
+  `cam-sim` y contesta `NotAvailableInBuild` para simulación y export
+  (`src-tauri/src/lib.rs:902-903`). De qué lado cae decide dos capacidades de la comparativa con
+  FlatCAM (`C-DOC-29` y `C-DOC-34` en `docs/planning/flatcam-parity/01-documento-y-espacio.md`), así
+  que la decisión es del owner. `TBD (owner: TBD)`.
 - `cam-ui` depende de `cam-cli` (`cam-ui/Cargo.toml:15`) para el panel de scripting. Si ese borde se
   mantiene cuando `cam-ui` se retire no está escrito en ninguna fuente. `TBD (owner: TBD)`.
