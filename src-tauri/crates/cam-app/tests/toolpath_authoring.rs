@@ -69,6 +69,7 @@ fn layer(id: &str, role: LayerRole, side: Side, entities: Vec<Entity>) -> Layer 
     side,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities,
   }

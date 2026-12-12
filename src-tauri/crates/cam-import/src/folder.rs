@@ -324,6 +324,9 @@ struct ParsedLayer {
   role: BoardRole,
   kinds: Vec<EntityKind>,
   provenance: Provenance,
+  /// The aperture table that produced this layer's geometry, in the file's declaration order.
+  /// Empty for an Excellon drill file and for a Gerber layer whose file declares none.
+  apertures: Vec<cam_model::Aperture>,
   /// The tool table and the feature counts, when this layer came from an Excellon file.
   drill: Option<DrillTally>,
 }
@@ -398,6 +401,12 @@ fn detect_role_by_name(file_name: &str) -> Option<BoardRole> {
   }
   if is_copper_bottom(stem, ext) {
     return Some(BoardRole::new(LayerRole::CopperBottom, Side::Bottom));
+  }
+  if is_copper_inner1(stem, ext) {
+    return Some(BoardRole::new(LayerRole::CopperInner1, Side::Both));
+  }
+  if is_copper_inner2(stem, ext) {
+    return Some(BoardRole::new(LayerRole::CopperInner2, Side::Both));
   }
 
   None
@@ -594,6 +603,46 @@ fn is_copper_bottom(stem: &str, ext: &str) -> bool {
     || stem == "cu_bottom"
 }
 
+/// Inner copper, first layer between the outer pair.
+///
+/// KiCad names it `inner1` in the corpus and `-In1_Cu.g1` in its own writer, and the extension alone
+/// is `g1`; the spellings here are the ones a fabrication folder uses for that layer. The side is
+/// `Both` because an inner layer is on neither outer face.
+fn is_copper_inner1(stem: &str, ext: &str) -> bool {
+  ext == "g1"
+    || contains_any(
+      stem,
+      &[
+        "inner1",
+        "inner_1",
+        "inner-1",
+        "inner.1",
+        "in1_cu",
+        "in1-cu",
+        "in1.cu",
+        "inr1",
+      ],
+    )
+}
+
+/// Inner copper, second layer between the outer pair.
+fn is_copper_inner2(stem: &str, ext: &str) -> bool {
+  ext == "g2"
+    || contains_any(
+      stem,
+      &[
+        "inner2",
+        "inner_2",
+        "inner-2",
+        "inner.2",
+        "in2_cu",
+        "in2-cu",
+        "in2.cu",
+        "inr2",
+      ],
+    )
+}
+
 fn detect_role_by_content(bytes: &[u8]) -> Option<BoardRole> {
   let head = &bytes[..bytes.len().min(65_536)];
   let text = String::from_utf8_lossy(head);
@@ -634,6 +683,13 @@ fn detect_role_by_content(bytes: &[u8]) -> Option<BoardRole> {
   None
 }
 
+/// The layer number of an inner copper `%TF.FileFunction`, as `Copper,L<n>,Inr` writes it.
+fn inner_layer_number(value: &str) -> Option<u32> {
+  value
+    .split(',')
+    .find_map(|part| part.trim().strip_prefix('l')?.parse().ok())
+}
+
 fn file_function_role(value: &str) -> Option<BoardRole> {
   let v = value.to_ascii_lowercase();
   if v.starts_with("profile") {
@@ -644,7 +700,14 @@ fn file_function_role(value: &str) -> Option<BoardRole> {
       return Some(BoardRole::new(LayerRole::CopperTop, Side::Top));
     }
     if v.contains("inr") || v.contains("inner") {
-      return None;
+      // An inner layer is named by its position, `Copper,L2,Inr` / `Copper,L3,Inr`. Only the first
+      // two inner layers have a role in this model, and an inner layer beyond them is left
+      // unrecognized instead of being painted as one of the two that exist.
+      return match inner_layer_number(&v) {
+        Some(2) => Some(BoardRole::new(LayerRole::CopperInner1, Side::Both)),
+        Some(3) => Some(BoardRole::new(LayerRole::CopperInner2, Side::Both)),
+        _ => None,
+      };
     }
     if v.contains("bot") || v.contains("l2") {
       return Some(BoardRole::new(LayerRole::CopperBottom, Side::Bottom));
@@ -699,11 +762,12 @@ fn parse_layer(
   let source = path.display().to_string();
   let is_drill = layer_format(path, role) == "excellon";
 
-  let (kinds, drill) = if is_drill {
+  let (kinds, drill, apertures) = if is_drill {
     let (kinds, tally) = parse_drill(&text, &source, warnings)?;
-    (kinds, Some(tally))
+    (kinds, Some(tally), Vec::new())
   } else {
-    (parse_gerber(&text, tolerance, &source, report)?, None)
+    let (kinds, apertures) = parse_gerber(&text, tolerance, &source, report)?;
+    (kinds, None, apertures)
   };
   report.contours += kinds.len();
 
@@ -721,6 +785,7 @@ fn parse_layer(
     role,
     kinds,
     provenance,
+    apertures,
     drill,
   }))
 }
@@ -733,11 +798,12 @@ fn parse_gerber(
   tolerance: f64,
   source: &str,
   report: &mut ImportReport,
-) -> Result<Vec<EntityKind>, String> {
+) -> Result<(Vec<EntityKind>, Vec<cam_model::Aperture>), String> {
   let gerber = cam_gerber::parse(text).map_err(|e| e.to_string())?;
   let (region, skipped) = gerber
     .image_reporting(cam_geom::TolerancePolicy::uniform(tolerance))
     .map_err(|e| e.to_string())?;
+  let apertures = produced_apertures(&gerber, &skipped);
   for skip in skipped {
     report.skip(
       skip.construct,
@@ -745,13 +811,71 @@ fn parse_gerber(
       Some(format!("{source}: {}", skip.location)),
     );
   }
-  Ok(
+  Ok((
     region
       .boundaries
       .into_iter()
       .map(|contour| EntityKind::Contour { contour })
       .collect(),
-  )
+    apertures,
+  ))
+}
+
+/// The apertures that produced this layer's geometry, in the file's declaration order.
+///
+/// A table entry is exposed only when a flash, a draw or an arc selected it *and* the image builder
+/// turned that construct into geometry. Two kinds of entry are therefore left out, and both are
+/// entries a layer does not have: one the file declares and never selects, and one whose only
+/// construct is skipped (`Skipped.location` names the command as `command N`, which is the reader's
+/// documented format). A draw or an arc inside `G36`/`G37` is a region edge, not a stroke, so it
+/// carries no aperture even though one is selected; a flash is built wherever it appears, so it does.
+fn produced_apertures(
+  gerber: &cam_gerber::Gerber,
+  skipped: &[cam_gerber::Skipped],
+) -> Vec<cam_model::Aperture> {
+  use std::collections::BTreeSet;
+
+  let skipped_commands: BTreeSet<usize> = skipped
+    .iter()
+    .filter_map(|skip| skip.location.strip_prefix("command "))
+    .filter_map(|index| index.parse().ok())
+    .collect();
+
+  let mut produced: BTreeSet<u32> = BTreeSet::new();
+  let mut selected: Option<u32> = None;
+  let mut in_region = false;
+  for (index, command) in gerber.commands.iter().copied().enumerate() {
+    match command {
+      cam_gerber::Command::SelectAperture(code) => selected = Some(code),
+      cam_gerber::Command::RegionBegin => in_region = true,
+      cam_gerber::Command::RegionEnd => in_region = false,
+      cam_gerber::Command::Flash { .. } => {
+        if !skipped_commands.contains(&index) {
+          produced.extend(selected);
+        }
+      }
+      cam_gerber::Command::Line { .. } | cam_gerber::Command::Arc { .. } if !in_region => {
+        if !skipped_commands.contains(&index) {
+          produced.extend(selected);
+        }
+      }
+      cam_gerber::Command::Move { .. }
+      | cam_gerber::Command::Line { .. }
+      | cam_gerber::Command::Arc { .. }
+      | cam_gerber::Command::Polarity(_) => {}
+    }
+  }
+
+  gerber
+    .apertures
+    .iter()
+    .filter(|aperture| produced.contains(&aperture.code))
+    .map(|aperture| cam_model::Aperture {
+      code: aperture.code,
+      template: aperture.template.clone(),
+      parameters: aperture.parameters.clone(),
+    })
+    .collect()
 }
 
 fn parse_drill(
@@ -895,6 +1019,7 @@ fn assemble_document(
         side: parsed.role.side,
         color: default_color(parsed.role.role, parsed.role.side),
         visible: true,
+        apertures: parsed.apertures.clone(),
         entities: Vec::new(),
         source: parsed.provenance.clone(),
       };
@@ -969,6 +1094,8 @@ fn default_layer_id(role: LayerRole, side: Side) -> String {
   match (role, side) {
     (LayerRole::CopperTop, _) => "copper_top".to_string(),
     (LayerRole::CopperBottom, _) => "copper_bottom".to_string(),
+    (LayerRole::CopperInner1, _) => "copper_inner1".to_string(),
+    (LayerRole::CopperInner2, _) => "copper_inner2".to_string(),
     (LayerRole::Mask, Side::Top) => "mask_top".to_string(),
     (LayerRole::Mask, Side::Bottom) => "mask_bottom".to_string(),
     (LayerRole::Mask, _) => "mask".to_string(),
@@ -985,6 +1112,8 @@ fn default_color(role: LayerRole, side: Side) -> String {
   match (role, side) {
     (LayerRole::CopperTop, _) => "#c87533".to_string(),
     (LayerRole::CopperBottom, _) => "#3375c8".to_string(),
+    (LayerRole::CopperInner1, _) => "#6ec8be".to_string(),
+    (LayerRole::CopperInner2, _) => "#aa78dc".to_string(),
     (LayerRole::Mask, Side::Top) => "#2e8b57".to_string(),
     (LayerRole::Mask, Side::Bottom) => "#1e6b47".to_string(),
     (LayerRole::Mask, _) => "#2e8b57".to_string(),

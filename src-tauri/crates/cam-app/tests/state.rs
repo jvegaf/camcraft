@@ -162,6 +162,7 @@ fn selection_is_ordered_and_unknown_ids_are_dropped() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![
       cam_model::Entity {
@@ -237,6 +238,7 @@ fn entity_ids_continue_after_the_ids_already_in_the_document() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: (1..=3)
       .map(|index| cam_model::Entity {
@@ -273,6 +275,7 @@ fn replacing_the_document_also_ressets_the_id_counter() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![cam_model::Entity {
       id: "E41".to_owned(),
@@ -329,6 +332,7 @@ fn replacing_a_document_undoably_keeps_the_previous_one_and_reseeds_the_ids() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![cam_model::Entity {
       id: "E1".to_owned(),

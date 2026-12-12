@@ -2416,6 +2416,7 @@ mod tests {
       side: cam_model::Side::Top,
       color: "#dc5a5a".to_string(),
       visible: true,
+      apertures: Vec::new(),
       entities: Vec::new(),
       source: cam_model::Provenance::default(),
     }

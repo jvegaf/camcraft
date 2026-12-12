@@ -239,6 +239,7 @@ fn append_imported_layers(
       side: assigned_side,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       entities: Vec::new(),
       source: Provenance {
         format: Some(imported.format.name().to_owned()),

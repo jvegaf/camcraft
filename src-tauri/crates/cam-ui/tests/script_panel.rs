@@ -58,6 +58,7 @@ fn document() -> Document {
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![
       Entity {

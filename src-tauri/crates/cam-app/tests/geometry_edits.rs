@@ -21,6 +21,7 @@ fn state_with_layer() -> AppState {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: Vec::new(),
   });
@@ -321,6 +322,7 @@ fn combining_keeps_the_first_inputs_provenance() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![
       rectangle("E1", 0.0, source.clone()),
@@ -364,6 +366,7 @@ fn subtract_naming_an_entity_that_is_not_a_contour_is_refused_naming_it() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "D1".to_owned(),
@@ -596,6 +599,7 @@ fn trimming_an_imported_entity_mints_pieces_that_keep_its_provenance() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: source.clone(),
     entities: vec![
       Entity {

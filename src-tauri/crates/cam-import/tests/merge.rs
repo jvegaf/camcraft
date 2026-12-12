@@ -31,6 +31,7 @@ fn target_document() -> Document {
     side: Side::Both,
     color: "#112233".into(),
     visible: true,
+    apertures: Vec::new(),
     entities: vec![Entity {
       id: "E1".into(),
       kind: EntityKind::Contour {
@@ -78,6 +79,7 @@ fn source_with_an_unusable_drill() -> Document {
     side: Side::Both,
     color: "#000000".into(),
     visible: true,
+    apertures: Vec::new(),
     entities: vec![Entity {
       id: "E1".into(),
       kind: EntityKind::Drill {

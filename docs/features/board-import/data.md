@@ -63,13 +63,14 @@ capas y recibe las nuevas después (`merge_into_document`,
 
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
-| `id` | string | Identificador estable; lo referencian los toolpaths | derivado de rol y lado: `copper_top`, `copper_bottom`, `mask_top`, `mask_bottom`, `mask`, `silk_top`, `silk_bottom`, `silk`, `outline`, `drill`, `keepout` (`folder.rs:968`); único en el documento (`cam-model/src/lib.rs:1359`) | — | `assemble_document`; `default_layer_id` |
+| `id` | string | Identificador estable; lo referencian los toolpaths | derivado de rol y lado: `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask_top`, `mask_bottom`, `mask`, `silk_top`, `silk_bottom`, `silk`, `outline`, `drill`, `keepout` (`folder.rs:968`); único en el documento (`cam-model/src/lib.rs:1359`) | — | `assemble_document`; `default_layer_id` |
 | `name` | string | Nombre visible, el que se lee en el navegador de objetos | *stem* del archivo de origen, o `layer` si no hay nombre, desambiguado `base (2)`, `base (3)`… (`naming.rs:24-35`); único comparando el nombre efectivo (`cam-model/src/lib.rs:1519`) | — | `assemble_document`; `file_stem_name` + `unique_layer_name` |
-| `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:353`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
-| `side` | enum `Side` | Cara del tablero a la que pertenece | `top` (por defecto), `bottom`, `both` (`cam-model/src/lib.rs:247`) | — | `detect_role`: `Both` para `outline` y `drill`, el lado del rol para el resto |
-| `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:984`) | — | `assemble_document`; `default_color` |
+| `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:353`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
+| `side` | enum `Side` | Cara del tablero a la que pertenece | `top` (por defecto), `bottom`, `both` (`cam-model/src/lib.rs:247`) | — | `detect_role`: `Both` para `outline`, `drill` y el cobre interno, el lado del rol para el resto |
+| `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#6ec8be`/`#aa78dc` cobre interno, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:984`) | — | `assemble_document`; `default_color` |
 | `visible` | booleano | Si la capa se dibuja y se puede mecanizar | `true` al importar; después lo cambia `layer_set_visible` como un paso de historial (`command.rs:806-814`), y la geometría no se toca | — | `assemble_document`; `layer_set_visible` |
 | `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:917`) | mm | `assemble_document` |
+| `apertures` | array | La tabla de aperturas con la que se construyó la geometría de la capa | sólo las que produjeron geometría, en el orden de declaración del archivo; ausente del JSON cuando está vacía (`cam-model/src/lib.rs:314,357`) | — | `parse_gerber` → `produced_apertures` (`folder.rs`) |
 | `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:714`) |
 
 ## Diccionario: entidad
@@ -88,6 +89,19 @@ capas y recibe las nuevas después (`merge_into_document`,
 Los toolpaths no son de esta capacidad: sus campos están en
 [cam-authoring](../cam-authoring/README.md), y la operación que los une a estas entidades la valida
 `Document::validate` (`cam-model/src/lib.rs:1343`).
+
+## Diccionario: apertura
+
+Una entrada de `layer.apertures`, en el orden en que el archivo la declara. La capa expone sólo las
+aperturas que produjeron geometría: ni una que el archivo declare y nunca seleccione, ni una cuyo
+único constructo se haya saltado (`produced_apertures`, `folder.rs`). Una capa de taladro Excellon, un
+DXF, un SVG o una capa dibujada no tienen tabla y el campo queda ausente.
+
+| Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
+|---|---|---|---|---|---|
+| `code` | número | El `D`-code que selecciona la apertura | el que declara `%ADD<n>` | — | `cam_gerber::parse` → `Aperture.code` |
+| `template` | string | El tipo de apertura | `C`, `R`, `O`, `P` o el nombre de un macro `%AM` | — | `cam_gerber::parse` → `Aperture.template` |
+| `parameters` | array de números | Las medidas de la plantilla, en el orden del archivo | el archivo manda: un `C` es `[diámetro]`, un macro son sus propios parámetros | las longitudes, en la unidad del archivo de origen; los parámetros de un macro son los que el macro define | `cam_gerber::parse` → `Aperture.parameters` |
 
 ## Diccionario: procedencia
 

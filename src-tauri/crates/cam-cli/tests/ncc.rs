@@ -96,6 +96,7 @@ fn document() -> Document {
     side: Side::Both,
     color: "#00ff00".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -112,6 +113,7 @@ fn document() -> Document {
     side: Side::Top,
     color: "#cc0000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E2".to_owned(),

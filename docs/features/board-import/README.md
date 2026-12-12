@@ -72,7 +72,7 @@ flowchart TB
 | `detect_role` | Decide el rol y el lado de un archivo por nombre y, si el nombre no basta, por contenido (atributo `%TF.FileFunction%`, firma `M48`) | `src-tauri/crates/cam-import/src/folder.rs:353` | <!-- citations-check: no-symbol -->
 | `import_folder` | Lee el directorio ordenado por nombre, agrupa, parsea, mide cada capa y ensambla el documento | `folder.rs:220` |
 | `import_artifact` | Importa **un** archivo de fabricación suelto con el mismo `detect_role`, `parse_layer` y `assemble_document` que la carpeta, y publica la tabla de herramientas de un taladro en `DrillTally` | `folder.rs:155` |
-| `parse_gerber` / `parse_drill` | Llaman a los lectores y convierten lo que devuelven en `EntityKind` | `folder.rs:731`, `:757` |
+| `parse_gerber` / `parse_drill` | Llaman a los lectores y convierten lo que devuelven en `EntityKind`; `parse_gerber` además filtra la tabla de aperturas a las que produjeron geometría (`produced_apertures`) | `folder.rs:731`, `:757` |
 | `cam_gerber::parse` + `image_reporting` | Dialecto KiCad de RS-274X; devuelve contornos y **qué se saltó** | `src-tauri/crates/cam-gerber/src/lib.rs:1` |
 | `cam_excellon::parse` | Tabla de herramientas, agujeros y ranuras; unidades `METRIC`/`INCH` convertidas a mm | `src-tauri/crates/cam-excellon/src/lib.rs:1-40` |
 | `cam_import::detect` | Formato de un archivo suelto: extensión primero, firma después | `src-tauri/crates/cam-import/src/lib.rs:208` |
@@ -91,10 +91,13 @@ El nombre manda y el contenido confirma. La decisión completa está en
 
 - **Por nombre** (`detect_role_by_name`, `folder.rs:366`): extensiones y familias de nombres conocidas,
   de la más específica a la más general —máscara y serigrafía antes de cobre genérico—. Resultado:
-  `CopperTop/Top`, `CopperBottom/Bottom`, `Mask` y `Silk` por lado, `Outline/Both` y `Drill/Both`.
+  `CopperTop/Top`, `CopperBottom/Bottom`, `CopperInner1/Both`, `CopperInner2/Both`, `Mask` y `Silk` por
+  lado, `Outline/Both` y `Drill/Both`.
 - **Por contenido** (`detect_role_by_content`, `folder.rs:597`): el atributo `%TF.FileFunction,…%`
   de Gerber X2 mapea `profile`, `copper`, `soldermask`, `legend`/`silkscreen` y `plated`/`drill` a los
-  mismos roles; una firma `M48` con unidades declara una capa de taladro.
+  mismos roles; una firma `M48` con unidades declara una capa de taladro. El cobre interno se coloca
+  por su número de capa: `Copper,L2,Inr` es `CopperInner1` y `Copper,L3,Inr` es `CopperInner2`; una
+  capa interna más profunda no tiene rol en el modelo y queda `unrecognized` en vez de adivinar.
 
 `Detection` declara **cómo** se decidió —`Name`, `Content`, `NameAndContent` o `Unrecognized`
 (`folder.rs:48`)—, y una discrepancia no se resuelve en silencio: el nombre gana y el resultado queda

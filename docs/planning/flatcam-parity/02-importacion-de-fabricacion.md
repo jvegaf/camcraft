@@ -138,14 +138,17 @@ rol tiene; el comando `open_board_sources` recibe una ruta y despacha por lo que
 (`cam-import/src/lib.rs:209`), porque un archivo de fabricación suelto entra por su lector y no por esa
 detección.
 
-**Roles y lados como tipos del modelo.** `LayerRole` tiene siete variantes —`CopperTop`, `CopperBottom`,
-`Mask`, `Silk`, `Outline`, `Drill`, `Keepout`— (`cam-model/src/lib.rs:177`), `Side` tiene tres
+**Roles y lados como tipos del modelo.** `LayerRole` tiene nueve variantes —`CopperTop`, `CopperBottom`,
+`CopperInner1`, `CopperInner2`, `Mask`, `Silk`, `Outline`, `Drill`, `Keepout`— (`cam-model/src/lib.rs:177`), `Side` tiene tres
 (`cam-model/src/lib.rs:247`) y `Provenance` cuatro campos opcionales (`cam-model/src/lib.rs:259`). La
-detección por nombre cubre extensiones por rol (`gts`, `gto`, `gm1`, `drl`, `gtl`, `gbl`, …) y familias de
+detección por nombre cubre extensiones por rol (`gts`, `gto`, `gm1`, `drl`, `gtl`, `gbl`, `g1`, `g2`, …) y familias de
 nombres (`cam-import/src/folder.rs:366-596`); la de contenido lee `%TF.FileFunction` —`profile`, `copper`,
 `soldermask`, `legend`/`silkscreen`, `plated`/`nonplated`/`drill`— y la firma `M48`
-(`cam-import/src/folder.rs:597-635`). El cobre interno se rechaza explícitamente: `inr`/`inner` devuelve
-`None` (`cam-import/src/folder.rs:646-647`), y ningún detector de nombre lo cubre.
+(`cam-import/src/folder.rs:597-635`). El cobre interno tiene rol propio desde `G-IMP-05` (T3): `inner1`/`inner2`
+por nombre y `Copper,L2,Inr`/`Copper,L3,Inr` por contenido producen `CopperInner1`/`CopperInner2` con
+lado `Both`, así que dos archivos internos son dos capas y no se agrupan con el cobre exterior; una
+capa interna más allá de la segunda no tiene rol y queda `unrecognized` en vez de pintarse como una
+de las dos que existen (`cam-import/src/folder.rs:646-690`).
 
 **Diagnóstico como dato, no como mensaje.** `ImportReport` cuenta contornos, curvas aplanadas,
 constructos convertidos y guarda la lista de `Skipped` con su ubicación (`cam-import/src/report.rs:15-43`);
@@ -248,7 +251,7 @@ resolve»— y no por el arco.
 | C-IMP-15 | Trazo `D01`, movimiento `D02` y flash `D03` con apertura seleccionada | `flatcam:docs/features/gerber/states.md:83`, `flatcam:docs/glossary.md:130` | `Line`/`Move`/`Flash` (`cam-gerber/src/lib.rs:162-186,661`) | paridad | |
 | C-IMP-16 | Arcos `G02`/`G03` multi-cuadrante (`G75`) | `flatcam:docs/features/gerber/README.md:114` | Arco nativo, centro derivado de `I`/`J` (`cam-gerber/src/lib.rs:1438`); `G74` rechazado (`cam-gerber/src/lib.rs:2541`) | paridad | FlatCAM lo aplana; aquí se conserva |
 | C-IMP-17 | Relleno por unión con buffer y simplificación configurables | `flatcam:docs/features/gerber/README.md:115-118` | Composición propia por lotes, sin opciones de usuario (`cam-gerber/src/lib.rs:358`, `cam-geom/src/boolean.rs:1256`) | sustituido | §5.4 |
-| C-IMP-18 | Exponer la tabla de aperturas y no arrastrar las que no producen geometría | `flatcam:docs/features/gerber/README.md:36`, `flatcam:docs/features/gerber/README.md:119` | Se parsea (`cam-gerber/src/lib.rs:131`) y se descarta: la capa sólo lleva contornos (`cam-import/src/folder.rs:731-755`) | ausente | G-IMP-06 |
+| C-IMP-18 | Exponer la tabla de aperturas y no arrastrar las que no producen geometría | `flatcam:docs/features/gerber/README.md:36`, `flatcam:docs/features/gerber/README.md:119` | `Layer::apertures` guarda `code`, `template` y `parameters` (`cam-model/src/lib.rs:314,357`), y `produced_apertures` expone sólo las que un flash/trazo/arco fuera de región construyó y el lector no saltó (`cam-import/src/folder.rs:832`) | paridad | G-IMP-06 |
 | C-IMP-19 | Geometría `solid`/`clear`/`follow` por apertura, con línea central de cada camino | `flatcam:docs/features/gerber/data.md:86,95` | El modelo tiene contorno, agujero y ranura (`cam-model/src/lib.rs:343-365`); no hay línea central | ausente | su consumidor es la operación Follow (04) |
 | C-IMP-20 | Apertura `Dnn` indefinida: objeto creado con aviso «DAMAGED» | `flatcam:docs/features/gerber/flows.md:69`, `flatcam:docs/features/gerber/states.md:44` | `UnknownAperture` rechaza el archivo (`cam-gerber/src/lib.rs:2665`); la carpeta lo salta con aviso (`cam-import/src/folder.rs:292`) | divergente | §5.2 |
 | C-IMP-21 | Rechazar un archivo que no es Gerber, diciendo en qué línea | `flatcam:docs/features/gerber/flows.md:56` | `GerberError` con línea (`cam-gerber/src/lib.rs:17`) y aviso por archivo (`cam-import/src/folder.rs:292-299`) | paridad | |
@@ -257,7 +260,7 @@ resolve»— y no por el arco.
 | C-IMP-24 | `%TF.FileFunction` de taladro: convertir el Gerber en objeto Excellon | `flatcam:docs/features/gerber/flows.md:70` | Se detecta el rol de taladro (`cam-import/src/folder.rs:597`) y el archivo se entrega al lector Excellon, que no lo lee (`cam-import/src/folder.rs:700-706`) | divergente | G-IMP-07, §3 divergencia 3 |
 | C-IMP-25 | Importar SVG y DXF como geometría de una capa | `flatcam:docs/features/gerber/README.md:106-107` | Lectores propios, sin pasar por el lector Gerber (`cam-import/src/lib.rs:152-183`) | sustituido | con rol y lado explícitos o heurística heredada |
 | C-IMP-26 | Abrir varios archivos en una operación, con un solo redibujo | `flatcam:docs/architecture/nfr.md:38`, `flatcam:docs/features/gerber/README.md:90` | Un directorio entero por llamada (`cam-import/src/folder.rs:220`) | paridad | granularidad distinta: §5.1 |
-| C-IMP-27 | Editor de aperturas, trazos, pads y regiones del objeto Gerber | `flatcam:docs/features/gerber/README.md:98` | El modelo no tiene objeto Gerber: las entidades son contorno, taladro y ranura (`cam-model/src/lib.rs:349-365`) y la tabla de aperturas se descarta al importar (`cam-import/src/folder.rs:744-756`) | ausente | Ningún documento del set tiene editor de objetos importados; T11 lo reclasificó aquí (§7 C-2 de `06`) |
+| C-IMP-27 | Editor de aperturas, trazos, pads y regiones del objeto Gerber | `flatcam:docs/features/gerber/README.md:98` | El modelo no tiene objeto Gerber: las entidades son contorno, taladro y ranura (`cam-model/src/lib.rs:349-365`); la tabla de aperturas sí llega a la capa (C-IMP-18), pero no hay editor de aperturas, trazos ni pads | ausente | Ningún documento del set tiene editor de objetos importados; T11 lo reclasificó aquí (§7 C-2 de `06`) |
 | C-IMP-28 | Exportar el objeto de vuelta a Gerber | `flatcam:docs/features/gerber/flows.md:80` | — | fuera-de-alcance | ficha 05 |
 | C-IMP-29 | Tabla de herramientas `TnC<dia>` en cabecera `M48` | `flatcam:docs/features/excellon/data.md:90-91` | `tool_definition` (`cam-excellon/src/lib.rs:489`) | paridad | 6 de 6 taladros idénticos |
 | C-IMP-30 | Agujeros `X..Y..` asignados a su herramienta | `flatcam:docs/features/excellon/data.md:92` | `Feature::Hole` (`cam-excellon/src/lib.rs:93-99`) | paridad | 6 de 6, mismas features |

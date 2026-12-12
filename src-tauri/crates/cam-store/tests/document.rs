@@ -39,6 +39,7 @@ fn sample_document() -> Document {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: vec![Entity {
       id: "E1".to_owned(),
       kind: EntityKind::Contour {
@@ -357,6 +358,7 @@ fn full_board() -> Document {
       side: *side,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       entities: vec![Entity {
         id: entity_id,
         kind,

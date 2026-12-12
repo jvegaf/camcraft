@@ -358,6 +358,7 @@ mod tests {
       side: Side::Top,
       color: "#cc0000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: Provenance::default(),
       entities,
     });

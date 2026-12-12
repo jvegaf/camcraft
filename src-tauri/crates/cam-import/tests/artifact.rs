@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cam_import::{import_artifact, ArtifactImport, ImportOptions};
-use cam_model::{EntityKind, LayerRole, Side};
+use cam_model::{Aperture, EntityKind, LayerRole, Side};
 
 static TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -501,4 +501,137 @@ fn a_file_that_declares_a_polygon_aperture_and_only_flashes_imports_without_a_wa
     (area - expected).abs() < 1.0e-9,
     "the three hexagons are {area} mm² and not {expected}"
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// S8 · G-IMP-06 — the aperture table reaches the imported document
+// ---------------------------------------------------------------------------------------------
+
+/// S8 · `G-IMP-06`: the layer imported from `kicad-2l-simple/top` exposes its apertures with their
+/// type and measurements, and exposes none that produced no geometry.
+///
+/// The numbers are the file's own, not retyped: `top.gbr` declares twenty `%ADD` entries (ten
+/// `RoundRect` macro apertures and ten `C` circles), and every one of them is selected by a flash or
+/// a draw, so the exposed table must be exactly the declared one — no entry dropped and no entry
+/// invented. `Document::validate` accepting the document is the second half of the criterion: the
+/// table is part of the document a store will write and a later build will read.
+#[test]
+fn the_imported_top_layer_exposes_the_apertures_that_produced_its_geometry() {
+  let path = corpus_path("kicad-2l-simple", "top.gbr");
+  assert!(
+    path.is_file(),
+    "fixtures/corpus is part of the repository: {} is missing",
+    path.display()
+  );
+  let text = fs::read_to_string(&path).expect("the corpus layer is committed");
+  let declared = text
+    .lines()
+    .filter(|line| line.starts_with("%ADD"))
+    .count();
+  assert_eq!(declared, 20, "this is the layer the criterion names");
+
+  let import = import(&path);
+  assert_eq!(import.document.layers.len(), 1);
+  let layer = &import.document.layers[0];
+  assert_eq!(
+    layer.apertures.len(),
+    declared,
+    "every declared aperture of this file produced geometry and is exposed: {:?}",
+    layer.apertures
+  );
+
+  // Type and measurements, for a standard template and for a macro. `D10` is the file's
+  // `%ADD10RoundRect,0.050000X…*%` and `D21` its `%ADD21C,0.500000*%`.
+  let round_rect = layer
+    .apertures
+    .iter()
+    .find(|aperture| aperture.code == 10)
+    .expect("D10 is exposed");
+  assert_eq!(round_rect.template, "RoundRect", "D10 names its macro");
+  assert_eq!(
+    round_rect.parameters.len(),
+    10,
+    "the macro's ten measurements are exposed in file order: {round_rect:?}"
+  );
+  assert_eq!(round_rect.parameters[0], 0.05, "the rounding radius is 0.05 mm");
+
+  let circle = layer
+    .apertures
+    .iter()
+    .find(|aperture| aperture.code == 21)
+    .expect("D21 is exposed");
+  assert_eq!(circle.template, "C", "D21 is a circle");
+  assert_eq!(circle.parameters, vec![0.5], "0.5 mm diameter");
+
+  let codes: std::collections::BTreeSet<u32> =
+    layer.apertures.iter().map(|aperture| aperture.code).collect();
+  assert_eq!(codes.len(), layer.apertures.len(), "one entry per D-code");
+  assert_eq!(
+    codes,
+    (10..=29).collect::<std::collections::BTreeSet<u32>>(),
+    "the exposed codes are the file's own D10…D29"
+  );
+
+  import
+    .document
+    .validate()
+    .expect("a document carrying its aperture table validates");
+}
+
+/// S8 · `G-IMP-06`, the filter: an aperture the file declares but never turns into geometry is not
+/// exposed, and neither is one whose only construct was skipped.
+///
+/// This is the case the corpus file cannot exercise — every one of its twenty apertures is used — and
+/// without the filter the test fails on both counts: `D11` is declared and never selected, and `D12`
+/// is selected only by a flash the image builder skipped. The two shapes are different: `D11` is
+/// "declared, no construct", `D12` is "one construct, and it produced nothing", and the criterion
+/// names the second.
+#[test]
+fn an_aperture_that_produced_no_geometry_is_not_exposed() {
+  let scratch = Scratch::new("apertures");
+  let path = scratch.write(
+    "top.gbr",
+    "%FSLAX24Y24*%\n%MOMM*%\n%LPD*%\n\
+     %ADD10C,0.500000*%\n%ADD11C,0.800000*%\n%ADD12R*%\n\
+     D10*\nX10000Y10000D03*\n\
+     D12*\nX20000Y20000D03*\n\
+     M02*\n",
+  );
+  let import = import(&path);
+
+  // The D12 flash is the skipped construct the filter reads: it names the aperture and the command.
+  assert_eq!(
+    import.report.skipped.len(),
+    1,
+    "the rectangle without a size is skipped, not silently dropped: {:?}",
+    import.report.skipped
+  );
+  assert!(
+    import.report.skipped[0]
+      .construct
+      .contains("aperture 12"),
+    "the skip names the aperture whose flash produced nothing: {:?}",
+    import.report.skipped[0]
+  );
+
+  let layer = &import.document.layers[0];
+  assert_eq!(
+    layer.apertures,
+    vec![Aperture {
+      code: 10,
+      template: "C".to_owned(),
+      parameters: vec![0.5],
+    }],
+    "only the aperture that produced geometry is exposed: D11 was never selected and D12's only \
+     flash was skipped"
+  );
+  assert_eq!(
+    layer.entities.len(),
+    1,
+    "one flash became the layer's geometry"
+  );
+  import
+    .document
+    .validate()
+    .expect("the document validates");
 }

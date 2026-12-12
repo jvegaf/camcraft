@@ -108,6 +108,7 @@ fn document_for_floating_shell() -> Document {
     side: Side::Top,
     color: "#c47a2c".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E-top".to_owned(),
@@ -124,6 +125,7 @@ fn document_for_floating_shell() -> Document {
     side: Side::Bottom,
     color: "#c47a2c".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![],
   });
@@ -134,6 +136,7 @@ fn document_for_floating_shell() -> Document {
     side: Side::Both,
     color: "#7cc7ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![],
   });
@@ -144,6 +147,7 @@ fn document_for_floating_shell() -> Document {
     side: Side::Both,
     color: "#ddc9a3".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E-outline".to_owned(),

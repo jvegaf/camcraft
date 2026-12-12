@@ -55,6 +55,7 @@ fn write_document(directory: &Path, contour: Contour, tools_ref: Option<&str>) -
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -589,6 +590,7 @@ fn write_vectors(directory: &Path, name: &str, contours: Vec<Contour>) -> PathBu
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: contours
       .into_iter()

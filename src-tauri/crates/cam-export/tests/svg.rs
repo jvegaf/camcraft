@@ -23,6 +23,7 @@ fn document(layers: &[(&str, Vec<Contour>)]) -> Document {
       side: cam_model::Side::Top,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities: contours
         .iter()
@@ -431,6 +432,7 @@ fn drill_slot_document(kinds: Vec<EntityKind>) -> Document {
     side: cam_model::Side::Both,
     color: "#0000ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: kinds
       .into_iter()
