@@ -177,7 +177,7 @@ igual y sólo se
   (`cam-ui/src/script_panel.rs:194`), que rechaza `open` y `save` porque el archivo lo escribe el
   propio shell.
 - El host Tauri **no registra ningún comando de script**: la lista de IPC no lo tiene
-  (`src-tauri/src/lib.rs:2311-2350`).
+  (`src-tauri/src/lib.rs:2325-2364`).
 
 ### 3.4 G-code
 
@@ -214,11 +214,11 @@ igual y sólo se
   en `src/lib/ds/theme.ts:23`.
 - Recientes: `recents.json` con tope 10 (`src-tauri/src/lib.rs:39`, `:53`) y `lastOpened` siempre vacío
   (`src-tauri/src/lib.rs:93`); el shell egui mantiene la suya con tope 12 (`cam-ui/src/start_screen.rs:43`).
-- Directorio de datos: `<app_data_dir>/camcraft` (`src-tauri/src/lib.rs:2279`); la biblioteca del
+- Directorio de datos: `<app_data_dir>/camcraft` (`src-tauri/src/lib.rs:2293`); la biblioteca del
 shell egui en
   `CAM_PILOT_DATA_DIR` o `<base>/campilot` (`cam-ui/src/tool_library/library.rs:9-12`).
 - **No hay autoguardado**: ni `autosave` ni equivalente en `src-tauri/` ni en `src/`; el único escritor del
-  documento es el guardado explícito (`src-tauri/src/lib.rs:1047`).
+  documento es el guardado explícito (`src-tauri/src/lib.rs:1061`).
 
 ### Divergencias doc↔código
 
@@ -228,7 +228,7 @@ shell egui en
 | Un comentario del host y la referencia IPC afirman que el build de escritorio «does not even link cam-export or cam-post»; `cam-post` sí está enlazado y es el emisor de `cam_program` y `cam_program_write`. | `src-tauri/src/lib.rs:888`; `docs/api/tauri-ipc.md:160` | `src-tauri/Cargo.toml:32`; `src-tauri/src/program.rs:121` |
 | El diagrama de contexto presenta Gerber/Excellon/DXF/SVG como salida del producto sin decir por qué interfaz; hoy sólo `cam-cli` la alcanza, porque el host no enlaza `cam-export`. | `docs/architecture/c4-context.md:73` | `src-tauri/Cargo.toml:28-36`; `cam-cli/Cargo.toml:17` |
 | La tabla de contenedores enumera los comandos de `cam-cli` y **omite `isolate` y `ncc`**, que el despacho sí tiene. | `docs/architecture/c4-containers.md:54` | `cam-cli/src/lib.rs:262`, `:263` |
-| `theme.ts` cita `src-tauri/src/lib.rs:274-342` como ubicación de `get_settings`/`update_settings`; ese rango es `cam_context`/`board_geometry` y las implementaciones están más abajo. | `src/lib/ds/theme.ts:8` | `src-tauri/src/lib.rs:1086`, `:1094` |
+| `theme.ts` cita `src-tauri/src/lib.rs:274-342` como ubicación de `get_settings`/`update_settings`; ese rango es `cam_context`/`board_geometry` y las implementaciones están más abajo. | `src/lib/ds/theme.ts:8` | `src-tauri/src/lib.rs:1100`, `:1108` |
 
 Dos divergencias ya registradas en la documentación de la CLI y no repetidas aquí salvo como recordatorio de
 que son superficie de automatización: el código `7` prometido en el doc de módulo y no producido por ningún
@@ -249,9 +249,9 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-EXP-01 | Guardar el proyecto con sus objetos, sus opciones y la versión de la app | `flatcam:docs/features/project-io/README.md:74-79`, `flatcam:docs/features/project-io/data.md:59-67` | `cam-store/src/document.rs:13`, `:156`; `src-tauri/src/lib.rs:1143` | divergente | `.cmc` es ZIP+`document.json` con etiqueta de esquema; FlatCAM es JSON/LZMA con `options`. El documento no lleva opciones de app (C-EXP-31). **Corregido en T11:** esta fila decía `paridad` y citaba `cam-store/src/document.rs:24` como prueba de que el contenedor conserva byte a byte lo que no interpreta; es falso — `load_document` descarta los extras (`cam-store/src/document.rs:171`) y `save_document` los escribe con un mapa vacío (`cam-store/src/document.rs:156`). Abrir y guardar pierde lo que el build no entiende: DIV-DOC-1, gap G-DOC-10 en `01`. |
+| C-EXP-01 | Guardar el proyecto con sus objetos, sus opciones y la versión de la app | `flatcam:docs/features/project-io/README.md:74-79`, `flatcam:docs/features/project-io/data.md:59-67` | `cam-store/src/document.rs:13`, `:156`; `src-tauri/src/lib.rs:1157` | divergente | `.cmc` es ZIP+`document.json` con etiqueta de esquema; FlatCAM es JSON/LZMA con `options`. El documento no lleva opciones de app (C-EXP-31). **Corregido en T11:** esta fila decía `paridad` y citaba `cam-store/src/document.rs:24` como prueba de que el contenedor conserva byte a byte lo que no interpreta; es falso — `load_document` descarta los extras (`cam-store/src/document.rs:171`) y `save_document` los escribe con un mapa vacío (`cam-store/src/document.rs:156`). Abrir y guardar pierde lo que el build no entiende: DIV-DOC-1, gap G-DOC-10 en `01`. |
 | C-EXP-02 | Abrir un proyecto tolerando archivo dañado o heredado, y decir qué pasó | `flatcam:docs/features/project-io/flows.md:55-92`, `flatcam:docs/features/project-io/data.md:79-86` | `cam-store/src/document.rs:29`; `cam-cli/src/lib.rs:183` | paridad | Camcraft no migra: rechaza por etiqueta de esquema con salida 3. FlatCAM detecta claves heredadas y pregunta. |
-| C-EXP-03 | Autoguardar el proyecto mientras se trabaja | `flatcam:docs/features/project-io/flows.md:53`, `flatcam:docs/operations/config.md:51` | sin `autosave` en `src-tauri/` ni en `src/`; único escritor `src-tauri/src/lib.rs:1047` | ausente | Lo declara `01` con G-DOC-04, que cubre además el aviso antes de descartar; este documento no lo cuenta otra vez (T11, §7 C-4 de `06`) |
+| C-EXP-03 | Autoguardar el proyecto mientras se trabaja | `flatcam:docs/features/project-io/flows.md:53`, `flatcam:docs/operations/config.md:51` | sin `autosave` en `src-tauri/` ni en `src/`; único escritor `src-tauri/src/lib.rs:1061` | ausente | Lo declara `01` con G-DOC-04, que cubre además el aviso antes de descartar; este documento no lo cuenta otra vez (T11, §7 C-4 de `06`) |
 | C-EXP-04 | Exportar un Gerber desde una ventana | `flatcam:appHandlers/appIO.py:605,1715` | `src-tauri/Cargo.toml:28-36` (sin `cam-export`) | ausente | G-EXP-02 |
 | C-EXP-05 | Exportar Gerber desde automatización | `flatcam:docs/features/scripting/README.md:92` | `cam-export/src/lib.rs:113`; observado `--format gerber` = 197 bytes | divergente | La doc de la CLI declara dos formatos y el código escribe cuatro (§3); además, el Gerber sale como regiones `G36`/`G37`, sin aperturas ni flashes (`cam-export/src/gerber.rs:12-20`), así que no re-emite el archivo original. G-EXP-14 |
 | C-EXP-06 | Exportar un Excellon desde una ventana | `flatcam:appHandlers/appIO.py:560,1558` | `src-tauri/Cargo.toml:28-36` | ausente | G-EXP-02 |
@@ -270,7 +270,7 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-19 | Unir dos programas ya emitidos | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:580` (una emisión, un documento) | sustituido | La unión es concatenación de archivos fuera de la herramienta; el `.pp` fija cabecera y pie. §5 D3. |
 | C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL: el panel ejecuta un archivo (`cam-ui/src/script_panel.rs:1-27`) | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
 | C-EXP-21 | Ejecutar un archivo de script contra el documento | `flatcam:appMain.py:7884-7949` | `cam-cli/src/script.rs:121`; observado en `--help` | sustituido | Un proceso, un documento, una transacción; el rechazo nombra línea y columna (`cam-cli/src/script.rs:20-28`). |
-| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `cam-ui/src/script_panel.rs:194` (shell egui) frente a `src-tauri/src/lib.rs:2311-2350` (host sin comando) | parcial | Sólo el shell egui lo tiene. G-EXP-06 |
+| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `cam-ui/src/script_panel.rs:194` (shell egui) frente a `src-tauri/src/lib.rs:2325-2364` (host sin comando) | parcial | Sólo el shell egui lo tiene. G-EXP-06 |
 | C-EXP-23 | Pasar parámetros a un script en la invocación | `flatcam:appMain.py:157-192,1440-1447` | `cam-cli/src/script.rs:121` (una sola ruta) | ausente | G-EXP-07 |
 | C-EXP-24 | Variables, condicionales y bucles dentro de un script | `flatcam:docs/features/scripting/README.md:26-54` (intérprete Tcl) | `cam-cli/src/script.rs:1-13` (sin variables ni control de flujo) | ausente | G-EXP-08 |
 | C-EXP-25 | Editar geometría desde un script (mirror, scale, skew, align, offset, join) | `flatcam:docs/features/scripting/README.md:93-96` | `cam-cli/src/script.rs:70-119` (siete comandos, ninguno de geometría) | fuera-de-alcance | S6: editar geometría es autoría y el visor no la lleva en ninguna superficie, tampoco desde un guion; `G-EXP-09` queda retirado. El lenguaje de `cam-cli` sigue con sus siete comandos (C-EXP-21). |
@@ -278,10 +278,10 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-27 | Un fallo detiene el script y dice por qué | `flatcam:docs/features/scripting/flows.md:72-80` | `cam-cli/src/lib.rs:172-201`; `cam-cli/src/main.rs:12-13` | paridad | Camcraft añade código de proceso por clase de fallo; FlatCAM deja texto en el shell. |
 | C-EXP-28 | Operar la herramienta completa sin GUI | `flatcam:docs/operations/config.md:135-151`, `flatcam:docs/architecture/c4-containers.md:148-156` | `cam-cli/src/main.rs:8-16` (binario sin ventana) | sustituido | El «headless» de FlatCAM construye la GUI igualmente; aquí no hay proceso gráfico. §5 D4. |
 | C-EXP-29 | Persistir preferencias y recuperarlas al reabrir | `flatcam:docs/operations/config.md:30-94` | `src-tauri/src/lib.rs:101-119`, `src-tauri/src/lib.rs:125` | parcial | Dos claves (tema y último post) frente al diccionario completo de FlatCAM; el resto de números son flags por invocación. G-EXP-11 |
-| C-EXP-30 | Intercambiar el archivo de preferencias entre instalaciones | `flatcam:docs/operations/config.md:106-108`, `flatcam:appHandlers/appIO.py:1483,1513` | no existe: `update_settings_impl` escribe sólo el archivo propio (`src-tauri/src/lib.rs:1094`) | ausente | G-EXP-12 |
+| C-EXP-30 | Intercambiar el archivo de preferencias entre instalaciones | `flatcam:docs/operations/config.md:106-108`, `flatcam:appHandlers/appIO.py:1483,1513` | no existe: `update_settings_impl` escribe sólo el archivo propio (`src-tauri/src/lib.rs:1108`) | ausente | G-EXP-12 |
 | C-EXP-31 | Llevar las preferencias de la app dentro del proyecto y re-aplicarlas al abrir | `flatcam:docs/operations/config.md:96-104`, `flatcam:docs/features/project-io/flows.md:94-97` | el documento sólo lleva `postp` (`cam-model/src/lib.rs:616`) | sustituido | No hay opciones globales de mecanizado que transportar; lo del documento ya es del documento. §5 D5. |
 | C-EXP-32 | Guardar idioma y geometría de ventana con el estado de escritorio | `flatcam:docs/operations/config.md:110-133` | sólo tema (`src-tauri/src/lib.rs:101-119`) | fuera-de-alcance | Idioma y geometría de ventana son de T1 (shell); el tema se verificó aquí porque su almacén es `settings.json`. |
-| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `cam-ui/src/tool_library/library.rs:9-12` frente a `src-tauri/src/lib.rs:2279` | parcial | El override mueve sólo los datos del shell egui. G-EXP-13 |
+| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `cam-ui/src/tool_library/library.rs:9-12` frente a `src-tauri/src/lib.rs:2293` | parcial | El override mueve sólo los datos del shell egui. G-EXP-13 |
 | C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en el host y 12 en el shell (`cam-ui/src/start_screen.rs:43`): dos listas. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
 | C-EXP-35 | Sobrevivir a un archivo de preferencias ilegible | `flatcam:docs/operations/config.md:85-89` | `src-tauri/src/lib.rs:125` | paridad | Default en vez de fallo; el archivo se reescribe en la siguiente escritura. |
 | C-EXP-36 | Descubrir los comandos y su ayuda desde la herramienta | `flatcam:docs/features/scripting/README.md:24` | `cam-cli/src/lib.rs:57`; observado en `--help` | paridad | La ayuda de `parts` promete flags que su parser no acepta (§3 divergencias). |
