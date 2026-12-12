@@ -20,7 +20,7 @@ status: current
 
 Cada comando devuelve `Result<T, CommandErrorDto>` —salvo `tool_kinds`, que devuelve el valor
 directo (`src-tauri/src/lib.rs:tool_kinds`)— y vive en un `invoke_handler` único
-(`src-tauri/src/lib.rs:2279`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
+(`src-tauri/src/lib.rs:2309`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
 invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés de prueba está en
 `src-tauri/src/lib.rs:toolpath_app`, línea 6136). Un `Ok` llega al frontend como el valor de `T`; un
 `Err` rechaza la promesa con el objeto serializado de `CommandErrorDto`:
@@ -39,7 +39,7 @@ declaran además `deny_unknown_fields` son `AddToolpathRequestDto`, `SetToolpath
 `GeometryMoveRequestDto`, `GeometryDeleteRequestDto`, `GeometryCombineRequestDto`,
 `GeometrySubtractRequestDto`, `GeometryJoinRequestDto`, `GeometryTrimRequestDto`,
 `ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`, `ToolImportRequest`,
-`ToolExportRequest` (`src-tauri/src/lib.rs:444`, `:479`, `:493`, `:505`, `:513`, `:525`, `:539`,
+`ToolExportRequest` (`src-tauri/src/lib.rs:453`, `:488`, `:502`, `:514`, `:522`, `:534`, `:548`,
 `:549`, `:1722`, `:1766`, `:1774`, `:2013`, `:2025`) y `program::ProgramRequest` /
 `program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
 en vez de ignorarse. `SettingsDto` es entrada de `update_settings` y **no** declara
@@ -54,7 +54,7 @@ lo declaran (`tool_kinds`, `tool_library_import_peek`) no tocan ese estado ni pu
 `state_poisoned`.
 
 Todos los comandos que tocan el estado comparten el código `state_poisoned` cuando el `Mutex`
-interno quedó envenenado (`src-tauri/src/lib.rs:33`, `:CommandErrorDto::state_poisoned`).
+interno quedó envenenado (`src-tauri/src/lib.rs:34`, `:CommandErrorDto::state_poisoned`).
 
 ## Documento y archivos
 
@@ -95,12 +95,12 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `src-tauri/src/lib.rs:run`, `:recents_file`, `:settings_file`); un fallo al escribir recientes se
   descarta (`src-tauri/src/lib.rs:record_recent`), uno al escribir settings se propaga
   (`src-tauri/src/lib.rs:write_settings`). Los recientes se recortan a `MAX_RECENTS = 10`
-  (`src-tauri/src/lib.rs:38`).
-- `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:114`) y
+  (`src-tauri/src/lib.rs:39`).
+- `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:115`) y
   `postProcessorPath`, la ruta del último `.pp` que se eligió para `Export G-code`
-  (`src-tauri/src/lib.rs:100`). La clave es opcional en la entrada (`#[serde(default)]`) porque las
+  (`src-tauri/src/lib.rs:101`). La clave es opcional en la entrada (`#[serde(default)]`) porque las
   superficies del tema envían solo `theme` (`src/lib/ds/theme.ts`, `SettingsDialog`): un
-  `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1065`), y sin ninguna
+  `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1094`), y sin ninguna
   guardada el valor es `null`, nunca `""` (`:124-131`). La página la usa como `defaultPath` del
   diálogo abierto y guarda la ruta elegida antes de `cam_program_write`, para que un export que el
   comando rechaza no olvide el archivo que la persona sí eligió
@@ -187,7 +187,7 @@ mismo payload que publica `cam_operations` (la lista entera de toolpaths,
 `geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`,
 `layer_set_visible`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:744`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:753`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -252,7 +252,7 @@ un `EntityCitedByToolpath` sale como `geometry_entity_cited` y el documento no c
 el documento y sigue contando para los bounds del board (comentario de
 `src-tauri/src/lib.rs:layer_set_visible`).
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:579`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:588`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -262,13 +262,13 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:718`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:727`).
 
 ## Biblioteca de herramientas
 
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
-directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1315`). Las escrituras pasan por un
-lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1328`, tomado por
+directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1344`). Las escrituras pasan por un
+lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1357`, tomado por
 `with_tool_library_write`, `:1361`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
@@ -358,7 +358,7 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
   `campilot-tool-library` v1) y la escribe en la ruta dada; responde `{ count }`
   (`src-tauri/src/lib.rs:tool_export_impl`).
 - Un archivo de biblioteca que no existe todavía no es un error de lectura: se lee como biblioteca
-  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1397`, `:1684`). Toda
+  vacía, y solo la escritura crea o migra el archivo (`src-tauri/src/lib.rs:1426`, `:1713`). Toda
   negativa del store se mapea a `tool_invalid` con la frase del store
   (`src-tauri/src/lib.rs:tool_write_error`).
 

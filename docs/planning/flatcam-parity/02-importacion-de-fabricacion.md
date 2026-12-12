@@ -150,7 +150,7 @@ de 0,002 mm (`cam-import/src/folder.rs:651`), una ranura de longitud cero se imp
 (`cam-import/src/folder.rs:665-678`), y una feature que nombra una herramienta indefinida rechaza la capa
 entera con su razón (`cam-import/src/folder.rs:686-692`). Los rechazos de carpeta son dos y nombrados:
 `ImportError::Io` y `NothingImported` (`cam-import/src/folder.rs:196`); el host los publica como
-`board_sources_import_failed` (`src-tauri/src/lib.rs:990`).
+`board_sources_import_failed` (`src-tauri/src/lib.rs:1008`).
 
 ### 3.2 Números medidos sobre el corpus
 
@@ -314,7 +314,7 @@ arcos `G02` con `G75` y sólo aperturas `C`.
    (`flatcam:docs/features/gerber/flows.md:63-70`), aquí el resultado del import lleva
    `ImportReport` con cada constructo saltado y su
    ubicación (`cam-import/src/report.rs:15-43`) y un tiempo por capa (`cam-import/src/folder.rs:61-88`), y el
-   host publica los contadores (`src-tauri/src/lib.rs:991-993`). Es la capacidad «nada se pierde en
+   host publica los contadores (`src-tauri/src/lib.rs:1009-1011`). Es la capacidad «nada se pierde en
    silencio» cubierta con otro mecanismo.
 
 ## 6. Gaps priorizables

@@ -72,20 +72,20 @@ sequenceDiagram
 Detalles del diagrama que cuestan un bug si se cambian:
 
 - **La lectura va dentro del cerrojo, no antes** (`save_tool_under_write_lock`,
-  `src-tauri/src/lib.rs:1831`). Una instantánea tomada fuera devolvería los valores viejos de todos los
+  `src-tauri/src/lib.rs:1860`). Una instantánea tomada fuera devolvería los valores viejos de todos los
   campos que el guardado no edita.
 - **El payload expresa lo que se puede editar, y nada más.** `ToolSaveRequest` lleva `id`, `name`,
   `number`, `flutes`, `kind` y siete claves de geometría con `deny_unknown_fields`
-  (`src-tauri/src/lib.rs:1640`), así que un intento de escribir un avance o un `spindle_dir` es un
+  (`src-tauri/src/lib.rs:1669`), así que un intento de escribir un avance o un `spindle_dir` es un
   payload rechazado, no un campo ignorado en silencio.
 - **La geometría es tri-estado.** Una clave ausente significa «no lo cambies», un `null` explícito
   significa «bórralo» y un número significa «ponlo» (`deserialize_tri_state_f64`,
-  `src-tauri/src/lib.rs:1706`). El panel solo envía las claves que el borrador cambió
+  `src-tauri/src/lib.rs:1735`). El panel solo envía las claves que el borrador cambió
   (`ToolLibraryPanel.svelte:420`).
 - **El tipo se aplica antes que la geometría explícita.** `apply_kind_change` deriva, re-siembra y
   rellena dependientes del tipo; después la superposición explícita gana, y después
   `check_kind_invariants` se re-verifica sobre la herramienta final, de modo que un valor explícito no
-  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1772-1817`). Un *slug* que el build no
+  puede saltarse una invariante del tipo (`src-tauri/src/lib.rs:1801-1846`). Un *slug* que el build no
   conoce es `tool_kind_unknown`.
 - **Después del guardado, la lectura de confirmación es un resultado aparte.** Si `tool_detail` falla
   tras una escritura que sí se hizo, el panel muestra el registro que devolvió el guardado, informa del
@@ -127,7 +127,7 @@ Lo que la creación **no** decide: la forma, el diámetro y los filos salen de
 `cam_store::tool_edit::new_tool` —una fresa plana de 6 mm y dos filos, sin avances— (`tool_edit.rs:421`),
 y el nombre del placeholder de la página (`NEW_TOOL_NAME`, `ToolLibraryPanel.svelte:220`). Ningún número
 lo inventa el comando: `next_tool_number` (`tool_edit.rs:905`) devuelve el hueco más bajo, y
-`free_tool_number` (`src-tauri/src/lib.rs:1802`) lo verifica contra la instantánea con la que se escribe.
+`free_tool_number` (`src-tauri/src/lib.rs:1831`) lo verifica contra la instantánea con la que se escribe.
 
 ## Duplicar una herramienta
 
@@ -233,13 +233,13 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
 - **`add`** lee la biblioteca, recorre el archivo en su orden y descarta como duplicada toda herramienta
   que colisione por id, nombre (recortado, sin distinguir mayúsculas) o número
   (`is_duplicate_import`, `tool_edit.rs:950`). El resultado lleva `added` y `skipped`, y `replaced` es
-  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2107`).
+  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:2136`).
 - **`replace`** valida **todo** el archivo antes de borrar nada y escribe el conjunto en una sola
   transacción que empieza vaciando `tool_entity`, `tool_cutting_data` y `tool_geometry`
   (`replace_tools`, `tool_edit.rs:310`). El resultado trae `added` = tamaño del archivo, `skipped` = `0`
   y `replaced` = herramientas que había antes.
 - **La confirmación se ata a los bytes revisados**: `import_peek` devuelve un FNV-1a de 64 bits del
-  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2056`) y el import lo compara antes de
+  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2085`) y el import lo compara antes de
   escribir, de modo que un reemplazo destructivo no puede aplicarse a un archivo que cambió después de
   la confirmación.
 - **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
@@ -287,10 +287,10 @@ y el `fs::write`, el archivo exportado es la instantánea que se leyó, no una m
 
 | Situación | Código | Dónde nace |
 |---|---|---|
-| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:1368` |
-| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:1336` |
+| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:1397` |
+| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:1365` |
 | el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `:1839`; `duplicate_tool_under_write_lock`, `:1965` |
-| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:1831` |
+| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:1860` |
 | la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `:1698`; `apply_kind_change` (`:1863`)/`check_kind_invariants` (`:1898`) |
 | la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `:1687`; `tool_write_error`, `:1700` |
 | la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `:1387`; `read_tool_library`, `:1410` |
@@ -318,7 +318,7 @@ asigna su código.
   la biblioteca como estaba.
 - **No hay bloqueo entre procesos**: el cerrojo es un `Mutex` estático de este proceso, el único
   escritor del archivo; un segundo proceso que escriba la misma biblioteca queda fuera del alcance de
-  esta garantía (`src-tauri/src/lib.rs:1235-1246`).
+  esta garantía (`src-tauri/src/lib.rs:1264-1275`).
 - **No hay concurrencia optimista**: no existe columna de versión ni comparación antes de escribir. La
   única comparación es la del archivo de importación, y protege la confirmación de un reemplazo, no la
   escritura de una herramienta.

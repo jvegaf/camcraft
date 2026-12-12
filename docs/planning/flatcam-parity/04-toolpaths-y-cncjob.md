@@ -131,14 +131,14 @@ datos del proyecto (`crates/cam-post/src/lib.rs:46-56`); el `TOOLCHANGE` de GRBL
 **Job, estadísticas y simulación.** Camcraft no tiene objeto job: el documento guarda `Toolpath`
 —operación + parámetros + número de herramienta— y no el programa ni sus movimientos
 (`crates/cam-model/src/lib.rs:582-624`). El programa se deriva al emitir; `cam_program` devuelve el texto
-(`src-tauri/src/lib.rs:1286-1298`) pero la SPA sólo consume `cam_program_write`
+(`src-tauri/src/lib.rs:1315-1327`) pero la SPA sólo consume `cam_program_write`
 (`src/routes/workbench/+page.svelte:237`). El tiempo de mecanizado se proyecta con `seconds_for`, que
 suma cada move a su avance y trata rápidos y retracts al avance del segmento
 (`crates/cam-ui/src/view3d/playback.rs:457-508`), y se muestra como reloj de reproducción
 (`crates/cam-ui/src/view3d/shell.rs:494`). La simulación por altura existe en `cam-sim`
 (`crates/cam-sim/src/lib.rs:1-13`, `crates/cam-sim/src/sweep.rs:57`) pero el host no la enlaza
 (`src-tauri/Cargo.toml:29-36`, `docs/architecture/c4-containers.md:131`), y `cam_output` responde
-`notAvailableInBuild` para simulación y export (`src-tauri/src/lib.rs:902-903`).
+`notAvailableInBuild` para simulación y export (`src-tauri/src/lib.rs:911-912`).
 
 **Evidencia medida disponible.** El baseline comprometido mide aislamiento y taladrado por placa con
 `CNCjob.gcode_parsed`: p. ej. `kicad-2l-simple` con herramienta ⌀0,2 mm, 2 pasadas y 15 % de solape da
@@ -156,8 +156,8 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 |---|---|---|
 | La tarjeta de herramienta promete una línea de tiempo estimado debajo de la tarjeta, y la función termina sin dibujarla | `crates/cam-ui/src/chrome/ribbon.rs:295-300` | `crates/cam-ui/src/chrome/ribbon.rs:428-431` (sólo `add_space` y `return`) |
 | `cam-sim` declara que su entrada es el `MoveStream` que el emisor correría | `crates/cam-sim/src/lib.rs:5-7` | El único productor es el preview, que fija avances y husillo constantes (`crates/cam-ui/src/view3d/program.rs:9-11`, `:17`) y no rutea exclusiones ni pasa por `cam_app::generate` |
-| El comentario de `CamOutputDto` dice que el build de escritorio no enlaza `cam-post` | `src-tauri/src/lib.rs:880-881` | `src-tauri/Cargo.toml:32` lo enlaza y de ahí sale `cam_program_write` |
-| `cam_output` publica el export como no disponible en el build, mientras el comando de export escribe el archivo | `src-tauri/src/lib.rs:903` | `src-tauri/src/lib.rs:1301-1310` |
+| El comentario de `CamOutputDto` dice que el build de escritorio no enlaza `cam-post` | `src-tauri/src/lib.rs:889-890` | `src-tauri/Cargo.toml:32` lo enlaza y de ahí sale `cam_program_write` |
+| `cam_output` publica el export como no disponible en el build, mientras el comando de export escribe el archivo | `src-tauri/src/lib.rs:912` | `src-tauri/src/lib.rs:1330-1339` |
 | `NonCopperClearParams` documenta `connect` y `contour` como comportamiento y la UI los ofrece como casillas | `crates/cam-model/src/lib.rs:488-491`, `crates/cam-ui/src/shell/panels.rs:561-562` | `crates/cam-app/src/ncc.rs:131-193` no lee ninguno de los dos: no cambian un solo move |
 | `NonCopperClearParams.direction` existe y la UI lo edita | `crates/cam-model/src/lib.rs:494-495`, `crates/cam-ui/src/shell/panels.rs:575` | `crates/cam-app/src/ncc.rs:150-160` no lo usa; el relleno no orienta contornos |
 
@@ -187,7 +187,7 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 | C-JOB-20 | Dwell tras el arranque del husillo (G4 P) | cncjob/data.md:122 | `crates/cam-post/src/lib.rs:192-213`, `crates/cam-app/src/generate.rs:358-363` | ausente | El dialecto no tiene bloque de dwell y el generador lo rechaza por nombre |
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
 | C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:582-624` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
-| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1286-1298` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:237`) |
+| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:237`) |
 | C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | `crates/cam-ui/src/view3d/playback.rs:457`, `crates/cam-ui/src/view3d/shell.rs:494` | divergente | La proyección existe y el reloj la muestra; la línea de estimación del shell está documentada y no dibujada (`crates/cam-ui/src/chrome/ribbon.rs:295` vs `:428`) |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
 | C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | `crates/cam-ui/src/view3d/scene.rs:284-288` | parcial | Sólo en el shell egui deprecated (`docs/architecture/c4-containers.md:55`) y sólo en 3D |
@@ -260,9 +260,9 @@ parámetros ⇒ mismo programa en los conteos del baseline comprometido (`fixtur
 | G-JOB-12 | Derivar la profundidad del aislamiento para una punta en V en el generador | Con ángulo incluido y punta declarados en la biblioteca, el aislamiento de ancho objetivo 0,3 mm baja a la profundidad que da `vbit_isolation_depth_mm` y no al diámetro nominal | `crates/cam-app/src/generate.rs:309` | S | Task Size item 3 |
 | G-JOB-13 | Slots mecanizados desde el documento | Un slot del documento produce o un taladro en su punto medio o una trayectoria de su longitud a la profundidad pedida, según el modo, sin rechazo | `crates/cam-app/src/generate.rs:547` | M | Task Size item 3 |
 | G-JOB-14 | Panelizar como operación mecanizable | Un `Panelize` de 2x2 con separación 2 mm emite cuatro copias del contorno a las posiciones de la rejilla y el recuento de moves es exactamente el cuádruple | `crates/cam-app/src/generate.rs:427` | L | Task Size item 3 |
-| G-JOB-15 | Estadísticas del trabajo: tiempo y distancia, calculadas una vez y publicadas en el host | Un documento con un toolpath publica un tiempo total y una distancia de viaje y de corte; el tiempo coincide con `seconds_for` del mismo `MoveStream` dentro de 1 ms | `src-tauri/src/lib.rs:902-903` | M | none |
+| G-JOB-15 | Estadísticas del trabajo: tiempo y distancia, calculadas una vez y publicadas en el host | Un documento con un toolpath publica un tiempo total y una distancia de viaje y de corte; el tiempo coincide con `seconds_for` del mismo `MoveStream` dentro de 1 ms | `src-tauri/src/lib.rs:911-912` | M | none |
 | G-JOB-16 | Simular el programa que el emisor escribiría, en el host | La simulación y `cam_program` parten del mismo `MoveStream`: cambiar un avance en el documento cambia el tiempo simulado y el texto emitido en la misma proporción | `crates/cam-ui/src/view3d/program.rs:9-17` | M | Task Size item 5 |
-| G-JOB-17 | Revisar el programa en la ventana antes de exportar | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` para el mismo documento | `src-tauri/src/lib.rs:1301` | S | none |
+| G-JOB-17 | Revisar el programa en la ventana antes de exportar | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` para el mismo documento | `src-tauri/src/lib.rs:1330` | S | none |
 | G-JOB-18 | Oráculo de paridad de operaciones contra el baseline | Los seis boards del corpus comparan `moves`, `cut_moves`, `travel_moves` y `path_mm` de aislamiento y taladrado contra `fixtures/baseline/*.json`, y una divergencia nombra board, operación y métrica | `fixtures/baseline`, `scripts/baseline/flatcam_measure.py` | M | Task Size item 6 |
 | G-JOB-19 | Sentido de giro del husillo declarable por herramienta | Un husillo declarado CCW emite `M4 [S]` en la cabecera y CW emite `M3 [S]`; el resto del programa no cambia | `crates/cam-post/posts/grbl.pp:22` | S | Task Size item 3 |
 | G-JOB-20 | Sentido de fresado del relleno de NCC: `NonCopperClearParams.direction` no lo lee nadie | Con `direction: Conventional` cada contorno del relleno de NCC sale con el sentido inverso al de `Climb` y el resto de moves y de bloques del programa no cambia; hoy los dos valores producen el mismo `MoveStream` (`crates/cam-move/src/lib.rs:227`) | `crates/cam-app/src/ncc.rs:150-160` | S | Task Size item 3 |
