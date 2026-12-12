@@ -855,6 +855,7 @@ name = "cam-app"
 version = "0.0.1"
 dependencies = [
  "cam-geom",
+ "cam-import",
  "cam-model",
  "cam-move",
  "cam-ops",
