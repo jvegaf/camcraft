@@ -367,7 +367,7 @@ los ajustes escriben preferencias (`src/lib/components/organisms/SettingsDialog.
 
 **Los comandos IPC registrados son más que los invocables.** `invoke_handler()` registra 35 comandos
 (`src-tauri/src/lib.rs:2281-2318`). De ellos, seis de geometría (`geometry_move`, `geometry_delete`,
-`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2299`) y
+`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2299-2304`) y
 `cam_program` (`src-tauri/src/lib.rs:2307`) **no tienen una sola invocación en `src/`**: existen, están
 probados y la ventana no los llama. La capacidad está en el motor y la superficie no la publica.
 
@@ -463,7 +463,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Join Gerber(s) -> Gerber | `Edit > Join Objects` | No hay objeto Gerber que unir | sustituido | descartar | C-IMP-42 |
 | — | Copy | `Edit`, barra `Edit`, menú contextual | Sólo matriz: `ArrayCopy` (`src-tauri/crates/cam-app/src/command.rs:304`); no hay copia simple ni en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:102`) | fuera-de-alcance | descartar | S6: duplicar geometría es autoría (`G-UI-02` retirado); `ArrayCopy` sigue en el motor |
 | G-UI-03 | Delete | `Edit`, barra `Edit`, menú contextual | `geometry_delete` y `toolpath_delete` existen (`src-tauri/src/lib.rs:2300`); el toolpath sí se borra (`src/lib/components/workbench/workbench.svelte.ts:769`), la geometría y la capa no: cero invocaciones de `geometry_delete` en `src/` | parcial | imprescindible | C-GEO-41: la SPA no invoca ningún `geometry_*` |
-| — | Num Move | `Edit`, menú contextual | `Transform::Translate` (`src-tauri/crates/cam-app/src/command.rs:27`) con `UiAction::Transform` en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:100`); el host no lo publica | fuera-de-alcance | descartar | S6: desplazar la geometría es autoría (`G-UI-04` retirado) |
+| — | Num Move | `Edit`, menú contextual | `Transform::Translate` (`src-tauri/crates/cam-app/src/command.rs:29`) con `UiAction::Transform` en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:100`); el host no lo publica | fuera-de-alcance | descartar | S6: desplazar la geometría es autoría (`G-UI-04` retirado) |
 | — | Set Origin | `Edit`, barra `Edit` | La ribbon lo declara no cableado: `src/lib/components/organisms/RibbonToolbar.svelte:314`; el modelo sólo tiene la esquina de origen de la máquina (`src-tauri/crates/cam-model/src/lib.rs:125`) | fuera-de-alcance | descartar | S6: el origen de trabajo sale siempre del tablero y no se fija en la app (`G-UI-05` retirado) |
 | — | Move to Origin | `Edit` | Depende de que exista un origen de trabajo | fuera-de-alcance | descartar | S6: con el origen del tablero, mover al origen no es un comando de la app (`G-UI-06` retirado) |
 | — | Custom Origin | `Edit` | Un segundo origen de referencia | fuera-de-alcance | descartar | S6: el origen sale del tablero; ningún origen se escribe en la app |
@@ -477,13 +477,13 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 
 | ID | Comando FlatCAM | Dónde vive | Camcraft (evidencia) | Estado | Propuesta | Nota |
 |---|---|---|---|---|---|---|
-| — | Rotate Selection | `Options` | `Transform::Rotate` (`src-tauri/crates/cam-app/src/command.rs:27`) sin superficie en el host | fuera-de-alcance | descartar | S6: rotar la geometría es autoría (`G-UI-09` retirado); `Transform::Rotate` sigue en el motor |
+| — | Rotate Selection | `Options` | `Transform::Rotate` (`src-tauri/crates/cam-app/src/command.rs:34`) sin superficie en el host | fuera-de-alcance | descartar | S6: rotar la geometría es autoría (`G-UI-09` retirado); `Transform::Rotate` sigue en el motor |
 | — | Skew on X axis | `Options` | `Transform` no tiene inclinación: `src-tauri/crates/cam-app/src/command.rs:27` | fuera-de-alcance | descartar | S6: inclinar es transformar geometría de autor (`G-GEO-11` retirado) |
 | — | Skew on Y axis | `Options` | Ídem | fuera-de-alcance | descartar | S6: inclinar es transformar geometría de autor (`G-GEO-11` retirado) |
-| — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:27`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
+| — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:56`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
 | — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:261` | ausente | descartar | §6 |
 | — | Tools Database | `Options` | `Tool library` → panel → `tools.sqlite`: `src/lib/components/organisms/RibbonToolbar.svelte:339`, `src-tauri/crates/cam-store/src/tools.rs:378` | paridad | imprescindible | C-GEO-29 |
-| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El 3D sólo existe en la shell egui: `src-tauri/crates/cam-ui/src/view3d/mod.rs:199`; el host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:892`) | ausente | deseable | C-DOC-34 |
+| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El 3D sólo existe en la shell egui: `src-tauri/crates/cam-ui/src/view3d/mod.rs:199`; el host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:902-903`) | ausente | deseable | C-DOC-34 |
 
 ### 5.4 `View`
 
@@ -573,7 +573,7 @@ sigue diciendo qué hay en el motor, que es lo que un roadmap necesita saber si 
 | → G-DOC-05 | Select | Geo editor | La SPA no tiene picking en el lienzo: `src/lib/components/organisms/BoardCanvas.svelte:391`; la shell egui sí (`src-tauri/crates/cam-view/src/pick.rs:25`) | ausente | deseable | C-DOC-26 |
 | — | Circle | Geo editor | `primitive::circle` (`src-tauri/crates/cam-geom/src/primitive.rs:86`) y `DrawShape` en la shell egui (`src-tauri/crates/cam-ui/src/shell/tool.rs:73`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Arc | Geo editor | `arc_through` (`src-tauri/crates/cam-geom/src/primitive.rs:219`) | fuera-de-alcance | descartar | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` (gap retirado) |
-| — | Rectangle | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:61`, `UiAction::AddRectangle` (`src-tauri/crates/cam-ui/src/actions/mod.rs:104`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
+| — | Rectangle | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:61`, `UiAction::AddRectangle` (`src-tauri/crates/cam-ui/src/actions/mod.rs:91`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Path (line/polyline) | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:42` | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Polygon | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:141` | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Text | Geo editor | No hay función de texto entre las primitivas: la última es `ellipse` (`src-tauri/crates/cam-geom/src/primitive.rs:276`) | fuera-de-alcance | descartar | S6: insertar texto es crear geometría; el texto entra del CAD como contorno por SVG |
@@ -610,7 +610,7 @@ sigue diciendo qué hay en el motor, que es lo que un roadmap necesita saber si 
 | — | SemiDisc / Disc | Grb editor | Ídem | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
 | — | Buffer (Grb) | Grb editor | Ver `Buffer` de Geo: el motor existe, el editor no | fuera-de-alcance | descartar | S6: el buffer edita geometría de autor, y el editor de Gerber tampoco entra |
 | — | Simplification (Grb) | Grb editor | Ver `03` | fuera-de-alcance | descartar | S6: simplificar edita geometría de autor, y el editor de Gerber tampoco entra |
-| — | Scale | Grb editor | `Transform::Scale` (`src-tauri/crates/cam-app/src/command.rs:27`) sin superficie | fuera-de-alcance | descartar | S6: transformar geometría es autoría (`G-UI-09` retirado) |
+| — | Scale | Grb editor | `Transform::Scale` (`src-tauri/crates/cam-app/src/command.rs:45`) sin superficie | fuera-de-alcance | descartar | S6: transformar geometría es autoría (`G-UI-09` retirado) |
 | — | Mark Area | Grb editor | No existe | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
 | — | Import (Grb) | Grb editor | Sin editor de Gerber | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; importar geometría es de `02` |
 | — | Eraser (Grb) | Grb editor | Ver `03` | fuera-de-alcance | descartar | S6: el eraser edita geometría de autor, y el editor de Gerber tampoco entra |

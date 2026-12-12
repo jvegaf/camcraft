@@ -170,7 +170,7 @@ No hay *skew* en `transform.rs` ni primitiva de texto en `primitive.rs`: el enum
 La geometría de un documento son entidades en capas; una entidad es un contorno, un taladro o una ranura
 (`cam-model/src/lib.rs:345`), y una capa lleva rol, lado, color, visibilidad, entidades y procedencia
 (`cam-model/src/lib.rs:291`). No hay agrupación por herramienta: lo que liga geometría y herramienta es
-el `Toolpath`, que guarda `entity_ids`, `tool_id` y `tool_number` (`cam-model/src/lib.rs:583`).
+el `Toolpath`, que guarda `entity_ids`, `tool_id` y `tool_number` (`cam-model/src/lib.rs:588-595`).
 
 `Command` es una variante por edición y ninguna genera ids (`cam-app/src/command.rs:114`). Las que
 pertenecen a este dominio:
@@ -204,7 +204,7 @@ importación (`cam-import/src/folder.rs:759`): no hay comando que cree una capa 
 
 Selección y snap viven en `cam-view`: `pick` por proximidad, `box_select` por marquesina
 (`cam-view/src/pick.rs:25`, `:69`), y cuatro clases de snap —`Endpoint`, `Midpoint`, `Center`, `Grid`—
-resueltas por `choose_snap` (`cam-view/src/pick.rs:150`, `:283`). El paso de rejilla no se teclea: se
+resueltas por `choose_snap` (`cam-view/src/pick.rs:283`, `:150-158`). El paso de rejilla no se teclea: se
 deriva del zoom con `nice_spacing` (`cam-ui/src/shell/paint.rs:19`).
 
 El diagnóstico de contorno existe en el kernel y **sólo** lo publica la CLI: `cam-cli check` recorre las
@@ -263,8 +263,8 @@ Camcraft describe **una** de las dos aplicaciones.
 | D1 | «Los cuatro comandos `geometry_*` no tienen hoy ningún consumidor en la interfaz» | Seis comandos `geometry_*` registrados (`move`, `delete`, `combine`, `subtract`, `join`, `trim`), y dos de ellos no aparecen en el documento | `docs/features/cam-authoring/flows.md:137`; `src-tauri/src/lib.rs:2299` |
 | D2 | La autoría se documenta como la SPA de Tauri; la edición de geometría no tiene página | La edición vive en `cam-ui` (egui), que el documento no nombra y que el host Tauri no depende: `cam-ui` es dependencia de `cam-desktop`, no de `src-tauri` | `docs/features/cam-authoring/README.md:12`; `src-tauri/crates/cam-desktop/Cargo.toml` y `src-tauri/Cargo.toml:20` |
 | D3 | «El camino de la persona para editar geometría hoy es el dibujo y el borrado por comando interno» | En la SPA no hay dibujo ni borrado invocable; en `cam-ui` hay nueve gestos de dibujo y siete comandos de edición | `docs/features/cam-authoring/flows.md:140`; `cam-ui/src/actions/mod.rs:98` |
-| D4 | «Los campos de **Cutting data** son de solo lectura» | El formulario de `cam-ui` edita stepdown, stepover, husillo, avance y plunge, y los escribe con `save_tool` | `docs/features/tool-library/README.md:161`; `cam-ui/src/tool_library/form.rs:46`, `cam-ui/src/tool_library/dialog.rs:1123` |
-| D5 | «Siguen sin existir: **borrar** una herramienta … ningún comando lo expone» | Cierto para el IPC de Tauri; la shell egui llama a `remove_tool` | `docs/features/tool-library/README.md:210`; `cam-store/src/tool_edit.rs:265`, `cam-ui/src/tool_library/shell.rs:100` |
+| D4 | «Los campos de **Cutting data** son de solo lectura» | El formulario de `cam-ui` edita stepdown, stepover, husillo, avance y plunge (`cam-ui/src/tool_library/form.rs:46`) y los escribe con `save_tool` (`cam-ui/src/tool_library/dialog.rs:1123-1125`) | `docs/features/tool-library/README.md:161` |
+| D5 | «Siguen sin existir: **borrar** una herramienta … ningún comando lo expone» | Cierto para el IPC de Tauri; la shell egui llama a `remove_tool` | `docs/features/tool-library/README.md:211`; `cam-store/src/tool_edit.rs:265`, `cam-ui/src/tool_library/shell.rs:100` |
 
 D1–D5 son correcciones de documento, no gaps funcionales: la capacidad existe en las dos D4 y D5, y D2 y
 D3 son una omisión de superficie, no una falta de código.
@@ -293,7 +293,7 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 | --- | --- | --- | --- | --- | --- |
 | C-GEO-01 | Crear un objeto de geometría vacío para dibujar dentro | `flatcam:docs/features/geometry/README.md:116` | No hay comando que cree una capa: `cam-ui/src/actions/handle.rs:527`, `cam-import/src/folder.rs:759` | fuera-de-alcance | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (`G-GEO-03` retirado) |
-| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:583`) | sustituido | §5.1 |
+| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:582`) | sustituido | §5.1 |
 | C-GEO-03 | Unidades por objeto con conversión mm/in | `flatcam:docs/features/geometry/data.md:172` | Milímetros internos; conversión sólo en el borde (`cam-units/src/lib.rs:5`) | sustituido | §5.2 |
 | C-GEO-04 | Transformar el objeto entero: mover, rotar, escalar, espejar, **inclinar** | `flatcam:docs/features/geometry/states.md:54` | `Transform` con trasladar, rotar, escalar y espejar (`cam-app/src/command.rs:27`); sin skew | fuera-de-alcance | S6: transformar la geometría es autoría; `Transform` sigue en el motor (`G-GEO-11` retirado) |
 | C-GEO-05 | Fusionar dos objetos fundiendo las herramientas iguales | `flatcam:docs/features/geometry/data.md:163` | No hay comando de fusión de capas; `CombineEntities` une dos contornos en una región (`cam-app/src/command.rs:257`) | fuera-de-alcance | S6: fundir dos objetos es unir geometría de autor (`G-GEO-12` retirado) |
@@ -302,7 +302,7 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | C-GEO-08 | Dibujar una línea y una polilínea | `flatcam:docs/features/geometry/README.md:82` | `line`/`polyline` (`cam-geom/src/primitive.rs:42`, `:52`); `DrawShape::Line`/`Polyline` (`cam-ui/src/shell/tool.rs:83`, `:90`) | fuera-de-alcance | S6: dibujar es autoría; `line`/`polyline` siguen en `cam-geom` y en `cam-ui` |
 | C-GEO-09 | Dibujar un rectángulo | `flatcam:docs/features/geometry/README.md:82` | `cam-geom/src/primitive.rs:61`; `cam-ui/src/shell/tool.rs:75` | fuera-de-alcance | S6: dibujar es autoría; la primitiva sigue en `cam-geom/src/primitive.rs:61` |
 | C-GEO-10 | Dibujar un círculo | `flatcam:docs/features/geometry/README.md:82` | Dos arcos de medio giro, arco nativo (`cam-geom/src/primitive.rs:86`; `cam-app/src/command.rs:137`) | fuera-de-alcance | S6: dibujar es autoría; el arco nativo sigue en `cam-geom` (§5.4) |
-| C-GEO-11 | Dibujar un arco por tres puntos | `flatcam:appEditors/appGeoEditor.py:3298` | `arc_through(a, b, c)` (`cam-geom/src/primitive.rs:219`); `DrawShape::Arc` (`cam-ui/src/shell/tool.rs:97`) | fuera-de-alcance | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` |
+| C-GEO-11 | Dibujar un arco por tres puntos | `flatcam:appEditors/appGeoEditor.py:3298` | `arc_through(a, b, c)` (`cam-geom/src/primitive.rs:219`); `DrawShape::Arc` (`cam-ui/src/shell/tool.rs:98`) | fuera-de-alcance | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` |
 | C-GEO-12 | Dibujar un polígono regular | `flatcam:docs/features/geometry/README.md:81` | `primitive::polygon` (`cam-geom/src/primitive.rs:141`) | fuera-de-alcance | S6: dibujar es autoría; `primitive::polygon` sigue en `cam-geom` |
 | C-GEO-13 | Insertar texto como geometría | `flatcam:docs/features/geometry/README.md:82` | No hay primitiva de texto (`cam-geom/src/primitive.rs:276` cierra el enum) | fuera-de-alcance | S6: insertar texto es crear geometría; el texto entra como contorno por SVG (T2) (`G-GEO-10` retirado) |
 | C-GEO-14 | Rellenar una región con la herramienta (paint de autoría) | `flatcam:docs/features/geometry/README.md:82` | `Operation::Paint` existe y la guarda la rechaza por no haber estrategia (`cam-app/src/authoring.rs:493`) | fuera-de-alcance | Es generación de operación: `04`, C-JOB-32 (T11, §7 C-2 de `06`) |
@@ -325,10 +325,10 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | C-GEO-31 | Borrar una herramienta de la biblioteca | `flatcam:appDatabase.py:2076` | `remove_tool` (`cam-store/src/tool_edit.rs:265`) llamado desde `cam-ui/src/tool_library/shell.rs:100`; sin comando IPC | divergente | D5 |
 | C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `flatcam:docs/features/cam-tools/data.md:22` | Formulario de `cam-ui` (`cam-ui/src/tool_library/form.rs:46`) y escritura en `cam-ui/src/tool_library/dialog.rs:1123`; el IPC de Tauri no acepta esas claves (`src-tauri/src/lib.rs:1722`) | divergente | D4 |
 | C-GEO-33 | Importar y exportar la biblioteca como archivo | `flatcam:appDatabase.py:2110`, `flatcam:appDatabase.py:2168` | `cam-store/src/tool_file.rs:26`; `cam-ui/src/tool_library/shell.rs:213`, `:258`; IPC `src-tauri/src/lib.rs:2197`, `:2205` | paridad | |
-| C-GEO-34 | Siete formas de herramienta, con punta en V de diámetro y ángulo | `flatcam:appDatabase.py:31`, `flatcam:appDatabase.py:1914` | `ToolKind::ALL` con siete (`cam-store/src/tools.rs:173`); campos por tipo (`cam-ui/src/tool_library/family.rs:70`); `included_angle`/`flat_diameter` (`cam-store/src/tools.rs:286`) | paridad | Vocabularios distintos: `C1..L` frente a `flat-end-mill…` |
+| C-GEO-34 | Siete formas de herramienta, con punta en V de diámetro y ángulo | `flatcam:appDatabase.py:31`, `flatcam:appDatabase.py:1914` | `ToolKind::ALL` con siete (`cam-store/src/tools.rs:173`); campos por tipo (`cam-ui/src/tool_library/family.rs:70`); `included_angle`/`flat_diameter` (`cam-store/src/tools.rs:286-288`) | paridad | Vocabularios distintos: `C1..L` frente a `flat-end-mill…` |
 | C-GEO-35 | Destino de la herramienta (para qué operación se propone) | `flatcam:appDatabase.py:30` | `ToolKind` codifica un uso (`cam-store/src/tools.rs:148`); no hay campo de destino | parcial | `G-GEO-09` |
 | C-GEO-36 | Ventana de diámetro `tol_min`/`tol_max` de la ficha | `flatcam:appDatabase.py:2497` | Ningún campo equivalente (`cam-store/src/tools.rs:273`) | ausente | `G-GEO-08` |
-| C-GEO-37 | Traer a la operación una herramienta que ya existe en la biblioteca | `flatcam:appDatabase.py:2631` | Referencia por `tool_id`/número en vez de copia (`cam-model/src/lib.rs:583`, `cam-store/src/tools.rs:1006`) | sustituido | §5.7 |
+| C-GEO-37 | Traer a la operación una herramienta que ya existe en la biblioteca | `flatcam:appDatabase.py:2631` | Referencia por `tool_id`/número en vez de copia (`cam-model/src/lib.rs:593-595`, `cam-store/src/tools.rs:1008`) | sustituido | §5.7 |
 | C-GEO-38 | Tabla de herramientas por objeto, con parámetros por herramienta | `flatcam:docs/features/geometry/data.md:100` | Datos de corte por herramienta en la biblioteca; la operación lleva los suyos (`cam-model/src/lib.rs:520`) | sustituido | §5.8 |
 | C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:520`, `:530`) y `MillingDirection` (`:403`) | sustituido | §5.8; la generación es `04` |
 | C-GEO-40 | Huella de la herramienta en el barrido; con punta en V la profundidad depende del ángulo | `flatcam:appPlugins/ToolMilling.py:2362` | `ToolShape` con dos variantes (`cam-move/src/lib.rs:124`) derivadas del ángulo (`cam-app/src/generate.rs:597`) | parcial | `G-GEO-07` |
@@ -377,7 +377,7 @@ intercambiar (`cam-store/src/tool_file.rs:26`). El JSON es el formato de interca
 
 **5.7 La herramienta se referencia, no se copia.** FlatCAM trae una copia de la herramienta de la base a
 la tabla de la operación (`flatcam:appDatabase.py:2631`), y desde ahí las dos viven separadas. Camcraft
-guarda `tool_id` (`cam-model/src/lib.rs:583`) y resuelve al generar (`cam-store/src/tools.rs:1006`):
+guarda `tool_id` (`cam-model/src/lib.rs:593`) y resuelve al generar (`cam-store/src/tools.rs:1006`):
 editar la herramienta cambia todos los programas que la usan, que es la razón de tener una biblioteca.
 
 **5.8 Los parámetros de máquina no están en la ficha.** FlatCAM mete veinte claves de mecanizado en la

@@ -219,7 +219,7 @@ está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:148`).
   (`src-tauri/src/lib.rs:1026`), y no hay temporizador ni opción en `SettingsDto`
   (`src-tauri/src/lib.rs:100`).
 - **Cierre.** El host no registra ningún gancho de salida: `run()` monta plugins y el
-  `invoke_handler` y no observa `ExitRequested` (`src-tauri/src/lib.rs:2237`).
+  `invoke_handler` y no observa el evento `ExitRequested` de Tauri (`src-tauri/src/lib.rs:2237`).
 
 ### 3.3 Capas y presentación del modelo de objetos
 
