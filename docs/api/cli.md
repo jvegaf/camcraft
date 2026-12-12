@@ -4,7 +4,7 @@ owner: TBD
 sources:
   - src-tauri/crates/cam-cli/src/**
   - src-tauri/crates/cam-cli/Cargo.toml
-verified: 4b193bf
+verified: 730f398
 status: current
 ---
 
@@ -105,15 +105,24 @@ reporte de la importación va siempre a stdout (`:65-76`).
 
 ### `export <document>`
 
-Escribe la geometría del documento como DXF o SVG (`src-tauri/crates/cam-cli/src/commands/export.rs:15-87`).
+Escribe la geometría del documento en cualquiera de los cuatro formatos que el crate sabe escribir: DXF,
+SVG, Gerber o Excellon (`src-tauri/crates/cam-cli/src/commands/export.rs:15-87`, y las cuatro variantes en
+`src-tauri/crates/cam-export/src/lib.rs:28-37`).
 
 | Flag | Tipo | Defecto | Efecto |
 |---|---|---|---|
-| `--format <name>` | `dxf` o `svg` | obligatorio | Formato de salida; un nombre desconocido se rechaza en vez de deducirse de la extensión |
+| `--format <name>` | `dxf`, `svg`, `gerber` o `excellon` (sin distinguir mayúsculas) | obligatorio | Formato de salida, resuelto por `Format::from_name` (`src-tauri/crates/cam-export/src/lib.rs:72-78`); un nombre desconocido se rechaza en vez de deducirse de la extensión |
 | `--out <path>` | ruta | stdout | Destino; no puede ser el mismo documento que se lee |
 
 Sin `--out` los bytes van a stdout. Con `--out` la escritura es atómica y se anuncia
 `wrote <path> (N bytes)` por stderr (`:55-87`).
+
+**Deriva conocida, del lado del código.** El texto de `--help` y los dos mensajes de error del comando
+siguen anunciando dos formatos —«dxf or svg»— (`src-tauri/crates/cam-cli/src/lib.rs:72-73`,
+`src-tauri/crates/cam-cli/src/commands/export.rs:27`, `:50`), mientras el parser resuelve los cuatro
+nombres y los cuatro llegan a un escritor (`src-tauri/crates/cam-export/src/lib.rs:113-120`). Esta tabla
+documenta lo que el código hace; la cadena desfasada es una corrección pendiente **en el código**, no en
+esta página.
 
 ### `check <document>`
 

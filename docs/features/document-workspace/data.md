@@ -6,7 +6,7 @@ sources:
   - src-tauri/crates/cam-model/src/lib.rs
   - src-tauri/crates/cam-units/src/lib.rs
   - src-tauri/src/lib.rs
-verified: 0c19419
+verified: 730f398
 status: current
 ---
 
@@ -41,6 +41,18 @@ Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
 |---|---|---|---|---|
 | `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`), que llama `save_document` (`document.rs:156`) |
 | cualquier otra | bytes | Entradas que este build no interpreta; se cargan en `DocumentFile::extras` y se reescriben byte a byte, ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | nadie en este build: solo se conservan |
+
+**La intención de la última fila no la cumple el camino que usa la aplicación.** Que una entrada no
+interpretada sobreviva a un ciclo de carga y guardado es lo que hacen `DocumentFile::load`/`to_bytes`
+(`src-tauri/crates/cam-store/src/document.rs:29`, `:106`), y lo que fija el test
+`unknown_archive_entries_survive_a_load_and_save_cycle`
+(`src-tauri/crates/cam-store/tests/document.rs:142-160`); ningún llamador de producción usa ese tipo. El
+host abre con `load_document`, que descarta los extras (`src-tauri/crates/cam-store/src/document.rs:171`),
+y guarda con `save_document`, que escribe el mapa de extras vacío
+(`src-tauri/crates/cam-store/src/document.rs:156`), así que abrir y guardar un `.cmc` con entradas extra
+**las borra**. Es un defecto abierto, no el comportamiento pretendido: el criterio lo guarda `G-DOC-10` en
+`docs/planning/flatcam-parity/01-documento-y-espacio.md` §6, y la pérdida de datos que cubre está
+registrada en `odd/tasks/138-flatcam-parity.md` (L3).
 
 Guardar valida el documento antes de escribir (`document.rs:96`, `:106`), y la escritura es atómica:
 un archivo hermano `.<nombre>.tmp` y `fs::rename` (`temporary_path`, `document.rs:206`;
