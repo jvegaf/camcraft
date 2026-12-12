@@ -28,9 +28,9 @@
       "timeout_seconds": 90
     },
     "mask-bottom": {
-      "contour_area_mm2": 674.4579363530462,
-      "points": 3666,
-      "polygons": 608,
+      "contour_area_mm2": 684.1754440703786,
+      "points": 3862,
+      "polygons": 620,
       "status": "parsed",
       "timeout_seconds": 90
     },

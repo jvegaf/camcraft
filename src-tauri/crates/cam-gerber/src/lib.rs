@@ -1697,27 +1697,48 @@ fn macro_primitive(
       what: format!("command {index}: macro {macro_name:?} primitive {code}: {error}"),
     })
   };
-  // A rotated primitive would have to be built at an angle; refusing says so instead of silently
-  // drawing it the wrong way round.
-  let no_rotation = |position: usize| -> Result<(), GerberError> {
+  // A primitive's rotation is a turn about the macro origin, and it is applied to the whole
+  // primitive: `$1` in the corpus' `FreePoly*` macros is the rotation KiCad writes into the aperture
+  // (`%ADD12FreePoly0,180.000000*%`). Its position depends on the primitive — last for the ones with a
+  // fixed parameter list, after the coordinate pairs for an outline — so each arm passes its own.
+  let rotation_at = |position: usize| -> Result<f64, GerberError> {
     if primitive.parameters.len() <= position {
-      return Ok(());
+      return Ok(0.0);
     }
-    let degrees = read(position)?;
-    if degrees.abs() <= 1.0e-9 {
-      return Ok(());
+    read(position)
+  };
+  let turned = |shape: Region, degrees: f64| -> Result<Region, GerberError> {
+    if degrees.abs() <= 1.0e-12 {
+      return Ok(shape);
     }
-    Err(GerberError::Unsupported {
+    let radians = degrees.to_radians();
+    let mut boundaries = Vec::with_capacity(shape.boundaries.len());
+    for boundary in &shape.boundaries {
+      boundaries.push(
+        cam_geom::transform::rotate(boundary, radians, Point2::new(0.0, 0.0)).map_err(
+          |error| GerberError::Invalid {
+            line: 0,
+            what: format!(
+              "command {index}: macro {macro_name:?} primitive {code} could not be turned by {degrees} degrees: {error}"
+            ),
+          },
+        )?,
+      );
+    }
+    Region::new(boundaries).map_err(|error| GerberError::Invalid {
       line: 0,
       what: format!(
-        "command {index}: macro {macro_name:?} primitive {code} is rotated by {degrees} degrees, which this reader does not apply"
+        "command {index}: macro {macro_name:?} primitive {code} is not a region after its {degrees} degree turn: {error}"
       ),
     })
   };
 
   match code {
     1 => {
-      no_rotation(3)?;
+      // The format states that a circle's rotation has no effect: the disc is the same whichever way
+      // it is turned, and the reference implementation buffers the centre the primitive declares. The
+      // parameter is read and dropped instead of refusing the macro over a turn that says nothing.
+      let _ = rotation_at(3)?;
       let diameter = read(0)?;
       let center = Point2::new(read(1)?, read(2)?);
       let contour =
@@ -1729,24 +1750,26 @@ fn macro_primitive(
         })?;
       Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
         line: 0,
-        what: format!("command {index}: macro {macro_name:?} primitive 1 is not a region: {error}"),
+        what: format!(
+          "command {index}: macro {macro_name:?} primitive 1 is not a region: {error}"
+        ),
       })
     }
     20 => {
-      no_rotation(5)?;
+      let degrees = rotation_at(5)?;
       let width = read(0)?;
       let from = Point2::new(read(1)?, read(2)?);
       let to = Point2::new(read(3)?, read(4)?);
       // A vector line is the aperture's width swept from one end to the other: the same capsule a
       // circular draw makes.
-      capsule(from, to, width, tolerance, index, folds)
+      turned(capsule(from, to, width, tolerance, index, folds)?, degrees)
     }
     21 => {
-      no_rotation(4)?;
+      let degrees = rotation_at(4)?;
       let width = read(0)?;
       let height = read(1)?;
       let at = Point2::new(read(2)?, read(3)?);
-      rectangle_region(at, width, height, index)
+      turned(rectangle_region(at, width, height, index)?, degrees)
     }
     4 => {
       let declared = read(0)?;
@@ -1764,8 +1787,8 @@ fn macro_primitive(
       let has_closing_pair = primitive.parameters.len() > (count + 1) * 2
         && (read(1 + count * 2)? - read(1)?).abs() <= 1.0e-12
         && (read(2 + count * 2)? - read(2)?).abs() <= 1.0e-12;
-      let rotation_at = 1 + count * 2 + if has_closing_pair { 2 } else { 0 };
-      no_rotation(rotation_at)?;
+      let rotation_position = 1 + count * 2 + if has_closing_pair { 2 } else { 0 };
+      let degrees = rotation_at(rotation_position)?;
       let mut points = Vec::with_capacity(count);
       for vertex in 0..count {
         points.push(Point2::new(read(1 + vertex * 2)?, read(2 + vertex * 2)?));
@@ -1784,10 +1807,15 @@ fn macro_primitive(
           "command {index}: macro {macro_name:?} primitive 4 is not a contour: {error}"
         ),
       })?;
-      Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
-        line: 0,
-        what: format!("command {index}: macro {macro_name:?} primitive 4 is not a region: {error}"),
-      })
+      turned(
+        Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
+          line: 0,
+          what: format!(
+            "command {index}: macro {macro_name:?} primitive 4 is not a region: {error}"
+          ),
+        })?,
+        degrees,
+      )
     }
     other => Err(GerberError::Unsupported {
       line: 0,
@@ -3091,13 +3119,19 @@ fn parse_am(
   macros: &mut Vec<Macro>,
   macro_names: &mut std::collections::HashSet<String>,
 ) {
-  // body starts with name* then lines of primitives/comments, may end with * from block end context handled outside
-  let mut lines = body.lines();
-  let first = lines.next().unwrap_or("").trim().trim_end_matches('*');
-  let name = first.to_string();
+  // The body is the macro's name and then a run of statements, each closed by `*`: one per primitive
+  // and one per comment. The statements are the unit and not the physical lines, because a newline is
+  // whitespace inside a command — KiCad wraps a long primitive across lines, and splitting on lines
+  // truncated `FreePoly0` in the corpus after its twentieth vertex, losing its last three vertices
+  // and the rotation that follows them.
+  let mut statements = body
+    .split('*')
+    .map(|statement| statement.replace(['\r', '\n'], ""));
+  let first = statements.next().unwrap_or_default();
+  let name = first.trim().to_string();
   let mut primitives = Vec::new();
-  for raw in lines {
-    let l = raw.trim().trim_end_matches('*').trim();
+  for raw in statements {
+    let l = raw.trim();
     if l.is_empty() {
       continue;
     }
