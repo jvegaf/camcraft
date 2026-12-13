@@ -46,3 +46,15 @@ cambia qué corre CI.
 - **L3** — La trampa que hace que este pago sea delicado: `biome format --write` sobre `docs/` no
   «formatea», **rompe** 63 frontmatters. Por eso S2 separa en vez de reformatear: el linter tiene que
   dejar de mirar lo que no debe formatear, no doblar la documentación a su gusto.
+- **L4 — entregada (2026-12-13).** T1 en `5af0e39` (`scripts/check.sh:57` corre `cargo test
+  --workspace`, `scripts/tests/gate.sh:44` falla si el flag se cae, la forma nueva en
+  `docs/operations/local-setup.md` y `DEBT-001` a `pagada`) y T2 en `d3a6ac2` (`!**/*.md` y
+  `!.gentle-graph` en `biome.json`, el lote de formato sobre 7 archivos de `src/` más un error real de
+  linter a mano, el paso `Run the biome linter` en el job `frontend` de CI con su aserción en
+  `scripts/tests/ci-workflow.sh`, y `DEBT-002` a `pagada`); `9fa7720` re-ancló el recorrido del gate en
+  `local-setup.md`. Los dos números que eran el punto del pago: el paso de Rust pasó de **3 objetivos de
+  test y 128 tests** (14,6 s) a **141 objetivos y 1478 tests** (449 s en caliente, 495 s en frío), así que
+  el gate local por fin corre lo que siempre dijo correr, y `pnpm lint` pasó de **392 archivos con 101
+  errores** a **139 archivos con 0**, ya mirado por CI. El registro cierra con tres de sus cinco filas
+  `pagada` (`DEBT-003` desde la ficha 143, más `DEBT-001` y `DEBT-002`); quedan abiertas `DEBT-004`
+  (clase 3, el artefacto `%ADD10P`) y `DEBT-005` (clase 4, los dos `--exclude` del `justfile`).
