@@ -250,13 +250,12 @@ jobs:
   #
   # Las suites de Rust del workspace entero, no sólo el paquete host: cada crate del workspace
   # (`cam-import`, `cam-geom`, `cam-excellon`, `cam-ops`, …) corre en un shard, igual que en
-  # `just test-rust-workspace`. `cam-ui` y `cam-desktop` quedan fuera porque necesitan un display para
-  # compilar y correr, y un runner de CI no lo tiene: son las dos exclusiones que el guard de
-  # `scripts/tests/ci-workflow.sh` descuenta del conjunto esperado, no un olvido.
+  # `just test-rust-workspace`. No queda ninguna exclusión: las dos que había (`cam-ui` y su binario
+  # `cam-desktop`, retiradas en la tarea 143) necesitaban un display que un runner no tiene.
   #
   # Cada shard nombra sus crates en `RUST_CRATES` y los pasa como `-p`. El guard de cobertura lee esas
-  # listas y las compara contra `cargo metadata`: la unión tiene que ser exactamente los miembros menos
-  # las dos exclusiones y los dos shards tienen que ser disjuntos, así que un crate nuevo que nadie
+  # listas y las compara contra `cargo metadata`: la unión tiene que ser exactamente los miembros del
+  # workspace y los dos shards tienen que ser disjuntos, así que un crate nuevo que nadie
   # asigna falla el gate en vez de dormir para siempre en un verde.
   #
   # L1: construir y correr son pasos separados, para que el log diga cuánto es compilar y cuánto es
