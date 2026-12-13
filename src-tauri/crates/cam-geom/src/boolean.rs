@@ -2681,12 +2681,31 @@ fn combine_with_indexed(
   // on Drop but farther probes flipped it to Keep/Reverse can leave a dangling leaf where an adjacent
   // interior piece was correctly dropped (asm 5025/top_r1: b0->top). Drop such far-flip boundary
   // pieces, then if the graph is pure open chains (degree-1/2) snap close degree-1 pairs.
-  // Bound retry-repair work: on severely broken arrangements (e.g. 10k+ segments, 1k+ degree-1 leaves)
-  // the extra repair/assemble passes can stall for minutes with no convergence, turning a bounded
-  // unchainable failure into prolonged processing. Skip repair when the arrangement is pathological.
-  const RETRY_REPAIR_MAX_SEGMENTS: usize = 6000;
-  const RETRY_REPAIR_MAX_DEGREE1: usize = 256;
-  if detect_near_misses && segments.len() <= RETRY_REPAIR_MAX_SEGMENTS {
+  // Bound retry-repair work: on severely broken arrangements the extra repair/assemble passes can
+  // stall for minutes with no convergence, turning a bounded unchainable failure into prolonged
+  // processing. Skip repair when the arrangement is pathological.
+  //
+  // **What "pathological" means, measured (task 141 T4).** The bound used to be a piece count
+  // (`segments.len() <= 6000`) and that asked the wrong question: a layer with 9,732 pieces and
+  // **thirty-two** dangling ends is not a broken arrangement, it is a good one with sixteen gaps, and
+  // the piece count turned every such layer into a refusal instead of a repair. Measured on the corpus:
+  // `kicad-large-pours/bottom` refused with «the arrangement revisits a piece», its arrangement carried
+  // `d1=32 d3=0`, and the repair — which was never allowed to run — pairs those sixteen gaps and
+  // composes the layer to 266 boundaries / 20,631.679356 mm² in 2.4 s. Eight more layers were refused
+  // for the same reason at 8,054 to 19,495 pieces.
+  //
+  // The pathology the comment above describes is the **number of dangling ends** — that is both what
+  // makes a repair hopeless and what its cost grows with, `d1²` pairwise distances — and it is already
+  // bounded by [`RETRY_REPAIR_MAX_DEGREE1`] below. So the piece count is dropped and the degree-1 bound
+  // stands alone.
+  //
+  // The bound is 4,096 because the corpus' largest census is **1,624** (`kicad-4l-pours/inner1`, whose
+  // 19,488-piece arrangement is repaired and composed to 840 boundaries / 9,434.582523 mm² in 3.3 s
+  // end-to-end) and 4,096 is that with room for a board twice its size; the 16.7 M distance tests it
+  // admits are what the pairing costs, and the whole worst layer measures 3.3 s. It was 256 — a number
+  // no measurement produced, and below six layers of the corpus.
+  const RETRY_REPAIR_MAX_DEGREE1: usize = 4096;
+  if detect_near_misses {
     let trace_repair = std::env::var_os("CAMCRAFT_TRACE_063").is_some();
     let any_far_flip = far_flips.iter().any(|f| *f);
     if any_far_flip {
