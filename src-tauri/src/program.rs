@@ -420,6 +420,7 @@ mod tests {
     AppRuntime(Mutex::new(RuntimeState {
       app: AppState::new(document),
       path: None,
+      extras: std::collections::BTreeMap::new(),
       data_dir: Some(directory.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),

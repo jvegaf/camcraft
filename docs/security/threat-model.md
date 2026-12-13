@@ -61,13 +61,13 @@ Las fronteras, y la línea que las prueba:
 
 | # | Frontera | Qué la cruza | Prueba en código |
 |---|---|---|---|
-| B1 | Diálogo nativo → ruta | una ruta absoluta elegida por la persona | `src/routes/workbench/+page.svelte:74`, `:98`, `:161`; `src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:149`, `:156`; plugin en `src-tauri/src/lib.rs:2268` |
-| B2 | Webview → Rust (IPC) | el nombre de un comando y sus argumentos, entre ellos rutas e ids | `src-tauri/src/lib.rs:1098`–`:1119` (comandos con `path`/`id`), `:2197`, `:2205`, `:2230`; registro en `:2279`–`:2319` |
-| B3 | Comando → sistema de archivos | rutas que llegan como `String` y se convierten en `Path` | `src-tauri/src/lib.rs:946`, `:984`, `:1026`, `:2189`; `cam-store/src/document.rs:29`, `:176`; `src-tauri/src/program.rs:143`, `:181` | <!-- citations-check: no-symbol -->
-| B4 | Webview → `tauri-plugin-opener` | una URL o una ruta para revelar en el explorador | plugin en `src-tauri/src/lib.rs:2267`; permiso `opener:default` en `src-tauri/capabilities/default.json`; dependencia JS en `package.json` |
+| B1 | Diálogo nativo → ruta | una ruta absoluta elegida por la persona | `src/routes/workbench/+page.svelte:74`, `:98`, `:161`; `src/lib/components/organisms/ToolLibraryPanel.svelte:142`, `:149`, `:156`; plugin en `src-tauri/src/lib.rs:2298` |
+| B2 | Webview → Rust (IPC) | el nombre de un comando y sus argumentos, entre ellos rutas e ids | `src-tauri/src/lib.rs:1127`–`:1148` (comandos con `path`/`id`), `:2226`, `:2234`, `:2259`; registro en `:2309`–`:2349` |
+| B3 | Comando → sistema de archivos | rutas que llegan como `String` y se convierten en `Path` | `src-tauri/src/lib.rs:957`, `:1002`, `:1047`, `:2218`; `cam-store/src/document.rs:29`, `:176`; `src-tauri/src/program.rs:143`, `:181` | <!-- citations-check: no-symbol -->
+| B4 | Webview → `tauri-plugin-opener` | una URL o una ruta para revelar en el explorador | plugin en `src-tauri/src/lib.rs:2297`; permiso `opener:default` en `src-tauri/capabilities/default.json`; dependencia JS en `package.json` |
 | B5 | Ventana → ACL de Tauri | el conjunto de permisos que la ventana `main` puede usar | `src-tauri/capabilities/default.json`; `Cargo.lock` (versión fijada de cada plugin, cuyo `permissions/default.toml` define el conjunto); `src-tauri/tauri.conf.json:21` |
 | B6 | Entrada no confiable → parsers | `.cmc` (ZIP + JSON), Gerber, Excellon, DXF, SVG, `.pp`, JSON de herramientas | `cam-store/src/document.rs:29`; `cam-gerber/src/lib.rs:2354`; `cam-excellon/src/lib.rs:146`; `cam-import/src/folder.rs:112`; `cam-post/src/parser.rs:13`; `cam-store/src/tool_file.rs:136` |
-| B7 | Comando → directorio de datos de la app | `recents.json`, `settings.json`, `tools.sqlite` | `src-tauri/src/lib.rs:2249`, `:49`, `:121`, `:1315`, `:1368` |
+| B7 | Comando → directorio de datos de la app | `recents.json`, `settings.json`, `tools.sqlite` | `src-tauri/src/lib.rs:2279`, `:50`, `:122`, `:1344`, `:1397` |
 
 ## B1 · Diálogo nativo → ruta
 
@@ -94,7 +94,7 @@ eso cierra la omisión accidental, no acredita que una persona haya confirmado.
 
 ## B2 · Webview → Rust (IPC)
 
-La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:2279`–`:2319`): esos son los comandos que
+La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:2309`–`:2349`): esos son los comandos que
 la página puede llamar, y ninguna otra cosa existe. La tabla no selecciona por tener argumento sino por
 lo que el argumento alcanza: entra la fila cuyo argumento **nombra algo que está fuera del documento
 abierto** —una ruta del sistema de archivos, un fichero `.pp`, un id de la biblioteca de herramientas,
@@ -171,7 +171,7 @@ truncando lo que hubiera (`lib.rs:2189`).
 
 ## B4 · `tauri-plugin-opener`
 
-El plugin se registra (`src-tauri/src/lib.rs:2267`), la ventana `main` recibe `opener:default`
+El plugin se registra (`src-tauri/src/lib.rs:2297`), la ventana `main` recibe `opener:default`
 (`src-tauri/capabilities/default.json`) y `@tauri-apps/plugin-opener` está en `package.json`. Lo que
 ese permiso concede lo fija la dependencia fijada, `tauri-plugin-opener` 2.7.3 (`Cargo.lock`), en su
 `permissions/default.toml`: `allow-open-url`, `allow-reveal-item-in-dir` y `allow-default-urls`; los
@@ -222,11 +222,11 @@ que `dialog:default` lo cubre. El conjunto ya resuelto que Tauri aplica se puede
 La conclusión que importa sigue en pie y no depende del manifiesto generado: el diálogo de
 confirmación de un reemplazo lo pone la interfaz (`ask` en
 `src/lib/components/organisms/ToolLibraryPanel.svelte:156`), y el host comprueba una cosa más. La
-huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:2020`) es obligatoria cuando el
+huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:2049`) es obligatoria cuando el
 reemplazo destruiría herramientas: si la biblioteca ya tiene al menos una y el request de
 `tool_library_import` con `mode: "replace"` no la lleva, el comando rechaza con
 `tool_import_fingerprint_required` sin tocar ninguna herramienta, con el conteo leído bajo el mismo
-lock de escritura que hace el reemplazo (`src-tauri/src/lib.rs:2132`–`2145`); el rechazo no evita
+lock de escritura que hace el reemplazo (`src-tauri/src/lib.rs:2161`–`2174`); el rechazo no evita
 que una biblioteca con un esquema anterior se migre en esa misma apertura. Lo que esa comprobación
 cierra es la **omisión accidental**: un llamante que se saltea el `peek` ya no vacía por olvido la
 biblioteca que nadie revisó. No acredita que una persona haya confirmado: cualquier llamante del
@@ -253,13 +253,13 @@ pueden llegar por correo desde un tercero. Los puntos de entrada son:
 | DXF | `cam_import::dxf::import` (`cam-import/src/dxf.rs:45`) | `MAX_FLATTEN_DEPTH = 12` acota la recursión de aplanado (`dxf.rs:36`) | sin cota de tamaño ni de número de entidades |
 | SVG | `cam_import::svg::import` (`cam-import/src/svg.rs:80`) | `MAX_SUBDIVISION_DEPTH = 32` (`svg.rs:77`) y un presupuesto de teselación que se agota (`svg.rs:1851`) | sin cota de tamaño de entrada |
 | `.pp` post-procesador | `parse_post` (`cam-post/src/parser.rs:13`) | bloques y variables desconocidos se rechazan con línea y columna; se parsea **antes** de generar movimiento (`program.rs:121`–`146`) | sin cota de tamaño. El texto es una plantilla: se emite, no se ejecuta |
-| JSON de biblioteca de herramientas | `from_json` (`cam-store/src/tool_file.rs:136`) | `format` y `version` se comprueban por nombre (`tool_file.rs:26`, `:29`); un `kind` desconocido es un rechazo, nunca un valor por defecto; **cada** herramienta valida con la misma regla que el almacén antes de instalar ninguna (`tool_file.rs:136`–`160`) | sin cota de tamaño ni de número de herramientas: `fs::read_to_string` del fichero entero (`src-tauri/src/lib.rs:2112`). La escritura de la biblioteca va en una sola transacción (`tool_edit.rs:310`), pero ella sí sustituye el contenido anterior |
-| `tools.sqlite` | `ToolLibrary::open` / `open_read_only` (`cam-store/src/tools.rs:458`, `:500`; llamados desde `src-tauri/src/lib.rs:1684`, `:1397`) | las lecturas abren en solo lectura y no crean ni migran nada; un fichero que no es una biblioteca o una versión futura se rechaza con el motivo; una biblioteca en modo WAL se rechaza | la app es el único escritor previsto: no hay bloqueo entre procesos ni columna de versión en `cam-store` (comentario en `lib.rs:1317`–`1327`) |
+| JSON de biblioteca de herramientas | `from_json` (`cam-store/src/tool_file.rs:136`) | `format` y `version` se comprueban por nombre (`tool_file.rs:26`, `:29`); un `kind` desconocido es un rechazo, nunca un valor por defecto; **cada** herramienta valida con la misma regla que el almacén antes de instalar ninguna (`tool_file.rs:136`–`160`) | sin cota de tamaño ni de número de herramientas: `fs::read_to_string` del fichero entero (`src-tauri/src/lib.rs:2141`). La escritura de la biblioteca va en una sola transacción (`tool_edit.rs:310`), pero ella sí sustituye el contenido anterior |
+| `tools.sqlite` | `ToolLibrary::open` / `open_read_only` (`cam-store/src/tools.rs:458`, `:500`; llamados desde `src-tauri/src/lib.rs:1713`, `:1426`) | las lecturas abren en solo lectura y no crean ni migran nada; un fichero que no es una biblioteca o una versión futura se rechaza con el motivo; una biblioteca en modo WAL se rechaza | la app es el único escritor previsto: no hay bloqueo entre procesos ni columna de versión en `cam-store` (comentario en `lib.rs:1317`–`1327`) |
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
-| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2056`) |
-| **T** Tampering | un `.cmc` manipulado con ids duplicados, dimensiones no finitas o entidades solapadas; un JSON de biblioteca manipulado | `Document::validate` rechaza esquema distinto, dimensiones no positivas o no finitas, ids duplicados por capa y por entidad (`cam-model/src/lib.rs:1343`–`1435`) y se ejecuta al cargar **y** antes de guardar (`document.rs:78`, `:90`–`96`, `:159`); la importación de biblioteca valida el fichero entero antes de escribir (`src-tauri/src/lib.rs:2128`) | `Provenance::hash` existe (`cam-model/src/lib.rs:271`) pero no se verifica contra el contenido: es un dato informativo, no una comprobación. Un fichero de biblioteca puede llevar cualquier herramienta válida, incluidas herramientas que sobrescriban el número de otra (`replace_tools`, `tool_edit.rs:310`) |
+| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2085`) |
+| **T** Tampering | un `.cmc` manipulado con ids duplicados, dimensiones no finitas o entidades solapadas; un JSON de biblioteca manipulado | `Document::validate` rechaza esquema distinto, dimensiones no positivas o no finitas, ids duplicados por capa y por entidad (`cam-model/src/lib.rs:1343`–`1435`) y se ejecuta al cargar **y** antes de guardar (`document.rs:78`, `:90`–`96`, `:159`); la importación de biblioteca valida el fichero entero antes de escribir (`src-tauri/src/lib.rs:2157`) | `Provenance::hash` existe (`cam-model/src/lib.rs:271`) pero no se verifica contra el contenido: es un dato informativo, no una comprobación. Un fichero de biblioteca puede llevar cualquier herramienta válida, incluidas herramientas que sobrescriban el número de otra (`replace_tools`, `tool_edit.rs:310`) |
 | **R** Repudiation | — | — | la importación informa de lo que reconoció y de lo que no (`BoardSourcesDto`, `lib.rs:179`–`185`) y de cuántas herramientas entraron o se omitieron, pero no se persiste |
 | **I** Information disclosure | un SVG o un Gerber que consigue que la app lea otro fichero | los parsers reciben el texto ya leído; no hay rutas dentro de ningún formato que la app siga | un DXF/SVG con referencias externas no se resuelve: no se sigue ninguna ruta declarada dentro del fichero |
 | **D** Denial of service | ZIP que expande, carpeta con miles de ficheros, SVG con subdivisiones, JSON de biblioteca de cientos de MB | profundidades acotadas en DXF y SVG (`dxf.rs:36`, `svg.rs:77`) y presupuesto de teselación (`svg.rs:1851`) | **el hueco mayor**: ninguna cota de bytes, de número de entradas, de ficheros por carpeta ni de tiempo total. Un `.cmc` es el caso más directo (`document.rs:57`) y el JSON de biblioteca el más nuevo (`lib.rs:2112`) |

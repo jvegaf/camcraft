@@ -25,7 +25,7 @@ Dos capacidades distintas viven bajo este nombre y **no comparten camino de dato
 
 La ventana Tauri **no simula**: no enlaza `cam-sim` ni `cam-view` (`src-tauri/Cargo.toml:29-36`) y su
 comando de estado de la simulación contesta siempre `NotAvailableInBuild`
-(`CamOutputDto`, `src-tauri/src/lib.rs:882-905`). El visor 3D con `three.js` y la escena fija de
+(`CamOutputDto`, `src-tauri/src/lib.rs:891-914`). El visor 3D con `three.js` y la escena fija de
 `scene_snapshot` ya no existen: esa escena era de `cam-view`, y con ella se fue el comando
 (`grep scene_snapshot` sobre `src/` y `src-tauri/src/` no devuelve nada).
 
@@ -36,7 +36,7 @@ verificar no es un oráculo (`src-tauri/crates/cam-sim/src/lib.rs:1-7`).
 Casos de uso, uno por línea:
 
 - **Ver el tablero importado** capa por capa, en milímetros y con rejilla, en la ventana Tauri
-  (`board_geometry`, `src-tauri/src/lib.rs:284-292`; `BoardCanvas.svelte:197-244`).
+  (`board_geometry`, `src-tauri/src/lib.rs:293-301`; `BoardCanvas.svelte:197-244`).
 - Ver el desbaste de un programa con su reporte de volúmenes y desvíos, en el shell de escritorio
   (`Shell::set_preview`, `src-tauri/crates/cam-ui/src/shell/mod.rs:686`).
 - Simular los toolpaths del documento abierto sin salir de la ventana de escritorio
@@ -133,7 +133,7 @@ Leído del código, no supuesto:
 - **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
   como líneas de extremos redondeados (`BoardCanvas.svelte:229-241`), todo en el plano del tablero.
   No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
-  `NotAvailableInBuild` (`src-tauri/src/lib.rs:892-905`).
+  `NotAvailableInBuild` (`src-tauri/src/lib.rs:901-914`).
 - **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva
   espesor ni Z de ningún tipo (`BoardGeometryDto`, `src-tauri/src/board_geometry.rs:87-95`), así que
   el cursor publica `x`/`y` y no una altura (`PointerPosition`, `workbench.svelte.ts:5-14`).
@@ -192,7 +192,7 @@ Leído del código, no supuesto:
   superficie de simulación del producto.
 - `Resuelto por el código actual`: la pregunta anterior sobre `scene_snapshot` («sirve una escena fija y
   no el documento abierto») ya no aplica — el comando y el visor 3D se retiraron, y el viewport pide
-  `board_geometry` del documento (`src-tauri/src/lib.rs:284-292`).
+  `board_geometry` del documento (`src-tauri/src/lib.rs:293-301`).
 - `TBD (owner: TBD)`: la derivación de objetivos por operación figura como no implementada
   (`src-tauri/crates/cam-sim/src/target.rs:1-5`) y hoy todo se mide contra el corte declarado más
   profundo del documento. Ninguna fuente fija cuándo llega el objetivo por operación.
@@ -201,7 +201,7 @@ Leído del código, no supuesto:
 
 `data.md` no existe aquí: la simulación no persiste nada — el campo de alturas vive en memoria y
 `Document` no guarda resultado de simulación, que es exactamente lo que publica `cam_output` como
-`NotAvailableInBuild` (`src-tauri/src/lib.rs:892-905`); la vista 2D tampoco persiste: su payload se
+`NotAvailableInBuild` (`src-tauri/src/lib.rs:901-914`); la vista 2D tampoco persiste: su payload se
 deriva del documento en cada lectura. `states.md` tampoco: la reproducción tiene un cursor y una
 velocidad, no una máquina de estados con transiciones que documentar, y la vista 2D tiene una
 transformación de vista (escala y desplazamiento), no estados.

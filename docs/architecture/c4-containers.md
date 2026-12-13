@@ -49,7 +49,7 @@ flowchart LR
 
 | Contenedor | Tecnología | Responsabilidad | Código | Desplegado como |
 |---|---|---|---|---|
-| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa) y `program` (G-code) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2237`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/Cargo.toml:20-36` | Proceso del bundle `pnpm tauri build` |
+| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa) y `program` (G-code) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2266`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/Cargo.toml:20-36` | Proceso del bundle `pnpm tauri build` |
 | SPA SvelteKit | Svelte 5, SvelteKit, adapter-static, Panda CSS | Interfaz: workbench (`/`, `/workbench`, `/workspace`), ajustes (`/settings`), librería de herramientas (`/tool-library`) y catálogo del design system (`/ds`, sólo desarrollo); `ToolLibraryWindow` y `SettingsDialog` se montan una vez en el layout | `src/routes/**`, `src/routes/+layout.svelte:22-24`, `svelte.config.js:11-19` | Estático embebido en el bundle (`frontendDist: "../build"`, `src-tauri/tauri.conf.json:10`) |
 | CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `program`, `isolate`, `ncc`, `postp validate`, `tools`, `parts`, `cutlist`, `report` y `script` | `src-tauri/crates/cam-cli/src/lib.rs:240-268` (despacho), `:7-9` (códigos de salida), `src-tauri/crates/cam-cli/src/main.rs:8-15` | Binario del workspace |
 | Shell egui heredado | `eframe`/`egui` 0.37, `cam-ui` | Editor CAD de documento único; **deprecated**, no recibe trabajo nuevo — su estado real está en disputa (*Open questions*) | `src-tauri/crates/cam-desktop/Cargo.toml:16`, `src-tauri/crates/cam-ui/` | Binario del workspace; su retiro queda atado a la cadena del workflow nuevo (`odd/tasks/129-pcb-workflow-spine.md:3,18`) |
@@ -145,7 +145,7 @@ flowchart TB
   capacidad de 3D y de simulación existe **sólo** ahí
   (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`) y el host del producto no enlaza `cam-view` ni
   `cam-sim` y contesta `NotAvailableInBuild` para simulación y export
-  (`src-tauri/src/lib.rs:902-903`). De qué lado cae decide dos capacidades de la comparativa con
+  (`src-tauri/src/lib.rs:911-912`). De qué lado cae decide dos capacidades de la comparativa con
   FlatCAM (`C-DOC-29` y `C-DOC-34` en `docs/planning/flatcam-parity/01-documento-y-espacio.md`), así
   que la decisión es del owner. `TBD (owner: TBD)`.
 - `cam-ui` depende de `cam-cli` (`cam-ui/Cargo.toml:15`) para el panel de scripting. Si ese borde se

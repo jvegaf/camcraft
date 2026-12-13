@@ -14,7 +14,7 @@ status: current
 
 Tres piezas de datos, tres sitios: el contenedor `.cmc` con su `document.json`, el archivo
 `recents.json` y el archivo `settings.json`. Los dos últimos viven en el directorio de datos de la
-aplicación, que resuelve Tauri con el sufijo `camcraft` (`src-tauri/src/lib.rs:2249`); su ruta y sus
+aplicación, que resuelve Tauri con el sufijo `camcraft` (`src-tauri/src/lib.rs:2279`); su ruta y sus
 variables de entorno están en [docs/operations/config.md](../../operations/config.md).
 
 Los campos de `Layer` y de `Entity` son de [board-import/data.md](../board-import/data.md): aquí solo
@@ -39,20 +39,29 @@ Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
 
 | Entrada | Tipo | Significado | Valores válidos | Quién la escribe |
 |---|---|---|---|---|
-| `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`), que llama `save_document` (`document.rs:156`) |
-| cualquier otra | bytes | Entradas que este build no interpreta; se cargan en `DocumentFile::extras` y se reescriben byte a byte, ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | nadie en este build: solo se conservan |
+| `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`); la ventana la escribe con `DocumentFile::save` (`document.rs:90`), la CLI con `save_document` (`document.rs:156`) |
+| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:957`) las guarda en `RuntimeState` y `save_document_impl` (`:1047`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
 
-**La intención de la última fila no la cumple el camino que usa la aplicación.** Que una entrada no
-interpretada sobreviva a un ciclo de carga y guardado es lo que hacen `DocumentFile::load`/`to_bytes`
-(`src-tauri/crates/cam-store/src/document.rs:29`, `:106`), y lo que fija el test
-`unknown_archive_entries_survive_a_load_and_save_cycle`
-(`src-tauri/crates/cam-store/tests/document.rs:142-160`); ningún llamador de producción usa ese tipo. El
-host abre con `load_document`, que descarta los extras (`src-tauri/crates/cam-store/src/document.rs:171`),
-y guarda con `save_document`, que escribe el mapa de extras vacío
-(`src-tauri/crates/cam-store/src/document.rs:156`), así que abrir y guardar un `.cmc` con entradas extra
-**las borra**. Es un defecto abierto, no el comportamiento pretendido: el criterio lo guarda `G-DOC-10` en
-`docs/planning/flatcam-parity/01-documento-y-espacio.md` §6, y la pérdida de datos que cubre está
-registrada en `odd/tasks/138-flatcam-parity.md` (L3).
+Un ciclo de carga y guardado conserva esas entradas en el camino que atiende la ventana: `document_open`
+abre con `DocumentFile::load` (`document.rs:29`) y guarda el documento junto con sus entradas en el campo
+`extras` de `RuntimeState` (`src-tauri/src/lib.rs:149`, `:159`, `:976`), y `document_save` —también el
+guardado como, que es el mismo comando con una ruta— escribe con `DocumentFile::save`
+(`document.rs:90`) desde ese estado (`src-tauri/src/lib.rs:1065`), así que `assets/logo.png` vuelve al ZIP
+con los mismos bytes bajo el mismo nombre y ninguna otra entrada se reinterpreta. Las entradas solo
+existen mientras existe el archivo del que se leyeron: `new_document_impl` borra la ruta y las entradas
+juntas (`src-tauri/src/lib.rs:944`, `:953`) y un import sobre un documento en blanco hace lo mismo
+(`:1022`), que es lo que impide que un guardado escriba las entradas de un archivo en el archivo de otro.
+
+La regla la fijan `opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret`
+(`src-tauri/src/lib.rs:3478`) —el ciclo completo por los comandos, guardado en el sitio y guardado como— y
+`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`:3531`): un documento que el modelo
+rechaza no escribe nada, ni las entradas. Además, `unknown_archive_entries_survive_a_load_and_save_cycle`
+cubre el round trip del propio store (`src-tauri/crates/cam-store/tests/document.rs:142-160`).
+
+`load_document` (`document.rs:171`) y `save_document` (`document.rs:156`) son las puertas de los caminos
+que **crean** un archivo en vez de continuar uno: la CLI autora un documento y lo guarda, así que escribe
+el mapa de extras vacío porque no hay archivo previo del que traerlos. Ninguno de los dos atiende la
+ventana; `load_document` no tiene hoy ningún llamador de producción.
 
 Guardar valida el documento antes de escribir (`document.rs:96`, `:106`), y la escritura es atómica:
 un archivo hermano `.<nombre>.tmp` y `fs::rename` (`temporary_path`, `document.rs:206`;
@@ -70,7 +79,7 @@ rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se se
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
 | `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1222`); el importador conserva el suyo |
-| `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1351`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:940`) |
+| `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1351`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:949`) |
 | `layers` | array | Capas de geometría | ids únicos (`cam-model/src/lib.rs:1361`) | mm | importadores y comandos de dibujo |
 | `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1381`) | mm | [cam-authoring](../cam-authoring/README.md) |
 | `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
@@ -96,33 +105,33 @@ el borde del documento, con `Length::from_value_in` / `value_in` (`cam-units/src
 
 Lista de proyectos recientes que ofrece el estado vacío del visor
 (`BoardEmptyState`), hasta `MAX_RECENTS = 10`
-(`src-tauri/src/lib.rs:38`).
+(`src-tauri/src/lib.rs:39`).
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:80`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
+| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:81`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
 | `path` | string | Ruta del `.cmc`; es la clave de unicidad: se borra la entrada previa con la misma ruta antes de insertar al frente | cualquiera | `push_recent` |
-| `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:92`) | `push_recent` |
+| `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:93`) | `push_recent` |
 
-El recorte a 10 ocurre en los tres puntos —al leer (`src-tauri/src/lib.rs:60`), al escribir
-(`:70`) y al insertar (`:95`)—, y un archivo ilegible o ausente se lee como lista vacía
-(`:54-58`). La escritura usa `recents.json.tmp` y `rename`, y borra el temporal si el `rename`
-falla (`:64-78`). La lista se persiste al abrir o guardar un `.cmc` (`record_recent`,
-`src-tauri/src/lib.rs:1019`).
+El recorte a 10 ocurre en los tres puntos —al leer (`src-tauri/src/lib.rs:61`), al escribir
+(`:71`) y al insertar (`:96`)—, y un archivo ilegible o ausente se lee como lista vacía
+(`:55-59`). La escritura usa `recents.json.tmp` y `rename`, y borra el temporal si el `rename`
+falla (`:65-79`). La lista se persiste al abrir o guardar un `.cmc` (`record_recent`,
+`src-tauri/src/lib.rs:1040`).
 
 ## `settings.json`
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:114`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1065`) |
-| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:237`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1065`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1094`) |
+| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:237`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1094`) |
 
-El DTO lleva dos campos, `theme` y `postProcessorPath` (`SettingsDto`, `src-tauri/src/lib.rs:100`).
+El DTO lleva dos campos, `theme` y `postProcessorPath` (`SettingsDto`, `src-tauri/src/lib.rs:101`).
 La ruta del post es opcional en la entrada (`#[serde(default)]`) porque el diálogo de ajustes y el
 botón de tema envían solo `theme` (`src/lib/ds/theme.ts`), así que un `update_settings` sin ruta
-conserva la guardada (`:1065`). Un archivo ausente o que no parsea se lee como el valor por defecto
-(`:124-131`); la escritura usa `settings.json.tmp` y `rename` con la misma limpieza que los recientes
-(`:133-144`).
+conserva la guardada (`:1094`). Un archivo ausente o que no parsea se lee como el valor por defecto
+(`:125-132`); la escritura usa `settings.json.tmp` y `rename` con la misma limpieza que los recientes
+(`:134-145`).
 
 ## Retención
 

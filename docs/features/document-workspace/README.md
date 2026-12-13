@@ -38,17 +38,17 @@ Casos de uso, uno por línea:
   Gerber/Excellon y la importa (`handleNew` → `handleOpenBoardSources`,
   `src/routes/workbench/+page.svelte:177-181`). No se crea un documento vacío: el tablero es el que
   dibuja la carpeta. El comando IPC `new_document` sigue registrado
-  (`src-tauri/src/lib.rs:1093`, `:2283`) pero ninguna pantalla lo invoca.
+  (`src-tauri/src/lib.rs:1122`, `:2313`) pero ninguna pantalla lo invoca.
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1026`).
+  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1047`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
   (`handleBack`, `src/routes/workbench/+page.svelte:260-263`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).
 - **Ver y editar los ajustes** de la aplicación; hoy el tema y la ruta del último post-procesador
   elegido en `Export G-code`, que el diálogo abierto usa como `defaultPath` (`SettingsDto`,
-  `src-tauri/src/lib.rs:100`; `handleExportGcode`, `src/routes/workbench/+page.svelte:205`). La
+  `src-tauri/src/lib.rs:101`; `handleExportGcode`, `src/routes/workbench/+page.svelte:205`). La
   biblioteca de herramientas ya no vive en este diálogo: tiene su propia ventana
   (`src/lib/components/organisms/SettingsDialog.svelte:4`).
 
@@ -100,7 +100,7 @@ flowchart TB
 
 | Componente | Responsabilidad | Código |
 |---|---|---|
-| `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:148` |
+| `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:149` |
 | `AppState` | Documento, selección, historial de instantáneas y bandera `dirty` | `src-tauri/crates/cam-app/src/lib.rs:113` |
 | `cam_store::document` | El contenedor `.cmc`: ZIP con `document.json`, escritura atómica | `src-tauri/crates/cam-store/src/document.rs` |
 | `WorkbenchPage` | La pantalla única: manejadores Tauri, montaje del estado y las regiones del `WorkbenchTemplate` | `src/routes/workbench/+page.svelte:1` | <!-- citations-check: no-symbol -->
@@ -142,7 +142,7 @@ coordenada propia (`boardView.ts:1-9`).
 
 Un arco se aplana en cuerdas con error máximo `ARC_FLATTEN_TOLERANCE_MM = 0.01` mm y nunca menos de
 `MIN_ARC_SEGMENTS = 8` muestras (`board_geometry.rs:19-22`, `:230-241`). El comando lee el documento
-bajo el mismo cerrojo que `cam_context`, sin copia cacheada (`src-tauri/src/lib.rs:280-290`).
+bajo el mismo cerrojo que `cam_context`, sin copia cacheada (`src-tauri/src/lib.rs:289-299`).
 
 ### Qué se dibuja
 
@@ -206,7 +206,7 @@ durante el arrastre es el de la vista ya paneada (`:356-362`).
 
 `AppState` (`src-tauri/crates/cam-app/src/lib.rs:113`) es la única fuente de verdad mientras la
 aplicación corre: el documento, la cámara, la selección, el historial y `dirty`. La ruta del archivo
-**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:150`), porque `AppState` no
+**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:151`), porque `AppState` no
 conoce el sistema de archivos.
 
 El historial son instantáneas completas del documento, no operaciones inversas

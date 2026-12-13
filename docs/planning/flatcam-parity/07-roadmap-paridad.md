@@ -469,7 +469,7 @@ exportarlo y que el trabajo publique su tiempo y su distancia.
   - `G-JOB-17` — El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` para el mismo documento.
   - `G-JOB-15` — Un documento con un toolpath publica un tiempo total y una distancia de viaje y de corte; el tiempo coincide con `seconds_for` del mismo `MoveStream` dentro de 1 ms.
 - **Depende de.** O16 y O18 para no re-pinar dos veces: `G-JOB-15` mide el tiempo de un `MoveStream` que
-  las dos mueven (su `Depende de` declarado es `src-tauri/src/lib.rs:902-903`).
+  las dos mueven (su `Depende de` declarado es `src-tauri/src/lib.rs:911-912`).
 - **Desbloquea.** Nada declarado; O34 va después porque `G-JOB-15` es la cifra que su simulación va a
   mostrar. `G-JOB-17` cierra además la fila `Toggle Code Editor` de `08` §5.4.
 - **Coste.** 560–870 líneas; 3 slices.
@@ -770,7 +770,7 @@ herramienta y lector; O34 enlaza crates en el host y se serializa con el emisor 
 - **O5 con O29.** `G-EXP-14` necesita la tabla de aperturas que `G-IMP-06` mete en el documento.
 - **O6 con O19.** `G-IMP-04` toca el núcleo booleano, que `G-JOB-02` y `G-JOB-10` usan para el relleno.
 - **O9 y O14 con O8.** Las tres añaden comandos al mismo registro del IPC
-  (`src-tauri/src/lib.rs:2281`) y a la misma ribbon: es el par de archivos con más conflictos del plan.
+  (`src-tauri/src/lib.rs:2311`) y a la misma ribbon: es el par de archivos con más conflictos del plan.
 - **Dos olas que cambien estados de `06`.** El recuento de §3 de la matriz se recalcula entero; dos olas
   que lo muevan a la vez producen un número que nadie puede atribuir.
 - **Cualquier ola con un cambio de esquema del documento** (`cam-model`): O5 (aperturas), O16/O17/O19
