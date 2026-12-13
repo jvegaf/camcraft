@@ -246,7 +246,7 @@ importación no lo toman, porque no escriben.
 ## Cómo se ata una herramienta a un toolpath
 
 El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la biblioteca) y
-`tool_number` (`cam-model/src/lib.rs:582-595`). Al generar el programa:
+`tool_number` (`cam-model/src/lib.rs:632-645`). Al generar el programa:
 
 - si hay `tool_id`, es la atadura autoritativa; un id que la biblioteca no tiene es
   `UnknownTool` (`cam-app/src/generate.rs:278-281`);

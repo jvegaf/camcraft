@@ -78,13 +78,13 @@ rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se se
 
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
-| `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1222`); el importador conserva el suyo |
+| `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1272`); el importador conserva el suyo |
 | `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1351`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:949`) |
 | `layers` | array | Capas de geometría | ids únicos (`cam-model/src/lib.rs:1361`) | mm | importadores y comandos de dibujo |
 | `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1381`) | mm | [cam-authoring](../cam-authoring/README.md) |
 | `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
 | `postp` | string opcional | Nombre de post-procesador | ausente en lo que escribe la aplicación | — | nadie en este build |
-| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1537`) | mm | fuera del alcance de esta capacidad |
+| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1587`) | mm | fuera del alcance de esta capacidad |
 | `exc_areas` | array de `Region` | Áreas que las maniobras en vacío no deben cruzar; cada contorno cerrado (`cam-model/src/lib.rs:1490`) | vacío por defecto | mm | fuera del alcance de esta capacidad |
 
 ### `board`

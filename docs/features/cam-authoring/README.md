@@ -124,7 +124,7 @@ ni paso de historial (`cam-app/src/lib.rs:207-216`):
 
 ## La herramienta de un toolpath
 
-`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:595`).
+`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:645`).
 La autoría **no** consulta la biblioteca: `cam-app` no depende de `cam-store`, así que un número que
 ninguna herramienta lleva se rechaza en la generación, donde la biblioteca sí se lee
 (`Command::AddToolpath`, `command.rs:410-423`; `cam-app/src/generate.rs:255-290`). Cómo se ata un

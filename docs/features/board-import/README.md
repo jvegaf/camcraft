@@ -135,7 +135,7 @@ estado (`src/routes/workbench/+page.svelte:109-111`).
 
 ## Procedencia
 
-Cada capa y cada entidad llevan `Provenance` (`cam-model/src/lib.rs:259`). La carpeta escribe `file`
+Cada capa y cada entidad llevan `Provenance` (`cam-model/src/lib.rs:277`). La carpeta escribe `file`
 (ruta completa del archivo) y `format` (`gerber` o `excellon`) en `parse_layer`
 (`folder.rs:714-719`). `date` y `hash` **no los escribe nadie** en este build: se documentan como
 ausencia, no se inventan.

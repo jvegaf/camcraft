@@ -63,32 +63,32 @@ capas y recibe las nuevas después (`merge_into_document`,
 
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
-| `id` | string | Identificador estable; lo referencian los toolpaths | derivado de rol y lado: `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask_top`, `mask_bottom`, `mask`, `silk_top`, `silk_bottom`, `silk`, `outline`, `drill`, `keepout` (`folder.rs:968`); único en el documento (`cam-model/src/lib.rs:1359`) | — | `assemble_document`; `default_layer_id` |
+| `id` | string | Identificador estable; lo referencian los toolpaths | derivado de rol y lado: `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask_top`, `mask_bottom`, `mask`, `silk_top`, `silk_bottom`, `silk`, `outline`, `drill`, `keepout` (`folder.rs:1093`); único en el documento (`cam-model/src/lib.rs:1359`) | — | `assemble_document`; `default_layer_id` |
 | `name` | string | Nombre visible, el que se lee en el navegador de objetos | *stem* del archivo de origen, o `layer` si no hay nombre, desambiguado `base (2)`, `base (3)`… (`naming.rs:24-35`); único comparando el nombre efectivo (`cam-model/src/lib.rs:1519`) | — | `assemble_document`; `file_stem_name` + `unique_layer_name` |
-| `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:353`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
+| `role` | enum `LayerRole` | Qué representa la capa en el tablero | `copper_top`, `copper_bottom`, `copper_inner1`, `copper_inner2`, `mask`, `silk`, `outline` (por defecto), `drill`, `keepout` (`cam-model/src/lib.rs:177`) | — | `detect_role` (`folder.rs:356`); nunca `keepout` en una carpeta: no hay detector que lo produzca |
 | `side` | enum `Side` | Cara del tablero a la que pertenece | `top` (por defecto), `bottom`, `both` (`cam-model/src/lib.rs:247`) | — | `detect_role`: `Both` para `outline`, `drill` y el cobre interno, el lado del rol para el resto |
-| `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#6ec8be`/`#aa78dc` cobre interno, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:984`) | — | `assemble_document`; `default_color` |
+| `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#6ec8be`/`#aa78dc` cobre interno, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:1111`) | — | `assemble_document`; `default_color` |
 | `visible` | booleano | Si la capa se dibuja y se puede mecanizar | `true` al importar; después lo cambia `layer_set_visible` como un paso de historial (`command.rs:806-814`), y la geometría no se toca | — | `assemble_document`; `layer_set_visible` |
-| `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:917`) | mm | `assemble_document` |
+| `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:774`) | mm | `assemble_document` |
 | `apertures` | array | La tabla de aperturas con la que se construyó la geometría de la capa | sólo las que produjeron geometría, en el orden de declaración del archivo; ausente del JSON cuando está vacía (`cam-model/src/lib.rs:314,357`) | — | `parse_gerber` → `produced_apertures` (`folder.rs`) |
-| `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:714`) |
+| `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:753`) |
 
 ## Diccionario: entidad
 
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
-| `id` | string | Identificador único en todo el documento | `E<n>` correlativo desde `E1` por carpeta (`folder.rs:909`); único (`cam-model/src/lib.rs:1373`) | — | `assemble_document`; en una capa dibujada, `AppState::next_entity_id` |
+| `id` | string | Identificador único en todo el documento | `E<n>` correlativo desde `E1` por carpeta (`folder.rs:1034`); único (`cam-model/src/lib.rs:1373`) | — | `assemble_document`; en una capa dibujada, `AppState::next_entity_id` |
 | `type` | string (etiqueta serrada de `EntityKind`) | Qué geometría es | `contour`, `drill`, `slot` (`cam-model/src/lib.rs:343`); una etiqueta desconocida es un error duro al cargar (`:5-15`) | — | el importador, según lo que parseó |
-| `contour` | objeto | El contorno, con sus segmentos rectos y de arco | validado por `cam_geom` al leer; cerrado o abierto (los comandos de corte exigen cerrado) | mm | `parse_gerber` → `image_reporting` (`folder.rs:731`) |
-| `center` | punto `{x, y}` | Centro de un agujero | finito (`cam-model/src/lib.rs:1456`) | mm | `parse_drill` (`folder.rs:757`) |
-| `diameter` | número | Diámetro terminado de un agujero | `> 0`, finito; el importador nunca baja de `0.002` mm (`folder.rs:773`) | mm | `parse_drill`, desde la tabla de herramientas Excellon |
-| `start`, `end` | puntos `{x, y}` | Extremos de una ranura | finitos (`cam-model/src/lib.rs:1467`) | mm | `parse_drill`; una ranura de longitud cero se importa como agujero y se avisa (`folder.rs:788-801`) |
+| `contour` | objeto | El contorno, con sus segmentos rectos y de arco | validado por `cam_geom` al leer; cerrado o abierto (los comandos de corte exigen cerrado) | mm | `parse_gerber` → `image_reporting` (`folder.rs:796`) |
+| `center` | punto `{x, y}` | Centro de un agujero | finito (`cam-model/src/lib.rs:1456`) | mm | `parse_drill` (`folder.rs:881`) |
+| `diameter` | número | Diámetro terminado de un agujero | `> 0`, finito; el importador nunca baja de `0.002` mm (`folder.rs:897`) | mm | `parse_drill`, desde la tabla de herramientas Excellon |
+| `start`, `end` | puntos `{x, y}` | Extremos de una ranura | finitos (`cam-model/src/lib.rs:1467`) | mm | `parse_drill`; una ranura de longitud cero se importa como agujero y se avisa (`folder.rs:911-916`) |
 | `width` | número | Ancho terminado de una ranura | `> 0`, finito; mínimo `0.002` mm | mm | `parse_drill` |
 | `source` | objeto `Provenance` | Procedencia de la entidad | se omite del JSON cuando está vacía (`cam-model/src/lib.rs:337`) | — | `assemble_document`, copiando la de su capa |
 
 Los toolpaths no son de esta capacidad: sus campos están en
 [cam-authoring](../cam-authoring/README.md), y la operación que los une a estas entidades la valida
-`Document::validate` (`cam-model/src/lib.rs:1343`).
+`Document::validate` (`cam-model/src/lib.rs:1393`).
 
 ## Diccionario: apertura
 

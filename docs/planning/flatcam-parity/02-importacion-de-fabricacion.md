@@ -154,7 +154,7 @@ de las dos que existen (`cam-import/src/folder.rs:646-690`).
 constructos convertidos y guarda la lista de `Skipped` con su ubicación (`cam-import/src/report.rs:15-43`);
 `FolderImport` devuelve además `unrecognized`, `warnings` y un tiempo por capa
 (`cam-import/src/folder.rs:61-88`). Lo que no se puede leer no se adivina: un diámetro de agujero nunca baja
-de 0,002 mm (`cam-import/src/folder.rs:773`), una ranura de longitud cero se importa como agujero y se avisa
+de 0,002 mm (`cam-import/src/folder.rs:897`), una ranura de longitud cero se importa como agujero y se avisa
 (`cam-import/src/folder.rs:788-801`), y una feature que nombra una herramienta indefinida rechaza la capa
 entera con su razón (`cam-import/src/folder.rs:825-831`). Los rechazos de carpeta son dos y nombrados:
 `ImportError::Io` y `NothingImported` (`cam-import/src/folder.rs:304`); el host los publica como
@@ -167,39 +167,54 @@ entera con su razón (`cam-import/src/folder.rs:825-831`). Los rechazos de carpe
 
 | Medición | FlatCAM | Camcraft | Fuente |
 |---|---|---|---|
-| Artefactos importados | 51 de 54 | **38 de 54** | `odd/reports/flatcam-baseline.md:16`; `scripts/parity/README.md:208` |
-| Artefactos rechazados | 3 | **16** | ídem |
+| Artefactos importados | 51 de 54 | **48 de 54** | `odd/reports/flatcam-baseline.md:16`; `scripts/parity/README.md:208` |
+| Artefactos rechazados | 3 | **6** | ídem |
 | `timeout` / `skipped` / `error` | 0 | **0** | `scripts/parity/README.md:208` |
 | Archivos de taladro con el mismo número de herramientas y features | 6 de 6 | **6 de 6** | `odd/reports/flatcam-baseline.md:30-31` |
-| Capas Gerber que ambos leen y coinciden en área (ε relativo 1e-3) | — | **25 de 29** | `fixtures/corpus/*/parity.json` contra `fixtures/baseline/*.json` |
-| Capas que sólo FlatCAM lee | — | **16** | ídem |
+| Capas Gerber que ambos leen y coinciden en área (ε relativo 1e-3) | — | **35 de 39** | `fixtures/corpus/*/parity.json` contra `fixtures/baseline/*.json` |
+| Capas que sólo FlatCAM lee | — | **6** | ídem |
 | Capas que sólo Camcraft lee | — | **3** | ídem |
 
-Contando los dos conjuntos por artefacto: 35 `parsed` en ambos, 16 que sólo FlatCAM lee, 3 que sólo Camcraft
-lee (`kicad-2l-simple/bottom` y `mask-bottom`, `substitute-easyeda/silk-bottom`), y **cero rechazos
-compartidos**. Los seis taladros coinciden exactamente: 3/88, 6/692, 13/251, 10/526, 12/445 y 7/165
-herramientas/features. De las 29 capas Gerber que los dos leen, 27 coinciden en el campo de área dentro de
-1e-3 relativo y 2 lo exceden (`kicad-2l-simple/silk-bottom` 1,2e-2; `kicad-large-pours/silk-top` 5,8e-3);
-el `polygons` de los dos lados no es la misma cantidad —FlatCAM aplana todo arco, este árbol lo conserva—
-y por eso `compare-flatcam.py` lo informa sin fallar (`scripts/parity/README.md:121`). En dos capas el
-conteo tampoco coincide: `kicad-2l-simple/top` 35 contra 36 y `kicad-4l-pours/silk-top` 1824 contra 1893.
+Contando los dos conjuntos por artefacto: 45 `parsed` en ambos, 6 que sólo FlatCAM lee —los seis que este
+árbol rechaza: `substitute-altium/bottom`, `inner1` e `inner2`, `substitute-eagle/silk-bottom` y
+`substitute-easyeda/bottom` y `top`—, 3 que sólo Camcraft lee (`kicad-2l-simple/bottom` y `mask-bottom`,
+`substitute-easyeda/silk-bottom`), y **cero rechazos compartidos**. Los seis taladros coinciden exactamente:
+3/88, 6/692, 13/251, 10/526, 12/445 y 7/165 herramientas/features. De las 39 capas Gerber que los dos leen,
+35 coinciden en el campo de área dentro de 1e-3 relativo y 4 lo exceden (`kicad-2l-simple/silk-bottom`
+1,2e-2; `kicad-large-pours/silk-top` 5,8e-3; `kicad-4l-pours/silk-bottom` 3,4e-3 y `substitute-eagle/top`
+1,6e-3); el `polygons` de los dos lados no es la misma cantidad —FlatCAM aplana todo arco, este árbol lo
+conserva— y por eso `compare-flatcam.py` lo informa sin fallar (`scripts/parity/README.md:121`). En diez
+capas el conteo tampoco coincide: `kicad-2l-simple/top` 35 contra 36, `kicad-4l-pours/top` 531 contra 533,
+`bottom` 293 contra 341, `inner1` 840 contra 841, `inner2` 838 contra 839, `silk-top` 1824 contra 1893 y
+`silk-bottom` 924 contra 1026, y `substitute-eagle/top` 196 contra 194, `bottom` 312 contra 393 e `inner1`
+401 contra 406 (L17 de la ficha 141).
 Las otras dos divergencias de área que este documento listaba (`kicad-4l-pours/mask-top` 2,2e-2 y
 `substitute-eagle/mask-bottom` 1,4e-2) y el conteo 608 contra 620 de esa última se cerraron con
 `G-IMP-03`: los 16 y 12 flashes respectivos de sus aperturas `FreePoly` con rotación 180°/270° dejan de
 saltarse, y el área queda en 960,5660 contra 960,4933 de FlatCAM (7,6e-5 relativo) y 684,1754 contra
 684,1681 (1,1e-5), con 567 y 620 anillos iguales a los suyos.
 
-Los 16 rechazos no son una sola causa y el corpus la acota. Ocho de los 16 llevan macros `%AM`
-(`RoundRect`, `FreePoly`), pero **ninguno se cae hoy en `parse`**: T0 midió la etapa de cada rechazo y los
-dieciséis son rechazos al componer la imagen (`cam-app/tests/parity_operations.rs`, `049de11`). En
-`kicad-4l-pours/top` la apertura es `%ADD12FreePoly0,180.000000*%` y la primitiva 4 del macro usa ese `$1`
-como rotación; desde `G-IMP-03` (T2) el lector la aplica y lee el enunciado entero —estaba escrito en dos
-líneas físicas y se truncaba en el vértice veinte—, de modo que el flash ya no se salta, y lo que queda
-de ese tablero es el rechazo del kernel: `the arrangement revisits a piece`
-(`cam-geom/src/boolean.rs:1256`), igual que en `substitute-eagle/top` y `kicad-large-pours/bottom`. Las dos
-capas con arcos `G02`/`G75` (`kicad-4l-pours/silk-bottom`, `substitute-eagle/silk-bottom`) también se
-rechazan hoy por la clase de causa del kernel —«revisits a piece» y «finer than the tolerance can
-resolve»— y no por el arco.
+Los 16 rechazos no eran una sola causa, y el reparto 8/6/2 que traía el roadmap —ocho por macros en el
+lector, seis al componer y dos por arcos `G02`/`G75`— **no sobrevivió a la medición**: T0 midió la etapa de
+cada rechazo (`cam-app/tests/parity_operations.rs`, `049de11`) y **cero de los dieciséis se caía en
+`parse`**, que no evalúa macros (sólo las guarda) y alcanza `macro_region` y `no_rotation` únicamente desde
+el constructor de imagen; el reparto medido es **14 en el batch booleano y 2 por la política de
+coincidencia** (L15 de `odd/tasks/141-tramo1-importacion.md`). En `kicad-4l-pours/top` la apertura es
+`%ADD12FreePoly0,180.000000*%` y la primitiva 4 del macro usa ese `$1` como rotación; desde `G-IMP-03` (T2)
+el lector la aplica y lee el enunciado entero —estaba escrito en dos líneas físicas y se truncaba en el
+vértice veinte—, de modo que el flash ya no se salta, y lo que quedaba de ese tablero era el rechazo del
+kernel: `the arrangement revisits a piece` (`cam-geom/src/boolean.rs:1256`), el mismo que en
+`substitute-eagle/top` y `kicad-large-pours/bottom`. Los tres compusieron en la ola O6, que quitó la puerta
+de presupuesto del reintento de reparación y con ella el rechazo: `kicad-4l-pours/top` queda a 6,17e-05
+relativo del área de FlatCAM y `kicad-large-pours/bottom` a 1,46e-05, con 266 de 266 anillos iguales a los
+suyos, y ninguna de las capas que ya parseaban movió un punto (L15). El corpus pasa así de 38 a **48 de 54**
+artefactos `parsed`, y los seis que siguen `refused` son negativas medidas y con nombre, no una causa sin
+medir (L16): cuatro llevan vértices de grado 3 y el reintento declina por diseño esos grafos —relajarlo no
+las desbloquea—, una de ellas tiene además su par de extremos colgantes más cercano a 1,575 mm, y las otras
+dos fallan la banda de coincidencia por 43 pm y 0,83 nm. De las dos capas con arcos `G02`/`G75`,
+`kicad-4l-pours/silk-bottom` compone hoy y `substitute-eagle/silk-bottom` sigue `refused`: su causa es una
+de las dos clases que L16 mide para los seis que quedan —vértices de grado 3 o banda de coincidencia—, no
+el arco.
 
 ### Divergencias doc↔código
 
@@ -210,12 +225,14 @@ resolve»— y no por el arco.
    compartido ni un timeout (`scripts/parity/README.md:208`). También ha dejado de valer que «the ring count
    is identical» en toda capa que ambos leen (`odd/reports/flatcam-baseline.md:32`): dos capas difieren en
    conteo (§3.2). Manda lo medido: este documento usa `parity.json`, no la columna de Camcraft del informe.
-2. **El cobre interno es una decisión del código que la documentación no recoge.**
-   `docs/features/board-import/data.md:67` enumera los roles que una carpeta puede producir y
-   `docs/features/board-import/README.md:83-92` describe las dos mitades del detector, pero ninguna dice que
-   `detect_role_by_content` **devuelva `None` a propósito** para `copper,...Inr`/`inner`
-   (`cam-import/src/folder.rs:646-647`). Consecuencia no documentada: en un tablero de cuatro capas el cobre
-   interno se cuenta como `unrecognized` y no llega al tablero.
+2. **El cobre interno tiene rol propio, y la decisión está escrita.** Hasta la ola O5 el detector de
+   contenido devolvía `None` para `copper,...Inr`/`inner`, así que en un tablero de cuatro capas el cobre
+   interno se contaba como `unrecognized` y no llegaba al tablero. Desde `G-IMP-05` (T3) `inner1`/`inner2`
+   se detectan por nombre y por `%TF.FileFunction` —`Copper,L2,Inr` es `CopperInner1`, `Copper,L3,Inr` es
+   `CopperInner2`, y el lado es `Both`— y `docs/features/board-import/README.md:98-100` lo recoge. Lo que
+   queda de aquella decisión es su límite, y también está documentado: una capa interna más allá de la
+   segunda no tiene rol, y ahí el código devuelve `None` en vez de pintarla como una de las dos que existen
+   (`cam-import/src/folder.rs:709`).
 3. **La detección de taladro X2 no hace lo que la documentación sugiere.** El README mapea
    `%TF.FileFunction … plated/drill` al rol de taladro (`docs/features/board-import/README.md:86-89`) y el
    código lo cumple (`cam-import/src/folder.rs:597-635`), pero después `parse_layer` decide el lector por
@@ -225,7 +242,7 @@ resolve»— y no por el arco.
    (`flatcam:docs/features/gerber/flows.md:70`). La
    documentación describe el mapeo de rol y no su consecuencia.
 4. **El lector se documenta más estrecho de lo que es.** `docs/features/board-import/README.md:67` lo llama
-   «dialecto KiCad de RS-274X»; 35 de los 54 artefactos del corpus parsean, incluidos ocho de los cuatro
+   «dialecto KiCad de RS-274X»; 48 de los 54 artefactos del corpus parsean, incluidos 22 de los 28 de los
    tableros sustitutos (Altium, Eagle, EasyEDA), así que el alcance real es «el subconjunto RS-274X que usan
    los escritores de KiCad, Altium, Eagle y EasyEDA». No es un error de capacidad, es un subconjunto
    declarado de menos.
@@ -274,7 +291,7 @@ resolve»— y no por el arco.
 | C-IMP-38 | Probar `cp1252`, `cp850`, `utf-8` al decodificar | `flatcam:docs/features/excellon/README.md:101` | `from_utf8_lossy` sobre el archivo entero (`cam-import/src/folder.rs:698`) | sustituido | decodificación tolerante con pérdida, sin lista de codepages |
 | C-IMP-39 | Detectar G-code (`G20`/`G21`) y rechazar el archivo | `flatcam:docs/features/excellon/flows.md:61` | `UnknownWord` con línea (`cam-excellon/src/lib.rs:382-386`) | paridad | rechaza limpio; FlatCAM avisa y sigue |
 | C-IMP-40 | Rechazar cuando ninguna herramienta tiene geometría | `flatcam:docs/features/excellon/flows.md:64` | Aviso y capa fuera del documento (`cam-import/src/folder.rs:283`); sin nada → `NothingImported` (`cam-import/src/folder.rs:304`) | paridad | |
-| C-IMP-41 | Materializar agujeros y ranuras como geometría del tablero | `flatcam:docs/features/excellon/README.md:112` | Entidades nativas con diámetro, mínimo 0,002 mm (`cam-import/src/folder.rs:773,665-678`) | sustituido | entidad, no polígono |
+| C-IMP-41 | Materializar agujeros y ranuras como geometría del tablero | `flatcam:docs/features/excellon/README.md:112` | Entidades nativas con diámetro, mínimo 0,002 mm (`cam-import/src/folder.rs:893-930`) | sustituido | entidad, no polígono |
 | C-IMP-42 | Unir dos archivos de taladro en un solo objeto | `flatcam:docs/features/excellon/README.md:124` | Automático: agrupa por `(role, side)`, dos `.drl` → una capa `drill` (`cam-import/src/folder.rs:878`) | paridad | |
 | C-IMP-43 | Cargar la base de herramientas por diámetro al importar (`autoload_db`) | `flatcam:docs/features/excellon/README.md:94,104` | El import no consulta `tools.sqlite`: los diámetros salen del archivo (`cam-import/src/folder.rs:829`) y la biblioteca se ata al generar por `tool_id` (`cam-store/src/tools.rs:1008`) | ausente | La biblioteca es de `03` (C-GEO-29, C-GEO-37); la carga al importar es de este documento (T11, §7 C-2 de `06`) |
 | C-IMP-44 | Editor Excellon: diámetros, arrays, copias, resize | `flatcam:docs/features/excellon/README.md:36` | Los agujeros son entidades con diámetro (`cam-model/src/lib.rs:349-359`) y ningún `Command` lo edita (`cam-app/src/command.rs:114`) | ausente | No hay editor de objeto Excellon en ninguna de las dos superficies (T11, §7 C-2 de `06`) |
@@ -341,18 +358,19 @@ resolve»— y no por el arco.
 | ID | Qué falta | Criterio de paridad verificable | Depende de | Tamaño | Riesgo |
 |---|---|---|---|---|---|
 | G-IMP-01 | Aperturas de polígono regular `P`: hoy rechazan el archivo entero | Un archivo que declara `%ADD10P,…*%` y sólo hace flashes con `D10` importa (`parsed`), no aparece en `warnings`, y su `contour_area_mm2` cae dentro de 1e-3 relativo del de FlatCAM para el mismo archivo | — | S | 3 |
-| G-IMP-02 | No hay entrada documental para un Gerber o Excellon suelto: sólo la carpeta | Un comando acepta `fixtures/corpus/kicad-2l-simple/drill.drl` suelto y produce una capa `drill` con 3 herramientas y 88 agujeros, y `mask-top.gbr` suelto produce 126 contornos con rol `mask`/`top` | — | M | 3 |
-| G-IMP-03 | Macros rotadas: la rotación de una primitiva rechaza la capa | `kicad-4l-pours/top` y `kicad-large-pours/bottom` dejan de estar `refused` y su área queda dentro de 1e-3 relativo de la que FlatCAM mide para cada una (533 y 266 anillos de su lado) | — | S | 3 |
+| G-IMP-02 | No hay entrada documental para un Gerber o Excellon suelto: sólo la carpeta | Un comando acepta `fixtures/corpus/kicad-2l-simple/drill.drl` suelto y produce una capa `drill` con 3 herramientas y 88 agujeros, y `mask-top.gbr` suelto produce 126 contornos con rol `mask`/`top` | — | cumplido (Tramo 1, O3) | 3 |
+| G-IMP-03 | Macros rotadas: la rotación de una primitiva rechaza la capa | `kicad-4l-pours/top` y `kicad-large-pours/bottom` dejan de estar `refused` y su área queda dentro de 1e-3 relativo de la que FlatCAM mide para cada una (533 y 266 anillos de su lado) | — | cumplido (Tramo 1, O6) | 3 |
 | G-IMP-04 | 16 capas del corpus que FlatCAM lee y aquí se rechazan al componer la imagen (`the arrangement revisits a piece`) | Los 16 artefactos pasan a `parsed`, y las 25 capas Gerber que ya lo estaban no mueven un solo `points` | núcleo booleano (`cam-geom/src/boolean.rs`) | L | 3 |
-| G-IMP-05 | Cobre interno sin rol: un tablero de más de dos capas pierde sus capas internas | `import_folder` sobre `fixtures/corpus/kicad-4l-pours` produce una capa por artefacto con rol propio para `inner1` e `inner2`, y `unrecognized` queda vacío | `LayerRole` (`cam-model/src/lib.rs:177`) | M | 3 |
-| G-IMP-06 | La tabla de aperturas no llega al documento importado | El documento importado de `kicad-2l-simple/top` expone sus aperturas con tipo y medidas, sin ninguna que no haya producido geometría, y `Document::validate` lo acepta | `cam-model` | M | 3 |
+| G-IMP-05 | Cobre interno sin rol: un tablero de más de dos capas pierde sus capas internas | `import_folder` sobre `fixtures/corpus/kicad-4l-pours` produce una capa por artefacto con rol propio para `inner1` e `inner2`, y `unrecognized` queda vacío | `LayerRole` (`cam-model/src/lib.rs:177`) | cumplido (Tramo 1, O5 y O6) | 3 |
+| G-IMP-06 | La tabla de aperturas no llega al documento importado | El documento importado de `kicad-2l-simple/top` expone sus aperturas con tipo y medidas, sin ninguna que no haya producido geometría, y `Document::validate` lo acepta | `cam-model` | cumplido (Tramo 1, O5) | 3 |
 | G-IMP-07 | Un Gerber cuyo `%TF.FileFunction` dice taladro se detecta como taladro y se salta, en vez de convertirse | Un archivo Gerber de taladro importa con el mismo número de agujeros que su equivalente Excellon, o se rechaza nombrando el constructo que no se puede leer (nunca con «reconocido pero sin geometría») | G-IMP-02 | M | 6 |
-| G-IMP-08 | Variantes de cabecera Gerber: `FSTAX`, formato OrCAD, Allegro `%FS…MO`, `G70`/`G71`, archivo sin `%FS`/`%MO` | Los cinco dialectos importan sin error de línea y sin `Skipped`; uno de ellos con geometría idéntica a la de FlatCAM (ε 1e-3) | — | S | 3 |
-| G-IMP-09 | Excellon sin `M48` (*headerless*) y repetición `R<n>` | Un archivo sin cabecera con `T01C0.8` en el cuerpo importa 1 herramienta y sus agujeros, y un `R3` produce los 3 agujeros declarados, en las posiciones del archivo | — | S | 6 |
-| G-IMP-10 | Supresión de ceros `LZ`/`TZ` sin formato declarado en el archivo | Un archivo `INCH,LZ` con coordenadas enteras importa con la misma caja de taladro (mm, 4 decimales) que FlatCAM para ese archivo, sin mover ningún agujero | `cam-excellon` | M | 3 |
+| G-IMP-08 | Variantes de cabecera Gerber: `FSTAX`, formato OrCAD, Allegro `%FS…MO`, `G70`/`G71`, archivo sin `%FS`/`%MO` | Los cinco dialectos importan sin error de línea y sin `Skipped`; uno de ellos con geometría idéntica a la de FlatCAM (ε 1e-3) | — | cumplido (Tramo 1, O3) | 3 |
+| G-IMP-09 | Excellon sin `M48` (*headerless*) y repetición `R<n>` | Un archivo sin cabecera con `T01C0.8` en el cuerpo importa 1 herramienta y sus agujeros, y un `R3` produce los 3 agujeros declarados, en las posiciones del archivo | — | cumplido (Tramo 1, O4) | 6 |
+| G-IMP-10 | Supresión de ceros `LZ`/`TZ` sin formato declarado en el archivo | Un archivo `INCH,LZ` con coordenadas enteras importa con la misma caja de taladro (mm, 4 decimales) que FlatCAM para ese archivo, sin mover ningún agujero | `cam-excellon` | cumplido (Tramo 1, O4) | 3 |
 
-Los diez criterios se pueden comprobar sin juicio: o el artefacto cambia de `status` en su `parity.json`, o
-un número medido cae dentro de una tolerancia ya usada por el arnés (`scripts/parity/README.md:129`), o un
-conteo coincide con el que `fixtures/baseline/` ya pinó. «Riesgo» nombra un ítem de riesgo alto por tamaño de
-tarea: 3 es código compartido con consumidores no pedidos (los lectores los usan también `cam-ops` y
-`cam-cli`), 6 es que nada en la suite lo fija hoy.
+Los diez criterios se pueden comprobar sin juicio —siete de ellos ya se cumplieron y su criterio se queda
+en la fila, con la ola que lo cerró, para que se lea con qué se midió—: o el artefacto cambia de `status`
+en su `parity.json`, o un número medido cae dentro de una tolerancia ya usada por el arnés
+(`scripts/parity/README.md:129`), o un conteo coincide con el que `fixtures/baseline/` ya pinó. «Riesgo»
+nombra un ítem de riesgo alto por tamaño de tarea: 3 es código compartido con consumidores no pedidos (los
+lectores los usan también `cam-ops` y `cam-cli`), 6 es que nada en la suite lo fija hoy.
