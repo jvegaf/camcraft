@@ -133,3 +133,29 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   Trampa registrada para futuras olas: **un comentario `//` entre bloques `{#snippet}` en markup de Svelte
   se compila como texto renderizado** — se probó con el compilador; va comentario HTML. El barrido de los
   organismos no encontró otros.
+
+- **L8 — Cierre de O10 (`mxlqzfj5-14-2r4b`).** S11 y S13 nuevos; **S12 ya estaba implementada** y se
+  verificó cláusula por cláusula sin tocar código (`new_document_impl` `lib.rs:944`, comando `:1136`,
+  registrado `:2327`; el único hueco real era el conteo de capas/toolpaths *después* del comando, que se
+  fijó con un pin nuevo sobre IPC). `New` de la ribbon **no** se cableó a `new_document`: `page.test.ts:565`
+  sella que pide carpeta y no crea documento.
+  **S11.** El archivo de preferencias gana etiqueta de versión y geometría de ventana; `load_settings`
+  distingue tres desenlaces (sin archivo/ilegible/no parsea → valores por defecto; etiqueta de esta build
+  → cargado; otra etiqueta → `VersionUnsupported`), así que un archivo de otro formato se **rechaza, no se
+  adivina**. El rechazo lo responde `get_settings` (`settings_version_unsupported`, con la versión
+  encontrada y la soportada en el mensaje) leyendo el archivo: el runtime **no guarda una segunda copia
+  del motivo**, así que el diagnóstico no puede desincronizarse de lo que hay en disco. Un archivo sin
+  etiqueta (formato previo) se acepta como versión 1 vía `serde(default)`: las instalaciones existentes
+  no se rompen. Decisiones del padre respetadas: **cero dependencias nuevas** — tamaño y posición van
+  dentro del mismo `settings.json`, no con `tauri-plugin-window-state`, porque S11 habla del archivo de
+  preferencias en singular y un segundo almacén sin versión anularía la etiqueta; y **la captura al
+  cerrar se saltea un archivo rechazado**, de modo que un archivo de una versión futura nunca queda
+  pisado por datos de esta build (protección del riesgo item 1).
+  **S13.** `Command::SetLayerName` sobre el molde exacto de `SetLayerVisible`, con `layer_rename` al final
+  del handler (nada por encima se movió). Duplicado → `layer_name_duplicate` reusando el
+  `DuplicateLayerName` que el modelo ya tenía; vacío → `layer_name_empty` con un `EmptyLayerName` nuevo
+  que espeja el de `SetToolpathName`; un rechazo no escribe ni deja paso de historial. La UI de renombrado
+  queda **diferida a T8** (toca el browser y la tabla de comandos).
+  RED observado: 13 errores de compilación, cada uno nombrando una pieza faltante de la superficie nueva.
+  GREEN: `cargo test -p camcraft` 143 passed (129 + 14). `cargo test -p cam-app -p cam-model`: 13 suites,
+  0 fallos. `pnpm vitest run` 507 (sin cambio, no hubo frontend). `pnpm lint` 143 files; `pnpm check` 0.

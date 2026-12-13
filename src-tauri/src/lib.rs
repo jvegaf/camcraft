@@ -96,6 +96,34 @@ fn push_recent(recents: &mut Vec<RecentProjectDto>, path: &Path) {
   recents.truncate(MAX_RECENTS);
 }
 
+/// The window's outer geometry when it last closed, restored at startup (145 T4, S11).
+///
+/// Stored physical: a relaunch on the same display lands exactly on the window the operator left. A
+/// maximized close is presentation, not the geometry the operator chose, so the flag is kept apart
+/// and a maximized close never overwrites the stored normal-state geometry.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowGeometryDto {
+  pub x: i32,
+  pub y: i32,
+  pub width: u32,
+  pub height: u32,
+  /// Whether the window was maximized when it last closed.
+  pub maximized: bool,
+}
+
+/// The settings file's version tag (145 T4, S11).
+///
+/// The tag is what makes the file self-describing: a build that meets a version it does not know
+/// refuses the file with its own code instead of silently reading what it can and guessing at the
+/// rest. This build writes and accepts exactly this version; a file without a tag is the pre-tag
+/// format and loads as this version.
+const SETTINGS_VERSION: u32 = 1;
+
+fn default_settings_version() -> u32 {
+  SETTINGS_VERSION
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
@@ -107,6 +135,16 @@ pub struct SettingsDto {
   /// `SettingsDialog`).
   #[serde(default)]
   pub post_processor_path: Option<String>,
+  /// The window's outer geometry when it last closed.
+  ///
+  /// `None` until one close captured it: absent is absence, and a theme-only write carries no
+  /// geometry, so the key is optional on the way in and skipped on the way out while nothing has been
+  /// captured yet.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub window: Option<WindowGeometryDto>,
+  /// The file's version tag, written on every save.
+  #[serde(default = "default_settings_version")]
+  pub version: u32,
 }
 
 impl Default for SettingsDto {
@@ -114,6 +152,8 @@ impl Default for SettingsDto {
     Self {
       theme: "dark".to_string(),
       post_processor_path: None,
+      window: None,
+      version: SETTINGS_VERSION,
     }
   }
 }
@@ -122,13 +162,79 @@ fn settings_file(data_dir: &Path) -> PathBuf {
   data_dir.join("settings.json")
 }
 
-fn read_settings(data_dir: &Path) -> SettingsDto {
+/// What reading the settings file produced.
+///
+/// The version tag is read before the full schema, and it decides between the last three: a file
+/// without one is the pre-tag format this build upgrades from, this build's tag is accepted, and any
+/// other tag is refused — never silently read as far as it parses, because the values it carries
+/// belong to a format this build does not know. A file that does not even reach a tag is
+/// `Unreadable`: it is not "no file", and it is never overwritten.
+enum SettingsLoad {
+  /// No file: the documented defaults apply, and the only outcome a capture may write over.
+  Defaults,
+  /// Parsed, and its version tag is this build's.
+  Loaded(SettingsDto),
+  /// Parsed, but written by a version this build does not know — whether or not the rest of its
+  /// schema parses, because a future build may have changed its fields.
+  VersionUnsupported {
+    /// The tag the file carries.
+    found: u32,
+  },
+  /// A file this build cannot read: not JSON, not an object, or no tag and no parse. It starts the
+  /// app on defaults like `Defaults` does, but it is somebody's data this build could not interpret,
+  /// so it is never overwritten by a background write.
+  Unreadable,
+}
+
+fn load_settings(data_dir: &Path) -> SettingsLoad {
   let path = settings_file(data_dir);
   let text = match fs::read_to_string(&path) {
     Ok(text) => text,
-    Err(_) => return SettingsDto::default(),
+    // Genuinely no file: the one outcome a capture may write over.
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => return SettingsLoad::Defaults,
+    // A file that exists but cannot be read — invalid UTF-8, a permission problem, a directory
+    // where the file should be — is not absence: it is bytes this build could not interpret, and
+    // it is never overwritten.
+    Err(_) => return SettingsLoad::Unreadable,
   };
-  serde_json::from_str::<SettingsDto>(&text).unwrap_or_default()
+  // The tag is inspected before the full deserialization: a file written by a version whose schema
+  // changed does not parse as `SettingsDto` any more, and folding that into "no file" is what let a
+  // capture write over a future file. What the tag says decides; the body only decides between
+  // `Loaded` and `Unreadable`.
+  let json = match serde_json::from_str::<serde_json::Value>(&text) {
+    Ok(json) => json,
+    Err(_) => return SettingsLoad::Unreadable,
+  };
+  if !json.is_object() {
+    return SettingsLoad::Unreadable;
+  }
+  match json.get("version").and_then(serde_json::Value::as_u64) {
+    Some(found) if found != u64::from(SETTINGS_VERSION) => {
+      return SettingsLoad::VersionUnsupported {
+        found: found as u32,
+      };
+    }
+    _ => {}
+  }
+  match serde_json::from_str::<SettingsDto>(&text) {
+    Ok(settings) if settings.version == SETTINGS_VERSION => SettingsLoad::Loaded(settings),
+    Ok(settings) => SettingsLoad::VersionUnsupported {
+      found: settings.version,
+    },
+    Err(_) => SettingsLoad::Unreadable,
+  }
+}
+
+/// The settings a runtime starts on: the file's values when it is accepted, the defaults otherwise.
+///
+/// The refusal (`VersionUnsupported`) is not carried in the state on purpose: `get_settings` answers
+/// it by reading the same file, so the runtime never holds a second copy of "why" that could drift
+/// from what is on disk, and a refused file is left untouched until an explicit write heals it.
+fn load_accepted_settings(data_dir: &Path) -> SettingsDto {
+  match load_settings(data_dir) {
+    SettingsLoad::Loaded(settings) => settings,
+    _ => SettingsDto::default(),
+  }
 }
 
 fn write_settings(data_dir: &Path, settings: &SettingsDto) -> Result<(), CommandErrorDto> {
@@ -746,6 +852,39 @@ fn layer_set_visible_impl(
   )
 }
 
+/// Why a layer-rename command was refused, as a page receives it.
+///
+/// This command's own refusals get their own codes — the unknown layer, the blank name, and the
+/// duplicate the model's validation raises (the variant's own sentence crosses as the message) — and
+/// every other refusal keeps the geometry mapping the rest of the geometry commands publish.
+fn layer_rename_error(error: cam_app::CommandError) -> CommandErrorDto {
+  match &error {
+    cam_app::CommandError::UnknownLayer(_) => {
+      CommandErrorDto::new("layer_unknown", error.to_string())
+    }
+    cam_app::CommandError::EmptyLayerName => {
+      CommandErrorDto::new("layer_name_empty", error.to_string())
+    }
+    cam_app::CommandError::Invalid(cam_model::ModelError::DuplicateLayerName { .. }) => {
+      CommandErrorDto::new("layer_name_duplicate", error.to_string())
+    }
+    _ => geometry_error(error),
+  }
+}
+
+fn layer_rename_impl(
+  runtime: &AppRuntime,
+  layer_id: String,
+  name: String,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(
+    runtime,
+    cam_app::Command::SetLayerName { layer_id, name },
+    Vec::new(),
+    layer_rename_error,
+  )
+}
+
 /// Why an authoring command was refused, as a page receives it.
 ///
 /// The message is always the refusal's own words — the same sentence the crate would print — so a
@@ -1102,6 +1241,25 @@ fn get_settings_impl(runtime: &AppRuntime) -> Result<SettingsDto, CommandErrorDt
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
+  // The file is the authority, and its version tag is what this command answers: a file written by a
+  // version this build does not know is refused with its own code, not silently replaced by the
+  // defaults it would parse into. Every other outcome (no file, unreadable, parse failure) keeps the
+  // stored settings — a missing file is absence, not a refusal, and an unreadable one answers the
+  // defaults without a code of its own.
+  if let Some(dir) = state.data_dir.clone() {
+    match load_settings(&dir) {
+      SettingsLoad::VersionUnsupported { found } => {
+        return Err(CommandErrorDto::new(
+          "settings_version_unsupported",
+          format!(
+            "the settings file declares version {found}; this build supports version {SETTINGS_VERSION}"
+          ),
+        ));
+      }
+      SettingsLoad::Loaded(settings) => return Ok(settings),
+      SettingsLoad::Defaults | SettingsLoad::Unreadable => {}
+    }
+  }
   Ok(state.settings.clone())
 }
 
@@ -1120,6 +1278,13 @@ fn update_settings_impl(
   if next.post_processor_path.is_none() {
     next.post_processor_path = state.settings.post_processor_path.clone();
   }
+  // The same companionship for the window geometry: a theme-only write carries none, and dropping
+  // the stored one would put the next launch's window back on the configured default for no reason.
+  if next.window.is_none() {
+    next.window = state.settings.window.clone();
+  }
+  // Every written file is self-describing, whatever the caller claimed to be writing.
+  next.version = SETTINGS_VERSION;
   state.settings = next;
   if let Some(dir) = state.data_dir.clone() {
     write_settings(&dir, &state.settings)?;
@@ -1320,6 +1485,21 @@ fn layer_set_visible(
   visible: bool,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   layer_set_visible_impl(&runtime, layer_id, visible)
+}
+
+/// Rename one layer as one undoable document step (145 T4, S13).
+///
+/// Only the name moves: the layer's geometry, role, side and id stay where they are, and the answer
+/// is the same edit payload the other layer commands publish, so the browser reads the new
+/// `effectiveName` from `cam_context`. A duplicate or blank name is refused before anything is
+/// written — no history step, no dirty flag — and one undo restores the previous name.
+#[tauri::command]
+fn layer_rename(
+  runtime: State<'_, AppRuntime>,
+  layer_id: String,
+  name: String,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  layer_rename_impl(&runtime, layer_id, name)
 }
 
 #[tauri::command]
@@ -2293,13 +2473,37 @@ pub fn run() {
       let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
       if let Some(dir) = data_dir.clone() {
         let recents = read_recents(&dir);
-        let settings = read_settings(&dir);
+        let settings = load_accepted_settings(&dir);
         let runtime = app.state::<AppRuntime>();
         if let Ok(mut state) = runtime.0.lock() {
           state.data_dir = Some(dir);
           state.recents = recents;
           state.settings = settings;
         }
+      }
+      // 145 T4 (S11): the window opens where the last session closed it, and the theme it closed
+      // with was already restored through `get_settings` by the page. A geometry that is absent or
+      // unusable leaves the configured default; nothing on this path can fail the launch.
+      if let Some(window) = app.get_webview_window("main") {
+        let stored = {
+          let runtime = app.state::<AppRuntime>();
+          runtime
+            .0
+            .lock()
+            .ok()
+            .and_then(|state| state.settings.window.clone())
+        };
+        if let Some(geometry) = stored {
+          restore_window_geometry(&window, &geometry);
+        }
+        // The close is when the window's geometry is final: capture it there, into the one
+        // settings file, through the same atomic write every preference already uses.
+        let closing = window.clone();
+        window.on_window_event(move |event| {
+          if let tauri::WindowEvent::CloseRequested { .. } = event {
+            persist_window_geometry(&closing);
+          }
+        });
       }
       Ok(())
     })
@@ -2359,7 +2563,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_import_peek,
     tool_library_export,
     tool_kinds,
-    window_set_fullscreen
+    window_set_fullscreen,
+    layer_rename
   ]
 }
 
@@ -2381,6 +2586,105 @@ fn window_set_fullscreen<R: tauri::Runtime>(
     )
   })?;
   Ok(fullscreen)
+}
+
+/// Put the window back where the last session closed it (145 T4, S11).
+///
+/// The geometry is stored physical, so a relaunch on the same display lands exactly on the window
+/// the operator left; a DPI change between sessions is accepted drift, not a bug this code chases.
+/// A stored geometry without a usable size is ignored: restoring is a convenience, never an error
+/// the operator reads, and the configured default stays untouched.
+fn restore_window_geometry<R: tauri::Runtime>(
+  window: &tauri::WebviewWindow<R>,
+  geometry: &WindowGeometryDto,
+) {
+  if geometry.width == 0 || geometry.height == 0 {
+    return;
+  }
+  let _ = window.set_size(tauri::PhysicalSize::new(geometry.width, geometry.height));
+  let _ = window.set_position(tauri::PhysicalPosition::new(geometry.x, geometry.y));
+  if geometry.maximized {
+    let _ = window.maximize();
+  }
+}
+
+/// Merge one captured geometry into the runtime's settings and persist them.
+///
+/// Split from the window-event capture so the write into the operator's preferences file — the part
+/// the criterion is about — is testable without a window. A settings file this build refuses (an
+/// unknown version) or cannot read is the operator's data: a capture never overwrites either, so
+/// both stay untouched until an explicit write heals them. A current-version file gets its geometry
+/// updated from the file's own settings — not from the runtime's, which may be stale relative to
+/// disk — so the capture writes the geometry and nothing else changes; a file this build has no
+/// record of (absent) is written from the runtime's defaults. `false` means the write did not
+/// happen, which on the exit path nobody can be answered, so the callers treat it as silence.
+fn persist_captured_geometry(state: &mut RuntimeState, geometry: WindowGeometryDto) -> bool {
+  let dir = match state.data_dir.clone() {
+    Some(dir) => dir,
+    None => return false,
+  };
+  let mut next = match load_settings(&dir) {
+    // The file on disk is the truth for its own fields: the capture only moves the geometry.
+    SettingsLoad::Loaded(file) => file,
+    SettingsLoad::Defaults => state.settings.clone(),
+    // A file this build cannot fully understand is never overwritten by a background write.
+    SettingsLoad::VersionUnsupported { .. } | SettingsLoad::Unreadable => return false,
+  };
+  next.window = Some(geometry);
+  write_settings(&dir, &next).is_ok()
+}
+
+/// Whether a window's own outer bounds are presentation, not geometry the operator chose.
+///
+/// A fullscreen, maximized or minimized window reports its monitor's size or placeholder offscreen
+/// bounds, none of which is the normal-state geometry a relaunch should restore: those keep the
+/// stored normal-state geometry and move only the maximized flag. Extracted as a pure decision so
+/// the close-time rule is testable without a window; the queries that feed it (`is_fullscreen`,
+/// `is_maximized`, `is_minimized`) are window-manager calls the mock runtime cannot answer.
+fn presentation_only_window(fullscreen: bool, maximized: bool, minimized: bool) -> bool {
+  fullscreen || maximized || minimized
+}
+
+/// Capture the window's outer geometry into the settings and persist them at close time.
+///
+/// A fullscreen, maximized or minimized window reports monitor or placeholder bounds, which is
+/// presentation the operator did not choose: those keep the stored normal-state geometry and move
+/// only the maximized flag. A poisoned lock, a missing data directory or an unreadable window are
+/// silence on the exit path, where an error could not be answered to anyone.
+fn persist_window_geometry<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+  let maximized = window.is_maximized().unwrap_or(false);
+  let minimized = window.is_minimized().unwrap_or(false);
+  let presentation_only =
+    presentation_only_window(window.is_fullscreen().unwrap_or(false), maximized, minimized);
+  let (size, position) = if presentation_only {
+    (None, None)
+  } else {
+    match (window.outer_size(), window.outer_position()) {
+      (Ok(size), Ok(position)) => (Some(size), Some(position)),
+      _ => (None, None),
+    }
+  };
+  let state = window.state::<AppRuntime>();
+  let Ok(mut state) = state.0.lock() else {
+    return;
+  };
+  let geometry = match (size, position) {
+    (Some(size), Some(position)) => Some(WindowGeometryDto {
+      x: position.x,
+      y: position.y,
+      width: size.width,
+      height: size.height,
+      maximized: false,
+    }),
+    _ => state.settings.window.as_ref().map(|stored| {
+      let mut stored = stored.clone();
+      stored.maximized = maximized;
+      stored
+    }),
+  };
+  if let Some(geometry) = geometry {
+    let _ = persist_captured_geometry(&mut state, geometry);
+  }
 }
 
 #[cfg(test)]
@@ -3699,6 +4003,37 @@ mod tests {
     let _ = fs::remove_dir_all(&directory);
   }
 
+  // 145 T4 (S12): what the new-document command installs, as document_status and board_geometry
+  // publish it. The default document's emptiness was already pinned on the pristine runtime; this
+  // pins it after the command, which is what the criterion reads.
+  #[test]
+  fn new_document_installs_an_empty_document_and_the_status_commands_agree() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let fresh = invoke(&webview, "new_document", serde_json::json!({}))
+      .expect("new_document answers");
+    assert_eq!(fresh["dirty"], false);
+    assert_eq!(fresh["path"], serde_json::Value::Null);
+    assert_eq!(fresh["layerCount"], 0);
+    assert_eq!(fresh["toolpathCount"], 0);
+    assert!(fresh["boardWidthMm"].as_f64().expect("width") > 0.0);
+    assert!(fresh["boardHeightMm"].as_f64().expect("height") > 0.0);
+    assert!(fresh["boardThicknessMm"].as_f64().expect("thickness") > 0.0);
+
+    let status = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    assert_eq!(status["dirty"], false);
+    assert_eq!(status["path"], serde_json::Value::Null);
+    assert_eq!(status["layerCount"], 0);
+    assert_eq!(status["toolpathCount"], 0);
+
+    let geometry = invoke(&webview, "board_geometry", serde_json::json!({}))
+      .expect("board_geometry answers");
+    assert_eq!(geometry["layers"], serde_json::json!([]));
+    assert_eq!(geometry["bounds"], serde_json::Value::Null);
+  }
+
   /// A pristine import replaces the drawing with one that came from a folder, so the path and the
   /// entries go together: a save under a new path must carry nothing from the file opened before.
   #[test]
@@ -4125,6 +4460,7 @@ mod tests {
       SettingsDto {
         theme: "light".to_string(),
         post_processor_path: None,
+        ..SettingsDto::default()
       },
     )
     .expect("update");
@@ -4136,7 +4472,7 @@ mod tests {
       extras: BTreeMap::new(),
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
-      settings: read_settings(&dir),
+      settings: load_accepted_settings(&dir),
     }));
     let got2 = get_settings_impl(&rt2).expect("get2");
     assert_eq!(got2.theme, "light");
@@ -4167,7 +4503,7 @@ mod tests {
       extras: BTreeMap::new(),
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
-      settings: read_settings(dir),
+      settings: load_accepted_settings(dir),
     }))
   }
 
@@ -4181,6 +4517,7 @@ mod tests {
       SettingsDto {
         theme: "dark".to_string(),
         post_processor_path: Some("/posts/grbl.pp".to_string()),
+        ..SettingsDto::default()
       },
     )
     .expect("update");
@@ -4207,6 +4544,7 @@ mod tests {
       SettingsDto {
         theme: "light".to_string(),
         post_processor_path: None,
+        ..SettingsDto::default()
       },
     )
     .expect("update");
@@ -4234,6 +4572,7 @@ mod tests {
       SettingsDto {
         theme: "dark".to_string(),
         post_processor_path: Some("/posts/grbl.pp".to_string()),
+        ..SettingsDto::default()
       },
     )
     .expect("seed");
@@ -4243,6 +4582,7 @@ mod tests {
       SettingsDto {
         theme: "light".to_string(),
         post_processor_path: None,
+        ..SettingsDto::default()
       },
     )
     .expect("theme");
@@ -4252,6 +4592,439 @@ mod tests {
     let reopened = runtime_with_settings(&dir);
     let got = get_settings_impl(&reopened).expect("get");
     assert_eq!(got.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T4 (S11): the settings file carries a version tag, and a tag this build does not know is
+  // refused with its own code instead of being ignored — the values a refused file carries belong to
+  // a format this build does not understand, so the app starts on the documented defaults and
+  // `get_settings` answers why.
+  #[test]
+  fn a_settings_file_with_an_unknown_version_makes_get_settings_answer_the_version_code() {
+    let dir = settings_dir("version-unsupported");
+    fs::write(
+      settings_file(&dir),
+      r#"{"version": 99, "theme": "light"}"#,
+    )
+    .expect("write");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+
+    let rt = runtime_with_settings(&dir);
+    let refusal = get_settings_impl(&rt).expect_err("an unknown version is refused");
+    assert_eq!(refusal.code, "settings_version_unsupported");
+    assert_eq!(
+      refusal.message,
+      "the settings file declares version 99; this build supports version 1"
+    );
+
+    let after = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert_eq!(after, before, "a refused file is left exactly as it was");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_unknown_settings_version_starts_the_app_on_the_defaults() {
+    let dir = settings_dir("version-defaults");
+    fs::write(
+      settings_file(&dir),
+      r#"{"version": 99, "theme": "light", "postProcessorPath": "/posts/grbl.pp"}"#,
+    )
+    .expect("write");
+
+    // A runtime whose file was refused holds the defaults, never the values it could not version.
+    let rt = runtime_with_settings(&dir);
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      state.settings,
+      SettingsDto::default(),
+      "a refused file must not hand the app values it cannot version"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn written_settings_carry_the_version_tag() {
+    let dir = settings_dir("version-tag");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: None,
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["version"], 1, "the file is always self-describing: {text}");
+
+    // A fresh window reads the tagged file back and gets the stored values.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&reopened).expect("get").theme, "light");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_update_claiming_its_own_version_is_pinned_to_the_builds_version() {
+    let dir = settings_dir("version-pinned");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        post_processor_path: None,
+        version: 99,
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(
+      stored["version"], 1,
+      "no caller writes a version this build does not serve: {text}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn the_next_write_heals_a_refused_settings_file() {
+    let dir = settings_dir("version-heal");
+    fs::write(settings_file(&dir), r#"{"version": 99, "theme": "light"}"#)
+      .expect("write");
+    let rt = runtime_with_settings(&dir);
+    assert!(
+      get_settings_impl(&rt).is_err(),
+      "the refused file is refused until something writes it"
+    );
+
+    let healed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: None,
+        ..SettingsDto::default()
+      },
+    )
+    .expect("write");
+    assert_eq!(healed.theme, "light");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["version"], 1, "{text}");
+
+    // A fresh window reads the healed file and `get_settings` answers again.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&reopened).expect("get").theme, "light");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The window's geometry travels inside the one settings file, next to the theme it already
+  /// carried: a second store would be a second format to keep self-describing.
+  #[test]
+  fn the_window_geometry_round_trips_through_the_settings_file() {
+    let dir = settings_dir("window-geometry");
+    let rt = runtime_with_settings(&dir);
+    let geometry = WindowGeometryDto {
+      x: 40,
+      y: 30,
+      width: 1024,
+      height: 768,
+      maximized: false,
+    };
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        post_processor_path: None,
+        window: Some(geometry.clone()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["window"]["width"], 1024, "{text}");
+    assert_eq!(stored["version"], 1, "{text}");
+
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&reopened).expect("get").window, Some(geometry));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_theme_only_update_keeps_the_stored_window_geometry() {
+    let dir = settings_dir("window-kept");
+    let rt = runtime_with_settings(&dir);
+    let geometry = WindowGeometryDto {
+      x: 12,
+      y: 24,
+      width: 800,
+      height: 600,
+      maximized: true,
+    };
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        post_processor_path: None,
+        window: Some(geometry.clone()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: None,
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme");
+    assert_eq!(
+      echoed.window,
+      Some(geometry),
+      "a theme-only write must not forget where the window stood"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn the_captured_window_geometry_is_persisted_into_the_settings_file() {
+    let dir = settings_dir("window-capture");
+    let rt = runtime_with_settings(&dir);
+    let geometry = WindowGeometryDto {
+      x: -8,
+      y: 40,
+      width: 1280,
+      height: 720,
+      maximized: false,
+    };
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, geometry.clone())
+    };
+    assert!(wrote, "a runtime with a data directory persists the capture");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["window"]["x"], -8, "{text}");
+    assert_eq!(stored["window"]["maximized"], false, "{text}");
+    assert_eq!(stored["version"], 1, "{text}");
+
+    // A relaunch reads it back through the same load path.
+    let reopened = runtime_with_settings(&dir);
+    let state = reopened.0.lock().expect("runtime state");
+    assert_eq!(state.settings.window, Some(geometry));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// One geometry a capture may write, for the refusal tests.
+  fn capture_geometry() -> WindowGeometryDto {
+    WindowGeometryDto {
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 600,
+      maximized: false,
+    }
+  }
+
+  // A capture never overwrites a settings file this build refuses, whatever the reason it cannot be
+  // read: the values in it belong to a version this build does not know, or to a format it cannot
+  // parse, and "could not read it" is not "may discard it".
+  #[test]
+  fn a_version_99_file_is_never_overwritten_by_a_geometry_capture() {
+    let dir = settings_dir("capture-refuses-99");
+    let file = settings_file(&dir);
+    fs::write(&file, r#"{"version": 99, "theme": "light"}"#).expect("write");
+    let before = fs::read(&file).expect("read");
+    let rt = runtime_with_settings(&dir);
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, capture_geometry())
+    };
+
+    assert!(!wrote, "a refused file is never written over");
+    assert_eq!(fs::read(&file).expect("read"), before, "the refused file must be byte-for-byte unchanged");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // A future build may have changed its schema, so a versioned file can fail to parse as this
+  // build's `SettingsDto` while its tag still says everything: the tag is read before the body,
+  // and the tag refuses the file.
+  #[test]
+  fn a_future_file_whose_schema_changed_is_refused_by_its_version_tag() {
+    let dir = settings_dir("capture-refuses-schema");
+    let file = settings_file(&dir);
+    fs::write(&file, r#"{"version": 99, "themeName": "light"}"#).expect("write");
+    let before = fs::read(&file).expect("read");
+    let rt = runtime_with_settings(&dir);
+
+    // The tag answers before the schema is even attempted: `get_settings` names the version.
+    let refusal = get_settings_impl(&rt).expect_err("the tag refuses the file");
+    assert_eq!(refusal.code, "settings_version_unsupported");
+    assert_eq!(
+      refusal.message,
+      "the settings file declares version 99; this build supports version 1"
+    );
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, capture_geometry())
+    };
+    assert!(!wrote, "a refused file is never written over");
+    assert_eq!(fs::read(&file).expect("read"), before, "the refused file must be byte-for-byte unchanged");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // A file this build cannot read at all is not "no file": the app starts on defaults, but the
+  // capture must not treat it as an empty slate it may discard.
+  #[test]
+  fn an_unreadable_file_starts_on_defaults_and_is_never_overwritten() {
+    let dir = settings_dir("capture-refuses-broken");
+    let file = settings_file(&dir);
+    fs::write(&file, r#"{"version": 1, "theme": "#).expect("write");
+    let before = fs::read(&file).expect("read");
+    let rt = runtime_with_settings(&dir);
+
+    // No new code for this one: an unreadable file still answers the defaults.
+    assert_eq!(get_settings_impl(&rt).expect("get").theme, "dark");
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, capture_geometry())
+    };
+    assert!(!wrote, "a file this build cannot read is never discarded");
+    assert_eq!(fs::read(&file).expect("read"), before, "the unreadable file must be byte-for-byte unchanged");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_minimized_window_is_presentation_only_like_a_maximized_one() {
+    // A minimized window reports placeholder outer bounds, so it must not overwrite the stored
+    // normal-state geometry; the flag that moves is the maximized one, exactly as for a maximized
+    // or fullscreen close.
+    assert!(presentation_only_window(false, false, true), "minimized");
+    assert!(presentation_only_window(true, false, false), "fullscreen");
+    assert!(presentation_only_window(false, true, false), "maximized");
+    assert!(!presentation_only_window(false, false, false), "normal");
+  }
+
+  // A capture updates an existing, current-version file's geometry and leaves its other fields
+  // exactly as they were: refusing it would mean the window never persists for anyone who already
+  // has settings, which defeats the restore the criterion asks for.
+  #[test]
+  fn a_valid_current_version_file_gets_its_geometry_updated_by_a_capture() {
+    let dir = settings_dir("capture-updates-loaded");
+    fs::write(
+      settings_file(&dir),
+      r#"{"version": 1, "theme": "light", "postProcessorPath": "/posts/grbl.pp"}"#,
+    )
+    .expect("write");
+    let rt = runtime_with_settings(&dir);
+    let geometry = WindowGeometryDto {
+      x: 96,
+      y: 64,
+      width: 1152,
+      height: 864,
+      maximized: false,
+    };
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, geometry.clone())
+    };
+
+    assert!(wrote, "a valid current-version file is written, not refused");
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["window"]["x"], 96, "{text}");
+    assert_eq!(stored["window"]["height"], 864, "{text}");
+    assert_eq!(
+      stored["theme"], "light",
+      "the capture must not clobber the file's theme: {text}"
+    );
+    assert_eq!(
+      stored["postProcessorPath"], "/posts/grbl.pp",
+      "the capture must not clobber the file's post: {text}"
+    );
+    assert_eq!(stored["version"], 1, "{text}");
+
+    // A relaunch reads the file's own settings, geometry included.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(reopened.0.lock().expect("runtime state").settings.window, Some(geometry));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // A genuinely absent file is "no settings": the only outcome a capture may write over. Any other
+  // read failure — invalid UTF-8, a permission problem, a directory where the file should be — is a
+  // file this build cannot read, not an absent one, so it is `Unreadable` and never overwritten.
+  #[test]
+  fn a_genuinely_absent_file_gives_defaults_and_is_writable_by_a_capture() {
+    let dir = settings_dir("absent-is-defaults");
+    let rt = runtime_with_settings(&dir);
+    assert!(matches!(load_settings(&dir), SettingsLoad::Defaults));
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, capture_geometry())
+    };
+    assert!(wrote, "no file is the one outcome a capture may create");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // A file that exists but cannot be read is not "no file": the capture must refuse it, not write
+  // defaults and geometry over bytes this build could not interpret.
+  #[test]
+  fn a_non_utf8_file_is_unreadable_and_never_overwritten_by_a_capture() {
+    let dir = settings_dir("unreadable-bytes");
+    let file = settings_file(&dir);
+    let bytes: Vec<u8> = vec![0xFF, 0xFE, 0x00, 0x01];
+    fs::write(&file, &bytes).expect("write");
+    let rt = runtime_with_settings(&dir);
+
+    assert!(
+      matches!(load_settings(&dir), SettingsLoad::Unreadable),
+      "a failed read is not absence"
+    );
+
+    let wrote = {
+      let mut state = rt.0.lock().expect("runtime state");
+      persist_captured_geometry(&mut state, capture_geometry())
+    };
+    assert!(!wrote, "an unreadable file is never written over");
+    assert_eq!(
+      fs::read(&file).expect("read"),
+      bytes,
+      "the unreadable file must be byte-for-byte unchanged"
+    );
 
     let _ = fs::remove_dir_all(&dir);
   }
@@ -7665,6 +8438,149 @@ mod tests {
       depth,
       "a refusal must not grow the undo history"
     );
+  }
+
+  // 145 T4 (S13): a rename is one undoable step that answers its own refusals. A duplicate name is
+  // the model's own `DuplicateLayerName` (its uniqueness rule is by effective, trimmed name), a
+  // blank name is refused the way a toolpath's blank name is, and a refusal writes nothing.
+  #[test]
+  fn layer_rename_changes_the_name_as_one_undoable_step() {
+    let rt = runtime_with(geometry_document());
+
+    let renamed = layer_rename_impl(&rt, "top".to_owned(), "front copper".to_owned())
+      .expect("rename the layer");
+    assert_eq!(renamed.schema, "cam-geometry@1");
+    assert_eq!(renamed.history_depth, 1);
+    assert!(renamed.can_undo);
+    assert!(!renamed.can_redo);
+    assert!(renamed.created_entities.is_empty());
+    assert!(renamed.removed_entities.is_empty());
+    {
+      let state = rt.0.lock().expect("runtime state");
+      assert_eq!(state.app.document().layers[0].name, "front copper");
+    }
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.layers[0].effective_name, "front copper");
+
+    // One undo restores the previous name, exactly like any other document step.
+    let mut state = rt.0.lock().expect("runtime state");
+    assert!(state.app.undo(), "the rename is an undoable step");
+    assert_eq!(state.app.document().layers[0].name, "top");
+  }
+
+  #[test]
+  fn layer_rename_refuses_a_duplicate_name_without_touching_the_document() {
+    let mut doc = geometry_document();
+    doc
+      .layers
+      .push(layer("bottom", cam_model::LayerRole::CopperBottom));
+    let rt = runtime_with(doc);
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_rename_impl(&rt, "bottom".to_owned(), "top".to_owned())
+      .expect_err("a duplicate name is refused");
+
+    assert_eq!(refusal.code, "layer_name_duplicate");
+    assert_eq!(
+      refusal.message,
+      "the command was refused: two layers share the name \"top\"; layer names must be unique"
+    );
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_rename_refuses_a_blank_name_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_rename_impl(&rt, "top".to_owned(), "   ".to_owned())
+      .expect_err("a blank name is refused");
+
+    assert_eq!(refusal.code, "layer_name_empty");
+    assert_eq!(refusal.message, "a layer's name must not be empty");
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_rename_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let renamed = invoke(
+      &webview,
+      "layer_rename",
+      serde_json::json!({ "layerId": "top", "name": "front copper" }),
+    )
+    .expect("layer_rename answers");
+    assert_eq!(renamed["schema"], "cam-geometry@1");
+    assert_eq!(renamed["historyDepth"], 1);
+    assert_eq!(renamed["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["effectiveName"], "front copper");
+
+    let unknown = invoke(
+      &webview,
+      "layer_rename",
+      serde_json::json!({ "layerId": "missing", "name": "front copper" }),
+    )
+    .expect_err("an unknown layer is refused");
+    assert_eq!(unknown["code"], "layer_unknown");
+  }
+
+  #[test]
+  fn layer_rename_answers_a_duplicate_refusal_over_ipc() {
+    let mut doc = geometry_document();
+    doc
+      .layers
+      .push(layer("bottom", cam_model::LayerRole::CopperBottom));
+    let app = toolpath_app(runtime_with(doc));
+    let webview = mock_webview(&app);
+
+    let refusal = invoke(
+      &webview,
+      "layer_rename",
+      serde_json::json!({ "layerId": "bottom", "name": "top" }),
+    )
+    .expect_err("a duplicate name is refused");
+    assert_eq!(refusal["code"], "layer_name_duplicate");
+
+    let status = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    assert!(!status["dirty"].as_bool().expect("dirty"), "a refusal must not dirty the document");
   }
 
   // 145 T2 (S7): the window command is served by the same registration the app ships, answers the
