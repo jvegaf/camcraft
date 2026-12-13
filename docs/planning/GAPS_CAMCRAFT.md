@@ -537,13 +537,14 @@ medición de hoy contradice.
    (§6): la semántica PCB —rol de capa, apertura, herramienta, archivo de origen— vive en metadata
    (`Layer.role: LayerRole`, `:274`; `Entity.source: Provenance`, `:297`), no en variantes. Agregar
    una cuarta toca `cam-model`, `cam-app`, `cam-import`, `cam-export` (DXF, SVG, Gerber y Excellon),
-   `cam-ui` y `cam-view` a la vez: **140** sitios de `match`/construcción en **41** archivos
-   (`grep -rn 'EntityKind::' src-tauri/crates --include='*.rs' | wc -l` → 140; los mismos sitios
-   repartidos por crate dan nueve crates (`… | cut -d/ -f3 | sort -u | wc -l` → 9), con los seis que el
-   riesgo nombra entre ellos). Esa es la
+   `cam-view`, `cam-cli` y `cam-store` a la vez: **162** sitios de `match`/construcción en **37**
+   archivos (`grep -rn 'EntityKind::' src-tauri/crates --include='*.rs' | wc -l` → 162; los mismos
+   sitios repartidos por crate dan siete crates (`… | cut -d/ -f3 | sort -u | wc -l` → 7), con los
+   cinco que el riesgo nombra entre ellos —el sexto, `cam-ui`, se retiró en la ficha 143—). Esa es la
    razón por la que las pseudo-variantes —pads, aperturas, pours— **no** se modelan como `EntityKind`.
    **Estado:** «sigue siendo cierto» (los «142 sitios» fueron un error de medición de este mismo
-   barrido, corregido a **140** al re-medir).
+   barrido, corregido a **140** al re-medir; re-medido otra vez sobre el árbol sin `cam-ui`, da **162**
+   sitios en **37** archivos y **siete** crates).
 3. **`Arc` de Z constante y moves de Z fijo.** La mitad «moves de Z fijo» ya no describe el contrato:
    cada move lleva su Z (`Point3.z`, `src-tauri/crates/cam-move/src/lib.rs:22`), `Move::Arc` es de Z
    constante **por contrato escrito** y no por costumbre (`:64-69`: el bloque de arco de un post-procesador

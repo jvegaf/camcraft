@@ -73,3 +73,12 @@ escrita donde se lee primero, y un gate mecánico que falla cuando aparece una d
   entonces la decisión sobre biome (de la que todavía no sé si el pago es arreglarlo o sacarlo del gate
   local con una razón escrita). Queda así también como evidencia de por qué el registro necesita el campo
   «dónde se paga»: sin él, estas tres parecen tres tareas sueltas cuando son una cadena.
+- **L5 — entregada (2026-12-13).** T1 aterrizó en `c4f98bc` (la política en `AGENTS.md`, la versión larga
+  en `docs/operations/tech-debt.md` y el registro con las cuatro deudas de hoy) y T2 en `fef1d65`: el gate
+  es `scripts/check-debts.sh`, corre desde `scripts/check.sh:20` y desde el job `policy` de CI
+  (`.github/workflows/ci.yml:183`), y `scripts/tests/debts.sh` demuestra que falla por cada razón que
+  declara. La política pagó lo que su propia cadena (L4) permitía: `DEBT-003` quedó **pagada** al retirarse
+  `cam-ui` en la ficha 143 (`d7568dc`) y `DEBT-001` quedó **desbloqueada**, aunque todavía no pagada
+  porque `scripts/check.sh` sigue sin `--workspace`. Y produjo una deuda nueva, `DEBT-005`: el `justfile`
+  excluye dos crates que ya no existen. De las cinco filas, una sola está `pagada` (`DEBT-003`); la otra
+  que se movió, `DEBT-001`, quedó `abierta` con su bloqueo nombrado como resuelto.

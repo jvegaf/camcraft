@@ -139,5 +139,5 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 139 | [cmc-extras-preserved](139-cmc-extras-preserved.md)                                 | delivered (T1; wave O2 / `G-DOC-10`)                                          | 2026-12-12 | `63262e3`     |
 | 140 | [parity-oracle](140-parity-oracle.md)                                               | delivered (T1; wave O1 / `G-JOB-18`)                                          | 2026-12-12 | `45b11d0`     |
 | 141 | [tramo1-importacion](141-tramo1-importacion.md)                                     | delivered (T0-T4; waves O3–O6 / 10 `G-IMP-*` gaps)                            | 2026-12-12 | `d5ff05f`     |
-| 142 | [debt-policy-gate](142-debt-policy-gate.md)                                         | in progress (T1 of 2)                                                         | 2026-12-13 | —             |
-| 143 | [retire-egui-shell](143-retire-egui-shell.md)                                       | in progress (T1 of 2)                                                         | 2026-12-13 | `d7568dc`     |
+| 142 | [debt-policy-gate](142-debt-policy-gate.md)                                         | delivered (T1 y T2; gate verde)                                               | 2026-12-13 | `c4f98bc`     |
+| 143 | [retire-egui-shell](143-retire-egui-shell.md)                                       | delivered (T1 y T2; `DEBT-003` pagada)                                        | 2026-12-13 | `d7568dc`     |
