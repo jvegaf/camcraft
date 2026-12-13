@@ -204,9 +204,16 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   una lista nombrada que el test exige exacta, en vez de una exención vacía o un comentario que se pasa por
   alto; (R3-002) los asserts de reloj fuera: un test que falla en una máquina lenta con geometría correcta
   enseña a ignorar el rojo. Costo del test nuevo: 0,6–0,9 s.
-- **L20 — Publicación (decisión del humano, 2026-12-13): PRs encadenados sólo donde hubo riesgo alto.** La
-  historia se reordenó una vez para que el kernel quede contiguo y su diff no arrastre documentación; el
-  árbol del tip es idéntico al de antes del reorden (verificado por `git diff` de árboles). Cadena publicada:
-  **#53** `.cmc` (riesgo item 1, ya revisado) → **#54** oráculo + `R3-001` → **#55** puerta de importación
-  (O3/O4/O5) → **#56** kernel booleano (riesgo alto, revisado con sus tres hallazgos cerrados) → **#57**
-  cierre documental. Cada PR declara su base en el anterior; mergear es decisión del humano y en ese orden.
+- **L20 — Publicación (decisión del humano, 2026-12-13): PRs encadenados sólo donde hubo riesgo alto.**
+  La historia se reordenó una vez para que el kernel quede contiguo y su diff no arrastre documentación;
+  el árbol del tip es idéntico al de antes del reorden (`git diff` de árboles vacío). **Resultado final:**
+  **#53** `.cmc` (riesgo item 1, revisado) → **#58** oráculo + `R3-001` → **#59** Tramo 1 consolidado
+  (O3–O6 + cierre). Los tres mergeados en `master`; ramas borradas.
+- **L21 — Dos lecciones de la publicación, pagadas en vivo.** (a) `gh pr merge --delete-branch` **cierra el
+  PR hijo**: al borrar la base de #54, GitHub lo cerró y no permite reabrirlo; hubo que recrearlo como #58.
+  En una cadena no se borra una rama mientras un hijo la tenga de base. (b) **El gate de citas hace que un
+  PR intermedio de una cadena código/documentación deje `master` rojo**: #55 falló con ~30 `symbol-miss`
+  porque los anclajes se re-anclan en el PR de cierre. Un PR grande y verde vale más que tres rojos que se
+  mergean igual; y el aislamiento que importaba —el de la revisión del kernel— ya había ocurrido donde se
+  decide, en su commit. Corolario: re-targetear un PR a otra base **no dispara CI** (`edited` no está en
+  los triggers); se dispara a mano con `gh workflow run ci.yml --ref <rama>`.
