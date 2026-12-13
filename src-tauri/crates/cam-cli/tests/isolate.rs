@@ -80,6 +80,7 @@ fn isolation_document(contours: Vec<Contour>, params: IsolationParams) -> Docume
     side: cam_model::Side::Top,
     color: "#cc0000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities,
   });

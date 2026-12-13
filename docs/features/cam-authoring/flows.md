@@ -61,7 +61,7 @@ sequenceDiagram
 
 Los pasos de la guarda y sus códigos de error están en la tabla de [README](README.md).
 La respuesta no es un booleano: es la lista de toolpaths que la página vuelve a pintar, porque el
-inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1174`).
+inspector y el navegador leen lo mismo (`cam_operations`, `src-tauri/src/lib.rs:1188`).
 
 El payload va envuelto en `request` porque el comando toma un único `AddToolpathRequestDto`
 (`src-tauri/src/lib.rs:1184`, `:453-477`). Ese DTO acepta las dos formas de selección —`entityIds` o
@@ -135,7 +135,7 @@ consume el sustraendo— y no la lista real de ids destruidos (`src-tauri/src/li
 - **No hay reintento ni fusión de ediciones**: una negativa se informa y la persona vuelve a
   seleccionar.
 - **Los cuatro comandos `geometry_*` no tienen hoy ningún consumidor en la interfaz**: están
-  registrados (`src-tauri/src/lib.rs:2329-2334`) y probados por el host, pero ninguna página los
+  registrados (`src-tauri/src/lib.rs:2343-2348`) y probados por el host, pero ninguna página los
   invoca (`grep geometry_move|geometry_delete|geometry_combine|geometry_subtract` sobre `src/` no
   devuelve llamadas). El camino de la persona para editar geometría hoy es el dibujo y el borrado por
   comando interno, no estos payloads.

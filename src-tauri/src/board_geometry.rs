@@ -466,6 +466,7 @@ mod tests {
       side: Side::Top,
       color: "#dc5a5a".to_string(),
       visible: true,
+      apertures: Vec::new(),
       entities,
       source: Provenance::default(),
     }

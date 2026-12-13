@@ -179,6 +179,15 @@ pub enum LayerRole {
   CopperTop,
   /// Bottom copper side.
   CopperBottom,
+  /// First inner copper layer, the one between `CopperTop` and `CopperInner2`.
+  ///
+  /// Inner copper is copper for every rule that asks ([`Self::is_copper`], [`Self::is_machinable`]),
+  /// but it is neither outer face: a four-layer board's inner copper belongs to `Side::Both` and
+  /// must not be grouped with the top or the bottom layer, which is why it has a role of its own
+  /// instead of being forced into `CopperTop`/`CopperBottom`.
+  CopperInner1,
+  /// Second inner copper layer, the one between `CopperInner1` and `CopperBottom`.
+  CopperInner2,
   /// Solder mask.
   Mask,
   /// Silkscreen.
@@ -195,12 +204,14 @@ pub enum LayerRole {
 impl LayerRole {
   /// Canonical display color for this PCB role, as `[r, g, b]`.
   ///
-  /// The six fabrication roles get distinct colors so they can be told apart at a glance; keepout
+  /// The eight fabrication roles get distinct colors so they can be told apart at a glance; keepout
   /// also gets its own color. The UI uses these as the base stroke/fill color for layer identity.
   pub const fn color_rgb(self) -> [u8; 3] {
     match self {
       Self::CopperTop => [220, 90, 90],
       Self::CopperBottom => [90, 140, 230],
+      Self::CopperInner1 => [110, 200, 190],
+      Self::CopperInner2 => [170, 120, 220],
       Self::Mask => [90, 190, 130],
       Self::Silk => [235, 225, 140],
       Self::Outline => [230, 170, 80],
@@ -214,6 +225,8 @@ impl LayerRole {
     match self {
       Self::CopperTop => "Copper top",
       Self::CopperBottom => "Copper bottom",
+      Self::CopperInner1 => "Copper inner 1",
+      Self::CopperInner2 => "Copper inner 2",
       Self::Mask => "Mask",
       Self::Silk => "Silk",
       Self::Outline => "Outline",
@@ -224,7 +237,10 @@ impl LayerRole {
 
   /// Whether this role is a copper layer.
   pub const fn is_copper(self) -> bool {
-    matches!(self, Self::CopperTop | Self::CopperBottom)
+    matches!(
+      self,
+      Self::CopperTop | Self::CopperBottom | Self::CopperInner1 | Self::CopperInner2
+    )
   }
 
   /// Whether a machining toolpath may consume geometry on a layer of this role.
@@ -280,6 +296,31 @@ impl Provenance {
   }
 }
 
+/// One aperture definition, as the source file declares it and the layer's geometry was built with.
+///
+/// The table is the layer's, not the reader's: a Gerber layer records the apertures its flashes and
+/// strokes selected, so a document can be re-emitted in a format that needs apertures instead of
+/// regions (`G-EXP-14`) and a person can read what the file declared. It is exposed only for the
+/// apertures that produced geometry — a definition no construct selected, or whose only construct
+/// was skipped, is not a property of the layer's material and is left out.
+///
+/// The three fields are the reader's own `cam_gerber::Aperture` (`code`, `template`,
+/// `parameters`) for one reason: the model must not depend on a reader, and a table rewritten into a
+/// different shape would be a second vocabulary to keep in sync. `parameters` keeps the file's order
+/// and its values; a standard template's numbers are lengths in the source file's units, while a
+/// macro's numbers are whatever the macro defines them to be, so the model stores them rather than
+/// guessing a unit for each.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Aperture {
+  /// The D-code that selects this aperture.
+  pub code: u32,
+  /// The template the file names: a standard one (`C`, `R`, `O`, `P`) or a macro name.
+  pub template: String,
+  /// The template's parameters, in the order the file writes them.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub parameters: Vec<f64>,
+}
+
 /// A named, independently switchable group of geometry.
 ///
 /// `name` is the user-visible object name. It is the identity a person reads in the project
@@ -305,6 +346,15 @@ pub struct Layer {
   pub visible: bool,
   /// The geometry in this layer.
   pub entities: Vec<Entity>,
+  /// The apertures this layer's geometry was built with, from the source file.
+  ///
+  /// Empty for a layer that has no aperture table (an Excellon drill layer, a DXF or SVG import, or
+  /// a layer drawn in the app), and, because of `skip_serializing_if`, absent from the document's
+  /// JSON in that case: a document written before this field existed loads unchanged and a document
+  /// without apertures is written exactly as it was. Only apertures that produced geometry are
+  /// stored; see [`Aperture`].
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub apertures: Vec<Aperture>,
   /// Where the layer's data came from.
   pub source: Provenance,
 }

@@ -30,6 +30,18 @@ The tolerance is 1e-3 relative, and the number is anchored in what the corpus ac
 picked for comfort: the drift that arc flattening produces on these layers is at most 9.0e-5, while every
 genuine geometric divergence in this corpus is at least 2.2e-3. A tighter rule fails layers that are
 right; a looser one passes layers that are wrong.
+
+**The band the kernel's repair opened (task 141 T4), recorded and not closed.** Ten layers of this corpus
+were refused by the kernel and parse now, so for four of them this script stopped judging a `status` and
+started judging an area. Two of those two-sided comparisons land inside the band above, between the arc
+drift the tolerance absorbs and the divergence it fails: `kicad-4l-pours/silk-bottom` reads 2077.5269
+against FlatCAM's 2070.4602, relative **3.40e-03**, and `substitute-eagle/top` reads 5700.2682 against
+5691.2452, relative **1.58e-03**. Both are reported on every run and **neither is exempted**: the
+override below is keyed by *role*, so an entry for `silk-bottom` would also cover five other boards'
+silk-bottom layers, and it would not turn this comparison green anyway — `kicad-2l-simple/silk-bottom`
+(relative 1.17e-02) and `kicad-large-pours/silk-top` (5.80e-03) diverge further on layers this change
+did not touch. Which side is right about the two new areas is a geometry question with an owner; until it
+is answered the numbers above are the record, not a tolerance.
 """
 
 import json
@@ -39,7 +51,10 @@ from pathlib import Path
 RELATIVE_TOLERANCE = 1e-3
 
 # Per-role overrides live here, in one place, so raising one for one layer is a reviewed diff line and
-# never a quiet widening that covers the whole corpus. Empty today: no layer has earned an exemption.
+# never a quiet widening that covers the whole corpus. Empty, deliberately: no role has earned an
+# exemption, and the two layers the kernel's repair newly made comparable (`kicad-4l-pours/silk-bottom`
+# 3.40e-03, `substitute-eagle/top` 1.58e-03) are recorded in the module docstring instead of absorbed —
+# a role is a class of layers, and covering one of them for one board would cover the rest with it.
 TOLERANCE_BY_ROLE: dict[str, float] = {}
 
 # The corpus is fixed: E0.5 names six boards. A board directory that disappears has to be argued with in

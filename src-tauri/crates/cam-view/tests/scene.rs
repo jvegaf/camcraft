@@ -17,6 +17,7 @@ fn document_with(entities: Vec<(&str, cam_geom::Contour)>, visible: bool) -> Doc
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible,
+    apertures: Vec::new(),
     entities: entities
       .into_iter()
       .map(|(id, contour)| cam_model::Entity {
@@ -140,6 +141,7 @@ fn drawn_geometry_through_a_command_appears_in_the_scene() {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: cam_model::Provenance::default(),
   });
@@ -252,6 +254,7 @@ fn scene_items_carry_their_layer_role() {
     side: cam_model::Side::Top,
     color: "#ff0000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: vec![cam_model::Entity {
       id: "E1".to_owned(),
       kind: cam_model::EntityKind::Contour {
@@ -279,6 +282,7 @@ fn drill_entities_are_rendered_as_arcs_with_role() {
     side: cam_model::Side::Both,
     color: "#cccccc".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: vec![cam_model::Entity {
       id: "D1".to_owned(),
       kind: cam_model::EntityKind::Drill {

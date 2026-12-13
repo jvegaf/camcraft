@@ -236,15 +236,20 @@ fn parses_region_with_exactly_two_lines_inside() {
   );
 }
 
+// Task 141 T1 (S2): the zero-suppression letter stopped being a refusal. `FSTAX` is one of the five
+// writer dialects `G-IMP-08` names, and `tests/dialects.rs` holds the reader to it (and to `FSDAX`)
+// against the same board. What stays a refusal on the same statement is the coordinate **mode**: this
+// reader has no incremental arithmetic, so a relative format is refused by name and by line instead
+// of being read as if it were absolute.
 #[test]
-fn refuses_trailing_zero_suppression_naming_its_line() {
-  let err = parse("%FSTAX24Y24*%\n").expect_err("trailing zeros refused");
+fn refuses_incremental_coordinates_naming_its_line() {
+  let err = parse("%FSLIX24Y24*%\n%MOMM*%\n").expect_err("incremental coordinates refused");
   assert!(
     matches!(err, GerberError::Unsupported { line: 1, .. }),
     "{err:?}"
   );
   let msg = err.to_string();
-  assert!(msg.contains("1"), "{msg}");
+  assert!(msg.contains("incremental"), "{msg}");
 }
 
 #[test]
@@ -1176,21 +1181,220 @@ fn a_macro_primitive_reads_the_apertures_modifiers() {
 }
 
 #[test]
-fn a_rotated_macro_primitive_is_refused_naming_the_angle() {
-  // Drawing it unrotated would put the pad in the wrong place without saying so.
-  let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMTurned*\n1,1,2.0,0,0,45*%\nM02*\n").expect("parses");
-  let error = cam_gerber::macro_region(
+fn a_rotated_macro_primitive_is_turned_about_the_macro_origin() {
+  // G-IMP-03 (task 141 T2, S6). A primitive's rotation is a turn about the macro origin, not a reason
+  // to refuse: drawing it unrotated would put the pad in the wrong place, so the reader used to skip
+  // the flash instead. A 4 × 2 rectangle centred at (2, 0) turned by 90° is centred at (0, 2) and
+  // stands on its short side.
+  let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMTurned*\n21,1,4.0,2.0,2.0,0,90*%\nM02*\n")
+    .expect("parses");
+  let region = cam_gerber::macro_region(
     file.macros.first().expect("one macro"),
     &[],
     TOLERANCE,
     0,
     &mut 0,
   )
-  .expect_err("a rotated primitive is not applied");
-  let text = format!("{error}");
+  .expect("a rotated primitive builds");
+  let bounds = region
+    .boundaries
+    .iter()
+    .fold(cam_geom::Bounds::empty(), |bounds, boundary| {
+      bounds.union(boundary.bounds())
+    });
+  for (got, want, what) in [
+    (bounds.min.x, -1.0, "min x"),
+    (bounds.min.y, 0.0, "min y"),
+    (bounds.max.x, 1.0, "max x"),
+    (bounds.max.y, 4.0, "max y"),
+  ] {
+    assert!((got - want).abs() < 1.0e-9, "the turned {what} is {got}, not {want}");
+  }
+}
+
+#[test]
+fn a_rotated_circle_primitive_is_read_and_does_not_move() {
+  // Primitive 1's rotation has no effect — the format says so, because a disc is the same disc
+  // whichever way it is turned — so the macro reads instead of being refused, and the centre stays
+  // where the primitive declares it. A circle centred at (2, 0) stays at (2, 0) under a 90° turn.
+  let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMDisc*\n1,1,2.0,2.0,0,90*%\nM02*\n").expect("parses");
+  let region = cam_gerber::macro_region(
+    file.macros.first().expect("one macro"),
+    &[],
+    TOLERANCE,
+    0,
+    &mut 0,
+  )
+  .expect("the circle reads");
+  let caps = caps(&region);
+  assert!(!caps.is_empty(), "a circle is arcs");
   assert!(
-    text.contains("45") && text.contains("rotated"),
-    "the refusal names the angle: {text}"
+    caps
+      .iter()
+      .all(|cap| (cap.center().x - 2.0).abs() < 1.0e-9 && cap.center().y.abs() < 1.0e-9),
+    "the disc stays where it was declared: {:?}",
+    caps.iter().map(|cap| cap.center()).collect::<Vec<_>>()
+  );
+}
+
+#[test]
+fn a_rotated_outline_primitive_turns_every_vertex() {
+  // Primitive 4 carries its rotation after the coordinate pairs, and a writer may repeat the first
+  // pair at the end — KiCad does, in the corpus. A 180° turn maps the triangle (0,0), (2,0), (0,1) to
+  // (0,0), (-2,0), (0,-1), so the box negates and the area does not move.
+  let file = parse("%FSLAX36Y36*%\n%MOMM*%\n%AMFlip*\n4,1,3,0,0,2,0,0,1,0,0,180*%\nM02*\n")
+    .expect("parses");
+  let definition = file.macros.first().expect("one macro");
+  let turned = cam_gerber::macro_region(definition, &[], TOLERANCE, 0, &mut 0)
+    .expect("a rotated outline builds");
+  let bounds = turned
+    .boundaries
+    .iter()
+    .fold(cam_geom::Bounds::empty(), |bounds, boundary| {
+      bounds.union(boundary.bounds())
+    });
+  for (got, want, what) in [
+    (bounds.min.x, -2.0, "min x"),
+    (bounds.min.y, -1.0, "min y"),
+    (bounds.max.x, 0.0, "max x"),
+    (bounds.max.y, 0.0, "max y"),
+  ] {
+    assert!((got - want).abs() < 1.0e-9, "the {what} is {got}, not {want}");
+  }
+  let area: f64 = turned
+    .boundaries
+    .iter()
+    .map(|boundary| boundary.signed_area().abs())
+    .sum();
+  assert!(
+    (area - 1.0).abs() < 1.0e-9,
+    "a turn keeps the triangle's 1 mm²: {area}"
+  );
+}
+
+#[test]
+fn the_corpus_rotated_macros_build_instead_of_being_skipped() {
+  // G-IMP-03 (S6) names two boards. `kicad-4l-pours/top` flashes `FreePoly0` with a 180° rotation
+  // (`%ADD12FreePoly0,180.000000*%`) and its macro is written across two physical lines: until this
+  // change the wrapped statement was truncated and the rotation was refused, so the composition
+  // reported the flash as `skipped` and the pad vanished while the file still imported.
+  // `kicad-large-pours/bottom` flashes the same macro unturned (`%ADD39FreePoly0,0.000000*%`), so its
+  // reader half was already complete; it stays here as the proof that reading the statements instead
+  // of the lines did not change it.
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/corpus");
+  let area = |region: &cam_geom::region::Region| -> f64 {
+    region
+      .boundaries
+      .iter()
+      .map(|boundary| boundary.signed_area().abs())
+      .sum()
+  };
+  let bounds = |region: &cam_geom::region::Region| -> cam_geom::Bounds {
+    region
+      .boundaries
+      .iter()
+      .fold(cam_geom::Bounds::empty(), |bounds, boundary| {
+        bounds.union(boundary.bounds())
+      })
+  };
+
+  let (slug, file) = ("kicad-4l-pours", "top.gbr");
+  let path = root.join(slug).join(file);
+  let text = std::fs::read_to_string(&path)
+    .unwrap_or_else(|error| panic!("{}: cannot read: {error}", path.display()));
+  let gerber = parse(&text).unwrap_or_else(|error| panic!("{slug}/{file}: {error}"));
+  // Both macros of this board are wrapped and turned: `%ADD12FreePoly0,180.000000*%` and
+  // `%ADD13FreePoly1,180.000000*%`.
+  for name in ["FreePoly0", "FreePoly1"] {
+    let aperture = gerber
+      .apertures
+      .iter()
+      .find(|aperture| aperture.template == name)
+      .unwrap_or_else(|| panic!("{slug}/{file} flashes {name}"));
+    assert_eq!(
+      aperture.parameters,
+      vec![180.0],
+      "{slug}/{file}: {name} is flashed with a half turn"
+    );
+    let definition = gerber
+      .macros
+      .iter()
+      .find(|definition| definition.name == name)
+      .unwrap_or_else(|| panic!("{name} is defined"));
+    assert_eq!(
+      definition.primitives.len(),
+      1,
+      "{slug}/{file}: the wrapped {name} is one primitive, not a truncated one: {:?}",
+      definition.primitives
+    );
+    assert_eq!(
+      definition.primitives[0].parameters.len(),
+      50,
+      "{slug}/{file}: {name} declares 23 vertices, the repeated first pair, the rotation and the count"
+    );
+    let turned = cam_gerber::macro_region(definition, &aperture.parameters, TOLERANCE, 0, &mut 0)
+      .unwrap_or_else(|error| panic!("{slug}/{file}: the rotated {name} does not build: {error}"));
+    let plain = cam_gerber::macro_region(definition, &[0.0], TOLERANCE, 0, &mut 0)
+      .expect("the same macro built unturned");
+    assert_eq!(
+      turned.boundaries.len(),
+      1,
+      "{slug}/{file}: {name} is one outline: {:?}",
+      turned.boundaries
+    );
+    // A half turn about the origin negates the shape, so the turned box is the negated plain box and
+    // the area is the same. That is what says the vertices moved and not just the boundary.
+    for (got, want, what) in [
+      (bounds(&turned).min.x, -bounds(&plain).max.x, "min x"),
+      (bounds(&turned).min.y, -bounds(&plain).max.y, "min y"),
+      (bounds(&turned).max.x, -bounds(&plain).min.x, "max x"),
+      (bounds(&turned).max.y, -bounds(&plain).min.y, "max y"),
+    ] {
+      assert!(
+        (got - want).abs() < 1.0e-9,
+        "{slug}/{file}: the turned {what} of {name} is {got}, not {want}"
+      );
+    }
+    assert!(
+      (area(&turned) - area(&plain)).abs() < 1.0e-9 * area(&plain),
+      "{slug}/{file}: a turn does not change {name}'s area"
+    );
+  }
+
+  let (slug, file) = ("kicad-large-pours", "bottom.gbr");
+  let path = root.join(slug).join(file);
+  let text = std::fs::read_to_string(&path)
+    .unwrap_or_else(|error| panic!("{}: cannot read: {error}", path.display()));
+  let gerber = parse(&text).unwrap_or_else(|error| panic!("{slug}/{file}: {error}"));
+  let aperture = gerber
+    .apertures
+    .iter()
+    .find(|aperture| aperture.template == "FreePoly0")
+    .unwrap_or_else(|| panic!("{slug}/{file} flashes FreePoly0"));
+  assert_eq!(
+    aperture.parameters,
+    vec![0.0],
+    "{slug}/{file}: this one does not turn the macro"
+  );
+  let definition = gerber
+    .macros
+    .iter()
+    .find(|definition| definition.name == "FreePoly0")
+    .expect("the macro is defined");
+  let region = cam_gerber::macro_region(definition, &aperture.parameters, TOLERANCE, 0, &mut 0)
+    .unwrap_or_else(|error| panic!("{slug}/{file}: the macro does not build: {error}"));
+  assert_eq!(
+    region.boundaries.len(),
+    1,
+    "{slug}/{file}: one outline: {:?}",
+    region.boundaries
+  );
+  // The hexagon the file writes: (1, 0), (0.5, -0.75), (-0.5, -0.75), (-0.5, 0.75), (0.5, 0.75) and
+  // the repeated first pair, which is 1.875 mm².
+  assert!(
+    (area(&region) - 1.875).abs() < 1.0e-9,
+    "{slug}/{file}: the pad is 1.875 mm², got {}",
+    area(&region)
   );
 }
 

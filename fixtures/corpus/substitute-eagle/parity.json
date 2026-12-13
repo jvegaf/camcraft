@@ -1,10 +1,10 @@
 {
   "artefacts": {
     "bottom": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "refused",
+      "contour_area_mm2": 4711.777251029048,
+      "points": 18415,
+      "polygons": 312,
+      "status": "parsed",
       "timeout_seconds": 90
     },
     "drill": {
@@ -14,23 +14,23 @@
       "tools": 12
     },
     "inner1": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "refused",
+      "contour_area_mm2": 2874.719679383227,
+      "points": 9760,
+      "polygons": 401,
+      "status": "parsed",
       "timeout_seconds": 90
     },
     "inner2": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "refused",
+      "contour_area_mm2": 6543.101225989023,
+      "points": 10250,
+      "polygons": 297,
+      "status": "parsed",
       "timeout_seconds": 90
     },
     "mask-bottom": {
-      "contour_area_mm2": 674.4579363530462,
-      "points": 3666,
-      "polygons": 608,
+      "contour_area_mm2": 684.1754440703786,
+      "points": 3862,
+      "polygons": 620,
       "status": "parsed",
       "timeout_seconds": 90
     },
@@ -63,10 +63,10 @@
       "timeout_seconds": 90
     },
     "top": {
-      "contour_area_mm2": 0.0,
-      "points": 0,
-      "polygons": 0,
-      "status": "refused",
+      "contour_area_mm2": 5700.268160709796,
+      "points": 10344,
+      "polygons": 196,
+      "status": "parsed",
       "timeout_seconds": 90
     }
   },

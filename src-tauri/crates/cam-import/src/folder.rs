@@ -98,6 +98,114 @@ pub struct LayerTiming {
   pub seconds: f64,
 }
 
+/// What one Excellon file's tool table and body come to.
+///
+/// The three counts the corpus harness and FlatCAM both report for a drill file (`tools` and
+/// `features`, with the features split into the holes and the slots this reader distinguishes). The
+/// document layer carries the geometry; this carries the table the geometry is cut with, which a
+/// layer of drill entities has nowhere to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrillTally {
+  /// Tools the file declares, in the file's own order.
+  pub tools: usize,
+  /// Plunge holes the file asks for.
+  pub holes: usize,
+  /// Routed slots the file asks for.
+  pub slots: usize,
+}
+
+/// The result of importing one loose fabrication artefact.
+///
+/// The single-file half of [`FolderImport`], and deliberately the same shape: a board assembled from
+/// one Gerber or one Excellon file, what was left out of it, and what the reader made of it. The
+/// `file` is the one entry [`FolderImport::imported`] would have had.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArtifactImport {
+  /// The assembled PCB document: one layer, because one file is one role and one side.
+  pub document: Document,
+  /// The file that produced it, with the role it was recognized as and how.
+  pub file: GroupedFile,
+  /// Non-fatal issues the reader raised about this file, each naming it.
+  pub warnings: Vec<String>,
+  /// What the import produced, and every construct it skipped instead of turning into geometry.
+  pub report: ImportReport,
+  /// The tool table and the feature counts, when the artefact is an Excellon drill file.
+  ///
+  /// `None` for a Gerber layer: an aperture table is a different thing (it is the layer's, and it
+  /// belongs to `G-IMP-06`), and reporting an empty tally would say "no tools" where the truth is
+  /// "no tool table in this file".
+  pub drill: Option<DrillTally>,
+}
+
+/// Import one loose fabrication artefact — a single Gerber or Excellon file — as a board.
+///
+/// The counterpart of [`import_folder`] for the person holding one file: the role and side are
+/// decided by [`detect_role`] from the name and the content, exactly as they are inside a folder, and
+/// the file is read by the same reader, so the two entries cannot disagree about what a file is.
+///
+/// # Errors
+///
+/// * [`ImportError::Io`] when the file cannot be read.
+/// * [`ImportError::Refused`] when neither the file name nor its `%TF.FileFunction` places it on the
+///   board. A document layer carries a [`LayerRole`] and a [`Side`], and guessing them would paint
+///   the wrong side of the board; the message names both things that would decide it.
+/// * [`ImportError::Refused`] when the reader refuses the file, with the reader's own reason.
+/// * [`ImportError::NothingImported`] when the file is recognized but yields no geometry, so a
+///   successful call never hands back an empty board.
+pub fn import_artifact(
+  path: &Path,
+  options: &crate::ImportOptions,
+) -> Result<ArtifactImport, ImportError> {
+  let bytes = std::fs::read(path).map_err(|error| ImportError::Io {
+    path: path.display().to_string(),
+    message: error.to_string(),
+  })?;
+  let file_name = path
+    .file_name()
+    .and_then(|name| name.to_str())
+    .unwrap_or_default()
+    .to_string();
+  let (role, detection) = detect_role(&file_name, &bytes);
+  let Some(role) = role else {
+    return Err(ImportError::Refused {
+      format: "artifact",
+      reason: format!(
+        "{}: neither the file name nor a %TF.FileFunction identifies a board layer, and every \
+         document layer has a role and a side",
+        path.display()
+      ),
+    });
+  };
+  let grouped = GroupedFile {
+    path: path.to_path_buf(),
+    file_name,
+    role: Some(role),
+    detection,
+  };
+  let format = layer_format(path, role);
+  let mut warnings: Vec<String> = Vec::new();
+  let mut report = ImportReport::new("artifact", options.tolerance);
+  let parsed = parse_layer(path, &bytes, role, options.tolerance, &mut warnings, &mut report)
+    .map_err(|message| ImportError::Refused {
+      format,
+      reason: message,
+    })?
+    .ok_or_else(|| ImportError::NothingImported {
+      format,
+      reason: "the file is recognized but produced no geometry".to_string(),
+    })?;
+
+  let drill = parsed.drill;
+  let document = assemble_document(&[(grouped.clone(), parsed)], options.tolerance)?;
+  Ok(ArtifactImport {
+    document,
+    file: grouped,
+    warnings,
+    report,
+    drill,
+  })
+}
+
 /// Scan `dir` and import it as a PCB board.
 ///
 /// Recognized fabrication files are grouped by role (`top`/`bottom`/`mask`/`silk`/`outline`/`drill`)
@@ -216,6 +324,11 @@ struct ParsedLayer {
   role: BoardRole,
   kinds: Vec<EntityKind>,
   provenance: Provenance,
+  /// The aperture table that produced this layer's geometry, in the file's declaration order.
+  /// Empty for an Excellon drill file and for a Gerber layer whose file declares none.
+  apertures: Vec<cam_model::Aperture>,
+  /// The tool table and the feature counts, when this layer came from an Excellon file.
+  drill: Option<DrillTally>,
 }
 
 fn read_dir_sorted(dir: &Path) -> Result<Vec<PathBuf>, ImportError> {
@@ -288,6 +401,12 @@ fn detect_role_by_name(file_name: &str) -> Option<BoardRole> {
   }
   if is_copper_bottom(stem, ext) {
     return Some(BoardRole::new(LayerRole::CopperBottom, Side::Bottom));
+  }
+  if is_copper_inner1(stem, ext) {
+    return Some(BoardRole::new(LayerRole::CopperInner1, Side::Both));
+  }
+  if is_copper_inner2(stem, ext) {
+    return Some(BoardRole::new(LayerRole::CopperInner2, Side::Both));
   }
 
   None
@@ -484,6 +603,46 @@ fn is_copper_bottom(stem: &str, ext: &str) -> bool {
     || stem == "cu_bottom"
 }
 
+/// Inner copper, first layer between the outer pair.
+///
+/// KiCad names it `inner1` in the corpus and `-In1_Cu.g1` in its own writer, and the extension alone
+/// is `g1`; the spellings here are the ones a fabrication folder uses for that layer. The side is
+/// `Both` because an inner layer is on neither outer face.
+fn is_copper_inner1(stem: &str, ext: &str) -> bool {
+  ext == "g1"
+    || contains_any(
+      stem,
+      &[
+        "inner1",
+        "inner_1",
+        "inner-1",
+        "inner.1",
+        "in1_cu",
+        "in1-cu",
+        "in1.cu",
+        "inr1",
+      ],
+    )
+}
+
+/// Inner copper, second layer between the outer pair.
+fn is_copper_inner2(stem: &str, ext: &str) -> bool {
+  ext == "g2"
+    || contains_any(
+      stem,
+      &[
+        "inner2",
+        "inner_2",
+        "inner-2",
+        "inner.2",
+        "in2_cu",
+        "in2-cu",
+        "in2.cu",
+        "inr2",
+      ],
+    )
+}
+
 fn detect_role_by_content(bytes: &[u8]) -> Option<BoardRole> {
   let head = &bytes[..bytes.len().min(65_536)];
   let text = String::from_utf8_lossy(head);
@@ -524,6 +683,13 @@ fn detect_role_by_content(bytes: &[u8]) -> Option<BoardRole> {
   None
 }
 
+/// The layer number of an inner copper `%TF.FileFunction`, as `Copper,L<n>,Inr` writes it.
+fn inner_layer_number(value: &str) -> Option<u32> {
+  value
+    .split(',')
+    .find_map(|part| part.trim().strip_prefix('l')?.parse().ok())
+}
+
 fn file_function_role(value: &str) -> Option<BoardRole> {
   let v = value.to_ascii_lowercase();
   if v.starts_with("profile") {
@@ -534,7 +700,14 @@ fn file_function_role(value: &str) -> Option<BoardRole> {
       return Some(BoardRole::new(LayerRole::CopperTop, Side::Top));
     }
     if v.contains("inr") || v.contains("inner") {
-      return None;
+      // An inner layer is named by its position, `Copper,L2,Inr` / `Copper,L3,Inr`. Only the first
+      // two inner layers have a role in this model, and an inner layer beyond them is left
+      // unrecognized instead of being painted as one of the two that exist.
+      return match inner_layer_number(&v) {
+        Some(2) => Some(BoardRole::new(LayerRole::CopperInner1, Side::Both)),
+        Some(3) => Some(BoardRole::new(LayerRole::CopperInner2, Side::Both)),
+        _ => None,
+      };
     }
     if v.contains("bot") || v.contains("l2") {
       return Some(BoardRole::new(LayerRole::CopperBottom, Side::Bottom));
@@ -562,6 +735,21 @@ fn file_function_role(value: &str) -> Option<BoardRole> {
   None
 }
 
+/// The reader a file of this name and role is delivered to: its extension decides, and the role
+/// decides when the extension says nothing (`docs/planning/flatcam-parity/02-…md` §3, divergence 3).
+fn layer_format(path: &Path, role: BoardRole) -> &'static str {
+  let extension = path
+    .extension()
+    .and_then(|extension| extension.to_str())
+    .map(|extension| extension.to_ascii_lowercase())
+    .unwrap_or_default();
+  if matches!(role.role, LayerRole::Drill) || matches!(extension.as_str(), "drl" | "xln" | "exc") {
+    "excellon"
+  } else {
+    "gerber"
+  }
+}
+
 fn parse_layer(
   path: &Path,
   bytes: &[u8],
@@ -572,19 +760,14 @@ fn parse_layer(
 ) -> Result<Option<ParsedLayer>, String> {
   let text = String::from_utf8_lossy(bytes);
   let source = path.display().to_string();
-  let ext = path
-    .extension()
-    .and_then(|s| s.to_str())
-    .map(|s| s.to_ascii_lowercase())
-    .unwrap_or_default();
+  let is_drill = layer_format(path, role) == "excellon";
 
-  let is_drill =
-    matches!(role.role, LayerRole::Drill) || matches!(ext.as_str(), "drl" | "xln" | "exc");
-
-  let kinds = if is_drill {
-    parse_drill(&text, &source, warnings)?
+  let (kinds, drill, apertures) = if is_drill {
+    let (kinds, tally) = parse_drill(&text, &source, warnings)?;
+    (kinds, Some(tally), Vec::new())
   } else {
-    parse_gerber(&text, tolerance, &source, report)?
+    let (kinds, apertures) = parse_gerber(&text, tolerance, &source, report)?;
+    (kinds, None, apertures)
   };
   report.contours += kinds.len();
 
@@ -602,6 +785,8 @@ fn parse_layer(
     role,
     kinds,
     provenance,
+    apertures,
+    drill,
   }))
 }
 
@@ -613,11 +798,12 @@ fn parse_gerber(
   tolerance: f64,
   source: &str,
   report: &mut ImportReport,
-) -> Result<Vec<EntityKind>, String> {
+) -> Result<(Vec<EntityKind>, Vec<cam_model::Aperture>), String> {
   let gerber = cam_gerber::parse(text).map_err(|e| e.to_string())?;
   let (region, skipped) = gerber
     .image_reporting(cam_geom::TolerancePolicy::uniform(tolerance))
     .map_err(|e| e.to_string())?;
+  let apertures = produced_apertures(&gerber, &skipped);
   for skip in skipped {
     report.skip(
       skip.construct,
@@ -625,22 +811,82 @@ fn parse_gerber(
       Some(format!("{source}: {}", skip.location)),
     );
   }
-  Ok(
+  Ok((
     region
       .boundaries
       .into_iter()
       .map(|contour| EntityKind::Contour { contour })
       .collect(),
-  )
+    apertures,
+  ))
+}
+
+/// The apertures that produced this layer's geometry, in the file's declaration order.
+///
+/// A table entry is exposed only when a flash, a draw or an arc selected it *and* the image builder
+/// turned that construct into geometry. Two kinds of entry are therefore left out, and both are
+/// entries a layer does not have: one the file declares and never selects, and one whose only
+/// construct is skipped (`Skipped.location` names the command as `command N`, which is the reader's
+/// documented format). A draw or an arc inside `G36`/`G37` is a region edge, not a stroke, so it
+/// carries no aperture even though one is selected; a flash is built wherever it appears, so it does.
+fn produced_apertures(
+  gerber: &cam_gerber::Gerber,
+  skipped: &[cam_gerber::Skipped],
+) -> Vec<cam_model::Aperture> {
+  use std::collections::BTreeSet;
+
+  let skipped_commands: BTreeSet<usize> = skipped
+    .iter()
+    .filter_map(|skip| skip.location.strip_prefix("command "))
+    .filter_map(|index| index.parse().ok())
+    .collect();
+
+  let mut produced: BTreeSet<u32> = BTreeSet::new();
+  let mut selected: Option<u32> = None;
+  let mut in_region = false;
+  for (index, command) in gerber.commands.iter().copied().enumerate() {
+    match command {
+      cam_gerber::Command::SelectAperture(code) => selected = Some(code),
+      cam_gerber::Command::RegionBegin => in_region = true,
+      cam_gerber::Command::RegionEnd => in_region = false,
+      cam_gerber::Command::Flash { .. } => {
+        if !skipped_commands.contains(&index) {
+          produced.extend(selected);
+        }
+      }
+      cam_gerber::Command::Line { .. } | cam_gerber::Command::Arc { .. } if !in_region => {
+        if !skipped_commands.contains(&index) {
+          produced.extend(selected);
+        }
+      }
+      cam_gerber::Command::Move { .. }
+      | cam_gerber::Command::Line { .. }
+      | cam_gerber::Command::Arc { .. }
+      | cam_gerber::Command::Polarity(_) => {}
+    }
+  }
+
+  gerber
+    .apertures
+    .iter()
+    .filter(|aperture| produced.contains(&aperture.code))
+    .map(|aperture| cam_model::Aperture {
+      code: aperture.code,
+      template: aperture.template.clone(),
+      parameters: aperture.parameters.clone(),
+    })
+    .collect()
 }
 
 fn parse_drill(
   text: &str,
   source: &str,
   warnings: &mut Vec<String>,
-) -> Result<Vec<EntityKind>, String> {
+) -> Result<(Vec<EntityKind>, DrillTally), String> {
   let excellon = cam_excellon::parse(text).map_err(|e| e.to_string())?;
   let mut kinds = Vec::new();
+  let mut holes = 0;
+  let mut slots = 0;
   let tools = excellon.tools;
   for feature in &excellon.features {
     match *feature {
@@ -649,6 +895,7 @@ fn parse_drill(
           return Err(undefined_tool(tool));
         };
         let diameter = diameter.max(0.002);
+        holes += 1;
         kinds.push(EntityKind::Drill {
           center: at,
           diameter: Length::from_mm(diameter),
@@ -668,11 +915,13 @@ fn parse_drill(
             "{source}: a zero-length slot is imported as a {diameter:.3} mm hole"
           ));
           let mid = Point2::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
+          holes += 1;
           kinds.push(EntityKind::Drill {
             center: mid,
             diameter: Length::from_mm(diameter),
           });
         } else {
+          slots += 1;
           kinds.push(EntityKind::Slot {
             start: from,
             end: to,
@@ -682,7 +931,14 @@ fn parse_drill(
       }
     }
   }
-  Ok(kinds)
+  Ok((
+    kinds,
+    DrillTally {
+      tools: tools.len(),
+      holes,
+      slots,
+    },
+  ))
 }
 
 /// The error a feature that names a tool the file never defines reports.
@@ -763,6 +1019,7 @@ fn assemble_document(
         side: parsed.role.side,
         color: default_color(parsed.role.role, parsed.role.side),
         visible: true,
+        apertures: parsed.apertures.clone(),
         entities: Vec::new(),
         source: parsed.provenance.clone(),
       };
@@ -837,6 +1094,8 @@ fn default_layer_id(role: LayerRole, side: Side) -> String {
   match (role, side) {
     (LayerRole::CopperTop, _) => "copper_top".to_string(),
     (LayerRole::CopperBottom, _) => "copper_bottom".to_string(),
+    (LayerRole::CopperInner1, _) => "copper_inner1".to_string(),
+    (LayerRole::CopperInner2, _) => "copper_inner2".to_string(),
     (LayerRole::Mask, Side::Top) => "mask_top".to_string(),
     (LayerRole::Mask, Side::Bottom) => "mask_bottom".to_string(),
     (LayerRole::Mask, _) => "mask".to_string(),
@@ -853,6 +1112,8 @@ fn default_color(role: LayerRole, side: Side) -> String {
   match (role, side) {
     (LayerRole::CopperTop, _) => "#c87533".to_string(),
     (LayerRole::CopperBottom, _) => "#3375c8".to_string(),
+    (LayerRole::CopperInner1, _) => "#6ec8be".to_string(),
+    (LayerRole::CopperInner2, _) => "#aa78dc".to_string(),
     (LayerRole::Mask, Side::Top) => "#2e8b57".to_string(),
     (LayerRole::Mask, Side::Bottom) => "#1e6b47".to_string(),
     (LayerRole::Mask, _) => "#2e8b57".to_string(),

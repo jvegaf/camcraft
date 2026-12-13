@@ -142,7 +142,7 @@ writes down instead of making.
 `cargo test` runs the half it can bound: every artefact the goldens pin as _parsed_ is measured again in
 `crates/cam-geom/tests/parity.rs` and compared with the same rules, plus the corpus-integrity assertions.
 That half needs no external process, but it is not cheap: the three integrity tests are instant, and
-measuring the `parsed` artefacts — 36 of them when that was timed, 38 today — through an unoptimised
+measuring the `parsed` artefacts — 36 of them when that was timed, 48 today — through an unoptimised
 kernel took **262–281 s** here (two runs, `cargo test -p cam-geom --test parity`, debug build, 16
 cores).
 
@@ -203,23 +203,26 @@ cargo update --manifest-path scripts/parity/measure/Cargo.toml
 ## What the corpus measures today
 
 The W2 importers changed what the tree makes of the corpus, so the goldens were re-pinned; E1.7 then
-changed it again and they were re-pinned a second time, and task 122 re-pinned what the bound and the
-recovered geometry moved. The committed goldens pin **54 artefacts**, counted in the six
-`fixtures/corpus/*/parity.json` on 2026-12-03: **38 are `parsed` and 16 are `refused`**, and **none is
-`timeout`, `skipped` or `error`**. Per board: `kicad-2l-simple` 8 `parsed`; `kicad-4l-pours` 5
-`parsed` and 5 `refused`; `kicad-large-pours` 7 and 1; `substitute-altium` 7 and 3;
-`substitute-eagle` 5 and 5; `substitute-easyeda` 6 and 2. The `refused` sixteen are measurements, not
-decisions: the reader terminates and says no, which is why the goldens pin them instead of hiding them
-behind a skip.
+changed it again and they were re-pinned a second time, task 122 re-pinned what the bound and the
+recovered geometry moved, and task 141 T4 re-pinned the ten layers the kernel's repair made parseable.
+The committed goldens pin **54 artefacts**, counted in the six `fixtures/corpus/*/parity.json`:
+**48 are `parsed` and 6 are `refused`**, and **none is `timeout`, `skipped` or `error`**. Per board:
+`kicad-2l-simple` 8 `parsed`; `kicad-4l-pours` 10 `parsed`; `kicad-large-pours` 8;
+`substitute-altium` 7 and 3; `substitute-eagle` 9 and 1; `substitute-easyeda` 6 and 2. The `refused`
+six are measurements, not decisions: the reader terminates and says no, which is why the goldens pin
+them instead of hiding them behind a skip.
 
 The seven `skipped` records the 2026-12-01 re-pin left are gone, and each came back the way the
 `--update` rules ask: two pinned `parsed` when a re-pin made them measurable (`aaa68fe`),
 `kicad-4l-pours/silk-top` re-pinned `parsed` at the 90 s bound by task 122 T10, and the last four
 pinned `refused` with the kernel's reason by T12 (`b4dc1b4`). Task 122 names the defects that kept
 them there (L5 and L-clasificación attribute the four shapes), and that is where the reason lives, not
-in the golden. The bound is not one number either: every entry carries its own `timeout_seconds` —
-`30` in 52 of the 54, `51` for `kicad-4l-pours/silk-bottom` and `117` for its `silk-top` — and the
-header's default is `90` in all six goldens (see "What a golden records").
+in the golden. The bound is not one number either: every entry carries its own `timeout_seconds`, and
+the header's default is `90` in all six goldens (see "What a golden records"). All 54 entries pin `90`
+today, and that is the derivation rather than one shared ceiling: `derived_budget` floors an entry at
+the header default, the slowest layer of the corpus (`kicad-4l-pours/silk-top`, ~53 s of measurer wall
+clock) derives `max(90, 30, ceil(53 × 1,5)) = 90` from itself, and the one entry that had sat above the
+default — its own `105`, derived when the default was `60` — came back to `90` in this re-pin.
 
 **The 23 artefacts that were invisible until task 114 L-cierre.** The skip was E1.4's budget closure
 (`957692c`): it turned 29 `timeout` records and one `parsed` one (`substitute-altium/top`) into "not

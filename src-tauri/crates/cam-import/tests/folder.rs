@@ -174,6 +174,32 @@ fn detect_gerber_role_by_filefunction_content() {
 }
 
 #[test]
+fn detect_inner_copper_by_filefunction_content() {
+  // An inner layer is placed by its position in the stack, `Copper,L<n>,Inr`. The two inner roles
+  // the model has are the second and third layer; a deeper inner layer has no role to be painted
+  // with, and is left unrecognized rather than guessed as one of the two.
+  for (value, role) in [
+    ("%TF.FileFunction,Copper,L2,Inr*%\nM02*\n", LayerRole::CopperInner1),
+    ("%TF.FileFunction,Copper,L3,Inr*%\nM02*\n", LayerRole::CopperInner2),
+  ] {
+    let (detected, how) = detect_role("mystery.gbr", value.as_bytes());
+    let detected = detected.unwrap_or_else(|| panic!("{value:?} should be recognized"));
+    assert_eq!(
+      (detected.role, detected.side),
+      (role, Side::Both),
+      "{value:?}"
+    );
+    assert_eq!(how, Detection::Content);
+  }
+
+  let (deeper, _) = detect_role("mystery.gbr", b"%TF.FileFunction,Copper,L4,Inr*%\nM02*\n");
+  assert!(
+    deeper.is_none(),
+    "a third inner layer has no role and is not mislabelled as an existing one"
+  );
+}
+
+#[test]
 fn unrecognized_files_are_not_assigned_a_role() {
   let (detected, how) = detect_role("readme.txt", b"hello world");
   assert!(detected.is_none());
@@ -961,6 +987,142 @@ fn layer_summary(doc: &cam_model::Document) -> Vec<(String, LayerRole, Side, usi
     .iter()
     .map(|l| (l.id.clone(), l.role, l.side, l.entities.len()))
     .collect()
+}
+
+/// S7 · `G-IMP-05`: no fabrication artefact of the four-layer corpus folder is left `unrecognized`.
+///
+/// The two inner files are the corpus' own `inner1.gbr` and `inner2.gbr`, which carry no
+/// `%TF.FileFunction`: before this criterion they were detected by neither half and fell into
+/// `unrecognized`, so a four-layer board silently arrived with two layers. The only files left over
+/// are the board's own metadata, which is not a layer and never becomes one.
+#[test]
+fn a_four_layer_corpus_folder_leaves_no_fabrication_artefact_unrecognized() {
+  let dir = corpus_dir("kicad-4l-pours");
+  assert!(
+    dir.is_dir(),
+    "fixtures/corpus is part of the repository: {} is missing",
+    dir.display()
+  );
+  let result = import_folder(&dir, &ImportOptions::default())
+    .expect("a four-layer corpus folder is a board this reader imports");
+
+  let unrecognized: Vec<String> = result
+    .unrecognized
+    .iter()
+    .map(|path| {
+      path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default()
+        .to_owned()
+    })
+    .collect();
+  eprintln!("unrecognized: {unrecognized:?}");
+  eprintln!(
+    "recognized: {:?}",
+    result
+      .imported
+      .iter()
+      .map(|file| (&file.file_name, file.role, file.detection))
+      .collect::<Vec<_>>()
+  );
+  eprintln!("layers: {:?}", layer_summary(&result.document));
+  eprintln!("warnings: {:?}", result.warnings);
+
+  assert_eq!(
+    unrecognized,
+    vec!["parity.json".to_owned(), "provenance.json".to_owned()],
+    "no fabrication artefact is left unrecognized, and the two metadata files are the only files \
+     that are not layers"
+  );
+}
+
+/// S7 · `G-IMP-05`: each inner copper artefact is recognized under a role of its own.
+///
+/// `inner1` and `inner2` are the two copper layers between the outer pair, and the model needs a
+/// role that carries that place: under `CopperTop`/`CopperBottom` the two files would be the same
+/// layer as the outer copper, and under no role they would be `unrecognized` (the first test). The
+/// side is `Both` because an inner layer is on neither outer face.
+#[test]
+fn inner_copper_artefacts_carry_their_own_role() {
+  let dir = corpus_dir("kicad-4l-pours");
+  for (file, role) in [
+    ("inner1.gbr", LayerRole::CopperInner1),
+    ("inner2.gbr", LayerRole::CopperInner2),
+  ] {
+    let path = dir.join(file);
+    let bytes = fs::read(&path)
+      .unwrap_or_else(|error| panic!("fixtures/corpus is incomplete: {}: {error}", path.display()));
+    let (detected, how) = detect_role(file, &bytes);
+    let detected = detected.unwrap_or_else(|| panic!("{file} should be recognized"));
+    assert_eq!(
+      (detected.role, detected.side),
+      (role, Side::Both),
+      "{file} is inner copper and belongs to neither outer side"
+    );
+    assert!(
+      matches!(how, Detection::Name | Detection::NameAndContent),
+      "{file} is recognized by its name, not guessed: {how:?}"
+    );
+  }
+}
+
+/// S7 · `G-IMP-05`: the two inner artefacts become one layer each, under the roles they carry.
+///
+/// The corpus' own inner layers are refused by the geometry kernel before they reach the document
+/// (`G-IMP-04`, task 141 T4), so the role-to-layer mapping is proved on the same names with
+/// geometry this reader composes: a folder whose two inner files are ordinary Gerbers. Grouping is
+/// by `(role, side)`, so the two must not collapse into one layer, and the layer id must not collide
+/// with the outer copper pair either.
+#[test]
+fn two_inner_copper_artefacts_become_two_layers_with_their_own_roles() {
+  let dir = temp_dir("inner-layers");
+  write_file(
+    &dir,
+    "outline.gbr",
+    &gerber_square(0, 0, 20_000_000, 15_000_000),
+  );
+  write_file(
+    &dir,
+    "inner1.gbr",
+    &gerber_square(2_000_000, 2_000_000, 12_000_000, 13_000_000),
+  );
+  write_file(
+    &dir,
+    "inner2.gbr",
+    &gerber_square(4_000_000, 4_000_000, 10_000_000, 11_000_000),
+  );
+
+  let result = import_folder(&dir, &ImportOptions::default()).expect("import folder");
+  let layers = &result.document.layers;
+  for (id, role, name) in [
+    ("copper_inner1", LayerRole::CopperInner1, "inner1"),
+    ("copper_inner2", LayerRole::CopperInner2, "inner2"),
+  ] {
+    let layer = layers
+      .iter()
+      .find(|layer| layer.role == role)
+      .unwrap_or_else(|| panic!("no layer carries {role:?}: {:?}", layer_summary(&result.document)));
+    assert_eq!(layer.side, Side::Both, "{role:?} is neither outer face");
+    assert_eq!(layer.id, id, "{role:?} has its own stable id");
+    assert_eq!(layer.name, name, "{role:?} is named from its file stem");
+    assert!(
+      !layer.entities.is_empty(),
+      "{role:?} carries its file's geometry"
+    );
+  }
+  assert_eq!(
+    layers.len(),
+    3,
+    "two inner layers and the outline, nothing merged: {:?}",
+    layer_summary(&result.document)
+  );
+  result
+    .document
+    .validate()
+    .expect("the imported four-layer document validates");
+
+  let _ = fs::remove_dir_all(&dir);
 }
 
 /// R3-001: the same folder imported twice into one document must disambiguate everything at once.

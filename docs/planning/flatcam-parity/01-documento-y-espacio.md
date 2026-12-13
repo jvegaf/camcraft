@@ -148,8 +148,8 @@ en el lienzo 3D: el `PlotCanvas3d` de VisPy, seleccionable por preferencia
 
 Hay **dos shells** en el árbol, y sólo uno es el producto. El host Tauri arranca el proceso
 (`src-tauri/src/main.rs:5`), monta un `RuntimeState` con `AppState`, ruta, directorio de datos, recientes
-y ajustes (`src-tauri/src/lib.rs:2266`), registra tres plugins —log, opener, dialog—
-(`src-tauri/src/lib.rs:2292`) y una ventana en `tauri.conf.json`
+y ajustes (`src-tauri/src/lib.rs:2280`), registra tres plugins —log, opener, dialog—
+(`src-tauri/src/lib.rs:2306`) y una ventana en `tauri.conf.json`
 (`src-tauri/tauri.conf.json:13`). El shell egui (`cam-desktop`) existe, con pantalla de inicio y
 recientes propios (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199` es su preview 3D;
 `src-tauri/crates/cam-desktop/src/main.rs:1` describe ese binario), y la documentación de arquitectura lo
@@ -157,7 +157,7 @@ declara heredado y sin trabajo nuevo, mientras la documentación de features des
 capacidad suya: la tensión está en el §3.7.
 
 Lo que la ventana Tauri publica hacia la interfaz son 36 comandos IPC
-(`src-tauri/src/lib.rs:2311`). Para este dominio: `document_status`, `new_document`, `open_document`,
+(`src-tauri/src/lib.rs:2325`). Para este dominio: `document_status`, `new_document`, `open_document`,
 `open_board_sources`, `save_document`, `list_recents`, `get_settings`, `update_settings`,
 `board_geometry`, `cam_context`, `layer_set_visible` y `cam_output`. No hay comandos de deshacer, de
 rehacer, de renombrar capa, ni de estado de ventana.
@@ -168,13 +168,13 @@ etiqueta de versión ni migración, persistidas en `settings.json` bajo el direc
 `dark`/`light`/`system` (`src/lib/ds/theme.ts:13`). No hay i18n: las cadenas visibles están escritas en
 inglés en el componente (`src/lib/components/organisms/BoardEmptyState.svelte:104`). No hay bandeja ni
 segundo plano: los únicos plugins registrados son los tres de arriba. El registro es
-`tauri-plugin-log` a nivel `Info` sin destinos propios (`src-tauri/src/lib.rs:2293`); no hay diálogo de
+`tauri-plugin-log` a nivel `Info` sin destinos propios (`src-tauri/src/lib.rs:2307`); no hay diálogo de
 error ni camino que muestre un fallo fatal al operador.
 
 El trabajo no sale del hilo de la interfaz: `board_geometry` recalcula la geometría del documento en
 cada lectura, bajo el cerrojo del estado (`src-tauri/src/lib.rs:298`), y el lienzo la rasteriza en la
 página (`src/lib/components/organisms/BoardCanvas.svelte:199`). El progreso de una importación no se
-publica: el comando es síncrono (`src-tauri/src/lib.rs:1135`) y el parseo ocurre dentro de él. La
+publica: el comando es síncrono (`src-tauri/src/lib.rs:1149`) y el parseo ocurre dentro de él. La
 interfaz conoce estados de carga de datos de panel (`src/lib/components/workbench/workbench.svelte.ts:147`),
 no progreso de operación.
 
@@ -197,7 +197,7 @@ está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:149`).
   con `replace_document` —que vacía historial y selección— y registra el reciente
   (`src-tauri/src/lib.rs:957`). El diálogo filtra por `.cmc` (`src/routes/workbench/+page.svelte:72`).
 - **Guardar.** `save_document_impl` usa la ruta dada o la del documento, valida y escribe con un
-  temporal y `rename`, y marca guardado (`src-tauri/src/lib.rs:1047`; la escritura atómica es
+  temporal y `rename`, y marca guardado (`src-tauri/src/lib.rs:1061`; la escritura atómica es
   `src-tauri/crates/cam-store/src/document.rs:90`).
 - **Contenedor.** Un `.cmc` es un ZIP con `document.json` (`src-tauri/crates/cam-store/src/document.rs:13`),
   siempre `Deflated` y sin opción de compresión (`src-tauri/crates/cam-store/src/document.rs:106`), con
@@ -213,30 +213,30 @@ está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:149`).
   (`src-tauri/crates/cam-app/src/lib.rs:39`), `undo`/`redo` (`src-tauri/crates/cam-app/src/lib.rs:218`) y
   contador de descartes (`src-tauri/crates/cam-app/src/lib.rs:258`). `GeometryEditDto` publica
   `canUndo`/`canRedo` (`src-tauri/src/lib.rs:569-578`), pero no hay comando `undo`/`redo` registrado
-  (`src-tauri/src/lib.rs:2311`), así que la ventana no puede deshacer. El shell egui sí: mapea
+  (`src-tauri/src/lib.rs:2325`), así que la ventana no puede deshacer. El shell egui sí: mapea
   `Ctrl+Z` y `Ctrl+Shift+Z` (`src-tauri/crates/cam-ui/src/shell/input.rs:324`).
 - **Autoguardado.** No existe: guardar sólo ocurre cuando la persona lo pide
-  (`src-tauri/src/lib.rs:1047`), y no hay temporizador ni opción en `SettingsDto`
+  (`src-tauri/src/lib.rs:1061`), y no hay temporizador ni opción en `SettingsDto`
   (`src-tauri/src/lib.rs:101`).
 - **Cierre.** El host no registra ningún gancho de salida: `run()` monta plugins y el
-  `invoke_handler` y no observa el evento `ExitRequested` de Tauri (`src-tauri/src/lib.rs:2266`).
+  `invoke_handler` y no observa el evento `ExitRequested` de Tauri (`src-tauri/src/lib.rs:2280`).
 
 ### 3.3 Capas y presentación del modelo de objetos
 
 `cam_context` publica una descripción por capa —`id`, `effectiveName`, `role`, `side`, `visible`,
 `entityCount`, `authorableOperations`, `provenance`— (`src-tauri/src/lib.rs:212`) y el tablero con sus
 dimensiones y *setup* (`src-tauri/src/lib.rs:236`). El modelo guarda `name`, `role`, `side`, `color` y
-`visible` por capa (`src-tauri/crates/cam-model/src/lib.rs:291`), con `effective_name` cayendo al id
-(`src-tauri/crates/cam-model/src/lib.rs:319`). El `Browser` agrupa las capas por rol, separa fuentes de
+`visible` por capa (`src-tauri/crates/cam-model/src/lib.rs:332`), con `effective_name` cayendo al id
+(`src-tauri/crates/cam-model/src/lib.rs:369`). El `Browser` agrupa las capas por rol, separa fuentes de
 toolpaths en dos pestañas y deja plegar secciones
 (`src/lib/components/workbench/workbench.svelte.ts:33`).
 
 La visibilidad es un booleano del documento y un paso de historial: `layer_set_visible`
-(`src-tauri/src/lib.rs:1303`), etiquetado *change layer visibility*
+(`src-tauri/src/lib.rs:1317`), etiquetado *change layer visibility*
 (`src-tauri/crates/cam-app/src/command.rs:505`), con una capa desconocida rechazada sin escribir. El
 nombre **no** es editable: no hay comando que lo cambie, y el error `DuplicateLayerName` que el modelo
 puede producir no es alcanzable desde la interfaz
-(`src-tauri/crates/cam-model/src/lib.rs:1343` es el validador que lo emite).
+(`src-tauri/crates/cam-model/src/lib.rs:1393` es el validador que lo emite).
 
 El lienzo no resuelve hover ni selección: sus únicos gestos son arrastrar para panear, rueda para zoom y
 salir para borrar el cursor (`src/lib/components/organisms/BoardCanvas.svelte:391`). La selección que
@@ -305,15 +305,15 @@ que no genera gap de paridad: se registra en §5.
 3. **Citas desplazadas en los documentos de este dominio.** Varias citas de Camcraft apuntan a líneas
    que ya no llevan lo que la frase dice: `docs/features/document-workspace/states.md:113` cita
    `src-tauri/src/lib.rs:2213-2248` para la lista de comandos, que hoy empieza en
-   `src-tauri/src/lib.rs:2311`; `docs/features/document-workspace/states.md:92` cita
+   `src-tauri/src/lib.rs:2325`; `docs/features/document-workspace/states.md:92` cita
    `src-tauri/src/lib.rs:1220-1227` para `layer_set_visible`, que hoy es
-   `src-tauri/src/lib.rs:1303`; `docs/features/document-workspace/README.md:48` cita
+   `src-tauri/src/lib.rs:1317`; `docs/features/document-workspace/README.md:48` cita
    `workbench.svelte.ts:285` para `clearProject`, que hoy es
    `src/lib/components/workbench/workbench.svelte.ts:297`. Es deriva de número de línea, no de
    comportamiento: las tres afirmaciones siguen siendo verdaderas. Se registra y no se corrige aquí
    (este documento no edita otros documentos).
 4. **La extensión del diálogo del shell egui no es la del contenedor.** El filtro del diálogo del
-   binario egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:283`), mientras el contenedor que el
+   binario egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:287`), mientras el contenedor que el
    árbol escribe y lee es `.cmc` y el resto de esa misma interfaz lo llama `.cmc`
    (`src-tauri/crates/cam-ui/src/shell/mod.rs:658`). Un `.cmc` no aparece en el filtro de ese diálogo.
 
@@ -321,31 +321,31 @@ que no genera gap de paridad: se registra en §5.
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2266`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto; el segundo shell está en C-DOC-29 |
-| C-DOC-02 | Restaurar geometría y estado de la ventana entre ejecuciones | `flatcam:docs/operations/config.md:124` | `src-tauri/Cargo.toml:20-36` (sin plugin de estado de ventana), `src-tauri/src/lib.rs:2266` | ausente | La ventana abre con el tamaño del manifiesto en cada arranque |
+| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2280`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto; el segundo shell está en C-DOC-29 |
+| C-DOC-02 | Restaurar geometría y estado de la ventana entre ejecuciones | `flatcam:docs/operations/config.md:124` | `src-tauri/Cargo.toml:20-36` (sin plugin de estado de ventana), `src-tauri/src/lib.rs:2280` | ausente | La ventana abre con el tamaño del manifiesto en cada arranque |
 | C-DOC-03 | Preferencias persistentes en archivo versionado, con migración entre versiones | `flatcam:docs/features/app-shell/data.md:88` | `src-tauri/src/lib.rs:101` (dos campos), `src-tauri/src/lib.rs:134` (escritura) | parcial | Hay archivo y escritura atómica; no hay etiqueta de versión ni migración |
 | C-DOC-04 | Apariencia claro/oscuro/auto y lienzo oscuro, aplicados al reiniciar | `flatcam:docs/operations/config.md:119` | `src/lib/ds/theme.ts:13`, `src/lib/components/organisms/BoardCanvas.svelte:205` | parcial | Preferencia `dark`/`light`/`system` aplicada en caliente; el lienzo es siempre oscuro y no se elige |
 | C-DOC-05 | Idioma de la interfaz con catálogo de traducciones y selector | `flatcam:docs/features/app-shell/README.md:75` | `src/lib/components/organisms/BoardEmptyState.svelte:104` (literales en inglés) | ausente | Sin gettext, sin archivos de locale, sin selector |
 | C-DOC-06 | Ejecutar sin ventana desde la línea de comandos | `flatcam:docs/operations/config.md:147` | `src-tauri/crates/cam-cli/src/lib.rs:1` | sustituido | `cam-cli` cubre el caso; el detalle y sus códigos de salida están en `05` |
-| C-DOC-07 | Bandeja del sistema y ejecución en segundo plano | `flatcam:docs/architecture/c4-context.md:70` | `src-tauri/src/lib.rs:2292` (sólo log, opener, dialog) | fuera-de-alcance | Presentación Qt rechazada por D1: no hay trabajo en segundo plano que atender |
+| C-DOC-07 | Bandeja del sistema y ejecución en segundo plano | `flatcam:docs/architecture/c4-context.md:70` | `src-tauri/src/lib.rs:2306` (sólo log, opener, dialog) | fuera-de-alcance | Presentación Qt rechazada por D1: no hay trabajo en segundo plano que atender |
 | C-DOC-08 | Árbol de proyecto con docks, pestañas y cambio de layout | `flatcam:docs/architecture/c4-containers.md:99` | `src/lib/components/workbench/workbench.svelte.ts:33`, `:351` | parcial | Hay browser con secciones plegables y pestañas fijas; no hay docks ni layouts |
 | C-DOC-09 | Vista de actividad con una entrada por operación larga | `flatcam:docs/architecture/c4-containers.md:112` | `src/lib/components/workbench/workbench.svelte.ts:147` (estados de carga de panel) | ausente | Sin registro de operaciones ni progreso |
 | C-DOC-10 | Lista de proyectos recientes con tope | `flatcam:docs/operations/config.md:57` | `src-tauri/src/lib.rs:39`, `src-tauri/src/lib.rs:81`, `src/lib/components/organisms/BoardEmptyState.svelte:117` | paridad | Tope 10, recorte en lectura y escritura, `.tmp` + `rename`; `lastOpened` se escribe vacío |
 | C-DOC-11 | Lista de archivos recientes sueltos (`recent.json`) | `flatcam:docs/operations/config.md:162` | `src/routes/workbench/+page.svelte:72` (sólo `.cmc`) | fuera-de-alcance | Camcraft abre proyectos, no archivos; su entrada es la carpeta de fabricación (`02`) |
-| C-DOC-12 | Diagnóstico de fallos: log persistente y diálogo de error crítico | `flatcam:docs/features/app-shell/flows.md:56` | `src-tauri/src/lib.rs:2293` (nivel `Info`, sin destinos ni diálogo) | parcial | Hay log del plugin; no hay presentación del fallo ni ruta de reporte |
+| C-DOC-12 | Diagnóstico de fallos: log persistente y diálogo de error crítico | `flatcam:docs/features/app-shell/flows.md:56` | `src-tauri/src/lib.rs:2307` (nivel `Info`, sin destinos ni diálogo) | parcial | Hay log del plugin; no hay presentación del fallo ni ruta de reporte |
 | C-DOC-13 | Consola de comandos embebida en la ventana | `flatcam:docs/architecture/c4-containers.md:108` | `src-tauri/crates/cam-cli/src/lib.rs:1` | sustituido | D1: la consola Tcl no se replica; el equivalente es `cam-cli script`, comparado en `05` |
 | C-DOC-14 | Crear un proyecto nuevo vacío y empezar a añadir objetos | `flatcam:docs/features/project-io/README.md:79` | `src-tauri/src/lib.rs:944` (existe y está registrado), `src/routes/workbench/+page.svelte:177` (nadie lo invoca) | parcial | El comando existe y no tiene consumidor: `New` importa una carpeta |
 | C-DOC-15 | Abrir un proyecto guardado y recuperar sus objetos con su estado | `flatcam:docs/features/project-io/flows.md:96` | `src-tauri/src/lib.rs:957`, `src-tauri/crates/cam-store/src/document.rs:171` | paridad | Capas, entidades, toolpaths, board y `postp` vuelven; ver §3.7.1 para los extras |
-| C-DOC-16 | Recuperar los parámetros guardados con el proyecto | `flatcam:docs/operations/config.md:101` | `src-tauri/crates/cam-model/src/lib.rs:602` | parcial | El documento guarda stock y `postp`; no hay diccionario de opciones del proyecto que importar |
-| C-DOC-17 | Guardar y guardar como, con verificación de la escritura | `flatcam:docs/features/project-io/flows.md:51` | `src-tauri/src/lib.rs:1047`, `src-tauri/crates/cam-store/src/document.rs:90` | paridad | Valida antes de escribir y escribe con temporal + `rename` |
+| C-DOC-16 | Recuperar los parámetros guardados con el proyecto | `flatcam:docs/operations/config.md:101` | `src-tauri/crates/cam-model/src/lib.rs:652` | parcial | El documento guarda stock y `postp`; no hay diccionario de opciones del proyecto que importar |
+| C-DOC-17 | Guardar y guardar como, con verificación de la escritura | `flatcam:docs/features/project-io/flows.md:51` | `src-tauri/src/lib.rs:1061`, `src-tauri/crates/cam-store/src/document.rs:90` | paridad | Valida antes de escribir y escribe con temporal + `rename` |
 | C-DOC-18 | Guardar comprimido con nivel de compresión configurable | `flatcam:docs/operations/config.md:50` | `src-tauri/crates/cam-store/src/document.rs:106` | sustituido | Contenedor propio (D3): ZIP `Deflated` siempre, sin nivel elegible |
 | C-DOC-19 | Leer el proyecto `.FlatPrj` de FlatCAM (JSON plano o LZMA) | `flatcam:docs/features/project-io/data.md:86` | `src-tauri/crates/cam-model/src/lib.rs:27` (esquema propio), `src-tauri/crates/cam-store/tests/document.rs:280` | fuera-de-alcance | Diferido por D6 de `GAPS_CAMCRAFT.md`; el flujo de migración es importar la carpeta |
-| C-DOC-20 | Autoguardado temporizado, bloqueado mientras se abre o se guarda | `flatcam:docs/features/project-io/states.md:42` | `src-tauri/src/lib.rs:101` (sin opción), `src-tauri/src/lib.rs:1047` (sólo a petición) | ausente | Sin temporizador, sin banderas de bloqueo |
+| C-DOC-20 | Autoguardado temporizado, bloqueado mientras se abre o se guarda | `flatcam:docs/features/project-io/states.md:42` | `src-tauri/src/lib.rs:101` (sin opción), `src-tauri/src/lib.rs:1061` (sólo a petición) | ausente | Sin temporizador, sin banderas de bloqueo |
 | C-DOC-21 | Bandera de cambios sin guardar, publicada a la interfaz | `flatcam:docs/features/project-io/states.md:40` | `src-tauri/crates/cam-app/src/lib.rs:184`, `src-tauri/src/lib.rs:169`, `src/lib/components/workbench/workbench.svelte.ts:265` | paridad | Publicada y visible; ningún camino la consulta antes de sustituir el documento |
-| C-DOC-22 | Detectar un proyecto de otra versión y migrarlo o confirmarlo | `flatcam:docs/features/project-io/data.md:82` | `src-tauri/crates/cam-model/src/lib.rs:1343`, `src-tauri/crates/cam-store/tests/document.rs:280` | sustituido | Política de D3: un esquema distinto se rechaza nombrando ambos; no hay migrador ni confirmación |
-| C-DOC-23 | Cierre ordenado que persiste preferencias y estado de la ventana | `flatcam:docs/features/app-shell/states.md:50` | `src-tauri/src/lib.rs:2266` (sin gancho de salida) | ausente | Cerrar la ventana descarta el documento modificado sin escribir nada |
-| C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:319`, `src-tauri/src/lib.rs:2311` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
-| C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:291-305`, `src-tauri/src/lib.rs:1303` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
+| C-DOC-22 | Detectar un proyecto de otra versión y migrarlo o confirmarlo | `flatcam:docs/features/project-io/data.md:82` | `src-tauri/crates/cam-model/src/lib.rs:1393`, `src-tauri/crates/cam-store/tests/document.rs:280` | sustituido | Política de D3: un esquema distinto se rechaza nombrando ambos; no hay migrador ni confirmación |
+| C-DOC-23 | Cierre ordenado que persiste preferencias y estado de la ventana | `flatcam:docs/features/app-shell/states.md:50` | `src-tauri/src/lib.rs:2280` (sin gancho de salida) | ausente | Cerrar la ventana descarta el documento modificado sin escribir nada |
+| C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:369`, `src-tauri/src/lib.rs:2325` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
+| C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:332-346`, `src-tauri/src/lib.rs:1317` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
 | C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, en el shell egui) |
 | C-DOC-27 | Editor propio por tipo de objeto (propiedades, herramientas, geometría) | `flatcam:docs/architecture/c4-containers.md:105` | `src/lib/components/organisms/OperationInspector.svelte:1` | parcial | Hay inspector de toolpaths; una capa no tiene formulario de propiedades |
 | C-DOC-28 | Lienzo 2D con paneo, zoom y encaje al tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src/lib/components/organisms/boardView.ts:80`, `:135`, `:153` | paridad | Un `Path2D` por capa; encaje con 24 px y escala 0,05–500 px/mm |

@@ -5,9 +5,11 @@
 //! produces an [`Excellon`] that names every feature with the tool that cuts it, in millimetres.
 //!
 //! What it refuses matters as much as what it reads. A coordinate before the units are declared and
-//! an integer coordinate in a file that never declares its digit format are both diagnosed with their
-//! line rather than guessed at, because a guessed scale puts the drill in the wrong place on the
-//! board. Both coordinate modes are read: `G91` is a step from where the tool already is.
+//! an integer coordinate in a file that declares neither its digit format nor its zero suppression are
+//! both diagnosed with their line rather than guessed at, because a guessed scale puts the drill in the
+//! wrong place on the board. Both coordinate modes are read: `G91` is a step from where the tool
+//! already is. A file with no header is read too: its unit and its tool table are declared in the body,
+//! and a coordinate line may repeat itself with `R<n>`.
 
 use cam_geom::Point2;
 use cam_units::Length;
@@ -27,6 +29,52 @@ impl Units {
     match self {
       Self::Metric => value,
       Self::Inch => value * 25.4,
+    }
+  }
+}
+
+/// How a file that writes integer coordinates omits their zeros.
+///
+/// The suppression is half of a scale and the digit split is the other half: which zeros a file drops
+/// decides where the decimal point of the written digits sits. A file that declares only the
+/// suppression leaves the split to the unit's standard field width, which is what the reference
+/// implementation does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Zeros {
+  /// Leading zeros omitted (`LZ`): the digits written are the least significant ones.
+  Leading,
+  /// Trailing zeros omitted (`TZ`): the digits written are the most significant ones.
+  Trailing,
+}
+
+impl Zeros {
+  /// The suppression a units modifier names, if it names one.
+  fn of(modifier: &str) -> Option<Self> {
+    match modifier.trim() {
+      "LZ" => Some(Self::Leading),
+      "TZ" => Some(Self::Trailing),
+      _ => None,
+    }
+  }
+
+  /// How many decimals to read a written integer with, in `units`, when the file declares this
+  /// suppression and no digit split.
+  ///
+  /// The field width is the unit's standard one — two integer digits and four decimals in inches,
+  /// three and three in millimetres — and the reference implementation divides by ten to the count of
+  /// digits written minus the integer ones for leading suppression, or by the decimal count for
+  /// trailing suppression (`flatcam:appParsers/ParseExcellon.py:1022-1040`,
+  /// `flatcam:defaults.py:253-256`). This is deliberately the reference's rule and not a re-derivation:
+  /// a file that writes fewer digits than the field is wide gets the decimal position the reference
+  /// gives it, so the two agree hole for hole instead of a factor apart.
+  fn decimals(self, units: Units, digits: u32) -> i32 {
+    let (integer, decimal) = match units {
+      Units::Metric => (3, 3),
+      Units::Inch => (2, 4),
+    };
+    match self {
+      Self::Leading => digits as i32 - integer as i32,
+      Self::Trailing => decimal as i32,
     }
   }
 }
@@ -148,6 +196,9 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
   // The digit split an integer coordinate is read with, declared either by a `;FILE_FORMAT=i:d`
   // comment or by a zero pattern such as `METRIC,000.000`.
   let mut format: Option<(u32, u32)> = None;
+  // The zero suppression the file declared, which is what an integer coordinate falls back to when the
+  // file declares no digit split.
+  let mut zeros: Option<Zeros> = None;
   let mut raw_tools: Vec<(u32, f64)> = Vec::new();
   let mut features: Vec<Feature> = Vec::new();
   let mut in_header = false;
@@ -186,22 +237,13 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
       if code == "FMAT,2" {
         continue;
       }
-      if let Some(rest) = code
-        .strip_prefix("METRIC")
-        .or_else(|| code.strip_prefix("INCH"))
-      {
-        units = Some(if code.starts_with("METRIC") {
-          Units::Metric
-        } else {
-          Units::Inch
-        });
-        // A modifier is either a suppression flag, which says nothing about how many digits there
-        // are, or a zero pattern, which does: `METRIC,000.000` is three integer digits and three
-        // decimals. Only the second one can be read as a scale.
-        if let Some(modifier) = rest.strip_prefix(',') {
-          if let Some(declared) = digits_of_pattern(modifier.trim()) {
-            format = Some(declared);
-          }
+      if let Some((declared, suppression, pattern)) = units_declaration(code) {
+        units = Some(declared);
+        if let Some(found) = suppression {
+          zeros = Some(found);
+        }
+        if let Some(found) = pattern {
+          format = Some(found);
         }
         continue;
       }
@@ -213,6 +255,19 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
         line,
         what: format!("the header entry {code:?}"),
       });
+    }
+
+    // The unit is a declaration like any other, and a headerless file states it in the body: what
+    // makes the header is the tool table, not the unit line.
+    if let Some((declared, suppression, pattern)) = units_declaration(code) {
+      units = Some(declared);
+      if let Some(found) = suppression {
+        zeros = Some(found);
+      }
+      if let Some(found) = pattern {
+        format = Some(found);
+      }
+      continue;
     }
 
     match code {
@@ -250,6 +305,17 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
     }
 
     if let Some(rest) = code.strip_prefix('T') {
+      // A tool definition in the body defines the tool and selects it: a headerless file has no header
+      // to hold its table, and this is the line FlatCAM reads as both
+      // (`flatcam:appParsers/ParseExcellon.py:434-484`). A header that already defined the number keeps
+      // its diameter, because two diameters for one tool would be a silent change of the hole size.
+      if let Some((number, diameter)) = tool_definition(code) {
+        if !raw_tools.iter().any(|(known, _)| *known == number) {
+          raw_tools.push((number, diameter));
+        }
+        selected = Some(number);
+        continue;
+      }
       if rest.chars().all(|character| character.is_ascii_digit()) && !rest.is_empty() {
         let number: u32 = rest.parse().map_err(|_| ExcellonError::MalformedTool {
           line,
@@ -283,9 +349,19 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
         relative,
         units,
         format,
+        zeros,
         line,
       )?;
-      let (to, _) = apply_coordinates(after, from, have_from, relative, units, format, line)?;
+      let (to, _) = apply_coordinates(
+        after,
+        from,
+        have_from,
+        relative,
+        units,
+        format,
+        zeros,
+        line,
+      )?;
       features.push(Feature::Slot { tool, from, to });
       position = to;
       have_position = true;
@@ -316,8 +392,44 @@ pub fn parse(text: &str) -> Result<Excellon, ExcellonError> {
     let Some(units) = units else {
       return Err(ExcellonError::MissingUnits { line });
     };
-    let (position_new, _) =
-      apply_coordinates(body, position, have_position, relative, units, format, line)?;
+
+    // A coordinate line may end with `R<n>`, which asks for `n` holes stepped along the line's own
+    // X/Y: those coordinates are a step from where the tool already is, not a place to move to, and
+    // the reference implementation reads them the same way (`flatcam:appParsers/ParseExcellon.py:653-680`).
+    if command.is_none() {
+      if let Some((count, step)) = repeat_of(body) {
+        let Some(tool) = selected else {
+          return Err(ExcellonError::NoToolSelected { line });
+        };
+        let (x, y) = coordinates(step, units, format, zeros, line)?;
+        if x.is_none() && y.is_none() {
+          return Err(ExcellonError::UnknownWord {
+            line,
+            word: code.to_owned(),
+          });
+        }
+        for _ in 0..count {
+          position = Point2::new(
+            position.x + x.unwrap_or(0.0),
+            position.y + y.unwrap_or(0.0),
+          );
+          features.push(Feature::Hole { tool, at: position });
+        }
+        have_position = true;
+        continue;
+      }
+    }
+
+    let (position_new, _) = apply_coordinates(
+      body,
+      position,
+      have_position,
+      relative,
+      units,
+      format,
+      zeros,
+      line,
+    )?;
     position = position_new;
     have_position = true;
 
@@ -380,6 +492,41 @@ fn tool_definition(code: &str) -> Option<(u32, f64)> {
   Some((number.parse().ok()?, diameter.parse().ok()?))
 }
 
+/// A `METRIC`/`INCH` declaration: the unit, and whatever its modifiers name.
+///
+/// The modifiers are a comma-separated run in which a suppression flag (`LZ`/`TZ`) and a zero pattern
+/// (`000.000`, three integer digits and three decimals) may appear, in either order, and each says a
+/// different half of the scale.
+fn units_declaration(code: &str) -> Option<(Units, Option<Zeros>, Option<(u32, u32)>)> {
+  let (units, rest) = if let Some(rest) = code.strip_prefix("METRIC") {
+    (Units::Metric, rest)
+  } else if let Some(rest) = code.strip_prefix("INCH") {
+    (Units::Inch, rest)
+  } else {
+    return None;
+  };
+  let mut suppression = None;
+  let mut pattern = None;
+  for modifier in rest.split(',').skip(1) {
+    if let Some(found) = Zeros::of(modifier) {
+      suppression = Some(found);
+    } else if let Some(found) = digits_of_pattern(modifier.trim()) {
+      pattern = Some(found);
+    }
+  }
+  Some((units, suppression, pattern))
+}
+
+/// The `R<n>` repeat a coordinate line may end with: how many holes it asks for, and the line with the
+/// suffix removed.
+fn repeat_of(body: &str) -> Option<(usize, &str)> {
+  let (before, count) = body.rsplit_once('R')?;
+  if count.is_empty() || !count.chars().all(|character| character.is_ascii_digit()) {
+    return None;
+  }
+  Some((count.parse().ok()?, before))
+}
+
 /// The digit format a `;FILE_FORMAT=i:d` comment declares.
 fn file_format_of(line: &str) -> Option<(u32, u32)> {
   let marker = line.find("FILE_FORMAT=")?;
@@ -417,9 +564,10 @@ fn apply_coordinates(
   relative: bool,
   units: Units,
   format: Option<(u32, u32)>,
+  zeros: Option<Zeros>,
   line: u32,
 ) -> Result<(Point2, bool), ExcellonError> {
-  let (x, y) = coordinates(body, units, format, line)?;
+  let (x, y) = coordinates(body, units, format, zeros, line)?;
   if x.is_none() && y.is_none() {
     return Err(ExcellonError::UnknownWord {
       line,
@@ -443,6 +591,7 @@ fn coordinates(
   body: &str,
   units: Units,
   format: Option<(u32, u32)>,
+  zeros: Option<Zeros>,
   line: u32,
 ) -> Result<(Option<f64>, Option<f64>), ExcellonError> {
   let mut x = None;
@@ -480,15 +629,28 @@ fn coordinates(
       if digits == 0.0 {
         0.0
       } else {
-        let Some((_, decimal)) = format else {
-          return Err(ExcellonError::Unsupported {
-            line,
-            what: format!(
-              "the coordinate {number:?} has no decimal point and the file never declares its digit format"
-            ),
-          });
+        // A declared digit split is the scale. Without one, a declared zero suppression is: the
+        // suppression says which end of the field the written digits are, and the unit's standard
+        // width says how wide it is. A file that declares neither has no honest scale and is
+        // refused rather than guessed at.
+        let decimals = match format.map(|(_, decimal)| decimal) {
+          Some(declared) => declared as i32,
+          None => match zeros {
+            Some(suppression) => {
+              let written = number.chars().filter(char::is_ascii_digit).count() as u32;
+              suppression.decimals(units, written)
+            }
+            None => {
+              return Err(ExcellonError::Unsupported {
+                line,
+                what: format!(
+                  "the coordinate {number:?} has no decimal point and the file never declares its digit format"
+                ),
+              });
+            }
+          },
         };
-        digits / 10f64.powi(decimal as i32)
+        digits / 10f64.powi(decimals)
       }
     };
     let value = units.to_mm(raw_value);

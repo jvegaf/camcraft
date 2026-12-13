@@ -23,6 +23,7 @@ fn state_with_layers(layer_ids: &[&str]) -> AppState {
       side,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities: Vec::new(),
     });
@@ -1021,6 +1022,7 @@ fn state_with_entities(ids: &[&str]) -> AppState {
     side: cam_model::Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities,
   });
@@ -1785,6 +1787,7 @@ fn state_with_drill_and_slot() -> AppState {
     side: cam_model::Side::Both,
     color: "#0000ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![
       Entity {

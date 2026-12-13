@@ -135,7 +135,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   conmutatividad, idempotencia, determinismo y las dos de De Morgan, con 128 casos).
   **La reapertura del 2026-11-11 y su lección siguen en pie.** Construyendo el flash de una apertura
   circular de Gerber, `combine` rechazaba con "the arrangement revisits a piece" **todo** círculo hecho
-  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3445`) agrupaba las piezas
+  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3464`) agrupaba las piezas
   por par de extremos, y las dos semicircunferencias de un mismo círculo comparten exactamente los dos
   puntos de costura, así que borraba una. El defecto era del motor y no del primitivo, y lo arregló
   `c3c1fb0`: dos piezas son la misma arista sólo si son la misma curva recorrida en el mismo sentido.
@@ -348,14 +348,14 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   hallazgo: sí hay ordenamiento por cercanía, con presupuesto fijo en vez de por tiempo.
 - **G3.6 — Cutout. Estado: «ya no aplica».** Los tabs son feature de primera clase y los mouse-bites
   también: `CutoutParams` lleva `tabs: Vec<Tab>` y `tab_kind: TabKind`
-  (`src-tauri/crates/cam-model/src/lib.rs:502`, `:506`, `:508`), `TabKind` en `:440` y `Tab` en `:452`;
+  (`src-tauri/crates/cam-model/src/lib.rs:552`, `:556`, `:558`), `TabKind` en `:490` y `Tab` en `:502`;
   `cutout` y `profile` cortan con tabs y levantan sobre ellos
   (`src-tauri/crates/cam-ops/src/follow.rs:50`, `:231`), y `mouse_bite_drills` perfora las
   perforaciones de retención (`:100`, `:47-49`). Entró con `487a020` (2026-11-15) y `dc3196e`
   (2026-11-20, E2.3 con prueba de simulación). El perfil de `crates/cam-toolpath` que el hallazgo
   citaba ya no existe.
 - **G3.7 — Sin paint y sin panelize. Estado: «sigue siendo cierto».** Se re-midió: `PaintParams`
-  (`src-tauri/crates/cam-model/src/lib.rs:477`) y `PanelizeParams` (`:547`) existen como structs de
+  (`src-tauri/crates/cam-model/src/lib.rs:527`) y `PanelizeParams` (`:597`) existen como structs de
   parámetros y `Operation` las lleva (`:523`), pero **no hay ejecutor** en `cam-ops`
   (`grep -rn 'fn paint\|paint_moves\|panelize_moves' src-tauri/crates --include='*.rs'` no devuelve
   ninguno de operación; sólo utilidades de pintado de la UI) ni comando propio en `cam-cli`: lo único
@@ -541,7 +541,7 @@ medición de hoy contradice.
    `src-tauri/crates/cam-geom/src/region_offset.rs:181`), que es el hallazgo G3.2 y no este riesgo.
    **Estado:** «cambió de forma».
 2. **`EntityKind` — sumar una cuarta variante es una edición transversal.** Las variantes de hoy son
-   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:345-367`) y ahí está el tope de D3
+   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:395-417`) y ahí está el tope de D3
    (§6): la semántica PCB —rol de capa, apertura, herramienta, archivo de origen— vive en metadata
    (`Layer.role: LayerRole`, `:274`; `Entity.source: Provenance`, `:297`), no en variantes. Agregar
    una cuarta toca `cam-model`, `cam-app`, `cam-import`, `cam-export` (DXF, SVG, Gerber y Excellon),

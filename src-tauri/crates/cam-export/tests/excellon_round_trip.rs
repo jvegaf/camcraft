@@ -96,6 +96,7 @@ fn document_export_excellon_round_trips() {
     side: Side::Both,
     color: "#000".to_string(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![
       Entity {

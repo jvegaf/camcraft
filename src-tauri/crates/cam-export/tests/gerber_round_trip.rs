@@ -16,6 +16,7 @@ fn document_with_contours(contours: Vec<Contour>) -> Document {
     side: Side::Top,
     color: "#000".to_string(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: contours
       .into_iter()

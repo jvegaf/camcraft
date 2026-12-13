@@ -754,6 +754,55 @@ impl Gerber {
               })?;
                 obround_region(at, width, height, tolerance, index, "a flash", &mut folds)?
               }
+              "P" => {
+                let diameter = aperture.parameters.first().copied().ok_or_else(|| {
+                  GerberError::Unsupported {
+                    line: 0,
+                    what: format!(
+                      "command {index}: a flash of aperture {code} template P without a diameter"
+                    ),
+                  }
+                })?;
+                let sides = aperture.parameters.get(1).copied().ok_or_else(|| {
+                  GerberError::Unsupported {
+                    line: 0,
+                    what: format!(
+                      "command {index}: a flash of aperture {code} template P without a vertex count"
+                    ),
+                  }
+                })?;
+                if sides.fract() != 0.0 {
+                  return Err(GerberError::Unsupported {
+                    line: 0,
+                    what: format!(
+                      "command {index}: the flash of aperture {code} template P declares {sides} vertices, which is not a whole number"
+                    ),
+                  });
+                }
+                // A polygon aperture is a regular polygon inscribed in the circle of the declared
+                // diameter, its first vertex on the positive X axis plus the declared rotation in
+                // degrees: the construction the reference implementation uses
+                // (`flatcam:appParsers/ParseGerber.py:1581-1594`).
+                let rotation = aperture.parameters.get(2).copied().unwrap_or(0.0);
+                let contour = primitive::polygon(
+                  at,
+                  diameter / 2.0,
+                  sides as usize,
+                  rotation.to_radians(),
+                )
+                .map_err(|error| GerberError::Invalid {
+                  line: 0,
+                  what: format!(
+                    "command {index}: the flash of aperture {code} template P is not valid: {error}"
+                  ),
+                })?;
+                Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
+                  line: 0,
+                  what: format!(
+                    "command {index}: the flash of aperture {code} template P is not valid: {error}"
+                  ),
+                })?
+              }
               template => {
                 // A template that names a macro is that macro's shapes, placed at the flash point:
                 // the macro's coordinates are relative to its own origin, which a flash moves.
@@ -1648,27 +1697,48 @@ fn macro_primitive(
       what: format!("command {index}: macro {macro_name:?} primitive {code}: {error}"),
     })
   };
-  // A rotated primitive would have to be built at an angle; refusing says so instead of silently
-  // drawing it the wrong way round.
-  let no_rotation = |position: usize| -> Result<(), GerberError> {
+  // A primitive's rotation is a turn about the macro origin, and it is applied to the whole
+  // primitive: `$1` in the corpus' `FreePoly*` macros is the rotation KiCad writes into the aperture
+  // (`%ADD12FreePoly0,180.000000*%`). Its position depends on the primitive — last for the ones with a
+  // fixed parameter list, after the coordinate pairs for an outline — so each arm passes its own.
+  let rotation_at = |position: usize| -> Result<f64, GerberError> {
     if primitive.parameters.len() <= position {
-      return Ok(());
+      return Ok(0.0);
     }
-    let degrees = read(position)?;
-    if degrees.abs() <= 1.0e-9 {
-      return Ok(());
+    read(position)
+  };
+  let turned = |shape: Region, degrees: f64| -> Result<Region, GerberError> {
+    if degrees.abs() <= 1.0e-12 {
+      return Ok(shape);
     }
-    Err(GerberError::Unsupported {
+    let radians = degrees.to_radians();
+    let mut boundaries = Vec::with_capacity(shape.boundaries.len());
+    for boundary in &shape.boundaries {
+      boundaries.push(
+        cam_geom::transform::rotate(boundary, radians, Point2::new(0.0, 0.0)).map_err(
+          |error| GerberError::Invalid {
+            line: 0,
+            what: format!(
+              "command {index}: macro {macro_name:?} primitive {code} could not be turned by {degrees} degrees: {error}"
+            ),
+          },
+        )?,
+      );
+    }
+    Region::new(boundaries).map_err(|error| GerberError::Invalid {
       line: 0,
       what: format!(
-        "command {index}: macro {macro_name:?} primitive {code} is rotated by {degrees} degrees, which this reader does not apply"
+        "command {index}: macro {macro_name:?} primitive {code} is not a region after its {degrees} degree turn: {error}"
       ),
     })
   };
 
   match code {
     1 => {
-      no_rotation(3)?;
+      // The format states that a circle's rotation has no effect: the disc is the same whichever way
+      // it is turned, and the reference implementation buffers the centre the primitive declares. The
+      // parameter is read and dropped instead of refusing the macro over a turn that says nothing.
+      let _ = rotation_at(3)?;
       let diameter = read(0)?;
       let center = Point2::new(read(1)?, read(2)?);
       let contour =
@@ -1680,24 +1750,26 @@ fn macro_primitive(
         })?;
       Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
         line: 0,
-        what: format!("command {index}: macro {macro_name:?} primitive 1 is not a region: {error}"),
+        what: format!(
+          "command {index}: macro {macro_name:?} primitive 1 is not a region: {error}"
+        ),
       })
     }
     20 => {
-      no_rotation(5)?;
+      let degrees = rotation_at(5)?;
       let width = read(0)?;
       let from = Point2::new(read(1)?, read(2)?);
       let to = Point2::new(read(3)?, read(4)?);
       // A vector line is the aperture's width swept from one end to the other: the same capsule a
       // circular draw makes.
-      capsule(from, to, width, tolerance, index, folds)
+      turned(capsule(from, to, width, tolerance, index, folds)?, degrees)
     }
     21 => {
-      no_rotation(4)?;
+      let degrees = rotation_at(4)?;
       let width = read(0)?;
       let height = read(1)?;
       let at = Point2::new(read(2)?, read(3)?);
-      rectangle_region(at, width, height, index)
+      turned(rectangle_region(at, width, height, index)?, degrees)
     }
     4 => {
       let declared = read(0)?;
@@ -1715,8 +1787,8 @@ fn macro_primitive(
       let has_closing_pair = primitive.parameters.len() > (count + 1) * 2
         && (read(1 + count * 2)? - read(1)?).abs() <= 1.0e-12
         && (read(2 + count * 2)? - read(2)?).abs() <= 1.0e-12;
-      let rotation_at = 1 + count * 2 + if has_closing_pair { 2 } else { 0 };
-      no_rotation(rotation_at)?;
+      let rotation_position = 1 + count * 2 + if has_closing_pair { 2 } else { 0 };
+      let degrees = rotation_at(rotation_position)?;
       let mut points = Vec::with_capacity(count);
       for vertex in 0..count {
         points.push(Point2::new(read(1 + vertex * 2)?, read(2 + vertex * 2)?));
@@ -1735,10 +1807,15 @@ fn macro_primitive(
           "command {index}: macro {macro_name:?} primitive 4 is not a contour: {error}"
         ),
       })?;
-      Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
-        line: 0,
-        what: format!("command {index}: macro {macro_name:?} primitive 4 is not a region: {error}"),
-      })
+      turned(
+        Region::new(vec![contour]).map_err(|error| GerberError::Invalid {
+          line: 0,
+          what: format!(
+            "command {index}: macro {macro_name:?} primitive 4 is not a region: {error}"
+          ),
+        })?,
+        degrees,
+      )
     }
     other => Err(GerberError::Unsupported {
       line: 0,
@@ -2367,6 +2444,10 @@ pub fn parse(text: &str) -> Result<Gerber, GerberError> {
 
   let mut x: Option<f64> = None;
   let mut y: Option<f64> = None;
+  // The format a file that declares no `%FS` implies once a coordinate carrying its own decimal
+  // point is read: no digit split applies to it and nothing is suppressed, because the number
+  // supplies every digit it means.
+  let mut implied_format: Option<Format> = None;
   let mut selected_aperture: Option<u32> = None;
   let mut interpolation = Interpolation::Linear;
   // A region is filled between its own boundary, so a `D01`/`D02` inside `G36`/`G37` has no aperture
@@ -2374,9 +2455,7 @@ pub fn parse(text: &str) -> Result<Gerber, GerberError> {
   // refused whole. Outside a region a draw is a stroke, and that is where the selection is required.
   let mut in_region = false;
 
-  for (index, raw) in text.lines().enumerate() {
-    let line = index as u32 + 1;
-    let s = raw.trim_end_matches('\r').to_string();
+  for (line, s) in logical_lines(text) {
     if in_block {
       block_lines.push((line, s.clone()));
       if s.trim_end().ends_with('%') {
@@ -2465,6 +2544,17 @@ pub fn parse(text: &str) -> Result<Gerber, GerberError> {
           what: "single-quadrant arcs (G74)".to_owned(),
         });
       }
+      // The obsolete unit codes: `G70` is inches and `G71` millimetres, the same declaration
+      // `%MOIN` and `%MOMM` make, written by streams older than extended commands
+      // (`flatcam:appParsers/ParseGerber.py:258`).
+      if stmt == "G70" {
+        units = Some(Units::Inch);
+        continue;
+      }
+      if stmt == "G71" {
+        units = Some(Units::Millimetre);
+        continue;
+      }
       if stmt == "G36" {
         commands.push(Command::RegionBegin);
         in_region = true;
@@ -2497,24 +2587,34 @@ pub fn parse(text: &str) -> Result<Gerber, GerberError> {
         let has_coord =
           stmt.contains('X') || stmt.contains('Y') || stmt.contains('I') || stmt.contains('J');
         if has_coord {
-          if format.is_none() {
-            return Err(GerberError::Invalid {
-              line,
-              what: "a coordinate before %FS".to_owned(),
-            });
-          }
+          // The unit is still required. Without it the whole board is a factor of 25.4 out of
+          // scale, and nothing in the file says which factor: that is the deliberate refusal of
+          // §5.3, and only `%MO` or the obsolete `G70`/`G71` states it.
           if units.is_none() {
             return Err(GerberError::Invalid {
               line,
               what: "a coordinate before %MO".to_owned(),
             });
           }
+          // The digit format, on the other hand, is exactly what a decimal point states for itself,
+          // so a file whose numbers carry a point needs no `%FS`. Without either, the scale of a
+          // bare integer is undeclared and the file is refused rather than read as one guess.
+          if format.is_none() && !coordinate_numbers_carry_a_point(stmt) {
+            return Err(GerberError::Invalid {
+              line,
+              what: "a coordinate with no decimal point and no %FS: its digit format is undeclared"
+                .to_owned(),
+            });
+          }
         }
-        let fmt = format.unwrap_or(Format {
-          zero_suppression: ZeroSuppression::Leading,
-          integer_digits: 4,
-          decimal_digits: 6,
-        });
+        let fmt = match format {
+          Some(format) => format,
+          None => *implied_format.get_or_insert(Format {
+            zero_suppression: ZeroSuppression::None,
+            integer_digits: 0,
+            decimal_digits: 0,
+          }),
+        };
         let unit = units.unwrap_or(Units::Millimetre);
         let parsed = parse_coord_stmt(stmt, fmt, unit, line)?;
         if let Some(v) = parsed.x {
@@ -2607,7 +2707,7 @@ pub fn parse(text: &str) -> Result<Gerber, GerberError> {
     });
   }
 
-  let format = format.ok_or(GerberError::Invalid {
+  let format = format.or(implied_format).ok_or(GerberError::Invalid {
     line: 1,
     what: "missing %FS format".to_owned(),
   })?;
@@ -2635,6 +2735,86 @@ fn collect_block(block_lines: &[(u32, String)]) -> String {
   out
 }
 
+/// The file's lines, split so that an extended block is a line of its own.
+///
+/// A Gerber stream delimits extended commands with `%`, not with line breaks — and one writer puts
+/// G-codes in front of the format block on a single line, `G75*%FSLAX24Y24*%`, which is the OrCAD
+/// form the reference implementation reads with its own pattern
+/// (`flatcam:appParsers/ParseGerber.py:188`). The state machine below wants one command per line, so
+/// a physical line that carries a complete `%…%` block is split at its marks before it reaches the
+/// machine. Every produced line keeps the physical line number it came from, so a diagnostic still
+/// names a line a person can open, and a line with fewer than two marks — a block that spans several
+/// lines, like `%AM…*%`, is one of those — is handed over untouched.
+fn logical_lines(text: &str) -> Vec<(u32, String)> {
+  let mut out: Vec<(u32, String)> = Vec::new();
+  for (index, raw) in text.lines().enumerate() {
+    let line = index as u32 + 1;
+    let raw = raw.trim_end_matches('\r');
+    if raw.matches('%').count() < 2 {
+      out.push((line, raw.to_string()));
+      continue;
+    }
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+      if start > 0 {
+        out.push((line, rest[..start].trim().to_string()));
+      }
+      let opened = &rest[start..];
+      match opened[1..].find('%') {
+        Some(end) => {
+          out.push((line, opened[..end + 2].to_string()));
+          rest = &opened[end + 2..];
+        }
+        None => {
+          out.push((line, opened.to_string()));
+          rest = "";
+        }
+      }
+    }
+    if !rest.is_empty() {
+      out.push((line, rest.trim().to_string()));
+    }
+  }
+  out
+}
+
+/// True when every coordinate number in `stmt` carries an explicit decimal point.
+///
+/// A point is what makes a digit format unnecessary: `10.0` states its own scale, where `100000`
+/// states nothing without `%FS`. The two are checked together and per number, so a statement that
+/// mixes the spellings (`X1.5Y2`) is refused whole rather than half-read.
+fn coordinate_numbers_carry_a_point(stmt: &str) -> bool {
+  let chars: Vec<char> = stmt.chars().collect();
+  let mut index = 0;
+  let mut numbers = 0;
+  while index < chars.len() {
+    if matches!(chars[index], 'X' | 'Y' | 'I' | 'J') {
+      index += 1;
+      let start = index;
+      if index < chars.len() && (chars[index] == '+' || chars[index] == '-') {
+        index += 1;
+      }
+      let mut point = false;
+      while index < chars.len() && (chars[index].is_ascii_digit() || chars[index] == '.') {
+        if chars[index] == '.' {
+          point = true;
+        }
+        index += 1;
+      }
+      if index == start {
+        continue;
+      }
+      numbers += 1;
+      if !point {
+        return false;
+      }
+      continue;
+    }
+    index += 1;
+  }
+  numbers > 0
+}
+
 struct Tables<'a> {
   format: &'a mut Option<Format>,
   units: &'a mut Option<Units>,
@@ -2657,6 +2837,42 @@ fn process_extended_block(
   let inner = inner.strip_suffix('%').unwrap_or(inner);
   let inner = inner.trim();
 
+  // A macro definition is the one extended command whose body is itself a run of statements, so it
+  // is read whole and before anything is split.
+  if inner.starts_with("AM") {
+    let body = inner.strip_prefix("AM").unwrap();
+    parse_am(body, start_line, tables.macros, tables.macro_names);
+    return Ok(());
+  }
+  if inner.starts_with("TF")
+    || inner.starts_with("TA")
+    || inner.starts_with("TO")
+    || inner.starts_with("TD")
+  {
+    // keep raw text as attribute block
+    tables.attributes.push(content.trim().to_string());
+    return Ok(());
+  }
+
+  // One extended block may carry several extended commands: Allegro writes the format **and** the
+  // units in one block (`%FSLAX24Y24*MOMM*%`, `flatcam:appParsers/ParseGerber.py:187`). Each
+  // statement is dispatched on its own, and an empty one (a stray `*`) is the separator it is.
+  for statement in inner.split('*') {
+    let statement = statement.trim();
+    if statement.is_empty() {
+      continue;
+    }
+    process_extended_statement(statement, start_line, tables)?;
+  }
+  Ok(())
+}
+
+/// One extended command, already separated from the block that carried it.
+fn process_extended_statement(
+  inner: &str,
+  start_line: u32,
+  tables: &mut Tables<'_>,
+) -> Result<(), GerberError> {
   if inner.starts_with("FS") {
     *tables.format = Some(parse_fs(inner, start_line)?);
     return Ok(());
@@ -2732,8 +2948,7 @@ fn process_extended_block(
     || inner.starts_with("TO")
     || inner.starts_with("TD")
   {
-    // keep raw text as attribute block
-    tables.attributes.push(content.trim().to_string());
+    tables.attributes.push(inner.to_string());
     return Ok(());
   }
 
@@ -2748,27 +2963,55 @@ fn process_extended_block(
 }
 
 fn parse_fs(inner: &str, line: u32) -> Result<Format, GerberError> {
-  // e.g. FSLAX46Y46*
+  // e.g. FSLAX46Y46*, FSTAX24Y24*, FSDAX24Y24*
+  //
+  // The shape is the reference implementation's (`flatcam:appParsers/ParseGerber.py:186`): `FS`, an
+  // optional zero-suppression letter (`L`, `T` or `D`, absent meaning `L`), the coordinate mode
+  // (`A` absolute, `I` incremental), and then the digit split of each axis.
   let t = inner.trim_end_matches('*');
-  if !t.starts_with("FSLAX") && !t.starts_with("FSTAX") {
-    return Err(GerberError::Invalid {
-      line,
-      what: format!("unsupported format {t:?}"),
-    });
-  }
-  if t.starts_with("FSTAX")
-    || t.contains("T") && t.starts_with("FS") && t.chars().nth(2) == Some('T')
-  {
-    return Err(GerberError::Unsupported {
-      line,
-      what: "trailing-zero suppression".to_owned(),
-    });
-  }
-  // expect FSLAX46Y46
-  let rest = t.strip_prefix("FSLAX").ok_or(GerberError::Invalid {
+  let rest = t.strip_prefix("FS").ok_or_else(|| GerberError::Invalid {
     line,
     what: format!("unsupported format {t:?}"),
   })?;
+  let mut characters = rest.chars();
+  let zero_suppression = match characters.clone().next() {
+    Some('T') => {
+      characters.next();
+      ZeroSuppression::Trailing
+    }
+    Some('D') => {
+      characters.next();
+      ZeroSuppression::None
+    }
+    Some('L') => {
+      characters.next();
+      ZeroSuppression::Leading
+    }
+    _ => ZeroSuppression::Leading,
+  };
+  let rest: String = characters.collect();
+  let rest = match rest.strip_prefix('A') {
+    Some(rest) => rest.to_string(),
+    None if rest.starts_with('I') => {
+      return Err(GerberError::Unsupported {
+        line,
+        what: "incremental coordinates (%FS…IX…)".to_owned(),
+      })
+    }
+    None => {
+      return Err(GerberError::Invalid {
+        line,
+        what: format!("unsupported format {t:?}"),
+      })
+    }
+  };
+  // expect …AX46Y46
+  let rest = rest
+    .strip_prefix('X')
+    .ok_or_else(|| GerberError::Invalid {
+      line,
+      what: format!("unsupported format {t:?}"),
+    })?;
   let (xpart, ypart) = rest.split_once('Y').ok_or(GerberError::Invalid {
     line,
     what: format!("unsupported format {t:?}"),
@@ -2791,7 +3034,7 @@ fn parse_fs(inner: &str, line: u32) -> Result<Format, GerberError> {
     })
     .collect::<Result<_, _>>()?;
   Ok(Format {
-    zero_suppression: ZeroSuppression::Leading,
+    zero_suppression,
     integer_digits: digits[0],
     decimal_digits: digits[1],
   })
@@ -2837,7 +3080,10 @@ fn parse_add(
       what: "ADD missing template".to_owned(),
     });
   }
-  let is_standard = matches!(template.as_str(), "C" | "O" | "R");
+  // The four standard templates of the format. `P` is a regular polygon and is standard exactly as
+  // `C`, `R` and `O` are: it names no macro and needs none, so a file that defines one is not a file
+  // this reader refuses over one pad.
+  let is_standard = matches!(template.as_str(), "C" | "O" | "R" | "P");
   let is_macro = macro_names.contains(&template);
   if !is_standard && !is_macro {
     return Err(GerberError::Invalid {
@@ -2873,13 +3119,19 @@ fn parse_am(
   macros: &mut Vec<Macro>,
   macro_names: &mut std::collections::HashSet<String>,
 ) {
-  // body starts with name* then lines of primitives/comments, may end with * from block end context handled outside
-  let mut lines = body.lines();
-  let first = lines.next().unwrap_or("").trim().trim_end_matches('*');
-  let name = first.to_string();
+  // The body is the macro's name and then a run of statements, each closed by `*`: one per primitive
+  // and one per comment. The statements are the unit and not the physical lines, because a newline is
+  // whitespace inside a command — KiCad wraps a long primitive across lines, and splitting on lines
+  // truncated `FreePoly0` in the corpus after its twentieth vertex, losing its last three vertices
+  // and the rotation that follows them.
+  let mut statements = body
+    .split('*')
+    .map(|statement| statement.replace(['\r', '\n'], ""));
+  let first = statements.next().unwrap_or_default();
+  let name = first.trim().to_string();
   let mut primitives = Vec::new();
-  for raw in lines {
-    let l = raw.trim().trim_end_matches('*').trim();
+  for raw in statements {
+    let l = raw.trim();
     if l.is_empty() {
       continue;
     }
@@ -2950,7 +3202,9 @@ fn parse_coord_stmt(
         if idx < chars.len() && (chars[idx] == '+' || chars[idx] == '-') {
           idx += 1;
         }
-        while idx < chars.len() && chars[idx].is_ascii_digit() {
+        // A decimal point is part of the number when the file writes one: it is how a coordinate
+        // states its own scale (`X10.0`), which is what lets a file declare no digit format.
+        while idx < chars.len() && (chars[idx].is_ascii_digit() || chars[idx] == '.') {
           idx += 1;
         }
         let num: String = chars[start..idx].iter().collect();
@@ -3000,10 +3254,18 @@ fn parse_coordinate_number(
   units: Units,
   line: u32,
 ) -> Result<f64, GerberError> {
-  if matches!(fmt.zero_suppression, ZeroSuppression::Trailing) {
-    return Err(GerberError::Unsupported {
+  // A number that carries its own decimal point states its own scale, so no digit format applies to
+  // it and the suppression the file declared has nothing left to supply. This is how a file without
+  // `%FS` writes its coordinates, and it is exact: `10.0` is ten units whatever the format would
+  // have been.
+  if num.contains('.') {
+    let value: f64 = num.parse().map_err(|_| GerberError::Invalid {
       line,
-      what: "trailing-zero suppression".to_owned(),
+      what: format!("bad coordinate number {num:?}"),
+    })?;
+    return Ok(match units {
+      Units::Millimetre => value,
+      Units::Inch => value * 25.4,
     });
   }
   let negative = num.starts_with('-');
@@ -3016,7 +3278,19 @@ fn parse_coordinate_number(
     what: "bad coordinate number".to_owned(),
   })?;
   let scale = 10f64.powi(fmt.decimal_digits as i32);
-  let mut v = (int_val as f64) / scale;
+  let mut v = match fmt.zero_suppression {
+    // `L` omits leading zeros and `D` omits none: both leave the written digits in their places, so
+    // the number is the integer over the format's own power of ten. The reference implementation
+    // reads them the same way (`flatcam:appParsers/ParseGerber.py:2818`).
+    ZeroSuppression::Leading | ZeroSuppression::None => (int_val as f64) / scale,
+    // `T` omits trailing zeros, so what is missing is supplied back on the right before the decimal
+    // point goes in: the written digits are the *most significant* ones of the format's width.
+    ZeroSuppression::Trailing => {
+      let width = (fmt.integer_digits + fmt.decimal_digits) as i32;
+      let written = digits.len() as i32;
+      (int_val as f64) * 10f64.powi(width - written) / scale
+    }
+  };
   if negative {
     v = -v;
   }

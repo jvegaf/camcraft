@@ -82,9 +82,9 @@ El repositorio prueba ida y vuelta para **los cuatro** formatos, pero no por el 
 
 | Formato | Test que lo prueba | Lector del retorno |
 |---|---|---|
-| DXF | `a_document_survives_a_dxf_round_trip_with_its_layers` (`src-tauri/crates/cam-export/tests/round_trip.rs:186`) | `cam_import::import_bytes` |
-| SVG | `a_document_survives_an_svg_round_trip_and_loses_its_layers` (`tests/round_trip.rs:225`), más `the_page_is_measured_in_millimetres_so_the_scale_is_one` (`:261`) y `both_formats_are_deterministic` (`:277`) | `cam_import::import_bytes` |
-| Gerber | `rectangle_round_trips_through_gerber` (`tests/gerber_round_trip.rs:116`), `circle_…` (`:123`), `contour_with_arc_…` (`:130`), `document_export_gerber_round_trips` (`:148`) | `cam_gerber` |
+| DXF | `a_document_survives_a_dxf_round_trip_with_its_layers` (`src-tauri/crates/cam-export/tests/round_trip.rs:187`) | `cam_import::import_bytes` |
+| SVG | `a_document_survives_an_svg_round_trip_and_loses_its_layers` (`tests/round_trip.rs:226`), más `the_page_is_measured_in_millimetres_so_the_scale_is_one` (`:262`) y `both_formats_are_deterministic` (`:278`) | `cam_import::import_bytes` |
+| Gerber | `rectangle_round_trips_through_gerber` (`tests/gerber_round_trip.rs:117`), `circle_…` (`:124`), `contour_with_arc_…` (`:131`), `document_export_gerber_round_trips` (`:149`) | `cam_gerber` |
 | Excellon | `holes_round_trip_through_excellon` (`tests/excellon_round_trip.rs:18`), `slots_…` (`:63`), `document_export_excellon_round_trips` (`:90`) | `cam_excellon` |
 
 La comparación de DXF y SVG es de **forma**, no de bytes ni de vértices

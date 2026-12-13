@@ -51,7 +51,7 @@ método, es su hallazgo.
 | Si tienes… | Lee | Qué te llevas |
 |---|---|---|
 | **Cinco minutos** | [06](06-matriz-de-paridad.md) §1 (veredicto) y §3 (contadores) → [07](07-roadmap-paridad.md) §1.5 | Cuánta paridad hay, cuánta ausencia, cuánta renuncia, y la frase exacta que dice si el objetivo está cumplido. |
-| **Una tarde para planificar** | [06](06-matriz-de-paridad.md) §5 (los 60 gaps vivos y las cadenas entre dominios, §5.11) → [07](07-roadmap-paridad.md) §3 (olas, criterio de salida, coste) → [08](08-superficie-de-comandos.md) §5 (registro de comandos) → el documento de dominio que posee la fila | El trabajo ordenado en 34 olas, con la dependencia que lo bloquea y el criterio que lo cierra. |
+| **Una tarde para planificar** | [06](06-matriz-de-paridad.md) §5 (los 53 gaps vivos y las cadenas entre dominios, §5.11) → [07](07-roadmap-paridad.md) §3 (olas, criterio de salida, coste) → [08](08-superficie-de-comandos.md) §5 (registro de comandos) → el documento de dominio que posee la fila | El trabajo ordenado en 34 olas, con la dependencia que lo bloquea y el criterio que lo cierra. |
 
 Nadie necesita leer los ocho seguidos: `06` agrega, `07` secuencia y `08` inventaría; los cinco primeros
 son la evidencia y se leen por separado.
@@ -75,18 +75,18 @@ son la evidencia y se leen por separado.
 |---|---:|---|
 | Filas de capacidad | 190 | `06` §3 |
 | Comandos invocables | 154 | `08` §5 |
-| En `paridad` | 49 (30,4 % de las 161 evaluables) | `06` §3 |
-| En `parcial` | 33 | `06` §3 |
-| En `ausente` | 45 | `06` §3 |
-| En `divergente` | 11: 8 doc↔código y 3 divergencias deliberadas | `06` §2, §3 |
-| En `sustituido` | 23 | `06` §3 |
+| En `paridad` | 57 (35,4 % de las 161 evaluables) | `06` §3 |
+| En `parcial` | 32 | `06` §3 |
+| En `ausente` | 37 | `06` §3 |
+| En `divergente` | 10: 8 doc↔código y 2 divergencias deliberadas | `06` §2, §3 |
+| En `sustituido` | 25 | `06` §3 |
 | En `fuera-de-alcance` | 29 | `06` §3 |
-| Gaps vivos | 60 | `06` §5 |
+| Gaps vivos | 53 | `06` §5 |
 | Gaps retirados (`retirado (S6)`) | 19, en los dos registros: 11 de capacidad (los 10 de `03` y `G-EXP-09` de `05`, sobre 20 filas renunciadas) y 8 de comando (los `G-UI-*` de `08` §7, sobre 56 filas renunciadas) | `07` §1.4, `06` §3 y §5, `08` §7 |
 | Olas del roadmap | 34, que programan 74 gaps | `07` §3.9 |
 | Líneas autoradas del roadmap | 8.990–16.230, en 59 slices | `07` §3.9 |
 
-Las columnas de estado suman las filas (49 + 33 + 45 + 11 + 23 + 29 = 190) y ningún contador está
+Las columnas de estado suman las filas (57 + 32 + 37 + 10 + 25 + 29 = 190) y ningún contador está
 copiado de otro documento: se recalculan.
 
 ## 5. Tres consecuencias de producto que no se pueden pasar por alto
@@ -99,7 +99,7 @@ datos, y por eso el criterio se guarda como gap propio (`G-DOC-10`, `06` §5.1) 
 fila de capacidad. Un lector que sólo busque «qué nos falta para igualar a FlatCAM» se lo perdería: la
 matriz puede copiar fielmente los cinco registros y aun así no ver esta pérdida.
 
-**La importación lee 38 de los 54 artefactos del corpus, contra 51 de FlatCAM.** Es la única medición de
+**La importación lee 48 de los 54 artefactos del corpus, contra 51 de FlatCAM.** Es la única medición de
 paridad funcional que el set tiene contra un corpus real, y la sostienen los dos conjuntos de resultados
 (`fixtures/`, `02` §3.2). El resto de la distancia se cuenta en filas, no en artefactos: ésta se cuenta en
 artefactos y es la que un usuario nota al abrir su carpeta de fabricación.

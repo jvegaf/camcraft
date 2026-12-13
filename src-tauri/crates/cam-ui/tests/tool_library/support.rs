@@ -34,6 +34,7 @@ pub(crate) fn document_with_toolpath(tool_number: u32) -> Document {
     side: cam_model::Side::Both,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),

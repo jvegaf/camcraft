@@ -160,6 +160,7 @@ pub(crate) fn author_parts(target: &mut Document, args: &PartsArgs) -> Result<St
         side: cam_model::Side::Both,
         color: "#000000".to_owned(),
         visible: true,
+        apertures: Vec::new(),
         entities: Vec::new(),
         source: cam_model::Provenance::default(),
       });
@@ -174,6 +175,7 @@ pub(crate) fn author_parts(target: &mut Document, args: &PartsArgs) -> Result<St
       side: cam_model::Side::Both,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       entities: Vec::new(),
       source: cam_model::Provenance::default(),
     });

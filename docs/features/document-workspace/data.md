@@ -40,7 +40,7 @@ Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
 | Entrada | Tipo | Significado | Valores válidos | Quién la escribe |
 |---|---|---|---|---|
 | `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`); la ventana la escribe con `DocumentFile::save` (`document.rs:90`), la CLI con `save_document` (`document.rs:156`) |
-| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:957`) las guarda en `RuntimeState` y `save_document_impl` (`:1047`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
+| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:957`) las guarda en `RuntimeState` y `save_document_impl` (`:1061`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
 
 Un ciclo de carga y guardado conserva esas entradas en el camino que atiende la ventana: `document_open`
 abre con `DocumentFile::load` (`document.rs:29`) y guarda el documento junto con sus entradas en el campo
@@ -78,13 +78,13 @@ rechaza nombrando ambas versiones (`cam-model/src/lib.rs:1342`). Los enums se se
 
 | Campo | Tipo | Significado | Valores válidos | Unidades | Quién lo escribe |
 |---|---|---|---|---|---|
-| `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1222`); el importador conserva el suyo |
+| `schema` | string | Etiqueta de esquema | exactamente `camcraft/document@1` | — | `Document::new` (`cam-model/src/lib.rs:1272`); el importador conserva el suyo |
 | `board` | objeto | El tablero físico, ver abajo | dimensiones positivas y finitas (`cam-model/src/lib.rs:1351`) | mm | `Document::new(board)`; `new_document_impl` usa `Board::default_board()` (`src-tauri/src/lib.rs:949`) |
 | `layers` | array | Capas de geometría | ids únicos (`cam-model/src/lib.rs:1361`) | mm | importadores y comandos de dibujo |
 | `toolpaths` | array | Operaciones de mecanizado | ids únicos; cada `entity_ids` debe existir (`cam-model/src/lib.rs:1381`) | mm | [cam-authoring](../cam-authoring/README.md) |
 | `tools_ref` | string opcional | Nombre de archivo de biblioteca de herramientas, resuelto por el store | ausente en lo que escribe la aplicación | — | nadie en este build: los `Toolpath` llevan `tool_id` |
 | `postp` | string opcional | Nombre de post-procesador | ausente en lo que escribe la aplicación | — | nadie en este build |
-| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1537`) | mm | fuera del alcance de esta capacidad |
+| `nesting` | objeto opcional | Sección de anidado | validada por `check_nesting` (`cam-model/src/lib.rs:1587`) | mm | fuera del alcance de esta capacidad |
 | `exc_areas` | array de `Region` | Áreas que las maniobras en vacío no deben cruzar; cada contorno cerrado (`cam-model/src/lib.rs:1490`) | vacío por defecto | mm | fuera del alcance de esta capacidad |
 
 ### `board`
@@ -123,8 +123,8 @@ falla (`:65-79`). La lista se persiste al abrir o guardar un `.cmc` (`record_rec
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1094`) |
-| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:237`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1094`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1108`) |
+| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:237`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1108`) |
 
 El DTO lleva dos campos, `theme` y `postProcessorPath` (`SettingsDto`, `src-tauri/src/lib.rs:101`).
 La ruta del post es opcional en la entrada (`#[serde(default)]`) porque el diálogo de ajustes y el

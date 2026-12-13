@@ -239,6 +239,7 @@ fn e6_1_six_fabrication_layers_are_distinct_and_toggleable() {
       side: *side,
       color: "#000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       entities: vec![Entity {
         id: format!("E{}", index + 1),
         kind: EntityKind::Contour { contour },

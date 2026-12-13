@@ -50,6 +50,7 @@ fn document_with_operation(operation: Operation) -> Document {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -224,6 +225,7 @@ fn drilling_document(kind: EntityKind) -> Document {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -741,6 +743,7 @@ fn nesting_document() -> Document {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![
       Entity {
@@ -1033,6 +1036,7 @@ fn the_pruned_overlap_check_names_the_same_pair_a_naive_scan_would() {
       side: Side::Top,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities: Vec::new(),
     });
@@ -1138,6 +1142,7 @@ fn the_pruned_overlap_check_agrees_with_an_unpruned_scan_at_the_tolerance_scale(
       side: Side::Top,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities: Vec::new(),
     });
@@ -2216,6 +2221,7 @@ fn five_parts_on_one_sheet() -> Document {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -2567,6 +2573,7 @@ fn layers_with_the_same_role_but_different_names_are_valid() {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: Vec::new(),
   });
@@ -2577,6 +2584,7 @@ fn layers_with_the_same_role_but_different_names_are_valid() {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: Vec::new(),
   });
@@ -2595,6 +2603,7 @@ fn two_layers_with_the_same_name_are_refused() {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: Vec::new(),
   });
@@ -2605,6 +2614,7 @@ fn two_layers_with_the_same_name_are_refused() {
     side: Side::Bottom,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
     entities: Vec::new(),
   });
@@ -2626,6 +2636,7 @@ fn whitespace_only_layer_name_falls_back_to_id() {
     side: Side::Both,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: Provenance::default(),
   });
@@ -2645,6 +2656,7 @@ fn padded_layer_name_collides_with_unpadded_name() {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: Provenance::default(),
   });
@@ -2655,6 +2667,7 @@ fn padded_layer_name_collides_with_unpadded_name() {
     side: Side::Bottom,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: Provenance::default(),
   });
@@ -2676,6 +2689,7 @@ fn pre_name_layer_id_collides_with_explicit_name_of_same_effective_value() {
     side: Side::Top,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: Provenance::default(),
   });
@@ -2686,6 +2700,7 @@ fn pre_name_layer_id_collides_with_explicit_name_of_same_effective_value() {
     side: Side::Bottom,
     color: "#000000".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     entities: Vec::new(),
     source: Provenance::default(),
   });
@@ -2760,6 +2775,168 @@ fn pre_name_document_json_loads_and_validates() {
 }
 
 #[test]
+fn a_document_written_before_inner_roles_and_apertures_still_loads_with_its_own_roles() {
+  // The role enum and the layer's optional fields are part of the document contract. Adding
+  // `copper_inner1`/`copper_inner2` and `Layer::apertures` may not change what an existing tag or
+  // an absent field means, so a payload written by the build before them still names its seven roles
+  // exactly as it did and validates. The payload carries no field this build added, which is the
+  // second half of the same contract: an optional field is absent from old documents.
+  let json = r##"{
+    "schema": "camcraft/document@1",
+    "board": {
+      "width": 100.0,
+      "height": 80.0,
+      "thickness": 1.6,
+      "origin": "bottom_left",
+      "side_up": "top"
+    },
+    "layers": [
+      {
+        "id": "copper_top",
+        "role": "copper_top",
+        "side": "top",
+        "color": "#c87533",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "top.gbr", "format": "gerber"}
+      },
+      {
+        "id": "copper_bottom",
+        "role": "copper_bottom",
+        "side": "bottom",
+        "color": "#3375c8",
+        "visible": true,
+        "entities": [],
+        "source": {"file": "bottom.gbr", "format": "gerber"}
+      },
+      {
+        "id": "mask_top",
+        "role": "mask",
+        "side": "top",
+        "color": "#2e8b57",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "silk_top",
+        "role": "silk",
+        "side": "top",
+        "color": "#f0f0f0",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "outline",
+        "role": "outline",
+        "side": "both",
+        "color": "#ffff00",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "drill",
+        "role": "drill",
+        "side": "both",
+        "color": "#808080",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      },
+      {
+        "id": "keepout",
+        "role": "keepout",
+        "side": "top",
+        "color": "#ff00ff",
+        "visible": true,
+        "entities": [],
+        "source": {}
+      }
+    ],
+    "toolpaths": []
+  }"##;
+  let document: Document =
+    serde_json::from_str(json).expect("a pre-change document still deserializes");
+  document
+    .validate()
+    .expect("a pre-change document still validates");
+  let roles: Vec<LayerRole> = document.layers.iter().map(|layer| layer.role).collect();
+  assert_eq!(
+    roles,
+    vec![
+      LayerRole::CopperTop,
+      LayerRole::CopperBottom,
+      LayerRole::Mask,
+      LayerRole::Silk,
+      LayerRole::Outline,
+      LayerRole::Drill,
+      LayerRole::Keepout,
+    ],
+    "every role an old document names keeps its meaning"
+  );
+  assert!(
+    roles.iter().all(|role| *role != LayerRole::CopperInner1
+      && *role != LayerRole::CopperInner2),
+    "the new inner roles are not inferred for a document that never carried them"
+  );
+  // And the schema tag did not move: the change is additive, per D-M4-1.
+  assert_eq!(document.schema, DOCUMENT_SCHEMA);
+  assert!(
+    document
+      .layers
+      .iter()
+      .all(|layer| layer.apertures.is_empty()),
+    "a document with no aperture table loads with no apertures, not with invented ones"
+  );
+  // The other direction of the same contract: writing it back keeps the pre-aperture shape, so a
+  // build that predates the field would still read what this build writes for such a document.
+  let written = serde_json::to_string(&document).expect("the document serialises");
+  assert!(
+    !written.contains("\"apertures\""),
+    "an empty aperture table is not written at all: {written}"
+  );
+}
+
+#[test]
+fn a_layer_with_apertures_round_trips_with_its_type_and_measurements() {
+  let mut document = Document::new(Board::default_board());
+  document.layers.push(Layer {
+    id: "copper_top".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#c87533".to_owned(),
+    visible: true,
+    apertures: vec![
+      Aperture {
+        code: 10,
+        template: "C".to_owned(),
+        parameters: vec![0.5],
+      },
+      Aperture {
+        code: 11,
+        template: "RoundRect".to_owned(),
+        parameters: vec![0.05, -0.25, 0.15, 0.25, -0.15],
+      },
+    ],
+    entities: Vec::new(),
+    source: Provenance::default(),
+  });
+  document.validate().expect("a document with apertures validates");
+
+  let json = serde_json::to_string(&document).expect("serialises");
+  assert!(json.contains("\"apertures\""), "the table is written: {json}");
+  let parsed: Document = serde_json::from_str(&json).expect("deserialises");
+  assert_eq!(
+    parsed.layers[0].apertures, document.layers[0].apertures,
+    "type, code and measurements survive the round trip"
+  );
+  assert_eq!(parsed, document);
+}
+
+#[test]
 fn keepouts_may_repeat() {
   let mut document = document_with_operation(Operation::Isolation(isolation_params()));
   for (id, side) in [("L2", Side::Top), ("L3", Side::Bottom)] {
@@ -2770,6 +2947,7 @@ fn keepouts_may_repeat() {
       side,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities: Vec::new(),
     });
@@ -2787,6 +2965,7 @@ fn drill_and_slot_entity_kinds_round_trip_with_source_metadata() {
     side: Side::Both,
     color: "#0000ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance {
       file: Some("holes.drl".to_owned()),
       format: Some("excellon".to_owned()),
@@ -2852,6 +3031,7 @@ fn document_with_drill_entities(entities: Vec<Entity>) -> Document {
     side: Side::Both,
     color: "#0000ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities,
   });
@@ -3022,6 +3202,7 @@ fn a_drill_layer_accepts_legacy_contour_entities() {
     side: Side::Both,
     color: "#0000ff".to_owned(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E1".to_owned(),
@@ -3092,11 +3273,13 @@ fn exc_areas_reject_open_boundary() {
 }
 
 #[test]
-fn the_six_fabrication_roles_have_distinct_colors_and_labels() {
+fn the_eight_fabrication_roles_have_distinct_colors_and_labels() {
   use std::collections::BTreeSet;
   let roles = [
     LayerRole::CopperTop,
     LayerRole::CopperBottom,
+    LayerRole::CopperInner1,
+    LayerRole::CopperInner2,
     LayerRole::Mask,
     LayerRole::Silk,
     LayerRole::Outline,
@@ -3106,16 +3289,18 @@ fn the_six_fabrication_roles_have_distinct_colors_and_labels() {
   let labels: BTreeSet<&str> = roles.iter().map(|role| role.label()).collect();
   assert_eq!(
     colors.len(),
-    6,
-    "the 6 fabrication roles must be visually distinct"
+    8,
+    "the 8 fabrication roles must be visually distinct"
   );
   assert_eq!(
     labels.len(),
-    6,
-    "the 6 fabrication roles must have distinct labels"
+    8,
+    "the 8 fabrication roles must have distinct labels"
   );
   assert!(LayerRole::CopperTop.is_copper());
   assert!(LayerRole::CopperBottom.is_copper());
+  assert!(LayerRole::CopperInner1.is_copper());
+  assert!(LayerRole::CopperInner2.is_copper());
   assert!(!LayerRole::Drill.is_copper());
 }
 
@@ -3133,6 +3318,8 @@ fn every_layer_role_keeps_its_own_color_and_label() {
     match role {
       LayerRole::CopperTop => ([220, 90, 90], "Copper top"),
       LayerRole::CopperBottom => ([90, 140, 230], "Copper bottom"),
+      LayerRole::CopperInner1 => ([110, 200, 190], "Copper inner 1"),
+      LayerRole::CopperInner2 => ([170, 120, 220], "Copper inner 2"),
       LayerRole::Mask => ([90, 190, 130], "Mask"),
       LayerRole::Silk => ([235, 225, 140], "Silk"),
       LayerRole::Outline => ([230, 170, 80], "Outline"),
@@ -3144,6 +3331,8 @@ fn every_layer_role_keeps_its_own_color_and_label() {
   let roles = [
     LayerRole::CopperTop,
     LayerRole::CopperBottom,
+    LayerRole::CopperInner1,
+    LayerRole::CopperInner2,
     LayerRole::Mask,
     LayerRole::Silk,
     LayerRole::Outline,
@@ -3192,6 +3381,8 @@ fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
       LayerRole::Keepout | LayerRole::Mask | LayerRole::Silk => false,
       LayerRole::CopperTop
       | LayerRole::CopperBottom
+      | LayerRole::CopperInner1
+      | LayerRole::CopperInner2
       | LayerRole::Outline
       | LayerRole::Drill => true,
     }
@@ -3200,6 +3391,8 @@ fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
   let roles = [
     LayerRole::CopperTop,
     LayerRole::CopperBottom,
+    LayerRole::CopperInner1,
+    LayerRole::CopperInner2,
     LayerRole::Mask,
     LayerRole::Silk,
     LayerRole::Outline,

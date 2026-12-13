@@ -418,6 +418,7 @@ mod tests {
       side: Side::Top,
       color: "#0f0".into(),
       visible: true,
+      apertures: Vec::new(),
       source: Provenance::default(),
       entities: vec![Entity {
         id: "E1".into(),

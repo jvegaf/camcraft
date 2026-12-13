@@ -27,7 +27,8 @@ pub use document::{
   merge_into_document, PLACEMENT_MARGIN,
 };
 pub use folder::{
-  detect_role, import_folder, BoardRole, Detection, FolderImport, GroupedFile, LayerTiming,
+  detect_role, import_artifact, import_folder, ArtifactImport, BoardRole, Detection, DrillTally,
+  FolderImport, GroupedFile, LayerTiming,
 };
 pub use report::{ImportReport, Skipped};
 

@@ -986,10 +986,13 @@ fn is_pristine_default_document(state: &RuntimeState) -> bool {
     && state.app.document().nesting.is_none()
 }
 
-/// Import a folder of fabrication files (Gerber and Excellon) as board sources.
+/// Import board sources: a folder of fabrication files, or one loose Gerber/Excellon artefact.
 ///
-/// `cam_import::import_folder` is the only public entry that composes a board from a folder, so this
-/// command is a thin adapter around it: parse before taking the lock, then apply the result.
+/// `cam_import::import_folder` and `cam_import::import_artifact` are the two public entries that
+/// compose a board, and which one runs is decided by what `path` names — so this command is a thin
+/// adapter over both, and the shape did not have to change when the second one arrived: a directory
+/// dialog and a file dialog both hand the page one string, and `path` is that string (task 141 T1,
+/// `G-IMP-02`). Parse before taking the lock, then apply the result.
 ///
 /// - No document open yet (pristine default): preserves the previous behaviour — the imported board
 ///   replaces the default document, the document has no `.cmc` path, and the result is undoable.
@@ -1003,26 +1006,37 @@ fn open_board_sources_impl(
   runtime: &AppRuntime,
   path: String,
 ) -> Result<BoardSourcesDto, CommandErrorDto> {
-  let folder = PathBuf::from(&path);
-  let import = cam_import::import_folder(&folder, &cam_import::ImportOptions::default())
-    .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-  let imported_count = import.imported.len();
-  let unrecognized_count = import.unrecognized.len();
-  let warning_count = import.warnings.len();
+  let target = PathBuf::from(&path);
+  // One file is one artefact and is counted as one: `import_artifact` already refuses a file that
+  // yields no geometry, so reaching the counts below means the file became a layer.
+  let (document, imported_count, unrecognized_count, warning_count) = if target.is_file() {
+    let import = cam_import::import_artifact(&target, &cam_import::ImportOptions::default())
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
+    (import.document, 1, 0, import.warnings.len())
+  } else {
+    let import = cam_import::import_folder(&target, &cam_import::ImportOptions::default())
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
+    (
+      import.document,
+      import.imported.len(),
+      import.unrecognized.len(),
+      import.warnings.len(),
+    )
+  };
   let mut state = runtime
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
 
   if is_pristine_default_document(&state) {
-    state.app.replace_document_undoable(import.document);
+    state.app.replace_document_undoable(document);
     // The drawing comes from a folder now, not from the file the state named, so the path and the
     // entries that belong to it go together — exactly as `new_document_impl` leaves them.
     state.path = None;
     state.extras = BTreeMap::new();
   } else {
     let mut merged = state.app.document().clone();
-    cam_import::merge_into_document(&mut merged, import.document)
+    cam_import::merge_into_document(&mut merged, document)
       .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
     state.app.replace_document_undoable(merged);
     // path is kept: the import landed in the already-open project
@@ -2402,6 +2416,7 @@ mod tests {
       side: cam_model::Side::Top,
       color: "#dc5a5a".to_string(),
       visible: true,
+      apertures: Vec::new(),
       entities: Vec::new(),
       source: cam_model::Provenance::default(),
     }
@@ -3949,6 +3964,70 @@ mod tests {
         "{role:?}/{side:?} is part of the imported board: {layers:?}"
       );
     }
+  }
+
+  /// Task 141 T1 (S1): the command takes one loose artefact, and not only a folder.
+  ///
+  /// `path` is one string and stays one string: a picker that returns a directory and a picker that
+  /// returns a file both hand over exactly that, so the shape the page already calls does not move —
+  /// the page's folder dialog and a file dialog reach the same command. What a file produces is the
+  /// same [`BoardSourcesDto`] a folder produces, counted the same way (one artefact imported, nothing
+  /// unrecognized), so the status bar needs no second code path.
+  #[test]
+  fn open_board_sources_accepts_a_single_loose_artefact() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    let drill = corpus.join("drill.drl");
+    assert!(
+      drill.is_file(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      drill.display()
+    );
+
+    let rt = runtime();
+    let dto = open_board_sources_impl(&rt, drill.to_string_lossy().into_owned())
+      .expect("a loose drill file imports");
+    assert_eq!(dto.schema, "cam-board-sources@1");
+    assert_eq!(dto.imported_count, 1, "one file, one imported artefact");
+    assert_eq!(dto.unrecognized_count, 0);
+    assert_eq!(dto.warning_count, 0);
+    assert_eq!(dto.document.layer_count, 1);
+
+    let state = rt.0.lock().expect("lock");
+    let layers = &state.app.document().layers;
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].role, cam_model::LayerRole::Drill);
+    assert_eq!(layers[0].side, cam_model::Side::Both);
+    assert_eq!(
+      layers[0].entities.len(),
+      88,
+      "the file's 88 features are the layer's"
+    );
+  }
+
+  /// The other half of the same contract: a Gerber layer, and the role it lands on is the file's own.
+  #[test]
+  fn open_board_sources_puts_a_loose_gerber_on_its_role_and_side() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    let mask = corpus.join("mask-top.gbr");
+    assert!(
+      mask.is_file(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      mask.display()
+    );
+
+    let rt = runtime();
+    let dto = open_board_sources_impl(&rt, mask.to_string_lossy().into_owned())
+      .expect("a loose Gerber imports");
+    assert_eq!(dto.imported_count, 1);
+    assert_eq!(dto.unrecognized_count, 0);
+    assert_eq!(dto.warning_count, 0);
+    assert_eq!(dto.document.layer_count, 1);
+
+    let state = rt.0.lock().expect("lock");
+    let layers = &state.app.document().layers;
+    assert_eq!(layers[0].role, cam_model::LayerRole::Mask);
+    assert_eq!(layers[0].side, cam_model::Side::Top);
+    assert_eq!(layers[0].entities.len(), 126);
   }
 
   #[test]

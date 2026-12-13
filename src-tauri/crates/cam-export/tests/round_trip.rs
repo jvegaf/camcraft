@@ -44,6 +44,7 @@ fn page(layers: &[(&str, Vec<Contour>)]) -> Document {
       side: cam_model::Side::Top,
       color: "#000000".to_owned(),
       visible: true,
+      apertures: Vec::new(),
       source: cam_model::Provenance::default(),
       entities,
     });

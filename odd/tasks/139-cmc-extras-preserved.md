@@ -64,3 +64,12 @@ del usuario, y es el único gap del set que no es deuda de paridad.
 - **L5** — El gate de registros estaba **rojo en `master` antes de esta ficha**: 137 y 138 no tenían
   `## Surfaces`. Se agregó la sección a las dos (y a esta y a la 140), así el gate queda verde en vez
   de sumar dos problemas más a los dos que ya había.
+- **L6** — Review nativo **aprobado** (`review-544c435864ab91b3`, autoridad quemada) sobre `63262e3`
+  aislado en un worktree propio, con las lentes `risk` y `reliability`. `assess` lo había clasificado
+  medium con `reviewDue: false`; **el orquestador escaló el item 1** igual: un cambio que gobierna cómo
+  se escribe cada `.cmc` a disco no se entrega con el beneficio de la duda por tamaño. El revisor dejó
+  un hallazgo no bloqueante, `R3-001`: el ida y vuelta estaba probado, las transiciones de estado no —
+  una regresión que dejara extras rancios copiaría las entradas de un archivo dentro de otro en
+  silencio. Cerrado en `89c2603` con cuatro aserciones por el mismo camino IPC (abrir sin extras limpia
+  los previos, documento nuevo limpia el par, import prístino limpia el par, guardado rechazado
+  conserva las entradas para el siguiente válido). Las cuatro ya se cumplían: son pins, dicho así.

@@ -264,15 +264,162 @@ fn a_coordinate_with_a_decimal_point_keeps_its_own_scale() {
 
 #[test]
 fn an_integer_coordinate_without_a_declared_format_is_refused() {
-  // METRIC,LZ says the unit and the suppression, and nothing about how many digits there are, so
-  // there is no honest scale to apply.
-  let error = parse("M48\nMETRIC,LZ\nT1C0.800\n%\nT1\nX11528623Y0\nM30\n")
+  // METRIC declares the unit and nothing about its digits — not even a zero suppression — so there is
+  // no honest scale to apply.
+  let error = parse("M48\nMETRIC\nT1C0.800\n%\nT1\nX11528623Y0\nM30\n")
     .expect_err("a bare unit does not declare the digits");
   let text = format!("{error}");
   assert!(
     text.contains("digit format"),
     "the refusal says why: {text}"
   );
+}
+
+#[test]
+fn a_headerless_file_reads_the_tool_its_body_defines() {
+  // G-IMP-09 (task 141 T2, S4). A file with no `M48` header at all declares its unit and its tool
+  // table in the body; FlatCAM reads that dialect as a headerless one
+  // (`flatcam:docs/features/excellon/states.md:69,85`) and a body `T01C0.8` is both the definition of
+  // T1 and the line that selects it (`flatcam:appParsers/ParseExcellon.py:434-484`).
+  let file = parse("METRIC\nT01C0.8\nX1.0Y1.0\nX2.0Y2.5\n").expect("a headerless file reads");
+  assert_eq!(file.units, Units::Metric);
+  assert_eq!(file.tools.len(), 1, "one tool: {:?}", file.tools);
+  assert_eq!(file.tools[0].number, 1, "`T01` is tool 1");
+  assert!(
+    (file.tools[0].diameter.mm() - 0.8).abs() < 1.0e-9,
+    "the diameter the body declares: {:?}",
+    file.tools[0].diameter
+  );
+  assert_eq!(file.features.len(), 2, "its two holes: {:?}", file.features);
+  match (file.features[0], file.features[1]) {
+    (
+      Feature::Hole {
+        tool: first,
+        at: before,
+      },
+      Feature::Hole {
+        tool: second,
+        at: after,
+      },
+    ) => {
+      assert_eq!(
+        (first, second),
+        (1, 1),
+        "both are drilled with the tool the body named"
+      );
+      assert!(close(before, (1.0, 1.0)), "{before:?}");
+      assert!(close(after, (2.0, 2.5)), "{after:?}");
+    }
+    other => panic!("expected two holes, got {other:?}"),
+  }
+}
+
+#[test]
+fn an_r3_repeat_drills_three_holes_at_the_positions_the_line_declares() {
+  // G-IMP-09 (S4). `R3` is a repeat: the line's X/Y are a step from where the tool already is, and
+  // the file asks for three holes along it (`flatcam:appParsers/ParseExcellon.py:653-680`). The hole
+  // before it fixes the starting point, so the three the repeat declares are (1.5, 2), (2, 2) and
+  // (2.5, 2). `Y0` is a step of nothing, which is how a repeat moves along one axis.
+  let file = parse("M48\nMETRIC,000.000\nT01C0.8\n%\nT01\nX1000Y2000\nX500Y0R3\nM30\n")
+    .expect("a repeat reads");
+  assert_eq!(file.tools.len(), 1, "{:?}", file.tools);
+  let holes: Vec<Point2> = file
+    .features
+    .iter()
+    .filter_map(|feature| match feature {
+      Feature::Hole { tool, at } => {
+        assert_eq!(*tool, 1, "every feature uses the selected tool");
+        Some(*at)
+      }
+      other => panic!("a repeat drills holes, got {other:?}"),
+    })
+    .collect();
+  assert_eq!(
+    holes.len(),
+    4,
+    "the declared hole plus the three the repeat asks for: {holes:?}"
+  );
+  for (index, expected) in [(1.0, 2.0), (1.5, 2.0), (2.0, 2.0), (2.5, 2.0)]
+    .into_iter()
+    .enumerate()
+  {
+    assert!(
+      close(holes[index], expected),
+      "hole {index} is at {:?}, and the file declares {expected:?}",
+      holes[index]
+    );
+  }
+}
+
+#[test]
+fn an_inch_lz_file_reads_flatcams_box_without_moving_a_hole() {
+  // G-IMP-10 (S5). `INCH,LZ` declares the unit and that leading zeros are omitted, and nothing about
+  // how many digits there are; FlatCAM fills the second half from its own defaults — two integer
+  // digits and four decimals in inches — and reads `digits / 10^(digits - 2)` inches
+  // (`flatcam:appParsers/ParseExcellon.py:1022-1040`, `flatcam:defaults.py:253-254`). This file
+  // writes the whole six-digit field, so the rule and the plain 2:4 reading agree on every hole: the
+  // holes are at 3.5 × 2.5, 4.7 × 1.5 and 1.0 × 4.0 inches, and the box is those in millimetres.
+  let file = parse(
+    "M48\nINCH,LZ\nT1C0.04\n%\nT1\nX035000Y025000\nX047000Y015000\nX010000Y040000\nM30\n",
+  )
+  .expect("an INCH,LZ file reads");
+  assert_eq!(file.units, Units::Inch);
+  assert_eq!(file.tools.len(), 1, "{:?}", file.tools);
+  assert!(
+    (file.tools[0].diameter.mm() - 1.016).abs() < 1.0e-9,
+    "0.04 in is 1.016 mm: {:?}",
+    file.tools[0].diameter
+  );
+
+  let holes: Vec<Point2> = file
+    .features
+    .iter()
+    .map(|feature| match feature {
+      Feature::Hole { at, .. } => *at,
+      other => panic!("a drill file of holes, got {other:?}"),
+    })
+    .collect();
+  let declared = [(88.9, 63.5), (119.38, 38.1), (25.4, 101.6)];
+  assert_eq!(holes.len(), declared.len(), "{holes:?}");
+  for (hole, expected) in holes.iter().zip(declared) {
+    assert!(
+      close(*hole, expected),
+      "a hole moved: {hole:?} is not ({}, {})",
+      expected.0,
+      expected.1
+    );
+  }
+
+  // The box, to the four decimals the criterion names.
+  let min_x = holes.iter().map(|hole| hole.x).fold(f64::INFINITY, f64::min);
+  let max_x = holes.iter().map(|hole| hole.x).fold(f64::NEG_INFINITY, f64::max);
+  let min_y = holes.iter().map(|hole| hole.y).fold(f64::INFINITY, f64::min);
+  let max_y = holes.iter().map(|hole| hole.y).fold(f64::NEG_INFINITY, f64::max);
+  for (got, want, what) in [
+    (min_x, 25.4, "min x"),
+    (min_y, 38.1, "min y"),
+    (max_x, 119.38, "max x"),
+    (max_y, 101.6, "max y"),
+  ] {
+    assert!(
+      (got - want).abs() < 5.0e-5,
+      "the drill box's {what} is {got}, and FlatCAM reads {want}"
+    );
+  }
+}
+
+#[test]
+fn a_zero_suppression_without_a_pattern_reads_flatcams_metric_digit_split() {
+  // The same rule on the metric side: `METRIC,LZ` names the suppression and FlatCAM's metric defaults
+  // are three integer digits and three decimals (`flatcam:defaults.py:255-256`), so the six-digit
+  // field 011528 is 11.528 mm and 002334 is 2.334 mm.
+  let file = parse("M48\nMETRIC,LZ\nT1C0.800\n%\nT1\nX011528Y002334\nM30\n").expect("parses");
+  match &file.features[0] {
+    Feature::Hole { at, .. } => {
+      assert!(close(*at, (11.528, 2.334)), "{at:?}");
+    }
+    other => panic!("a hole, got {other:?}"),
+  }
 }
 
 /// The six fabrication drill files the corpus ships: each must read with the tool table and hit

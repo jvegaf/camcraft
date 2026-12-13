@@ -51,6 +51,7 @@ fn document_with_toolpaths(tool_number: u32, count: usize) -> Document {
     color: "#000000".to_owned(),
 
     visible: true,
+    apertures: Vec::new(),
     source: cam_model::Provenance::default(),
 
     entities: vec![Entity {

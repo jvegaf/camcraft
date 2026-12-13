@@ -44,6 +44,7 @@ fn document_with_isolation() -> Document {
     side: Side::Top,
     color: "#cc0000".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E1".into(),
@@ -83,6 +84,7 @@ fn document_with_drilling_hole(diameter: f64, dwell: f64) -> Document {
     side: Side::Top,
     color: "#000000".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "D1".into(),
@@ -321,6 +323,7 @@ fn document_with_legacy_hole(contour: Contour) -> Document {
     side: Side::Top,
     color: "#000000".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "H1".into(),
@@ -961,6 +964,7 @@ fn document_with_non_copper_clear(margin: Length, copper_offset: Option<Length>)
     side: Side::Both,
     color: "#00ff00".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E1".into(),
@@ -977,6 +981,7 @@ fn document_with_non_copper_clear(margin: Length, copper_offset: Option<Length>)
     side: Side::Top,
     color: "#cc0000".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: vec![Entity {
       id: "E2".into(),
@@ -1174,6 +1179,7 @@ fn document_with_holes(holes: &[(&str, f64, f64)]) -> Document {
     side: Side::Top,
     color: "#000000".into(),
     visible: true,
+    apertures: Vec::new(),
     source: Provenance::default(),
     entities: holes
       .iter()

@@ -100,7 +100,7 @@ sequenceDiagram
 ## Qué no ocurre
 
 - No hay reintento ni import parcial transaccional más allá de lo descrito: una capa que falla al
-  parsearse se salta con un aviso y las demás entran (`folder.rs:184-191`).
+  parsearse se salta con un aviso y las demás entran (`folder.rs:292-299`).
 - No hay diálogo de progreso ni cancelación: la carpeta se importa entera antes de responder, y el
   único punto de cancelación es el diálogo de directorio, que no invoca nada
   (`src/routes/workbench/+page.svelte:97-98`).

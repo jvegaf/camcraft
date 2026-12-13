@@ -61,16 +61,19 @@
 //! Every row is pinned; not every row carries a number, because this tree does not measure every
 //! operation on every board yet. That is the finding, and the table states it rather than a zero:
 //!
-//! * **Isolation — refused on all six boards.** Three boards' `top.gbr` are refused by the import
-//!   (`kicad-4l-pours`, `substitute-eagle`, `substitute-easyeda`), and on the three that do read
-//!   (`kicad-2l-simple`, `kicad-large-pours`, `substitute-altium`) the operation itself refuses: the
-//!   kernel cannot offset that layer's arrangement at this tolerance, cannot chain its swept cut
-//!   closed, or meets a degenerate arc. The three import refusals are **not** one cause and do not wear
-//!   one label (S11): each carries the stage that refused the file — `parse`, or `composition` — and the
-//!   refusal that proves it, so a reader refusal stays distinguishable from a failure to build the
-//!   image out of what the reader accepted. Each row carries the tree's own words, so a change of
-//!   state — a refusal becoming a measurement, a different refusal, or the same file refused at the
-//!   other stage — is a named drift and not silence.
+//! * **Isolation — refused on all six boards, five of them after the import.** Only
+//!   `substitute-easyeda`'s `top.gbr` is refused by the import now: the repair the kernel gained (task
+//!   141 T4) reads `kicad-4l-pours`' and `substitute-eagle`'s top layers, so those two stopped being
+//!   import refusals and became operation refusals. The five boards that hand a top layer to the
+//!   operation refuse there for four distinct reasons: the kernel cannot offset the arrangement at this
+//!   tolerance (`kicad-2l-simple`), meets a degenerate arc (`kicad-4l-pours`, `substitute-altium`),
+//!   cannot chain its swept cut closed (`kicad-large-pours`), or cannot chain the arrangement itself
+//!   closed (`substitute-eagle`). The refused import still carries the stage that refused the file —
+//!   `parse`, or `composition` — and the refusal that proves it, so a reader refusal stays
+//!   distinguishable from a failure to build the image out of what the reader accepted (S11); one board
+//!   of the corpus carries the composition half, and a file written in the test carries the parse half.
+//!   Each row carries the tree's own words, so a change of state — a refusal becoming a measurement, a
+//!   different refusal, or the same file refused at the other stage — is a named drift and not silence.
 //! * **Drilling — measured on two boards, a verdict on four.** The four verdicts are the slot gap:
 //!   their `drill.drl` carries slot features, and a `Drilling` toolpath refuses a `Slot` entity
 //!   (`generate.rs:547`, C-JOB-29 / G-JOB-13). Measuring only the holes would be a number for a job
@@ -354,7 +357,9 @@ fn pins() -> Vec<Columns> {
       path_mm,
     })
   };
-  // The three refusals the isolation rows carry, word for word from `generate`.
+  // The four refusals the isolation rows carry from `generate`, word for word. `REVISITS` and
+  // `SWEPT_CUT` are one kernel refusal reached by two callers — the arrangement itself, and the
+  // anti-gouge guard's swept cut — and they are kept apart instead of one absorbing the other.
   const ARRANGEMENT: &str = "toolpath \"isolation\" cannot be generated: the tool does not fit: edit \
      refused: the arrangement is finer than the tolerance can resolve";
   const SWEPT_CUT: &str = "toolpath \"isolation\" cannot be generated: the tool does not fit: anti-gouge \
@@ -362,16 +367,13 @@ fn pins() -> Vec<Columns> {
      cannot be chained closed";
   const ARC: &str = "toolpath \"isolation\" cannot be generated: the tool does not fit: degenerate arc: \
      consecutive vertices coincide";
+  const REVISITS: &str = "toolpath \"isolation\" cannot be generated: the tool does not fit: edit \
+     refused: the arrangement revisits a piece, so its pieces cannot be chained closed";
 
-  // The three refusals the import carries instead: the error inside its layer warning, word for word.
-  // Each names the command whose material could not be placed and each was written at `line 0`, which
-  // is what makes all three refusals to *compose* and not to read — see [`stage_of`].
-  const KICAD_4L_TOP: &str = "line 0: command 20150: polarity could not be applied: edit refused: the \
-     arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the merge \
-     of commands 20150 and 20167";
-  const EAGLE_TOP: &str = "line 0: command 8627: polarity could not be applied: edit refused: the \
-     arrangement revisits a piece, so its pieces cannot be chained closed; the batch refused the merge \
-     of commands 5556 and 8627";
+  // The refusal the import carries instead, for the one board of the corpus it carries it for: the
+  // error inside its layer warning, word for word. It names the command whose material could not be
+  // placed and was written at `line 0`, which is what makes it a refusal to *compose* and not to read —
+  // see [`stage_of`].
   const EASYEDA_TOP: &str = "line 0: command 837: polarity could not be applied: edit refused: the \
      arrangement is finer than the tolerance can resolve; the batch refused the merge of commands 481 \
      and 679";
@@ -385,9 +387,9 @@ fn pins() -> Vec<Columns> {
 
   let mut pins = Vec::new();
   for (board, operation, camcraft, golden) in [
-    // Isolation: refused on every board of the corpus today — three at the import (all three of them
-    // while composing, which the old "refused by the reader" label got wrong) and three at the
-    // operation. The verdict carries the tree's own words; a change of state is a named drift.
+    // Isolation: refused on every board of the corpus today — one at the import (while composing,
+    // which the old "refused by the reader" label got wrong) and five at the operation. The verdict
+    // carries the tree's own words; a change of state is a named drift.
     (
       "kicad-2l-simple",
       "isolation",
@@ -399,7 +401,9 @@ fn pins() -> Vec<Columns> {
     (
       "kicad-4l-pours",
       "isolation",
-      refused_at_composition(KICAD_4L_TOP),
+      Row::Verdict(Verdict::Refused {
+        reason: ARC.to_owned(),
+      }),
       flatcam(835, 417, 418, 4737.029411327716),
     ),
     (
@@ -421,7 +425,9 @@ fn pins() -> Vec<Columns> {
     (
       "substitute-eagle",
       "isolation",
-      refused_at_composition(EAGLE_TOP),
+      Row::Verdict(Verdict::Refused {
+        reason: REVISITS.to_owned(),
+      }),
       flatcam(375, 187, 188, 2223.867488616539),
     ),
     (
@@ -984,29 +990,24 @@ fn failures(found: &[Drift]) -> String {
 }
 
 /// S11: a refused `top.gbr` used to carry one verdict, `RefusesTop`, whose message called every cause
-/// "refused by the reader". That is wrong for two of the three boards and describes none of them: the
-/// stage that refused the file and the refusal that proves it are both part of the verdict now, so the
-/// oracle stops calling a composition failure a reader refusal.
+/// "refused by the reader". That is wrong and describes none of them: the stage that refused the file
+/// and the refusal that proves it are both part of the verdict now, so the oracle stops calling a
+/// composition failure a reader refusal.
+///
+/// One board of the corpus is left to say it on. When this test was written three were refused while
+/// composing (`kicad-4l-pours`, `substitute-eagle`, `substitute-easyeda`); the kernel's repair (task 141
+/// T4) reads the first two now, and their isolation rows became operation refusals in [`pins`]. Their
+/// verdicts are still pinned there, so narrowing this case to the file the import still refuses loses
+/// nothing: the other direction — a refusal raised while reading is not a composition failure — is
+/// measured on a file written in the test below.
 #[test]
 fn a_refused_top_layer_names_the_stage_that_refused_it() {
   let live = harness(&baseline_dir()).expect("the corpus measures");
-  for (board, stage, proof) in [
-    (
-      "kicad-4l-pours",
-      Stage::Composition,
-      "command 20150: polarity could not be applied",
-    ),
-    (
-      "substitute-eagle",
-      Stage::Composition,
-      "command 8627: polarity could not be applied",
-    ),
-    (
-      "substitute-easyeda",
-      Stage::Composition,
-      "command 837: polarity could not be applied",
-    ),
-  ] {
+  for (board, stage, proof) in [(
+    "substitute-easyeda",
+    Stage::Composition,
+    "command 837: polarity could not be applied",
+  )] {
     let row = live
       .iter()
       .find(|row| row.board == board && row.operation == "isolation")
