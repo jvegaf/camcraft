@@ -141,3 +141,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 141 | [tramo1-importacion](141-tramo1-importacion.md)                                     | delivered (T0-T4; waves O3–O6 / 10 `G-IMP-*` gaps)                            | 2026-12-12 | `d5ff05f`     |
 | 142 | [debt-policy-gate](142-debt-policy-gate.md)                                         | delivered (T1 y T2; gate verde)                                               | 2026-12-13 | `c4f98bc`     |
 | 143 | [retire-egui-shell](143-retire-egui-shell.md)                                       | delivered (T1 y T2; `DEBT-003` pagada)                                        | 2026-12-13 | `d7568dc`     |
+| 144 | [pay-gate-debts](144-pay-gate-debts.md)                                             | delivered (T1 y T2; `DEBT-001` y `DEBT-002` pagadas)                          | 2026-12-13 | `5af0e39`     |

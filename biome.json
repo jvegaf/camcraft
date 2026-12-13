@@ -11,13 +11,14 @@
     "ignoreUnknown": true,
     "includes": [
       "**",
+      "!**/*.md",
       "!**/build",
       "!*.lock",
       "!src-tauri/crates/**/benches/baselines",
       "!design",
       "!src/app.css",
       "!static",
-      "!AGENTS.md"
+      "!.gentle-graph"
     ]
   },
   "formatter": {

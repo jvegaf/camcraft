@@ -193,15 +193,14 @@ describe('RibbonToolbar', () => {
   it('draws Generate plan and Export G-code as two different glyphs', () => {
     render(RibbonToolbar, { onExportGcode: vi.fn() });
 
-    const buttonOf = (name: string) =>
-      screen.getByRole('button', { name });
+    const buttonOf = (name: string) => screen.getByRole('button', { name });
 
-    expect(buttonOf('Generate plan').querySelector('svg')?.getAttribute('data-icon')).toBe(
-      'arrow-right'
-    );
-    expect(buttonOf('Export G-code').querySelector('svg')?.getAttribute('data-icon')).toBe(
-      'export-file'
-    );
+    expect(
+      buttonOf('Generate plan').querySelector('svg')?.getAttribute('data-icon')
+    ).toBe('arrow-right');
+    expect(
+      buttonOf('Export G-code').querySelector('svg')?.getAttribute('data-icon')
+    ).toBe('export-file');
 
     const drawn = (name: string) =>
       Array.from(buttonOf(name).querySelectorAll('path, circle, rect')).map(

@@ -52,9 +52,9 @@ else
   echo "skip: Cargo.toml no encontrado"
 fi
 
-echo "== rust (test src-tauri) =="
+echo "== rust (test workspace) =="
 if [ -f src-tauri/Cargo.toml ]; then
-  cargo test --manifest-path src-tauri/Cargo.toml
+  cargo test --workspace
 else
   echo "skip: src-tauri/Cargo.toml no encontrado"
 fi

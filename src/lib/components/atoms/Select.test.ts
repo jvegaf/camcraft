@@ -86,7 +86,11 @@ describe('Select', () => {
     const onchange = vi.fn();
     const withDisabled = [
       { value: 'flat-end-mill', label: 'Flat end mill' },
-      { value: 'drill', label: 'Unnumbered drill — no tool number, so it cannot be bound', disabled: true },
+      {
+        value: 'drill',
+        label: 'Unnumbered drill — no tool number, so it cannot be bound',
+        disabled: true
+      },
       { value: 'v-bit', label: 'V-bit' }
     ];
 

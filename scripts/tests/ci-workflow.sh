@@ -1220,6 +1220,26 @@ else
   expect_contains "frontend runs the vitest suite" "$WORK/frontend-job.txt" "pnpm test"
   expect_contains "frontend generates the Panda CSS the tests import" "$WORK/frontend-job.txt" \
     "pnpm codegen"
+
+  # El linter de biome entra acá (ficha 144, S2) porque éste es el único job que instala pnpm: hasta
+  # esa ficha, `pnpm lint` daba 98 errores en `master` y ningún job lo miraba, así que un árbol sucio
+  # de formato era indistinguible de uno limpio para todo lo automático. Se lee `run: pnpm lint`, el
+  # mismo script que corre el gate local, no un `biome check` escrito a mano: una copia divergiría.
+  expect_contains "frontend runs the biome linter through the script the local gate runs" \
+    "$WORK/frontend-job.txt" "run: pnpm lint"
+  expect_no_swallow_on "the frontend lint step does not swallow its failure" \
+    "$WORK/frontend-job.txt" "run: pnpm lint"
+
+  # Un paso de lint antes de `pnpm install` no lintea nada: el binario de biome es una
+  # devDependency, así que el orden es parte del gate y no un detalle de estilo.
+  lint_line=$(grep -n 'run: pnpm lint' "$WORK/frontend-job.txt" | head -1 | cut -d: -f1)
+  install_line=$(grep -n 'run: pnpm install' "$WORK/frontend-job.txt" | head -1 | cut -d: -f1)
+  if [ -n "$lint_line" ] && [ -n "$install_line" ] && [ "$install_line" -lt "$lint_line" ]; then
+    pass "frontend lints after it installs the biome binary"
+  else
+    fail "frontend does not order install < lint (install «$install_line», lint «$lint_line»)"
+  fi
+
   expect_missing "frontend does not swallow a failure" "$WORK/frontend-job.txt" "continue-on-error"
   expect_no_swallow_on "the frontend test step does not swallow its failure" \
     "$WORK/frontend-job.txt" "pnpm test"

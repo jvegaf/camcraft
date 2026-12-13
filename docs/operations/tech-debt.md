@@ -6,6 +6,7 @@ sources:
   - AGENTS.md
   - scripts/check.sh
   - package.json
+  - biome.json
   - justfile
   - .github/workflows/ci.yml
   - fixtures/corpus/
@@ -35,10 +36,12 @@ entrar, en [`../../AGENTS.md`](../../AGENTS.md).
 | **3** | más grande que la unidad — un fixture que falta, una tolerancia que hay que re-medir en otro host, un refactor de dos capas                                          | se anota al instante y se paga cuando se pueda: ficha u ola | meterlo en la unidad la vuelve irrevisable; omitirlo la vuelve invisible                                          |
 | **4** | **rompe el instrumento** — el gate local corre media suite, CI no corre un chequeo, dos tests rojos que hacen que «la suite está verde» sea una frase prohibida      | primero, aunque sea ajeno al cambio                         | todo lo que se verifique con ese instrumento sale con un verde que no lo es                                       |
 
-Un caso concreto de clase 4, y por qué existe la clase: el paso de Rust del gate local ejecuta
-`cargo test --manifest-path src-tauri/Cargo.toml`, sin `--workspace` (`scripts/check.sh:54`), así que
-nunca corre los tests de las crates miembro y varios verdes salieron de una suite incompleta. El
-defecto no estaba en el código que se estaba verificando: estaba en el verificador.
+Un caso concreto de clase 4, y por qué existe la clase: el paso de Rust del gate local ejecutaba
+`cargo test --manifest-path src-tauri/Cargo.toml`, sin `--workspace`, así que nunca corría los tests de
+las crates miembro y varios verdes salieron de una suite incompleta: 2 binarios de test y 128 tests de
+donde el workspace tenía 141 objetivos y 1478 tests. Se pagó en la ficha 144 (T1) y hoy el paso corre
+`cargo test --workspace` (`scripts/check.sh:57`). El defecto no estaba en el código que se estaba
+verificando: estaba en el verificador.
 
 ## El desempate
 
@@ -55,15 +58,38 @@ deuda se paga con trabajo ya decidido y el alcance necesita una decisión nueva.
 
 ## Cómo se ve hoy en este repositorio
 
-El registro arranca con cinco filas, y cuatro son clase 4 por la misma razón: hay instrumentos que
-mienten en silencio. Dos gates corren de menos (el paso de Rust del gate local, y biome —que CI no
-corre en ningún job—), una receta del `justfile` sigue pasando `--exclude` de dos crates que ya no
-existen y hace avisar a `cargo` mientras el comando sale 0 (`DEBT-005`), y los dos tests rojos de
-`cam-ui` dejaron de existir cuando la crate se retiró (`DEBT-003`, pagada); falta el
+El registro arranca con cinco filas, y cuatro eran clase 4 por la misma razón: había instrumentos que
+mentían en silencio. Dos gates corrían de menos —el paso de Rust del gate local, que no corría el
+workspace, y biome, que CI no corría en ningún job— y los dos se pagaron en la ficha 144: hoy
+`scripts/check.sh:57` corre `cargo test --workspace`, y el job `frontend` de CI corre `pnpm lint`
+(`.github/workflows/ci.yml:248-249`). Una receta del `justfile` sigue pasando `--exclude` de dos crates
+que ya no existen y hace avisar a `cargo` mientras el comando sale 0 (`DEBT-005`), y los dos tests rojos
+de `cam-ui` dejaron de existir cuando la crate se retiró (`DEBT-003`, pagada); falta el
 artefacto `%ADD10P` que cierra el tercer inciso de `G-IMP-01`, que es clase 3 porque el corpus necesita
 un artefacto y un baseline medidos en otro host. Las filas, con su medición y el commit donde se midió,
 están en el registro: el registro es la fuente de verdad y esta página no las repite, para que no haya
 dos números que se desincronicen.
+
+## Por qué el linter no mira el markdown
+
+`pnpm lint` es `biome check .`, y el formateador de markdown de biome es incompatible con la convención
+de esta documentación. Sobre una página con frontmatter YAML lo convierte en lista suelta —`title`,
+`owner`, `sources`, `verified` y `status` dejan de ser un mapeo— y realinea cada tabla a columnas de
+ancho fijo. La convención manda, así que `biome.json` lo saca de su alcance con una regla de tipo de
+archivo, `!**/*.md` (`biome.json:14`), en vez de doblar las páginas al gusto del formateador: la trampa
+medida en la ficha 144 (L3) es que `biome format --write` sobre `docs/` no formatea, rompe los
+frontmatters.
+
+La exclusión es por tipo y no por carpeta por una razón medida: los diagnósticos de markdown del árbol
+son todos `format` —ninguno es `lint`, así que excluirlos no esconde un defecto de código— y el mismo
+formateador realinea las tablas de `docs/`, de `odd/` y las del README de los benches de `cam-geom`, que
+no está en ninguna de las dos. Una regla por carpeta dejaba ese tercero rojo y volvía a abrir la misma
+trampa en el próximo README con tablas.
+
+`.gentle-graph/` queda fuera por la otra razón (`biome.json:21`): es un artefacto generado —un
+`index.json` de 2,1 MiB y un `profile.json` de una línea— que hoy sólo ignora el gitignore global de una
+máquina, así que estaba en el alcance de un `pnpm lint` local y en el de ningún job de CI. Un árbol que
+sólo puede estar rojo en la máquina de alguien no dice nada del código.
 
 ## Cómo se anota
 

@@ -349,7 +349,12 @@ export const ribbonCommandRecipe = defineRecipe({
   },
   variants: {
     size: {
-      big: { minW: '72px', h: '62px', gridTemplateRows: '26px 14px', px: '8px' },
+      big: {
+        minW: '72px',
+        h: '62px',
+        gridTemplateRows: '26px 14px',
+        px: '8px'
+      },
       mini: { w: '28px', h: '24px', gridTemplateRows: '14px' }
     },
     // The primary CAM action (`Generate plan`) wears the Cut accent the design system reserves for
