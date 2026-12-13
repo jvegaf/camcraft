@@ -112,3 +112,95 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   el booleano. Lo que queda del reparto 8/6/2 de S9 —que salió de `02:184-189`— hay que medirlo antes de
   usarlo como criterio: al menos su parte de «ocho por macros en el lector» no se sostiene con este
   código. El veredicto por etapa está commiteado en `049de11` y es ahora el instrumento que lo mide.
+- **L9** — Decisión de mantenimiento de la matriz: `06-matriz-de-paridad.md` se corrige **una vez por
+  tramo**, no por tarea. El lector de O3 la dejó contradiciendo a `02` en seis filas, y corregirla tras
+  cada ola significaría reescribir las mismas filas tres veces y revisar tres veces la misma agregación.
+  Una pasada al cerrar el tramo, con el estado final en la mano, produce un diff que se revisa de una
+  vez. Mientras dure el tramo, `02` es la fuente de verdad del dominio y `06` se lee sabiendo que está
+  atrás.
+- **L10** — Política de citas, decidida tras pagarla tres veces en este tramo: el re-anclaje de
+  `path:line` es **un barrido por tramo**, no trabajo de cada writer. Cada ola mueve decenas de
+  anclas —O3 movió 75 en 13 páginas, O4 ya rompió 16 en tres— y cada writer que las persigue quema
+  turnos en dígitos que el siguiente cambio vuelve a mover. Consecuencia aceptada y dicha: los
+  commits intermedios del tramo pueden tener el gate de citas rojo; el barrido se corre una vez al
+  cerrar, con el código quieto, y el tip es el que tiene que estar verde. La matriz `06` (L9) entra
+  en esa misma pasada: es la agregación, y se corrige cuando el dominio terminó de moverse.
+- **L11** — Tercer rechazo por presupuesto, y ya es estructural: la review nativa de O3 (`d5ff05f`, aislado
+  en un worktree) murió en `lens_context_budget_exceeded` igual que el primer intento de O2. Lo que se
+  aprende con los tres intentos juntos: el techo del revisor está por debajo de una ola con sus tests
+  (O2 pasó con 315 líneas en 4 paths; O3 tiene 26 paths y ~4.100 líneas). Consecuencia de entrega, no de
+  código: **la entrega va encadenada** — cada ola se parte en tramos revisables por debajo del techo y
+  cada tramo se revisa cuando es HEAD. Ese troceo se hace **una vez, al cerrar el tramo**, junto con el
+  barrido de citas (L10) y la matriz (L9): partir la historia ahora sería partirla otra vez cuando
+  aterricen O4 y O6 sobre los mismos archivos. Mientras dure el tramo no se insiste con la review: el
+  proveedor dice explícitamente que reintentar el mismo candidato no puede funcionar.
+- **L12** — Cierre de O4 (`070728a`). S4 y S5 verdes; **S6 medido y no cierra acá**: los dos boards siguen
+  `refused` con el texto **byte-idéntico** al build base —«the arrangement revisits a piece», en el batch
+  booleano— y el lector ya está completo para ambos (los macros rotados de `top` construyen y su caja
+  volteada es la negación de la sin voltear). **`G-IMP-03` se muda a T4**, que es quien toca `cam-geom`.
+  Dos re-pins acompañan la medición, ambos justificados: `kicad-4l-pours/mask-top` (938,97 → 960,57 mm²,
+  8 pads que antes se *skipeaban*; el gap relativo contra FlatCAM pasa de 2,2e-02 a **7,6e-05**) y
+  `substitute-eagle/mask-bottom` (608 → 620 anillos, **620/620 con FlatCAM**). Riesgo declarado: el bound
+  de `kicad-4l-pours/silk-top` bajó de 114 a 105 s porque `--update` lo deriva de una corrida de ~70 s; la
+  capa tarda 70–80 s, así que ese margen es más fino que antes y hay que re-derivarlo en una pasada quieta
+  al cerrar el tramo. Decisión sobre las citas corridas fuera de superficie: **C** — se dejan rojas hasta
+  el barrido único del tramo (L10), que ya incluye `06` (14 `symbol-miss` en `threat-model` y `06`).
+- **L13** — Riesgo de compatibilidad que quiero en el registro: la escala LZ/TZ se implementó espejando
+  `parse_number` de FlatCAM, y esa regla parece tener las dos ramas intercambiadas respecto del significado
+  estándar de LZ y TZ. Para un archivo con el campo completo las dos lecturas coinciden (el caso del
+  criterio); para uno que escriba menos dígitos, replicamos la década de FlatCAM, no la convencional. Es
+  paridad, que es el objetivo de la ficha, y queda dicho en `02` §5.3 — pero si algún día se lee un archivo
+  real de un fabricante con supresión parcial, este es el primer lugar donde mirar.
+- **L14** — Cierre de O5 (`aed24fc`). S8 se autorizó por la ruta A (agregar el campo al modelo y aceptar los
+  literales mecánicos) porque la tabla de aperturas tiene que vivir en el documento: es lo que `G-EXP-14`
+  necesita para re-emitir, y dejarla sólo en el resultado del import la bloquearía. El esquema **no subió de
+  versión**: una variante nueva de rol y un campo opcional son aditivos bajo la regla documentada, `apertures`
+  se omite cuando está vacío, y la carga de un payload anterior está probada en las dos direcciones.
+  **S7 no cierra del todo y el commit lo dice:** `inner1`/`inner2` ya tienen rol y dejan de ser
+  `unrecognized`, pero el kernel todavía rechaza esas dos capas, así que `import_folder(kicad-4l-pours)` no
+  produce capa para ellas hasta que T4 las componga. La cláusula del corpus de S7 **viaja con T4**.
+  Desvío aceptado y registrado: el writer tocó `src-tauri/src/lib.rs` (una línea del helper de test `Layer`)
+  que mi lista enumerada no incluía; sin ella el workspace no compila, así que se acepta y se deja dicho.
+- **L15 — el kernel cambió el mapa del tramo (`cam-geom/src/boolean.rs`, aún sin commitear).** `G-IMP-03`
+  **se cumple**: `kicad-4l-pours/top` y `kicad-large-pours/bottom` dejan de estar `refused`, con áreas a
+  **6,17e-05** y **1,46e-05** relativas de las de FlatCAM (y `bottom` con 266/266 anillos). `G-IMP-04` va
+  **10 de 16**: el corpus pasa de 38 a **48 de 54 artefactos** parseados, y de los 44 que ya parseaban no se
+  movió **ni un punto** (`compare.py`: 40 divergencias, todas en los diez que cambiaron de veredicto).
+  El arreglo no ensanchó ninguna banda ni borró ninguna negativa: era una **puerta de presupuesto** —el
+  reintento de reparación estaba limitado por cantidad de piezas en vez de por extremos colgantes, que es la
+  pregunta correcta—. El reparto 8/6/2 del roadmap **no sobrevivió a la medición**: **cero de los 16 se caen
+  en `parse`**; el reparto medido es 14 en el batch booleano y 2 por la política de coincidencia.
+- **L16 — Las seis negativas que quedan son honestas y cada una tiene su número.** Cuatro llevan vértices de
+  grado 3 y el reintento declina por diseño esos grafos (se probó relajarlo y las cuatro siguen negándose,
+  así que la guarda no es lo que las bloquea); una de ellas además tiene su par de extremos colgantes más
+  cercano a **1,575 mm**, o sea que ahí la pieza se perdió de verdad y emparejarla sería inventar geometría.
+  Las otras dos fallan por la banda de coincidencia por **43 pm** y **0,83 nm**, y ensanchar la banda a 3 es
+  exactamente lo que la ficha 122 midió y rechazó: le costaba dos capas de cobre al board más chico del
+  corpus. Se prefieren negativas con nombre a un pase ensanchado.
+- **L17 — Lo que T4 deja dicho y no cierra.** (a) Dos de las diez capas nuevas superan la tolerancia de área
+  de 1e-3 contra FlatCAM (`kicad-4l-pours/silk-bottom` **3,40e-03**, `substitute-eagle/top` **1,58e-03**);
+  el árbol ya convive con 1,17e-02 y 5,80e-03, así que es divergencia medida y anotada, no regresión.
+  (b) Los conteos de anillo difieren de FlatCAM en cinco de las diez, y son mayores que en las capas que ya
+  parseaban: tema para la pasada de geometría del tramo, no para este. (c) `RETRY_REPAIR_MAX_DEGREE1 = 4096`
+  es una **decisión de política** con su medición al lado (máximo del corpus 1624); si un board futuro supera
+  ese número vuelve a la negativa, nunca a una respuesta equivocada. Es el único número de este cambio que un
+  revisor debe discutir.
+- **L18 — Hallazgo de gate, atribuido con corrida y no con opinión.** `cargo test --workspace` falla en
+  `cam-ui --test shell`: `start::a_recent_row_opens_the_path_it_remembers` y
+  `start::pressing_new_project_on_the_start_screen_starts_one` reciben `actions: []`. **Es preexistente:**
+  los mismos dos tests fallan en `ed02b4e` (7 passed / 2 failed, `cam-ui` filtrado a `start::`). No es de
+  este tramo y no lo arreglo acá —`cam-ui` es la interfaz heredada, sin trabajo nuevo por la Puerta A—, pero
+  queda dicho y con evidencia. Dos consecuencias de proceso: (a) el paso de Rust de `check.sh` corre
+  `cargo test --manifest-path src-tauri/Cargo.toml` **sin `--workspace`**, así que el gate local nunca ejecuta
+  los tests de las crates miembro — todo lo verde de este tramo se verificó con `-p` explícito y con una
+  corrida `--workspace` mía; (b) mientras esos dos tests sigan rojos, «la suite del workspace está verde» es
+  una frase que no se puede decir, y lo correcto es decir **cuál** está roja y por qué es de antes.
+- **L19 — Review nativo del kernel: aprobado** (`review-9308cf85663f03c6` sobre `193ee09` aislado, lentes
+  `risk` y `reliability`). Entró porque ese commit, solo, sí cabe en el presupuesto del revisor — la lección
+  del tramo es que el candidato es **el commit**, no la ola. Tres hallazgos no bloqueantes, cerrados en
+  `a457f64`: (R3-003) el techo nuevo de reparación no tenía prueba en su borde, y ahora hay un test que
+  compone en `d1 = 4096` y se niega en `4100`, con RED observado contra el kernel anterior — o sea que la
+  prueba habría cazado la regresión, no la describe; (R3-001) las dos capas fuera de tolerancia quedan en
+  una lista nombrada que el test exige exacta, en vez de una exención vacía o un comentario que se pasa por
+  alto; (R3-002) los asserts de reloj fuera: un test que falla en una máquina lenta con geometría correcta
+  enseña a ignorar el rojo. Costo del test nuevo: 0,6–0,9 s.
