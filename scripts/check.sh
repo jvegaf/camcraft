@@ -16,6 +16,9 @@ echo "== citations =="
 echo "== gaps =="
 ./scripts/check-gaps-states.sh
 
+echo "== debts =="
+./scripts/check-debts.sh
+
 echo "== records =="
 ./scripts/check-records.sh
 

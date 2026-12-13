@@ -173,6 +173,15 @@ jobs:
       - name: Check live docs citations carry the symbol they name
         run: bash scripts/check-citations.sh --symbols-strict
 
+      # El registro de deuda: un marcador de deuda que ninguna fila del registro nombre por id, una
+      # fila a la que le falta una celda o repite id, y una fila `pagada` cuyo marcador sigue en el
+      # árbol fallan. Además resuelve las citas `path:line` de la evidencia de cada fila, que el gate
+      # de citas deja fuera al excluir `odd/` por ser registro, así que su verde no promete lo que no
+      # miró y su resumen dice cuántas citas verificó. Tan barato como los anteriores: bash y la
+      # biblioteca estándar de `python3`, sin toolchain.
+      - name: Check the debt registry, its rows and the debt markers
+        run: bash scripts/check-debts.sh
+
   # La decisión barata: ¿este cambio toca un input de Rust? La lógica vive en
   # `scripts/ci-changed-paths.sh` y su test en `scripts/tests/ci-changed-paths.sh`; acá sólo se la
   # invoca y se exponen sus dos salidas. **Falla abierto**: cuando el diff no se puede determinar

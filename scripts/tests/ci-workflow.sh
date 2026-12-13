@@ -875,6 +875,19 @@ else
     expect_missing "the strict symbol step excerpt is that step and not the plain one" \
       "$WORK/policy-symbols-step.txt" "Check live docs citations resolve"
   fi
+  # El registro de deuda: si el paso se cae de `policy`, un marcador de deuda sin fila deja de fallar en
+  # el lugar donde el rojo barato llega primero, y nada lo nota.
+  expect_contains "policy runs the debt registry gate" "$WORK/policy-job.txt" \
+    "bash scripts/check-debts.sh"
+  step_block "$WORK/policy-job.txt" "check-debts.sh" >"$WORK/policy-debts-step.txt"
+  if [ ! -s "$WORK/policy-debts-step.txt" ]; then
+    fail "the debt registry step could not be read from the policy job"
+  else
+    expect_missing "policy's debt step does not swallow its failure with continue-on-error" \
+      "$WORK/policy-debts-step.txt" "continue-on-error"
+    expect_no_swallow_on "policy's debt step does not swallow its failure" \
+      "$WORK/policy-debts-step.txt" "check-debts.sh"
+  fi
 fi
 
 # `step_block` is only worth having if it yields the whole step. A key written *after* the line it
