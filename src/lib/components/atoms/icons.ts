@@ -12,6 +12,7 @@ export type IconName =
   | 'layers'
   | 'layers-all'
   | 'layers-none'
+  | 'measure'
   | 'panel'
   | 'panel-right'
   | 'hud'
@@ -261,6 +262,18 @@ export const ICONS: Record<IconName, IconDef> = {
   hud: {
     viewBox: PHOSPHOR_VIEWBOX,
     shapes: [{ tag: 'path', d: 'M32,48H168V112H32ZM88,144H224V208H88Z' }]
+  },
+  // 145 T3 (S9): the `Measure` command draws a dimension line — two end ticks joined by a bar —
+  // the pictogram for "the distance between two points". Like the 145 T2 glyphs, it has no upstream
+  // Phosphor equivalent in this set, so it is drawn here in the same solid language.
+  measure: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M40,88H52V168H40ZM204,88H216V168H204ZM64,120H192V136H64Z'
+      }
+    ]
   },
   fullscreen: {
     viewBox: PHOSPHOR_VIEWBOX,

@@ -8,9 +8,14 @@ import type {
 } from '../workbench/workbench.svelte';
 import {
   applyCamContext,
+  clearProject,
   setBrowserError,
   workbenchState
 } from '../workbench/workbench.svelte';
+import {
+  selectAllVisibleLayers,
+  workbenchView
+} from '../workbench/workbenchView.svelte';
 import CamObjectBrowser from './CamObjectBrowser.svelte';
 
 // 129 T2b / L10: Browser shows real cam_context rows. No fabricated rows.
@@ -93,6 +98,7 @@ describe('CamObjectBrowser', () => {
     workbenchState.browserSelectedId = null;
     workbenchState.browserTab = 'sources';
     workbenchState.browserLoad = { status: 'idle' };
+    workbenchView.layerSelection = [];
   });
 
   afterEach(() => {
@@ -382,5 +388,88 @@ describe('CamObjectBrowser', () => {
       ).toBe('false')
     );
     expect(workbenchState.browserSelectedId).toBe('l2');
+  });
+
+  // 145 T3 (S8 + S10): the panel shows what the canvas and `Ctrl+A` selected. A multi-selection
+  // highlights every named row; the provenance detail stays a single-selection affordance.
+  it('marks every row the select-all or a canvas click named and shows no detail for the set', () => {
+    workbenchView.layerSelection = ['l1', 'l3'];
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const marked = screen
+      .getAllByRole('button', { name: /^top\.gtl|^top-rev2\.gtl|^drill\.drl/ })
+      .filter(row => row.getAttribute('aria-current') === 'true');
+    expect(marked).toHaveLength(2);
+    expect(marked[0].textContent).toContain('top.gtl');
+    expect(marked[1].textContent).toContain('drill.drl');
+    // The provenance detail is the single selection's panel: a set of rows has none.
+    expect(screen.queryByLabelText('Selected object details')).toBeNull();
+  });
+
+  // 145 T3 (S10): «…el botón de vaciar deja el panel sin selección.»
+  it('empties both selection channels from the clear button', async () => {
+    const user = userEvent.setup();
+    workbenchView.layerSelection = ['l2', 'l3'];
+    workbenchState.browserSelectedId = 't1';
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+
+    expect(workbenchState.browserSelectedId).toBeNull();
+    expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // 145 T3 (S10): «…con el documento vacío ambas responden sin error.»
+  it('answers the clear button without error when nothing is selected', async () => {
+    const user = userEvent.setup();
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+
+    expect(workbenchState.browserSelectedId).toBeNull();
+    expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // Layer ids are positional (`l1`, `l2`, …), so they collide across documents: a selection carried
+  // over an import or a switch must not claim rows the operator never picked in this document.
+  it('prunes a selection carried across documents to the rows the new document publishes', async () => {
+    load({ layers, toolpaths });
+    selectAllVisibleLayers();
+    expect(workbenchView.layerSelection).toEqual(['l1', 'l2', 'l3']);
+
+    // The operator installs a different document: cam_context now publishes l1 and l9 only.
+    load({
+      layers: [
+        { id: 'l1', effectiveName: 'other.gtl', visible: true },
+        { id: 'l9', effectiveName: 'new.gtl', visible: true }
+      ],
+      toolpaths: []
+    });
+    render(CamObjectBrowser);
+    await tick();
+
+    // The store no longer holds ids the current document does not publish.
+    expect(workbenchView.layerSelection).toEqual(['l1']);
+    // The new document's `l1` row is highlighted — it is published — and the row it never
+    // selected (`l9`) is not.
+    const marked = screen
+      .getAllByRole('button', { name: /^other\.gtl|^new\.gtl/ })
+      .filter(row => row.getAttribute('aria-current') === 'true');
+    expect(marked).toHaveLength(1);
+    expect(marked[0].textContent).toContain('other.gtl');
+  });
+
+  it('empties the selection the project clear left behind, without error', async () => {
+    load({ layers, toolpaths });
+    selectAllVisibleLayers();
+
+    clearProject();
+    render(CamObjectBrowser);
+    await tick();
+
+    expect(workbenchView.layerSelection).toEqual([]);
   });
 });

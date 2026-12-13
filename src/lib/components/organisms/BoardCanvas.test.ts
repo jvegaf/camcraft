@@ -1,13 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyCamContext,
   bumpBoardRevision,
   type DocumentStatus,
+  selectBrowserObject,
   setDocument,
   workbenchState
 } from '../workbench/workbench.svelte';
+import {
+  toggleMeasure,
+  workbenchView
+} from '../workbench/workbenchView.svelte';
 import BoardCanvas from './BoardCanvas.svelte';
-import { fitToBounds } from './boardView';
+import { fitToBounds, measureDistanceMm, worldToScreen } from './boardView';
 
 // Organism contract (131 T3, S3 + S8 + S9 + S10). The canvas draws `board_geometry`, the open
 // document's layers and primitives: the view belongs to the document the operator opened. jsdom
@@ -187,6 +194,14 @@ beforeEach(() => {
     toJSON: () => ({})
   } as DOMRect);
   setDocument(documentStatus);
+  // 145 T3: the canvas click and the keyboard own the browser selection and the measure chrome, so
+  // every test starts from an unselected, non-measuring panel.
+  workbenchState.browserSources = [];
+  workbenchState.browserSelectedId = null;
+  workbenchView.measuring = false;
+  workbenchView.measureAnchor = null;
+  workbenchView.measureSegment = null;
+  workbenchView.layerSelection = [];
 });
 
 afterEach(() => {
@@ -211,6 +226,10 @@ function zoomOrThrow() {
   if (zoom === null) throw new Error('the viewport published no zoom');
   return zoom;
 }
+
+// The measurement trace colour BoardCanvas draws the segment and the anchor mark with, kept here so
+// the "no trace after Esc" check reads the same stroke the renderer pushes.
+const MEASURE_TRACE_COLOUR = '#ffd166';
 
 describe('BoardCanvas', () => {
   it('draws the visible layers from board_geometry with their own colour', async () => {
@@ -450,5 +469,234 @@ describe('BoardCanvas', () => {
     expect(after.y).toBeCloseTo(anchor.y, 6);
     // Without the pan the same move would publish the board point 30/scale mm to the right.
     expect(after.x - anchor.x).not.toBeCloseTo(30 / scale, 6);
+  });
+
+  // 145 T3 (S8): «Un clic sobre un contorno selecciona su capa y su entidad, la fila
+  // correspondiente del browser queda seleccionada y un clic en vacío limpia la selección.» The
+  // known coordinate is the board point (50, 0), on the bottom edge of the fitted outline.
+  it('selects the layer a contour click lands on through the browser selection channel', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const onTheEdge = worldToScreen(view, 50, 0);
+    await fireEvent.pointerDown(canvas, {
+      clientX: onTheEdge.x,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: onTheEdge.x,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+
+    expect(workbenchState.browserSelectedId).toBe('top');
+  });
+
+  // 145 T3 (S8): the hole inside the outline is empty space — the click clears the selection.
+  it('clears the selection when a click lands on the gap inside an outline', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    selectBrowserObject('top');
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const inTheHole = worldToScreen(view, 50, 25);
+    await fireEvent.pointerDown(canvas, {
+      clientX: inTheHole.x,
+      clientY: inTheHole.y,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: inTheHole.x,
+      clientY: inTheHole.y,
+      button: 0
+    });
+
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  // A drag that pans is not a click: the pointer has to come back near where it went down.
+  it('does not treat a pan that ends far from its start as a click', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    selectBrowserObject('top');
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const onTheEdge = worldToScreen(view, 50, 0);
+    await fireEvent.pointerDown(canvas, {
+      clientX: onTheEdge.x,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+    await fireEvent.pointerMove(canvas, {
+      clientX: onTheEdge.x + 120,
+      clientY: onTheEdge.y
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: onTheEdge.x + 120,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+
+    // The pan moved the view; it did not re-run the hit test under the release point.
+    expect(workbenchState.browserSelectedId).toBe('top');
+  });
+
+  // 145 T3 (S9): «Dos clics sobre el lienzo dan la distancia en mm con la misma cifra que el HUD
+  // para las mismas coordenadas.» The segment's endpoints are the very readouts the HUD published
+  // for the two clicks, so its distance is the figure those coordinates give.
+  it('measures two clicks with the distance the HUD figures give for the same coordinates', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    toggleMeasure();
+
+    await fireEvent.pointerMove(canvas, { clientX: 300, clientY: 200 });
+    const first = pointerOrThrow();
+    await fireEvent.pointerDown(canvas, {
+      clientX: 300,
+      clientY: 200,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: 300,
+      clientY: 200,
+      button: 0
+    });
+    expect(workbenchView.measureAnchor).not.toBeNull();
+    expect(workbenchView.measureSegment).toBeNull();
+
+    await fireEvent.pointerMove(canvas, { clientX: 500, clientY: 400 });
+    const second = pointerOrThrow();
+    await fireEvent.pointerDown(canvas, {
+      clientX: 500,
+      clientY: 400,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: 500,
+      clientY: 400,
+      button: 0
+    });
+
+    const segment = workbenchView.measureSegment;
+    if (!segment) throw new Error('the second click published no segment');
+    expect(segment.ax).toBeCloseTo(first.x, 12);
+    expect(segment.ay).toBeCloseTo(first.y, 12);
+    expect(segment.bx).toBeCloseTo(second.x, 12);
+    expect(segment.by).toBeCloseTo(second.y, 12);
+    expect(segment.distanceMm).toBeCloseTo(
+      measureDistanceMm(first.x, first.y, second.x, second.y),
+      12
+    );
+  });
+
+  // 145 T3 (S9): «…y Esc cancela sin dejar trazo.» The trace is the stroke the canvas draws in the
+  // measure colour; after the cancel the redraw adds none.
+  it('cancels the measurement with Esc and leaves no trace', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    toggleMeasure();
+    await fireEvent.pointerMove(canvas, { clientX: 300, clientY: 200 });
+    await fireEvent.pointerDown(canvas, {
+      clientX: 300,
+      clientY: 200,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: 300,
+      clientY: 200,
+      button: 0
+    });
+    await fireEvent.pointerMove(canvas, { clientX: 500, clientY: 400 });
+    await fireEvent.pointerDown(canvas, {
+      clientX: 500,
+      clientY: 400,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: 500,
+      clientY: 400,
+      button: 0
+    });
+    await waitFor(() => expect(workbenchView.measureSegment).not.toBeNull());
+
+    // The measure trace reached the renderer while the segment was up.
+    const tracedWith = (colour: string) =>
+      ctx.styles.filter(style => style === colour).length;
+    expect(tracedWith(MEASURE_TRACE_COLOUR)).toBeGreaterThan(0);
+    const tracesBefore = tracedWith(MEASURE_TRACE_COLOUR);
+
+    await fireEvent.keyDown(canvas, { key: 'Escape' });
+    await tick();
+    expect(workbenchView.measuring).toBe(false);
+    expect(workbenchView.measureAnchor).toBeNull();
+    expect(workbenchView.measureSegment).toBeNull();
+    // The redraw the cancel triggers drew the board again without the trace.
+    await tick();
+    expect(tracedWith(MEASURE_TRACE_COLOUR)).toBe(tracesBefore);
+  });
+
+  // 145 T3 (S10): with no measurement running, `Esc` empties the panel's selection — both channels.
+  it('clears the panel selection with Esc when no measurement is running', async () => {
+    applyCamContext({
+      layers: [
+        { id: 'l1', effectiveName: 'top.gtl', visible: true },
+        { id: 'l2', effectiveName: 'bottom.gtl', visible: true }
+      ],
+      toolpaths: []
+    });
+    selectBrowserObject('l1');
+    workbenchView.layerSelection = ['l1', 'l2'];
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+
+    await fireEvent.keyDown(canvas, { key: 'Escape' });
+
+    expect(workbenchState.browserSelectedId).toBeNull();
+    expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // 145 T3 (S10): «Ctrl+A selecciona todas las capas visibles …»
+  it('selects every visible layer with Ctrl+A and leaves the hidden one out', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    applyCamContext({
+      layers: [
+        { id: 'l1', effectiveName: 'top.gtl', visible: true },
+        { id: 'l2', effectiveName: 'mid.gtl', visible: false },
+        { id: 'l3', effectiveName: 'bottom.gtl', visible: true }
+      ],
+      toolpaths: []
+    });
+    selectBrowserObject('l1');
+
+    await fireEvent.keyDown(canvas, { key: 'a', ctrlKey: true });
+
+    expect(workbenchView.layerSelection).toEqual(['l1', 'l3']);
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  // 145 T3 (S10): «…con el documento vacío ambas responden sin error.»
+  it('answers Ctrl+A without error when the document has no layers', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+
+    await fireEvent.keyDown(canvas, { key: 'a', ctrlKey: true });
+
+    expect(workbenchView.layerSelection).toEqual([]);
   });
 });

@@ -7,8 +7,11 @@ import {
   hasGeometry,
   MAX_SCALE,
   MIN_GRID_PX,
+  measureDistanceMm,
+  PICK_TOLERANCE_PX,
   panBy,
   parseJumpTarget,
+  pickLayerAt,
   sameBounds,
   screenToWorld,
   type ViewTransform,
@@ -266,5 +269,142 @@ describe('sameBounds', () => {
     expect(sameBounds(BOUNDS, { ...BOUNDS, maxX: 101 })).toBe(false);
     expect(sameBounds(null, null)).toBe(true);
     expect(sameBounds(BOUNDS, null)).toBe(false);
+  });
+});
+
+// 145 T3 (S8): the hit test the canvas click runs. `pickLayerAt` is board arithmetic like the rest
+// of this module: the canvas turns a click into a board point and asks which layer owns what the
+// operator pressed, so the answer can be pinned here without a canvas. A contour is a stroke, not a
+// filled region — the hole inside an outline is empty space — while a drill is its disc and a slot
+// its thick body, because those primitives have an area to press.
+function layerFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'top',
+    name: 'F.Cu',
+    role: 'copper_top',
+    side: 'top',
+    visible: true,
+    color: '#e04c4c',
+    bounds: null,
+    contours: [{ points: [0, 0, 100, 0, 100, 50, 0, 50], closed: true }],
+    drills: [],
+    slots: [],
+    ...overrides
+  };
+}
+
+describe('pickLayerAt', () => {
+  const geometry = {
+    schema: 'cam-board-geometry@1',
+    units: 'mm',
+    bounds: { minX: 0, minY: 0, maxX: 100, maxY: 50 },
+    layers: [layerFixture()]
+  };
+
+  it('answers the id of the layer whose contour passes through the point', () => {
+    expect(pickLayerAt(geometry, 50, 0)).toBe('top');
+    expect(pickLayerAt(geometry, 0, 0)).toBe('top');
+    expect(pickLayerAt(geometry, 100, 25)).toBe('top');
+  });
+
+  it('answers none over the gap inside an outline', () => {
+    expect(pickLayerAt(geometry, 50, 25)).toBeNull();
+  });
+
+  it('answers none outside every primitive', () => {
+    expect(pickLayerAt(geometry, -5, -5)).toBeNull();
+  });
+
+  it('hits a drill inside its disc and a slot along its body, and none beside them', () => {
+    const g = {
+      ...geometry,
+      layers: [
+        layerFixture({
+          id: 'drill-layer',
+          contours: [],
+          drills: [{ x: 20, y: 20, diameter: 2 }],
+          slots: [{ x1: 10, y1: 10, x2: 40, y2: 10, width: 1 }]
+        })
+      ]
+    };
+
+    expect(pickLayerAt(g, 20.5, 20)).toBe('drill-layer');
+    expect(pickLayerAt(g, 22, 22)).toBeNull();
+    expect(pickLayerAt(g, 30, 10.4)).toBe('drill-layer');
+    expect(pickLayerAt(g, 30, 12)).toBeNull();
+  });
+
+  it('skips hidden layers and answers the visible one underneath', () => {
+    const overlapped = {
+      ...geometry,
+      layers: [
+        layerFixture({ id: 'bottom' }),
+        layerFixture({ id: 'top', visible: false })
+      ]
+    };
+    expect(pickLayerAt(overlapped, 50, 0)).toBe('bottom');
+
+    const hidden = {
+      ...geometry,
+      layers: [layerFixture({ id: 'ghost', visible: false })]
+    };
+    expect(pickLayerAt(hidden, 50, 0)).toBeNull();
+  });
+
+  it('answers the last drawn visible layer when two contours cross the point', () => {
+    const stacked = {
+      ...geometry,
+      layers: [layerFixture({ id: 'first' }), layerFixture({ id: 'second' })]
+    };
+    expect(pickLayerAt(stacked, 50, 0)).toBe('second');
+  });
+
+  it('includes the closing segment of a closed contour, and only then', () => {
+    const closed = {
+      ...geometry,
+      layers: [
+        layerFixture({
+          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: true }]
+        })
+      ]
+    };
+    // (0,25) lies only on the segment the closure draws from (0,50) back to (0,0).
+    expect(pickLayerAt(closed, 0, 25)).toBe('top');
+
+    const open = {
+      ...closed,
+      layers: [
+        layerFixture({
+          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: false }]
+        })
+      ]
+    };
+    expect(pickLayerAt(open, 0, 25)).toBeNull();
+  });
+
+  it('honours the tolerance the caller passes', () => {
+    // 0.8 mm off the bottom edge: beyond the 0.5 mm default, inside an explicitly wider one.
+    expect(pickLayerAt(geometry, 50, 0.8)).toBeNull();
+    expect(pickLayerAt(geometry, 50, 0.8, 1)).toBe('top');
+    // A malformed tolerance picks nothing instead of picking everything.
+    expect(pickLayerAt(geometry, 50, 0, -1)).toBeNull();
+  });
+});
+
+// 145 T3 (S8): the canvas converts its own grab radius from screen pixels, so the constant it
+// divides by its scale is published here beside the transform, not spelled inside the canvas.
+describe('pick tolerance', () => {
+  it('keeps the grab radius the canvas converts from pixels to millimetres', () => {
+    expect(PICK_TOLERANCE_PX).toBe(6);
+  });
+});
+
+// 145 T3 (S9): the distance the two-click measurement publishes, in the millimetres the board is
+// drawn in.
+describe('measureDistanceMm', () => {
+  it('measures the millimetre distance between two board points', () => {
+    expect(measureDistanceMm(0, 0, 3, 4)).toBe(5);
+    expect(measureDistanceMm(1, 1, 1, 1)).toBe(0);
+    expect(measureDistanceMm(4, 5, 1, 1)).toBe(5);
   });
 });

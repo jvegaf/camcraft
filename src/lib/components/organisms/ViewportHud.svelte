@@ -1,6 +1,7 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
 import { workbenchState } from '../workbench/workbench.svelte';
+import { workbenchView } from '../workbench/workbenchView.svelte';
 
 // Organism (131 T3, S4 + S9): the viewport HUD of
 // `design/camcraft-workbench-v2/02-floating-studio.html` `.hud`. The label card names what the app
@@ -45,10 +46,20 @@ let zoomLabel = $derived(
     ? `Zoom ${workbenchState.viewportZoom.toFixed(2)} px/mm`
     : 'Zoom —'
 );
+// 145 T3 (S9): the figure the two clicks produce, in the same millimetres the cursor card reports,
+// so the distance is read where the coordinates are. Absent while no measurement is on screen.
+let distanceLabel = $derived(
+  workbenchView.measureSegment
+    ? `Distance ${workbenchView.measureSegment.distanceMm.toFixed(2)} mm`
+    : null
+);
 </script>
 
 <div class={hud} aria-label="Viewport status">
   <div class={card}><b>2D Board</b></div>
   <div class={card}>{cursorLabel}</div>
   <div class={card}>{zoomLabel}</div>
+  {#if distanceLabel}
+    <div class={card}>{distanceLabel}</div>
+  {/if}
 </div>

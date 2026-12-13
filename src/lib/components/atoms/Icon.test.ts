@@ -123,6 +123,7 @@ describe('Icon', () => {
         'layers',
         'layers-all',
         'layers-none',
+        'measure',
         'origin',
         'panel',
         'panel-right',

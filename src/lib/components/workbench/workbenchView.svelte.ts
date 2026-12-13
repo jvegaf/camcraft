@@ -1,5 +1,7 @@
+import { measureDistanceMm } from '../organisms/boardView';
 import {
   normalizeCommandRefusal,
+  selectBrowserObject,
   setLayerVisible,
   setStatus,
   workbenchState
@@ -22,13 +24,28 @@ export type WorkbenchView = {
   browserVisible: boolean;
   inspectorVisible: boolean;
   fullscreen: boolean;
+  /** 145 S9: whether the canvas clicks measure a distance instead of selecting. */
+  measuring: boolean;
+  /** 145 S9: the board point the first measure click set, before the second one. */
+  measureAnchor: { x: number; y: number } | null;
+  /** 145 S9: the finished two-click segment, with its distance in millimetres. */
+  measureSegment: MeasureSegment | null;
+  /** 145 S10: the ids of the layers `Ctrl+A` selected in the browser panel. */
+  layerSelection: string[];
 };
 
 export const workbenchView: WorkbenchView = $state({
   hudVisible: true,
   browserVisible: true,
   inspectorVisible: true,
-  fullscreen: false
+  fullscreen: false,
+  // 145 T3 (S9): the measuring canvas. `measuring` is the mode the `Measure` command toggles, the
+  // anchor the first click sets, and the segment the second one publishes.
+  measuring: false,
+  measureAnchor: null as { x: number; y: number } | null,
+  measureSegment: null as MeasureSegment | null,
+  // 145 T3 (S10): the layers `Ctrl+A` selected, as the browser panel highlights them.
+  layerSelection: [] as string[]
 });
 
 /** 145 S5: `Toggle HUD`. It removes the cards and touches nothing else — no view, no document. */
@@ -87,4 +104,122 @@ export async function toggleFullscreen(): Promise<boolean> {
     setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
     return false;
   }
+}
+
+// 145 T3 (O9): the measuring canvas and the browser selection the canvas clicks drive. Both are
+// presentation state like the chrome above — nothing here is saved, and an empty document answers
+// without error — but the selection channel is the one `selectBrowserObject` already owns, so the
+// canvas reaches the browser through it instead of a second path to the same rows.
+
+/** One measured two-click segment, in board millimetres. */
+export type MeasureSegment = {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  distanceMm: number;
+};
+
+/**
+ * 145 S9: `Measure` enters or leaves the two-click distance mode. Leaving it erases the anchor and
+ * the segment, so the canvas has nothing to draw after `Esc` or a second press of the command.
+ */
+export function toggleMeasure(): boolean {
+  workbenchView.measuring = !workbenchView.measuring;
+  if (!workbenchView.measuring) {
+    workbenchView.measureAnchor = null;
+    workbenchView.measureSegment = null;
+  }
+  return workbenchView.measuring;
+}
+
+/**
+ * 145 S9: one click of the measuring canvas, in board millimetres.
+ *
+ * The first click sets the anchor and answers `null`; the second publishes the segment with the
+ * distance `measureDistanceMm` computes — the same arithmetic the HUD's millimetre readout is built
+ * on — and drops the anchor, so the next click starts a fresh measurement.
+ */
+export function recordMeasurePoint(
+  xMm: number,
+  yMm: number
+): MeasureSegment | null {
+  const anchor = workbenchView.measureAnchor;
+  if (!anchor) {
+    workbenchView.measureAnchor = { x: xMm, y: yMm };
+    workbenchView.measureSegment = null;
+    return null;
+  }
+  const segment: MeasureSegment = {
+    ax: anchor.x,
+    ay: anchor.y,
+    bx: xMm,
+    by: yMm,
+    distanceMm: measureDistanceMm(anchor.x, anchor.y, xMm, yMm)
+  };
+  workbenchView.measureSegment = segment;
+  workbenchView.measureAnchor = null;
+  return segment;
+}
+
+/** 145 S9: `Esc` while measuring — the mode leaves and no trace is left on the canvas. */
+export function cancelMeasure(): void {
+  workbenchView.measuring = false;
+  workbenchView.measureAnchor = null;
+  workbenchView.measureSegment = null;
+}
+
+/**
+ * 145 S8: the single object a canvas click named, or `null` for the empty-space click that clears.
+ *
+ * It is `selectBrowserObject` — the one selection channel the Browser rows and the Inspector share
+ * — with the multi-selection handed back in, so the two ways of selecting never show at once.
+ */
+export function selectBoardObjectAt(id: string | null): void {
+  workbenchView.layerSelection = [];
+  selectBrowserObject(id);
+}
+
+/**
+ * 145 S10: `Ctrl+A` selects every visible layer of the browser panel.
+ *
+ * The ids come from the `cam_context` rows the panel renders, never from a list this module keeps;
+ * a layer the document has hidden is not selected. With no layers — an empty document, or a
+ * `cam_context` that has not been read — the answer is an empty set and no error. It replaces a
+ * single selection with the set: one panel, one selection.
+ */
+export function selectAllVisibleLayers(): string[] {
+  const ids = workbenchState.browserSources
+    .filter(layer => layer.visible !== false)
+    .map(layer => layer.id);
+  workbenchView.layerSelection = ids;
+  selectBrowserObject(null);
+  return ids;
+}
+
+/**
+ * 145 S10: `Esc` with no measurement running, or the Browser's clear button. Both selection
+ * channels are emptied; called with nothing selected it is a no-op without error.
+ */
+export function clearBrowserSelection(): void {
+  workbenchView.layerSelection = [];
+  selectBrowserObject(null);
+}
+
+/**
+ * The picked ids the currently installed document still publishes (145 T3, S8 + S10).
+ *
+ * Layer ids are positional (`l1`, `l2`, …), so they collide across documents: a set carried over an
+ * import, a clear or a switch would highlight rows the operator never picked in this document.
+ * `selectedBoardObjectId` is cleared inside `setDocument` (`workbench.svelte.ts`), but that file is
+ * append-only for this wave, so the pruning lives here instead: the published `cam_context` rows
+ * are the definition of "the current document's layers", so the answer is self-healing at every
+ * read, no matter who changed the document or when — including the unsaved-document switch that
+ * `documentIdentity` cannot distinguish. A `cam_context` that has not been read prunes to nothing.
+ */
+export function pruneLayerSelection(): string[] {
+  const rows = workbenchState.browserSources;
+  return workbenchView.layerSelection.filter(id =>
+    rows.some(row => row.id === id)
+  );
 }

@@ -276,3 +276,140 @@ export function sameBounds(a: Bounds | null, b: Bounds | null): boolean {
     a.maxY === b.maxY
   );
 }
+
+/**
+ * The grab radius of a canvas click, in CSS pixels (145 T3, S8).
+ *
+ * A stroke has no width a pointer can land inside, so the canvas divides its own
+ * pixels-per-millimetre scale into this to get the hit-test tolerance: a click a few pixels off a
+ * primitive still selects the layer that drew it, at any zoom. The pure `pickLayerAt` default is
+ * the millimetre radius used when no view scale is known (a test, or a caller without a view).
+ */
+export const PICK_TOLERANCE_PX = 6;
+
+/** Millimetre hit radius `pickLayerAt` assumes when the caller passes none. */
+const DEFAULT_PICK_TOLERANCE_MM = 0.5;
+
+/** Distance between two board points, in millimetres (145 T3, S9). */
+export function measureDistanceMm(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  return Math.hypot(bx - ax, by - ay);
+}
+
+/** Shortest distance from a point to a segment, in the unit the coordinates are in. */
+function pointSegmentDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return Math.hypot(px - ax, py - ay);
+  const t = clamp(((px - ax) * dx + (py - ay) * dy) / lengthSq, 0, 1);
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+function contourHits(
+  contour: Contour,
+  x: number,
+  y: number,
+  tolerance: number
+): boolean {
+  const points = contour.points;
+  if (points.length < 4) return false;
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    if (
+      pointSegmentDistance(
+        x,
+        y,
+        points[i],
+        points[i + 1],
+        points[i + 2],
+        points[i + 3]
+      ) <= tolerance
+    ) {
+      return true;
+    }
+  }
+  // A closed contour is drawn closed, so its implicit last-to-first segment hits like the rest.
+  if (contour.closed) {
+    const last = points.length - 2;
+    if (
+      pointSegmentDistance(
+        x,
+        y,
+        points[last],
+        points[last + 1],
+        points[0],
+        points[1]
+      ) <= tolerance
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function layerHits(
+  layer: BoardLayer,
+  x: number,
+  y: number,
+  tolerance: number
+): boolean {
+  for (const contour of layer.contours) {
+    if (contourHits(contour, x, y, tolerance)) return true;
+  }
+  // A drill is its disc and a slot its thick body: both have an area to press, unlike a contour's
+  // stroke. Degenerate primitives the renderer skips (a zero diameter, a zero width) hit nothing.
+  for (const drill of layer.drills) {
+    if (!(drill.diameter > 0)) continue;
+    if (
+      Math.hypot(x - drill.x, y - drill.y) <=
+      drill.diameter / 2 + tolerance
+    ) {
+      return true;
+    }
+  }
+  for (const slot of layer.slots) {
+    if (!(slot.width > 0)) continue;
+    if (
+      pointSegmentDistance(x, y, slot.x1, slot.y1, slot.x2, slot.y2) <=
+      slot.width / 2 + tolerance
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Which visible layer owns the primitive the board point presses (145 T3, S8).
+ *
+ * A contour is a stroke, not a filled region: the hole inside an outline is empty space and answers
+ * `null`, exactly the "hueco" the criterion tests. A drill is its disc and a slot its body. The
+ * layers are walked in reverse payload order because the canvas draws them in payload order, so the
+ * last match is the one on top; hidden layers own nothing. A negative or non-finite tolerance picks
+ * nothing rather than everything.
+ */
+export function pickLayerAt(
+  geometry: BoardGeometry,
+  xMm: number,
+  yMm: number,
+  toleranceMm: number = DEFAULT_PICK_TOLERANCE_MM
+): string | null {
+  if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return null;
+  for (let i = geometry.layers.length - 1; i >= 0; i -= 1) {
+    const layer = geometry.layers[i];
+    if (!layer.visible) continue;
+    if (layerHits(layer, xMm, yMm, toleranceMm)) return layer.id;
+  }
+  return null;
+}

@@ -10,7 +10,8 @@ import {
   toggleBrowserPanel,
   toggleFullscreen,
   toggleHud,
-  toggleInspectorPanel
+  toggleInspectorPanel,
+  toggleMeasure
 } from '../workbench/workbenchView.svelte';
 import {
   fitBoardView,
@@ -334,6 +335,19 @@ async function handleTheme() {
       <Button size="sm" onclick={handleJump}>Jump to location</Button>
     </div>
   {/snippet}
+  <!-- 145 T3 (S9): the `Measure` command, one press to enter or leave the two-click distance mode
+       on the canvas. It acts on the mounted canvas like the zoom commands, so it is dead without a
+       board. -->
+  {#snippet measureCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="measure"
+      label="Measure"
+      {size}
+      disabled={!hasBoardView}
+      reason={hasBoardView ? undefined : NO_BOARD_REASON}
+      onclick={() => toggleMeasure()}
+    />
+  {/snippet}
   {#snippet bandTail()}
     <div class={spacer}></div>
     <div class={bandRight}>
@@ -365,6 +379,8 @@ async function handleTheme() {
           {@render zoomCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render jumpField()}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render measureCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render layerCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
@@ -478,6 +494,9 @@ async function handleTheme() {
         </RibbonGroup>
         <RibbonGroup label="Jump">
           {@render jumpField()}
+        </RibbonGroup>
+        <RibbonGroup label="Measure">
+          {@render measureCommands('big')}
         </RibbonGroup>
         <RibbonGroup label="Layers">
           {@render layerCommands('big')}
