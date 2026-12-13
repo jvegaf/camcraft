@@ -206,7 +206,7 @@ igual y sólo se
   un mapa vacío (`cam-store/src/document.rs:156`), así que abrir y guardar borra lo que este build no
   entiende. La fila C-EXP-01 decía `paridad` por ese bullet y pasa a `divergente` (DIV-DOC-1, gap
   G-DOC-10 en `01`).
-- El documento lleva `postp` como nombre de archivo (`cam-model/src/lib.rs:616`) y no lleva opciones de
+- El documento lleva `postp` como nombre de archivo (`cam-model/src/lib.rs:666`) y no lleva opciones de
   aplicación: no hay nada que «importar» del proyecto salvo lo que ya es del documento.
 - Preferencias del host: `settings.json` con dos claves, `theme` y `postProcessorPath`
   (`src-tauri/src/lib.rs:101-119`), leído con el default ante archivo ausente o ilegible
@@ -279,7 +279,7 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-28 | Operar la herramienta completa sin GUI | `flatcam:docs/operations/config.md:135-151`, `flatcam:docs/architecture/c4-containers.md:148-156` | `cam-cli/src/main.rs:8-16` (binario sin ventana) | sustituido | El «headless» de FlatCAM construye la GUI igualmente; aquí no hay proceso gráfico. §5 D4. |
 | C-EXP-29 | Persistir preferencias y recuperarlas al reabrir | `flatcam:docs/operations/config.md:30-94` | `src-tauri/src/lib.rs:101-119`, `src-tauri/src/lib.rs:125` | parcial | Dos claves (tema y último post) frente al diccionario completo de FlatCAM; el resto de números son flags por invocación. G-EXP-11 |
 | C-EXP-30 | Intercambiar el archivo de preferencias entre instalaciones | `flatcam:docs/operations/config.md:106-108`, `flatcam:appHandlers/appIO.py:1483,1513` | no existe: `update_settings_impl` escribe sólo el archivo propio (`src-tauri/src/lib.rs:1108`) | ausente | G-EXP-12 |
-| C-EXP-31 | Llevar las preferencias de la app dentro del proyecto y re-aplicarlas al abrir | `flatcam:docs/operations/config.md:96-104`, `flatcam:docs/features/project-io/flows.md:94-97` | el documento sólo lleva `postp` (`cam-model/src/lib.rs:616`) | sustituido | No hay opciones globales de mecanizado que transportar; lo del documento ya es del documento. §5 D5. |
+| C-EXP-31 | Llevar las preferencias de la app dentro del proyecto y re-aplicarlas al abrir | `flatcam:docs/operations/config.md:96-104`, `flatcam:docs/features/project-io/flows.md:94-97` | el documento sólo lleva `postp` (`cam-model/src/lib.rs:666`) | sustituido | No hay opciones globales de mecanizado que transportar; lo del documento ya es del documento. §5 D5. |
 | C-EXP-32 | Guardar idioma y geometría de ventana con el estado de escritorio | `flatcam:docs/operations/config.md:110-133` | sólo tema (`src-tauri/src/lib.rs:101-119`) | fuera-de-alcance | Idioma y geometría de ventana son de T1 (shell); el tema se verificó aquí porque su almacén es `settings.json`. |
 | C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `cam-ui/src/tool_library/library.rs:9-12` frente a `src-tauri/src/lib.rs:2293` | parcial | El override mueve sólo los datos del shell egui. G-EXP-13 |
 | C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en el host y 12 en el shell (`cam-ui/src/start_screen.rs:43`): dos listas. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
@@ -320,7 +320,7 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
   no es verificable, y por eso la CLI es la superficie de prueba (`docs/features/cli-automation/README.md`).
 - **D5 — El proyecto no transporta preferencias de la aplicación.** `.FlatPrj` guarda el diccionario de
   opciones y lo re-aplica (`flatcam:docs/operations/config.md:96-104`); `.cmc` guarda el documento
-  (`cam-model/src/lib.rs:602`) y de la configuración sólo el nombre del post (`:616`). Camcraft casi no tiene
+  (`cam-model/src/lib.rs:652`) y de la configuración sólo el nombre del post (`:666`). Camcraft casi no tiene
   preferencias de mecanizado que transportar (C-EXP-29), así que copiarlas al documento sería inventar el
   problema antes que la solución.
 - **Ventajas de Camcraft que el registro no puntúa como gap** (y que conviene no perder en el roadmap): el

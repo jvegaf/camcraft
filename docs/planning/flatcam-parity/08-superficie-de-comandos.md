@@ -413,13 +413,13 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | ID | Comando FlatCAM | Dónde vive | Camcraft (evidencia) | Estado | Propuesta | Nota |
 |---|---|---|---|---|---|---|
 | — | New Project | `File` | `New` de la ribbon abre el selector de carpeta y no crea un documento vacío: `src/routes/workbench/+page.svelte:177` → `:96`; `new_document` está registrado y sin consumidor: `src-tauri/src/lib.rs:2313` | parcial | imprescindible | C-DOC-14; el documento vacío es G-DOC-03 |
-| — | New > Geometry | `File > New` | No hay comando que cree una capa: `src-tauri/crates/cam-import/src/folder.rs:759` es el único creador y sólo desde una carpeta | fuera-de-alcance | descartar | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (C-GEO-01, `G-GEO-03` retirado) |
-| — | New > Gerber | `File > New` | No hay objeto Gerber: el modelo es capa con rol y entidad (`src-tauri/crates/cam-model/src/lib.rs:177`, `:345`) | fuera-de-alcance | descartar | S6: el objeto Gerber vacío es autoría; el rol del archivo entra con la capa importada |
+| — | New > Geometry | `File > New` | No hay comando que cree una capa: `src-tauri/crates/cam-import/src/folder.rs:1015` es el único creador y sólo desde una carpeta | fuera-de-alcance | descartar | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (C-GEO-01, `G-GEO-03` retirado) |
+| — | New > Gerber | `File > New` | No hay objeto Gerber: el modelo es capa con rol y entidad (`src-tauri/crates/cam-model/src/lib.rs:177`, `:395`) | fuera-de-alcance | descartar | S6: el objeto Gerber vacío es autoría; el rol del archivo entra con la capa importada |
 | — | New > Excellon | `File > New` | Ídem: el rol `drill` existe, la capa vacía no | fuera-de-alcance | descartar | S6: el objeto Excellon vacío es autoría; el rol `drill` entra con la capa importada |
-| — | New > Document | `File > New` | No hay objeto de notas en el modelo: `src-tauri/crates/cam-model/src/lib.rs:345` cierra el conjunto de entidades | ausente | descartar | §6 |
+| — | New > Document | `File > New` | No hay objeto de notas en el modelo: `src-tauri/crates/cam-model/src/lib.rs:395` cierra el conjunto de entidades | ausente | descartar | §6 |
 | — | Open Project | `File > Open` | `Open` → `open` → `open_document`: `src/routes/workbench/+page.svelte:72`, `src-tauri/src/lib.rs:2314` | paridad | imprescindible | |
-| → G-IMP-02 | Open Gerber | `File > Open` | El lector existe (`src-tauri/crates/cam-gerber/src/lib.rs:2403`) y no hay entrada por archivo: la única es la carpeta (`src-tauri/crates/cam-import/src/folder.rs:220`) | ausente | imprescindible | C-IMP-01 |
-| → G-IMP-02 | Open Excellon | `File > Open` | El lector existe (`src-tauri/crates/cam-excellon/src/lib.rs:146`) y sólo lo llaman la carpeta y la CLI (`src-tauri/crates/cam-import/src/folder.rs:637`) | ausente | imprescindible | C-IMP-02 |
+| → G-IMP-02 | Open Gerber | `File > Open` | El lector existe (`src-tauri/crates/cam-gerber/src/lib.rs:2431`) y no hay entrada por archivo: la única es la carpeta (`src-tauri/crates/cam-import/src/folder.rs:220`) | ausente | imprescindible | C-IMP-01 |
+| → G-IMP-02 | Open Excellon | `File > Open` | El lector existe (`src-tauri/crates/cam-excellon/src/lib.rs:194`) y sólo lo llaman la carpeta y la CLI (`src-tauri/crates/cam-import/src/folder.rs:881`) | ausente | imprescindible | C-IMP-02 |
 | G-UI-01 | Open G-Code | `File > Open` | No hay lector de un programa: `src-tauri/crates/cam-post/src/parser.rs:1` lee el dialecto del post-procesador, no un G-code ajeno | ausente | deseable | C-JOB-31 lo difiere a intercambio de archivos y `05` no lo cuenta: por eso esta fila crea brecha |
 | → G-EXP-12 | Open Config | `File > Open` | Las preferencias son dos claves versionadas sin importador: `src-tauri/src/lib.rs:101`, `src-tauri/src/lib.rs:1108` | ausente | deseable | C-EXP-29, C-EXP-30 |
 | — | Recent projects | `File` | `list_recents` con tope: `src-tauri/src/lib.rs:2317`, `src/lib/components/organisms/BoardEmptyState.svelte:117` | paridad | imprescindible | |
@@ -431,7 +431,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Open Example | `File > Scripting` | No hay ejemplos y el lenguaje no es Tcl: `src-tauri/crates/cam-cli/src/script.rs:1` | sustituido | descartar | C-EXP-24 |
 | → G-EXP-06 | Run Script | `File > Scripting`, barra `Shell` | `cam-cli script` sí (`src-tauri/crates/cam-cli/src/lib.rs:57`); la ventana del producto no tiene comando (`src-tauri/src/lib.rs:2311`) | parcial | deseable | C-EXP-22 |
 | → G-IMP-02 | Import > SVG as Geometry | `File > Import` | Sólo por carpeta, con rol y lado explícitos: `src-tauri/crates/cam-import/src/lib.rs:51`, `src-tauri/crates/cam-import/src/lib.rs:297` | parcial | deseable | C-IMP-25 |
-| — | Import > SVG as Gerber | `File > Import` | No hay objeto Gerber: `src-tauri/crates/cam-model/src/lib.rs:319` | ausente | descartar | §6 |
+| — | Import > SVG as Gerber | `File > Import` | No hay objeto Gerber: `src-tauri/crates/cam-model/src/lib.rs:369` | ausente | descartar | §6 |
 | → G-IMP-02 | Import > DXF as Geometry | `File > Import` | Sólo por carpeta: `src-tauri/crates/cam-import/src/lib.rs:297` | parcial | deseable | C-IMP-25 |
 | — | Import > DXF as Gerber | `File > Import` | Ídem | ausente | descartar | §6 |
 | — | Import > HPGL2 as Geometry | `File > Import` | Las extensiones soportadas son dxf y svg: `src-tauri/crates/cam-import/src/lib.rs:51` | ausente | descartar | Un formato de plotter de pluma, no de fabricación |
@@ -453,11 +453,11 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 |---|---|---|---|---|---|---|
 | — | Edit Object | `Edit`, barra `Edit` | Se edita en el sitio, sin modal: el inspector escribe cada campo por su comando (`src/lib/components/workbench/workbench.svelte.ts:751`) | sustituido | descartar | El editor modal es el modelo de shell de FlatCAM |
 | — | Exit Editor | `Edit`, barra `Edit` | No hay editor del que salir | fuera-de-alcance | descartar | §6 |
-| — | Convert Single to MultiGeo | `Edit > Conversion` | No hay subtipo simple/múltiple: la entidad vive en la capa y la herramienta la ata el toolpath (`src-tauri/crates/cam-model/src/lib.rs:593`) | sustituido | descartar | C-GEO-02 |
+| — | Convert Single to MultiGeo | `Edit > Conversion` | No hay subtipo simple/múltiple: la entidad vive en la capa y la herramienta la ata el toolpath (`src-tauri/crates/cam-model/src/lib.rs:643`) | sustituido | descartar | C-GEO-02 |
 | — | Convert Multi to SingleGeo | `Edit > Conversion` | Ídem | sustituido | descartar | C-GEO-02 |
 | — | Convert Any to Geo | `Edit > Conversion` | Todo lo importado ya es geometría: `src-tauri/crates/cam-import/src/lib.rs:152` | sustituido | descartar | C-IMP-25 |
 | — | Convert Any to Gerber | `Edit > Conversion` | No hay objeto Gerber | ausente | descartar | §6 |
-| — | Convert Any to Excellon | `Edit > Conversion` | El agujero es un tipo de entidad, no una conversión: `src-tauri/crates/cam-excellon/src/lib.rs:45` | ausente | descartar | §6 |
+| — | Convert Any to Excellon | `Edit > Conversion` | El agujero es un tipo de entidad, no una conversión: `src-tauri/crates/cam-excellon/src/lib.rs:93` | ausente | descartar | §6 |
 | — | Join Geo/Gerber/Exc -> Geo | `Edit > Join Objects` | Unir contornos existe (`src-tauri/crates/cam-app/src/command.rs:358`), fundir objetos no: `src-tauri/crates/cam-app/src/command.rs:257` es intra-capa | fuera-de-alcance | descartar | S6: fundir objetos es unir geometría de autor (`G-GEO-12` retirado) |
 | — | Join Excellon(s) -> Excellon | `Edit > Join Objects` | Automático al importar: dos `.drl` del mismo rol y lado dan una capa (`src-tauri/crates/cam-import/src/folder.rs:746`) | sustituido | descartar | C-IMP-42 |
 | — | Join Gerber(s) -> Gerber | `Edit > Join Objects` | No hay objeto Gerber que unir | sustituido | descartar | C-IMP-42 |
@@ -481,7 +481,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Skew on X axis | `Options` | `Transform` no tiene inclinación: `src-tauri/crates/cam-app/src/command.rs:27` | fuera-de-alcance | descartar | S6: inclinar es transformar geometría de autor (`G-GEO-11` retirado) |
 | — | Skew on Y axis | `Options` | Ídem | fuera-de-alcance | descartar | S6: inclinar es transformar geometría de autor (`G-GEO-11` retirado) |
 | — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:56`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
-| — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:261` | ausente | descartar | §6 |
+| — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:277` | ausente | descartar | §6 |
 | — | Tools Database | `Options` | `Tool library` → panel → `tools.sqlite`: `src/lib/components/organisms/RibbonToolbar.svelte:339`, `src-tauri/crates/cam-store/src/tools.rs:378` | paridad | imprescindible | C-GEO-29 |
 | → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El 3D sólo existe en la shell egui: `src-tauri/crates/cam-ui/src/view3d/mod.rs:199`; el host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:911-912`) | ausente | deseable | C-DOC-34 |
 
@@ -581,7 +581,7 @@ sigue diciendo qué hay en el motor, que es lo que un roadmap necesita saber si 
 | — | Buffer | Geo editor | `offset_contour` (`src-tauri/crates/cam-geom/src/offset.rs:78`), `UiAction::Offset` (`src-tauri/crates/cam-ui/src/actions/mod.rs:115`) | fuera-de-alcance | descartar | S6: el buffer edita geometría de autor (gap retirado) |
 | — | Paint | Geo editor | `Operation::Paint` en la guarda: `src-tauri/crates/cam-app/src/authoring.rs:493` | fuera-de-alcance | descartar | S6: el relleno de autoría sale; la operación de `paint` sigue en `04` (C-JOB-32) |
 | — | Eraser | Geo editor | No existe la herramienta: `src-tauri/crates/cam-ui/src/shell/tool.rs:73` no la tiene | fuera-de-alcance | descartar | S6: el eraser edita geometría de autor (gap retirado) |
-| — | Union | Geo editor | `combine` (`src-tauri/crates/cam-geom/src/boolean.rs:3026`) y `CombineEntities` (`src-tauri/crates/cam-app/src/command.rs:257`) sin superficie | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
+| — | Union | Geo editor | `combine` (`src-tauri/crates/cam-geom/src/boolean.rs:3045`) y `CombineEntities` (`src-tauri/crates/cam-app/src/command.rs:257`) sin superficie | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
 | — | Explode | Geo editor | No existe: `src-tauri/crates/cam-app/src/command.rs:257` | fuera-de-alcance | descartar | S6: explotar es cirugía de geometría de autor (gap retirado) |
 | — | Intersection | Geo editor | `BooleanOp::Intersection` existe (`src-tauri/crates/cam-geom/src/boolean.rs:1714`) y ninguna variante de `Command` la usa (`src-tauri/crates/cam-app/src/command.rs:114`) | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
 | — | Subtraction | Geo editor | `SubtractEntities` (`src-tauri/crates/cam-app/src/command.rs:270`) sin superficie | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
@@ -593,16 +593,16 @@ sigue diciendo qué hay en el motor, que es lo que un roadmap necesita saber si 
 | — | Move | Geo editor | Ver §5.2 | fuera-de-alcance | descartar | S6: desplazar geometría es autoría (`G-UI-04` retirado) |
 | → G-GEO-13 | Toggle Corner Snap | Geo editor | `SnapKind` en `cam-view` (`src-tauri/crates/cam-view/src/pick.rs:150`), sin interruptor en el host | ausente | deseable | C-GEO-27 |
 | → G-DOC-05 | Select (Excellon) | Exc editor | Ídem: sin picking no hay selección de un taladro importado | ausente | deseable | C-DOC-26 |
-| — | Drill | Exc editor | `src-tauri/crates/cam-excellon/src/lib.rs:45` modela el agujero; no hay comando que lo cree | fuera-de-alcance | descartar | S6: teclear un taladro es autoría; el agujero entra del CAD. El job sigue en `04` (C-JOB-29) |
+| — | Drill | Exc editor | `src-tauri/crates/cam-excellon/src/lib.rs:93` modela el agujero; no hay comando que lo cree | fuera-de-alcance | descartar | S6: teclear un taladro es autoría; el agujero entra del CAD. El job sigue en `04` (C-JOB-29) |
 | — | Drill Array | Exc editor | Ídem, en matriz | fuera-de-alcance | descartar | S6: teclear una matriz de taladros es autoría; entra del CAD |
-| — | Slot | Exc editor | Modelado (`src-tauri/crates/cam-excellon/src/lib.rs:272`); el generador rechaza la entidad slot (`src-tauri/crates/cam-app/src/generate.rs:547`) | fuera-de-alcance | descartar | S6: teclear una ranura es autoría; entra del CAD. Mecanizarla sigue siendo `G-JOB-13` (C-JOB-29) |
+| — | Slot | Exc editor | Modelado (`src-tauri/crates/cam-excellon/src/lib.rs:338`); el generador rechaza la entidad slot (`src-tauri/crates/cam-app/src/generate.rs:547`) | fuera-de-alcance | descartar | S6: teclear una ranura es autoría; entra del CAD. Mecanizarla sigue siendo `G-JOB-13` (C-JOB-29) |
 | — | Slot Array | Exc editor | Ídem | fuera-de-alcance | descartar | S6: teclear una matriz de ranuras es autoría; entra del CAD |
-| — | Resize Drill | Exc editor | No existe: el diámetro es de la herramienta de la biblioteca (`src-tauri/crates/cam-excellon/src/lib.rs:377`) | fuera-de-alcance | descartar | S6: cambiar el diámetro en la app edita el dato de origen; el diámetro es de la herramienta |
+| — | Resize Drill | Exc editor | No existe: el diámetro es de la herramienta de la biblioteca (`src-tauri/crates/cam-excellon/src/lib.rs:489`) | fuera-de-alcance | descartar | S6: cambiar el diámetro en la app edita el dato de origen; el diámetro es de la herramienta |
 | — | Copy (Exc) | Exc editor | Ver §5.2 | fuera-de-alcance | descartar | S6: duplicar geometría es autoría (`G-UI-02` retirado) |
 | — | Delete (Exc) | Exc editor | Ver §5.2 | fuera-de-alcance | descartar | S6: el editor modal no existe; borrar objetos desde la ventana es `G-UI-03`, que sigue en §5.2 |
 | — | Move (Exc) | Exc editor | Ver §5.2 | fuera-de-alcance | descartar | S6: desplazar geometría es autoría (`G-UI-04` retirado) |
 | — | Select (Gerber) | Grb editor | No hay editor de Gerber | ausente | descartar | §6 |
-| — | Pad | Grb editor | No hay modelo de aperturas: `src-tauri/crates/cam-model/src/lib.rs:345` es contorno, agujero y ranura | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
+| — | Pad | Grb editor | No hay modelo de aperturas: `src-tauri/crates/cam-model/src/lib.rs:395` es contorno, agujero y ranura | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
 | — | Pad Array | Grb editor | Ídem | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
 | — | Track | Grb editor | Ídem | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
 | — | Region | Grb editor | Ídem | fuera-de-alcance | descartar | S6: el editor de Gerber es autoría; el objeto Gerber no existe en el modelo |
@@ -658,7 +658,7 @@ decisión de S6; siguen siendo una propuesta:
 - **Conversiones entre tipos de objeto** (`Any to Geo/Gerber/Excellon`, `Single↔MultiGeo`): no hay tipos
   entre los que convertir.
 - **View source**: no conservamos el texto del archivo de origen — el documento guarda nombre, formato,
-  fecha y hash (`src-tauri/crates/cam-model/src/lib.rs:261`), y la procedencia basta para auditar.
+  fecha y hash (`src-tauri/crates/cam-model/src/lib.rs:277`), y la procedencia basta para auditar.
 - **Enable/Disable non-selected**: FlatCAM dibuja *objetos* y filtra por selección; nosotros dibujamos
   capas con visibilidad propia, y el filtro sería una segunda regla de visibilidad.
 - **Locate in Object**: centra la vista en un punto predefinido del objeto, y no hay puntos de

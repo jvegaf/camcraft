@@ -110,7 +110,7 @@ seguro (`:75-120`); plan por herramienta con vecino más cercano + 2-opt y recue
 pocket (`crates/cam-ops/src/rings.rs:136-140`), taladro (`crates/cam-ops/src/peck.rs:106`) y la
 trayectoria de slots (`crates/cam-ops/src/excellon_drill.rs:267`). `Isolation` y
 `NonCopperClear` no tienen profundidad por pasada: sólo `cut_depth`
-(`crates/cam-model/src/lib.rs:463-477`, `:481-498`).
+(`crates/cam-model/src/lib.rs:513-527`, `:531-548`).
 
 **Z de seguridad y viajes.** El nivel de seguridad es la constante `DEFAULT_SAFE_Z_MM = 5.0`
 (`crates/cam-model/src/lib.rs:169`), usada literalmente por cada estrategia
@@ -130,7 +130,7 @@ datos del proyecto (`crates/cam-post/src/lib.rs:46-56`); el `TOOLCHANGE` de GRBL
 
 **Job, estadísticas y simulación.** Camcraft no tiene objeto job: el documento guarda `Toolpath`
 —operación + parámetros + número de herramienta— y no el programa ni sus movimientos
-(`crates/cam-model/src/lib.rs:582-624`). El programa se deriva al emitir; `cam_program` devuelve el texto
+(`crates/cam-model/src/lib.rs:632-674`). El programa se deriva al emitir; `cam_program` devuelve el texto
 (`src-tauri/src/lib.rs:1315-1327`) pero la SPA sólo consume `cam_program_write`
 (`src/routes/workbench/+page.svelte:237`). El tiempo de mecanizado se proyecta con `seconds_for`, que
 suma cada move a su avance y trata rápidos y retracts al avance del segmento
@@ -158,23 +158,23 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 | `cam-sim` declara que su entrada es el `MoveStream` que el emisor correría | `crates/cam-sim/src/lib.rs:5-7` | El único productor es el preview, que fija avances y husillo constantes (`crates/cam-ui/src/view3d/program.rs:9-11`, `:17`) y no rutea exclusiones ni pasa por `cam_app::generate` |
 | El comentario de `CamOutputDto` dice que el build de escritorio no enlaza `cam-post` | `src-tauri/src/lib.rs:889-890` | `src-tauri/Cargo.toml:32` lo enlaza y de ahí sale `cam_program_write` |
 | `cam_output` publica el export como no disponible en el build, mientras el comando de export escribe el archivo | `src-tauri/src/lib.rs:912` | `src-tauri/src/lib.rs:1330-1339` |
-| `NonCopperClearParams` documenta `connect` y `contour` como comportamiento y la UI los ofrece como casillas | `crates/cam-model/src/lib.rs:488-491`, `crates/cam-ui/src/shell/panels.rs:561-562` | `crates/cam-app/src/ncc.rs:131-193` no lee ninguno de los dos: no cambian un solo move |
-| `NonCopperClearParams.direction` existe y la UI lo edita | `crates/cam-model/src/lib.rs:494-495`, `crates/cam-ui/src/shell/panels.rs:575` | `crates/cam-app/src/ncc.rs:150-160` no lo usa; el relleno no orienta contornos |
+| `NonCopperClearParams` documenta `connect` y `contour` como comportamiento y la UI los ofrece como casillas | `crates/cam-model/src/lib.rs:538-541`, `crates/cam-ui/src/shell/panels.rs:561-562` | `crates/cam-app/src/ncc.rs:131-193` no lee ninguno de los dos: no cambian un solo move |
+| `NonCopperClearParams.direction` existe y la UI lo edita | `crates/cam-model/src/lib.rs:544-545`, `crates/cam-ui/src/shell/panels.rs:575` | `crates/cam-app/src/ncc.rs:150-160` no lo usa; el relleno no orienta contornos |
 
 ## 4. Registro de capacidades
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-JOB-01 | Aislar el cobre con N pasadas y separación de herramienta | `flatcam:appPlugins/ToolIsolation.py:1849`, cam-tools/README.md:23 | `crates/cam-ops/src/isolation.rs:582`, `:306` | paridad | Misma ley de offset; FlatCAM expresa el solape en % (`flatcam:appPlugins/ToolIsolation.py:1843`) y Camcraft en fracción (`crates/cam-model/src/lib.rs:467`) |
-| C-JOB-02 | Elegir el lado del aislamiento (exterior, interior, ambos) | `flatcam:defaults.py:394` | `crates/cam-model/src/lib.rs:427`, `crates/cam-ops/src/isolation.rs:306` | paridad | Tres valores en ambos |
+| C-JOB-01 | Aislar el cobre con N pasadas y separación de herramienta | `flatcam:appPlugins/ToolIsolation.py:1849`, cam-tools/README.md:23 | `crates/cam-ops/src/isolation.rs:582`, `:306` | paridad | Misma ley de offset; FlatCAM expresa el solape en % (`flatcam:appPlugins/ToolIsolation.py:1843`) y Camcraft en fracción (`crates/cam-model/src/lib.rs:517`) |
+| C-JOB-02 | Elegir el lado del aislamiento (exterior, interior, ambos) | `flatcam:defaults.py:394` | `crates/cam-model/src/lib.rs:477`, `crates/cam-ops/src/isolation.rs:306` | paridad | Tres valores en ambos |
 | C-JOB-03 | Sentido de fresado del aislamiento | `flatcam:defaults.py:393` | `crates/cam-ops/src/isolation.rs:659` | paridad | Climb invierte cada contorno |
 | C-JOB-04 | Aislar con punta en V ajustando el ancho a la profundidad | `flatcam:appPlugins/ToolIsolation.py:832`, `flatcam:defaults.py:387-388` | `crates/cam-ops/src/isolation.rs:602` | parcial | La ley existe y está probada; `crates/cam-app/src/generate.rs:309` aísla con el diámetro nominal, sólo `crates/cam-cli/src/commands/isolate.rs:219` deriva profundidad |
 | C-JOB-05 | Rest machining del aislamiento | `flatcam:defaults.py:396`, `flatcam:appPlugins/ToolIsolation.py:3077` | `crates/cam-ops/src/ncc.rs:349` (sin llamador en producción) | ausente | G-JOB-11 |
-| C-JOB-06 | Despejar el no-cobre por anillos, líneas o seed, con margen y offset de cobre | `flatcam:defaults.py:534-541` | `crates/cam-app/src/ncc.rs:131-160`, `crates/cam-ops/src/ncc.rs:115` | paridad | Los tres métodos del modelo (`crates/cam-model/src/lib.rs:414-422`) se usan |
+| C-JOB-06 | Despejar el no-cobre por anillos, líneas o seed, con margen y offset de cobre | `flatcam:defaults.py:534-541` | `crates/cam-app/src/ncc.rs:131-160`, `crates/cam-ops/src/ncc.rs:115` | paridad | Los tres métodos del modelo (`crates/cam-model/src/lib.rs:464-472`) se usan |
 | C-JOB-07 | NCC: conectar regiones y seguir el contorno | `flatcam:defaults.py:537-538` | `crates/cam-app/src/ncc.rs:131-193` | ausente | Los flags se guardan y se pintan (`crates/cam-ui/src/shell/panels.rs:561-562`) pero no cambian ningún move |
-| C-JOB-08 | Cutout con margen, pestañas de retención y multidepth | `flatcam:defaults.py:553-558` | `crates/cam-ops/src/follow.rs:50-96`, `crates/cam-model/src/lib.rs:502-515` | paridad | Pestaña con posición/ancho/alto (`crates/cam-model/src/lib.rs:452-459`) frente a gap/gap_type de FlatCAM |
+| C-JOB-08 | Cutout con margen, pestañas de retención y multidepth | `flatcam:defaults.py:553-558` | `crates/cam-ops/src/follow.rs:50-96`, `crates/cam-model/src/lib.rs:552-565` | paridad | Pestaña con posición/ancho/alto (`crates/cam-model/src/lib.rs:502-509`) frente a gap/gap_type de FlatCAM |
 | C-JOB-09 | Mouse bites parametrizados | `flatcam:defaults.py:565-568` | `crates/cam-ops/src/follow.rs:182-183` | parcial | Diámetro y paso son constantes de compilación, no parámetros |
-| C-JOB-10 | Bajar el corte en varias pasadas Z | cncjob/data.md:111-112 | `crates/cam-ops/src/shared.rs:425-439` | parcial | Perfil, pocket y taladro sí; aislamiento y NCC no aceptan profundidad por pasada (`crates/cam-model/src/lib.rs:463-477`, `:481-498`) |
+| C-JOB-10 | Bajar el corte en varias pasadas Z | cncjob/data.md:111-112 | `crates/cam-ops/src/shared.rs:425-439` | parcial | Perfil, pocket y taladro sí; aislamiento y NCC no aceptan profundidad por pasada (`crates/cam-model/src/lib.rs:513-527`, `:531-548`) |
 | C-JOB-11 | Solapar el principio y el fin del contorno (extracut) | cncjob/data.md:128 | `crates/cam-ops/src/params.rs:93-110` | ausente | `ProfileParams` no tiene el campo; no hay otro op que lo cubra |
 | C-JOB-12 | Z de viaje por trabajo y por herramienta | cncjob/data.md:110 | `crates/cam-model/src/lib.rs:169`, `crates/cam-ops/src/isolation.rs:731` | parcial | El nivel es una constante de 5,0 mm; el `MoveStream` lo lleva pero nadie lo parametriza (`crates/cam-move/src/lib.rs:227-234`) |
 | C-JOB-13 | Entrar en plunge vertical y salir a Z seguro entre paths | cncjob/flows.md:79 | `crates/cam-ops/src/follow.rs:292-308`, `crates/cam-ops/src/isolation.rs:731-780` | paridad | Retract a Z seguro entre pasadas, por diseño documentado en `crates/cam-ops/src/follow.rs:225-230` |
@@ -186,17 +186,17 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 | C-JOB-19 | Arranque, parada y velocidad de husillo | cncjob/data.md:120 | `crates/cam-post/posts/grbl.pp:20-22`, `crates/cam-move/src/lib.rs:220` | parcial | `M3 [S]` en cabecera y velocidad por segmento; falta el sentido de giro (CW/CCW), G-JOB-19 |
 | C-JOB-20 | Dwell tras el arranque del husillo (G4 P) | cncjob/data.md:122 | `crates/cam-post/src/lib.rs:192-213`, `crates/cam-app/src/generate.rs:358-363` | ausente | El dialecto no tiene bloque de dwell y el generador lo rechaza por nombre |
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
-| C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:582-624` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
+| C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:632-674` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
 | C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:237`) |
 | C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | `crates/cam-ui/src/view3d/playback.rs:457`, `crates/cam-ui/src/view3d/shell.rs:494` | divergente | La proyección existe y el reloj la muestra; la línea de estimación del shell está documentada y no dibujada (`crates/cam-ui/src/chrome/ribbon.rs:295` vs `:428`) |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
 | C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | `crates/cam-ui/src/view3d/scene.rs:284-288` | parcial | Sólo en el shell egui deprecated (`docs/architecture/c4-containers.md:55`) y sólo en 3D |
-| C-JOB-27 | Panelizar para mecanizar una rejilla de copias | cam-tools/README.md:23 | `crates/cam-model/src/lib.rs:547-560`, `crates/cam-app/src/generate.rs:427-431` | ausente | El parámetro existe; el generador rechaza la operación |
+| C-JOB-27 | Panelizar para mecanizar una rejilla de copias | cam-tools/README.md:23 | `crates/cam-model/src/lib.rs:597-610`, `crates/cam-app/src/generate.rs:427-431` | ausente | El parámetro existe; el generador rechaza la operación |
 | C-JOB-28 | Respetar zonas de exclusión en el desplazamiento | `flatcam:defaults.py:445`, `flatcam:camlib.py:4385-4392` | `crates/cam-ops/src/exc_travel.rs:47-58`, `crates/cam-app/src/generate.rs:413-418` | sustituido | FlatCAM rechaza el job si hay puntos dentro de la zona; Camcraft rodea la zona con el travel |
 | C-JOB-29 | Mecanizar slots del Excellon (taladrados o en trayectoria) | `flatcam:defaults.py:430` | `crates/cam-ops/src/excellon_drill.rs:20-27` | parcial | El plan los soporta; la ruta del documento rechaza la entidad slot (`crates/cam-app/src/generate.rs:547`) |
-| C-JOB-30 | Sellar pasta de soldar | cncjob/README.md:90-138 | `crates/cam-model/src/lib.rs:519-532` (la única pintura es de máscara) y ningún rol de pasta (`crates/cam-model/src/lib.rs:177`) | ausente | `Paint` es de máscara de soldar (`crates/cam-model/src/lib.rs:517`), no de pasta, y sin rol ni operación de pasta la capacidad pertenece a este documento y no a `02` ni a `05` (T11, §7 C-2 de `06`) |
+| C-JOB-30 | Sellar pasta de soldar | cncjob/README.md:90-138 | `crates/cam-model/src/lib.rs:569-582` (la única pintura es de máscara) y ningún rol de pasta (`crates/cam-model/src/lib.rs:177`) | ausente | `Paint` es de máscara de soldar (`crates/cam-model/src/lib.rs:567`), no de pasta, y sin rol ni operación de pasta la capacidad pertenece a este documento y no a `02` ni a `05` (T11, §7 C-2 de `06`) |
 | C-JOB-31 | Abrir un G-code existente como job | cncjob/README.md:36 | `crates/cam-post/src/parser.rs:1-10` | ausente | El único parser del árbol lee el dialecto `.pp` (`crates/cam-post/src/parser.rs:1`) y `05` no tiene fila de lectura de G-code: la capacidad es de este documento (T11, §7 C-2 de `06`) |
-| C-JOB-32 | Rellenar la región de una capa con la herramienta (paint) | `flatcam:docs/glossary.md:216-220` | `PaintParams` completo en el modelo (`crates/cam-model/src/lib.rs:519`) y el generador lo rechaza por nombre porque `cam-ops` no tiene estrategia (`crates/cam-app/src/generate.rs:423-426`) | ausente | C-GEO-14 delega aquí; la guarda de autoría da la misma negativa (`crates/cam-app/src/authoring.rs:493`) |
+| C-JOB-32 | Rellenar la región de una capa con la herramienta (paint) | `flatcam:docs/glossary.md:216-220` | `PaintParams` completo en el modelo (`crates/cam-model/src/lib.rs:569`) y el generador lo rechaza por nombre porque `cam-ops` no tiene estrategia (`crates/cam-app/src/generate.rs:423-426`) | ausente | C-GEO-14 delega aquí; la guarda de autoría da la misma negativa (`crates/cam-app/src/authoring.rs:493`) |
 
 ## 5. Divergencias deliberadas
 
@@ -211,7 +211,7 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 - **El job no se materializa como objeto.** FlatCAM serializa `gcode`, `gcode_parsed` y las estadísticas
   dentro del `CNCJob` (`flatcam:docs/features/cncjob/data.md:137-143`). Camcraft guarda la intención
   (una operación con
-  parámetros y herramienta) y deriva el programa al emitir (`crates/cam-model/src/lib.rs:582-598`), de
+  parámetros y herramienta) y deriva el programa al emitir (`crates/cam-model/src/lib.rs:632-648`), de
   modo que el texto no puede quedar obsoleto respecto de sus parámetros — el fallo que FlatCAM documenta
   en `flatcam:docs/features/cncjob/states.md:64-66`. El coste aceptado está en C-JOB-22.
 - **Rechazar en vez de sustituir un dato que nadie midió.** Donde la biblioteca no tiene avance,
@@ -247,7 +247,7 @@ parámetros ⇒ mismo programa en los conteos del baseline comprometido (`fixtur
 | ID | Qué falta | Criterio de paridad verificable | Depende de | Tamaño | Riesgo |
 |---|---|---|---|---|---|
 | G-JOB-01 | Ordenación de paths por proximidad antes de emitir, con desempate determinista | Con dos contornos separados y el optimizador activo, el segundo rápido sale más corto que en orden documental, el recuento de moves no cambia y dos corridas dan el mismo `MoveStream` | `cam-ops` isolation/ncc/cutout | M | Task Size item 3 |
-| G-JOB-02 | Profundidad por pasada en aislamiento y NCC | Aislar con `cut_depth` 0,6 mm y `pass_depth` 0,2 mm produce tres bajadas a -0,2/-0,4/-0,6 por contorno, en ese orden, y el triple de moves cortantes que una pasada | `crates/cam-model/src/lib.rs:463-498` | M | Task Size item 3 |
+| G-JOB-02 | Profundidad por pasada en aislamiento y NCC | Aislar con `cut_depth` 0,6 mm y `pass_depth` 0,2 mm produce tres bajadas a -0,2/-0,4/-0,6 por contorno, en ese orden, y el triple de moves cortantes que una pasada | `crates/cam-model/src/lib.rs:513-548` | M | Task Size item 3 |
 | G-JOB-03 | Agrupar por herramienta y asignar número por trabajo, en vez de por orden documental | Un documento con toolpaths T1, T2 y T1 emite un solo bloque `TOOLCHANGE` (el del paso de T1 a T2) y los dos toolpaths de T1 caen en un único bloque de herramienta | `src-tauri/src/program.rs:148-160` | M | Task Size item 3 |
 | G-JOB-04 | Z de seguridad configurable por trabajo y por herramienta | Un `safe_z` de 2 mm en el documento produce `Z2.000` en todos los rápidos y retracts del programa emitido, y el valor por defecto sigue siendo 5,0 mm | `crates/cam-model/src/lib.rs:169` | S | Task Size item 3 |
 | G-JOB-05 | Plunge y retract en rápido o en avance, seleccionable | Con plunging en rápido, el bloque del plunge emite `G0` y con avance `G1[F]`; el resto del programa es idéntico | `crates/cam-move/src/lib.rs:57-120` | M | Task Size item 3 |
@@ -255,7 +255,7 @@ parámetros ⇒ mismo programa en los conteos del baseline comprometido (`fixtur
 | G-JOB-07 | Posición de parque final y altura de arranque | Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER` (`crates/cam-post/src/lib.rs:219`) | `crates/cam-move/src/lib.rs:227-234` | S | Task Size item 3 |
 | G-JOB-08 | Extracut en el perfil y el cutout | Un `extracut_length` de 0,1 mm alarga el primer tramo cortante en 0,1 mm, el punto de cierre sigue existiendo y el recuento de moves no baja | `crates/cam-ops/src/params.rs:93` | S | Task Size item 3 |
 | G-JOB-09 | Mouse bites con diámetro, paso y profundidad parametrizados | Un tab mouse-bite con ⌀0,4 mm y paso 1,0 mm produce exactamente max(2, round(span/1,0)) taladros en el span y cada plunge lleva el diámetro pedido, no el 0,8 mm de hoy | `crates/cam-ops/src/follow.rs:182` | S | Task Size item 3 |
-| G-JOB-10 | `connect` y `contour` de NCC: implementarlos o retirarlos del modelo y de la UI | Con `contour` activo el programa contiene, además del relleno, un contorno del límite despejado; con `connect` el número de retracts entre islas baja y ningún move cortante cambia | `crates/cam-model/src/lib.rs:488-491` | S | Task Size item 3 |
+| G-JOB-10 | `connect` y `contour` de NCC: implementarlos o retirarlos del modelo y de la UI | Con `contour` activo el programa contiene, además del relleno, un contorno del límite despejado; con `connect` el número de retracts entre islas baja y ningún move cortante cambia | `crates/cam-model/src/lib.rs:538-541` | S | Task Size item 3 |
 | G-JOB-11 | Rest machining en aislamiento y NCC | Un segundo pase de rest sobre la misma capa no repite ningún move que el primero ya cubrió y su `path_mm` es menor que el del primero | `crates/cam-ops/src/ncc.rs:349` | L | Task Size item 3 |
 | G-JOB-12 | Derivar la profundidad del aislamiento para una punta en V en el generador | Con ángulo incluido y punta declarados en la biblioteca, el aislamiento de ancho objetivo 0,3 mm baja a la profundidad que da `vbit_isolation_depth_mm` y no al diámetro nominal | `crates/cam-app/src/generate.rs:309` | S | Task Size item 3 |
 | G-JOB-13 | Slots mecanizados desde el documento | Un slot del documento produce o un taladro en su punto medio o una trayectoria de su longitud a la profundidad pedida, según el modo, sin rechazo | `crates/cam-app/src/generate.rs:547` | M | Task Size item 3 |

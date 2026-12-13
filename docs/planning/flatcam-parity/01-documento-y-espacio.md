@@ -226,8 +226,8 @@ está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:149`).
 `cam_context` publica una descripción por capa —`id`, `effectiveName`, `role`, `side`, `visible`,
 `entityCount`, `authorableOperations`, `provenance`— (`src-tauri/src/lib.rs:212`) y el tablero con sus
 dimensiones y *setup* (`src-tauri/src/lib.rs:236`). El modelo guarda `name`, `role`, `side`, `color` y
-`visible` por capa (`src-tauri/crates/cam-model/src/lib.rs:291`), con `effective_name` cayendo al id
-(`src-tauri/crates/cam-model/src/lib.rs:319`). El `Browser` agrupa las capas por rol, separa fuentes de
+`visible` por capa (`src-tauri/crates/cam-model/src/lib.rs:332`), con `effective_name` cayendo al id
+(`src-tauri/crates/cam-model/src/lib.rs:369`). El `Browser` agrupa las capas por rol, separa fuentes de
 toolpaths en dos pestañas y deja plegar secciones
 (`src/lib/components/workbench/workbench.svelte.ts:33`).
 
@@ -236,7 +236,7 @@ La visibilidad es un booleano del documento y un paso de historial: `layer_set_v
 (`src-tauri/crates/cam-app/src/command.rs:505`), con una capa desconocida rechazada sin escribir. El
 nombre **no** es editable: no hay comando que lo cambie, y el error `DuplicateLayerName` que el modelo
 puede producir no es alcanzable desde la interfaz
-(`src-tauri/crates/cam-model/src/lib.rs:1343` es el validador que lo emite).
+(`src-tauri/crates/cam-model/src/lib.rs:1393` es el validador que lo emite).
 
 El lienzo no resuelve hover ni selección: sus únicos gestos son arrastrar para panear, rueda para zoom y
 salir para borrar el cursor (`src/lib/components/organisms/BoardCanvas.svelte:391`). La selección que
@@ -313,7 +313,7 @@ que no genera gap de paridad: se registra en §5.
    comportamiento: las tres afirmaciones siguen siendo verdaderas. Se registra y no se corrige aquí
    (este documento no edita otros documentos).
 4. **La extensión del diálogo del shell egui no es la del contenedor.** El filtro del diálogo del
-   binario egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:283`), mientras el contenedor que el
+   binario egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:287`), mientras el contenedor que el
    árbol escribe y lee es `.cmc` y el resto de esa misma interfaz lo llama `.cmc`
    (`src-tauri/crates/cam-ui/src/shell/mod.rs:658`). Un `.cmc` no aparece en el filtro de ese diálogo.
 
@@ -336,16 +336,16 @@ que no genera gap de paridad: se registra en §5.
 | C-DOC-13 | Consola de comandos embebida en la ventana | `flatcam:docs/architecture/c4-containers.md:108` | `src-tauri/crates/cam-cli/src/lib.rs:1` | sustituido | D1: la consola Tcl no se replica; el equivalente es `cam-cli script`, comparado en `05` |
 | C-DOC-14 | Crear un proyecto nuevo vacío y empezar a añadir objetos | `flatcam:docs/features/project-io/README.md:79` | `src-tauri/src/lib.rs:944` (existe y está registrado), `src/routes/workbench/+page.svelte:177` (nadie lo invoca) | parcial | El comando existe y no tiene consumidor: `New` importa una carpeta |
 | C-DOC-15 | Abrir un proyecto guardado y recuperar sus objetos con su estado | `flatcam:docs/features/project-io/flows.md:96` | `src-tauri/src/lib.rs:957`, `src-tauri/crates/cam-store/src/document.rs:171` | paridad | Capas, entidades, toolpaths, board y `postp` vuelven; ver §3.7.1 para los extras |
-| C-DOC-16 | Recuperar los parámetros guardados con el proyecto | `flatcam:docs/operations/config.md:101` | `src-tauri/crates/cam-model/src/lib.rs:602` | parcial | El documento guarda stock y `postp`; no hay diccionario de opciones del proyecto que importar |
+| C-DOC-16 | Recuperar los parámetros guardados con el proyecto | `flatcam:docs/operations/config.md:101` | `src-tauri/crates/cam-model/src/lib.rs:652` | parcial | El documento guarda stock y `postp`; no hay diccionario de opciones del proyecto que importar |
 | C-DOC-17 | Guardar y guardar como, con verificación de la escritura | `flatcam:docs/features/project-io/flows.md:51` | `src-tauri/src/lib.rs:1061`, `src-tauri/crates/cam-store/src/document.rs:90` | paridad | Valida antes de escribir y escribe con temporal + `rename` |
 | C-DOC-18 | Guardar comprimido con nivel de compresión configurable | `flatcam:docs/operations/config.md:50` | `src-tauri/crates/cam-store/src/document.rs:106` | sustituido | Contenedor propio (D3): ZIP `Deflated` siempre, sin nivel elegible |
 | C-DOC-19 | Leer el proyecto `.FlatPrj` de FlatCAM (JSON plano o LZMA) | `flatcam:docs/features/project-io/data.md:86` | `src-tauri/crates/cam-model/src/lib.rs:27` (esquema propio), `src-tauri/crates/cam-store/tests/document.rs:280` | fuera-de-alcance | Diferido por D6 de `GAPS_CAMCRAFT.md`; el flujo de migración es importar la carpeta |
 | C-DOC-20 | Autoguardado temporizado, bloqueado mientras se abre o se guarda | `flatcam:docs/features/project-io/states.md:42` | `src-tauri/src/lib.rs:101` (sin opción), `src-tauri/src/lib.rs:1061` (sólo a petición) | ausente | Sin temporizador, sin banderas de bloqueo |
 | C-DOC-21 | Bandera de cambios sin guardar, publicada a la interfaz | `flatcam:docs/features/project-io/states.md:40` | `src-tauri/crates/cam-app/src/lib.rs:184`, `src-tauri/src/lib.rs:169`, `src/lib/components/workbench/workbench.svelte.ts:265` | paridad | Publicada y visible; ningún camino la consulta antes de sustituir el documento |
-| C-DOC-22 | Detectar un proyecto de otra versión y migrarlo o confirmarlo | `flatcam:docs/features/project-io/data.md:82` | `src-tauri/crates/cam-model/src/lib.rs:1343`, `src-tauri/crates/cam-store/tests/document.rs:280` | sustituido | Política de D3: un esquema distinto se rechaza nombrando ambos; no hay migrador ni confirmación |
+| C-DOC-22 | Detectar un proyecto de otra versión y migrarlo o confirmarlo | `flatcam:docs/features/project-io/data.md:82` | `src-tauri/crates/cam-model/src/lib.rs:1393`, `src-tauri/crates/cam-store/tests/document.rs:280` | sustituido | Política de D3: un esquema distinto se rechaza nombrando ambos; no hay migrador ni confirmación |
 | C-DOC-23 | Cierre ordenado que persiste preferencias y estado de la ventana | `flatcam:docs/features/app-shell/states.md:50` | `src-tauri/src/lib.rs:2280` (sin gancho de salida) | ausente | Cerrar la ventana descarta el documento modificado sin escribir nada |
-| C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:319`, `src-tauri/src/lib.rs:2325` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
-| C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:291-305`, `src-tauri/src/lib.rs:1317` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
+| C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:369`, `src-tauri/src/lib.rs:2325` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
+| C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:332-346`, `src-tauri/src/lib.rs:1317` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
 | C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, en el shell egui) |
 | C-DOC-27 | Editor propio por tipo de objeto (propiedades, herramientas, geometría) | `flatcam:docs/architecture/c4-containers.md:105` | `src/lib/components/organisms/OperationInspector.svelte:1` | parcial | Hay inspector de toolpaths; una capa no tiene formulario de propiedades |
 | C-DOC-28 | Lienzo 2D con paneo, zoom y encaje al tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src/lib/components/organisms/boardView.ts:80`, `:135`, `:153` | paridad | Un `Path2D` por capa; encaje con 24 px y escala 0,05–500 px/mm |

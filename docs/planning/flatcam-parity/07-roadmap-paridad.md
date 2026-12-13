@@ -10,7 +10,7 @@ status: current
 # Roadmap de paridad con FlatCAM
 
 Convierte la distancia medida en [06-matriz-de-paridad.md](06-matriz-de-paridad.md) (§1 veredicto,
-§3 contadores, §5 los 60 gaps vivos y los 11 retirados, §5.11 las cadenas entre dominios) y la
+§3 contadores, §5 los 53 gaps vivos y los 11 retirados, §5.11 las cadenas entre dominios) y la
 superficie de comandos inventariada en [08-superficie-de-comandos.md](08-superficie-de-comandos.md)
 (§5 el registro de 154 comandos, §6 lo que no se copia, §7 los 14 `G-UI-*` vivos, §8 las seis
 preguntas ya respondidas) en un plan ejecutable por alguien que no escribió esta comparativa. No
@@ -103,10 +103,10 @@ Nada de eso aparece en §3 como trabajo programado. Está nombrado una sola vez 
 ### 1.5 La frase que dice si el objetivo está cumplido
 
 > **La similitud funcional con FlatCAM está alcanzada cuando, recontando `06` §4, `06` §5 y `08` §5 con
-> sus propios comandos: (a) los 60 gaps vivos de capacidad y los 14 `G-UI-*` vivos de superficie están
+> sus propios comandos: (a) los 53 gaps vivos de capacidad y los 14 `G-UI-*` vivos de superficie están
 > cerrados; (b) las 9 filas de §8.3 y §8.4 —las que ningún gap reclama y ninguna decisión renuncia—
 > tienen ficha propia con criterio o una decisión escrita que las renuncie; (c) de las 190 filas de
-> `06` §4 no queda ninguna en `parcial` ni en `ausente` salvo las 5 de §8.2; (d) las 11 filas
+> `06` §4 no queda ninguna en `parcial` ni en `ausente` salvo las 5 de §8.2; (d) las 10 filas
 > `divergente` están cada una corregida o razonada por escrito; y (e) de las 27 filas
 > `imprescindible` de `08` §5 no queda ninguna en `parcial` ni en `ausente`.**
 
@@ -114,21 +114,21 @@ Es comprobable sin juicio de valor y sin leer esta página, porque los recuentos
 de `06` §2 cuenta estados por documento, y `08` §5 se cuenta igual sobre su columna `Estado`.
 
 **Lo que no es la línea de llegada.** No es «190 de 190 en `paridad`»: D1 rechaza 4 filas, 5 están
-delegadas, 20 las renunció S6 y 23 están cubiertas por otro mecanismo. Tampoco es «los 74 gaps
+delegadas, 20 las renunció S6 y 23 están cubiertas por otro mecanismo. Tampoco es «los 67 gaps
 cerrados»: cerrarlos deja en pie las 9 filas de §8.3 y §8.4, y por eso el inciso (b) está en la frase y
 no en una nota al pie. La condición (c) es la que impide que «cerramos todos los gaps» se lea como
 «llegamos»: un gap cerrado no es una fila cerrada.
 
 ### 1.6 El hueco entre los gaps y las filas, dicho en números
 
-Los 74 gaps (60 + 14) no cubren las 78 filas `parcial`/`ausente` de capacidad:
+Los 67 gaps (53 + 14) no cubren las 69 filas `parcial`/`ausente` de capacidad:
 
 - **14 filas** no tienen gap entero (§8.2, §8.3 y §8.4): 11 sin gap alguno y 3 cubiertas sólo en parte
   por un gap existente. De esas 14, **5 están renunciadas** con una decisión escrita y **9 siguen vivas**
   —6 límites conocidos y 3 parciales—.
-- Las **64 restantes** son el sujeto de alguno de los 60 gaps vivos, y por eso el inciso (a) de §1.5 y
-  este párrafo se cuentan distinto: 74 gaps no son 64 filas.
-- Consecuencia honesta: aun cerrando los 74 gaps, esas 9 filas seguirían fuera de la línea de llegada.
+- Las **55 restantes** son el sujeto de alguno de los 53 gaps vivos, y por eso el inciso (a) de §1.5 y
+  este párrafo se cuentan distinto: 67 gaps no son 55 filas.
+- Consecuencia honesta: aun cerrando los 67 gaps, esas 9 filas seguirían fuera de la línea de llegada.
   El inciso (b) de §1.5 las nombra para que no se pierdan, y §8 dice de cada una por qué no hay hoy
   criterio que la cierre: **este roadmap no inventa gaps**; abrir ficha propia es una decisión, no una
   ola.
@@ -978,7 +978,7 @@ preferencia) y C-IMP-37 (diámetros sintéticos). Camcraft eligió otra cosa y l
 
 ### 8.7 Lo que este roadmap tampoco hace
 
-No reclasifica ninguna fila de `06` ni de `08`; no promete que cerrar los 74 gaps cierre las 78 filas de
+No reclasifica ninguna fila de `06` ni de `08`; no promete que cerrar los 67 gaps cierre las 69 filas de
 trabajo de capacidad (§1.6); no convierte `06` en una página viva —su recuento se hace al cerrar cada ola, no se
 actualiza solo—; y no sustituye la ficha propia del defecto del `.cmc`: `G-DOC-10` guarda el criterio, y
 la ficha que arregla la pérdida de datos es otra cosa (L3 de la ficha de la tarea).
