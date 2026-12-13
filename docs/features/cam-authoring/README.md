@@ -79,16 +79,16 @@ qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:10-25`
 
 | Guarda | Cuándo | Error / código IPC | Código |
 |---|---|---|---|
-| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` | `authoring.rs:358` |
-| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous`; `MissingSelection` / `toolpath_selection_missing` | `authoring.rs:232-246` |
-| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` | `authoring.rs:251` |
-| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` | `authoring.rs:416` |
+| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` (`src-tauri/src/lib.rs:755`) | `authoring.rs:358` |
+| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous` (`src-tauri/src/lib.rs:756`); `MissingSelection` / `toolpath_selection_missing` (`src-tauri/src/lib.rs:757`) | `authoring.rs:232-246` |
+| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` (`src-tauri/src/lib.rs:758`) | `authoring.rs:251` |
+| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` (`src-tauri/src/lib.rs:759`) | `authoring.rs:416` |
 | La entidad existe | un id de la selección no está en el documento | `UnknownEntity` / `toolpath_entity_unknown` | `authoring.rs:424`, `:449` |
 | El tipo encaja con la operación | `Isolation`, `NonCopperClear` y `Cutout` consumen contornos; `Drilling` consume agujeros | `WrongEntityKind` / `toolpath_entity_kind_mismatch` | `authoring.rs:439`, `:487` |
-| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` | `authoring.rs:434` |
-| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` | `authoring.rs:455`, `cam-model/src/lib.rs:241` |
+| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` (`src-tauri/src/lib.rs:762`) | `authoring.rs:434` |
+| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` (`src-tauri/src/lib.rs:763`) | `authoring.rs:455`, `cam-model/src/lib.rs:241` |
 | La operación tiene estrategia | `Paint` o `Panelize` | `UnsupportedOperation` / `toolpath_operation_unsupported` | `authoring.rs:409`, `:487-502` |
-| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` | `authoring.rs:212-214`, `command.rs:891` |
+| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` (`src-tauri/src/lib.rs:765`) | `authoring.rs:212-214`, `command.rs:891` |
 
 La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: `keepout`, `silk`
 y `mask` son los roles que el modelo marca como no mecanizables (`cam-model/src/lib.rs:241`).

@@ -11,7 +11,7 @@
 //! construction instead of by careful bookkeeping across every geometry edit. History is bounded by
 //! [`MAX_HISTORY`] and reports how many old steps were dropped.
 //!
-//! Must not depend on `cam-ui`, `cam-view`, `egui` or any rendering crate.
+//! Must not depend on `cam-view`, `egui` or any rendering crate.
 
 #![warn(missing_docs)]
 

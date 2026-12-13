@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Visual review of the Svelte workbench in the real Tauri window (path C1) on a headless sway
-# compositor, captured with grim. The catalog is `fixtures/ui/manifest.json`: this harness owns only
-# the scenes whose `renderer` is `"tauri"`, and `scripts/ui-review-sway.sh` owns the `"egui"` ones.
+# compositor, captured with grim. The catalog is `fixtures/ui/manifest.json`: this harness owns the
+# scenes whose `renderer` is `"tauri"`, which today are all of them.
 #
 #   scripts/ui-review-svelte.sh                         # list the tauri scenes; no build, no capture
 #   scripts/ui-review-svelte.sh <scene>                 # capture one scene to target/ui-review-diffs/
@@ -14,8 +14,7 @@
 # Measured on this machine: frontend build ~4 s, `cargo build -p camcraft` ~3 s incremental, each
 # cold capture ~3.4 s (window at 0.38 s, first real paint ~1.3 s, 2 s settle, grim). Two cold
 # captures of the same state differ by 89/1296000 px (0.007 %) and 133/1296000 px (0.010 %), well
-# inside the tolerance `scripts/lib/ui-diff.py` declares (shared with scripts/ui-review-sway.sh, so
-# the two gates cannot drift). The only region that varies is the live perf HUD (FPS avg/min/1% low)
+# inside the tolerance `scripts/lib/ui-diff.py` declares, so the captures stay comparable. The only region that varies is the live perf HUD (FPS avg/min/1% low)
 # in the bottom-right of the workbench; everything else is pixel-identical. No scene freezes the HUD:
 # it is not needed for a stable capture, and saying so here keeps a frozen-HUD workaround from
 # entering the harness as folklore.
@@ -115,13 +114,13 @@ require_tauri_scene() {
   local id=$1 renderer
   renderer=$(jq -r --arg id "$id" '.scenes[] | select(.id == $id) | .renderer // empty' "$MANIFEST")
   if [[ -z "$renderer" ]]; then
-    # A typo is not a scene of the other renderer: sending the operator to the egui harness would
-    # only get the same id rejected there. Name the ids that do exist instead.
+    # A typo is not a scene of the other renderer: any other value means the catalog and this harness
+    # disagree. Name the ids that do exist instead.
     echo "escena desconocida: $id (escenas tauri: $(jq -r '[.scenes[] | select(.renderer == "tauri") | .id] | join(", ")' "$MANIFEST"))" >&2
     exit 2
   fi
   if [[ "$renderer" != "tauri" ]]; then
-    echo "escena $id tiene renderer=$renderer; usá scripts/ui-review-sway.sh" >&2
+    echo "escena $id tiene renderer=$renderer; este arnés sólo captura las de renderer=tauri" >&2
     exit 2
   fi
 }

@@ -146,15 +146,11 @@ en el lienzo 3D: el `PlotCanvas3d` de VisPy, seleccionable por preferencia
 
 ### 3.1 Ventana y shell
 
-Hay **dos shells** en el árbol, y sólo uno es el producto. El host Tauri arranca el proceso
+Hay **un shell** en el árbol, y es el producto. El host Tauri arranca el proceso
 (`src-tauri/src/main.rs:5`), monta un `RuntimeState` con `AppState`, ruta, directorio de datos, recientes
 y ajustes (`src-tauri/src/lib.rs:2280`), registra tres plugins —log, opener, dialog—
 (`src-tauri/src/lib.rs:2306`) y una ventana en `tauri.conf.json`
-(`src-tauri/tauri.conf.json:13`). El shell egui (`cam-desktop`) existe, con pantalla de inicio y
-recientes propios (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199` es su preview 3D;
-`src-tauri/crates/cam-desktop/src/main.rs:1` describe ese binario), y la documentación de arquitectura lo
-declara heredado y sin trabajo nuevo, mientras la documentación de features describe la simulación como
-capacidad suya: la tensión está en el §3.7.
+(`src-tauri/tauri.conf.json:13`).
 
 Lo que la ventana Tauri publica hacia la interfaz son 36 comandos IPC
 (`src-tauri/src/lib.rs:2325`). Para este dominio: `document_status`, `new_document`, `open_document`,
@@ -213,8 +209,7 @@ está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:149`).
   (`src-tauri/crates/cam-app/src/lib.rs:39`), `undo`/`redo` (`src-tauri/crates/cam-app/src/lib.rs:218`) y
   contador de descartes (`src-tauri/crates/cam-app/src/lib.rs:258`). `GeometryEditDto` publica
   `canUndo`/`canRedo` (`src-tauri/src/lib.rs:569-578`), pero no hay comando `undo`/`redo` registrado
-  (`src-tauri/src/lib.rs:2325`), así que la ventana no puede deshacer. El shell egui sí: mapea
-  `Ctrl+Z` y `Ctrl+Shift+Z` (`src-tauri/crates/cam-ui/src/shell/input.rs:324`).
+  (`src-tauri/src/lib.rs:2325`), así que la ventana no puede deshacer.
 - **Autoguardado.** No existe: guardar sólo ocurre cuando la persona lo pide
   (`src-tauri/src/lib.rs:1061`), y no hay temporizador ni opción en `SettingsDto`
   (`src-tauri/src/lib.rs:101`).
@@ -265,15 +260,10 @@ página de trabajo ni snapping: no existe la noción en el payload ni en los aju
 
 La ventana Tauri **no** enlaza `cam-view` ni `cam-sim` (`src-tauri/Cargo.toml:29`) y su comando de
 estado contesta `NotAvailableInBuild` para simulación y export (`src-tauri/src/lib.rs:901`). La cadena
-3D completa vive en `cam-view`/`cam-sim`/`cam-ui`: una cámara perspectiva pura
+3D completa vive en `cam-view`/`cam-sim`: una cámara perspectiva pura
 (`src-tauri/crates/cam-view/src/camera3d.rs:82`), una escena 2D con picking y snapping
-(`src-tauri/crates/cam-view/src/pick.rs:25`), un campo de alturas que barre un `MoveStream`
-(`src-tauri/crates/cam-sim/src/heightfield.rs:26`) y un panel que lo reproduce
-(`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`). El preview de escritorio se construye con avances,
-penetración y husillo constantes y un diámetro por defecto cuando la herramienta no resuelve
-(`src-tauri/crates/cam-ui/src/view3d/program.rs:10`), simula con celda de 0,5 mm y descarta el
-`Removal` del barrido, midiendo *gouge* contra el corte declarado más profundo
-(`src-tauri/crates/cam-ui/src/view3d/shell.rs:533`).
+(`src-tauri/crates/cam-view/src/pick.rs:25`) y un campo de alturas que barre un `MoveStream`
+(`src-tauri/crates/cam-sim/src/heightfield.rs:26`).
 
 ### 3.6 Simulación: qué no hay
 
@@ -295,14 +285,7 @@ que no genera gap de paridad: se registra en §5.
    —sólo el test `unknown_archive_entries_survive_a_load_and_save_cycle`
    (`src-tauri/crates/cam-store/tests/document.rs:142-160`)—, así que abrir y guardar un `.cmc` con entradas
    extra las elimina. Se convierte en `G-DOC-10`.
-2. **Qué contenedor es el producto.** `docs/architecture/c4-containers.md:55` declara el shell egui
-   "heredado, deprecated, no recibe trabajo nuevo", mientras `docs/features/simulation-preview/README.md`
-   y `docs/planning/GAPS_CAMCRAFT.md:398` tratan `cam-ui` como la interfaz con el preview 3D integrado.
-   El código no resuelve la disputa: la capacidad 3D/simulación existe **sólo** ahí
-   (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`) y el host del producto la declara ausente
-   (`src-tauri/src/lib.rs:901`). Decide el estado de C-DOC-29 y C-DOC-34, y queda como riesgo del
-   roadmap.
-3. **Citas desplazadas en los documentos de este dominio.** Varias citas de Camcraft apuntan a líneas
+2. **Citas desplazadas en los documentos de este dominio.** Varias citas de Camcraft apuntan a líneas
    que ya no llevan lo que la frase dice: `docs/features/document-workspace/states.md:113` cita
    `src-tauri/src/lib.rs:2213-2248` para la lista de comandos, que hoy empieza en
    `src-tauri/src/lib.rs:2325`; `docs/features/document-workspace/states.md:92` cita
@@ -312,10 +295,6 @@ que no genera gap de paridad: se registra en §5.
    `src/lib/components/workbench/workbench.svelte.ts:297`. Es deriva de número de línea, no de
    comportamiento: las tres afirmaciones siguen siendo verdaderas. Se registra y no se corrige aquí
    (este documento no edita otros documentos).
-4. **La extensión del diálogo del shell egui no es la del contenedor.** El filtro del diálogo del
-   binario egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:287`), mientras el contenedor que el
-   árbol escribe y lee es `.cmc` y el resto de esa misma interfaz lo llama `.cmc`
-   (`src-tauri/crates/cam-ui/src/shell/mod.rs:658`). Un `.cmc` no aparece en el filtro de ese diálogo.
 
 ## 4. Registro de capacidades
 
@@ -349,12 +328,12 @@ que no genera gap de paridad: se registra en §5.
 | C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, en el shell egui) |
 | C-DOC-27 | Editor propio por tipo de objeto (propiedades, herramientas, geometría) | `flatcam:docs/architecture/c4-containers.md:105` | `src/lib/components/organisms/OperationInspector.svelte:1` | parcial | Hay inspector de toolpaths; una capa no tiene formulario de propiedades |
 | C-DOC-28 | Lienzo 2D con paneo, zoom y encaje al tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src/lib/components/organisms/boardView.ts:80`, `:135`, `:153` | paridad | Un `Path2D` por capa; encaje con 24 px y escala 0,05–500 px/mm |
-| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29`, `src-tauri/crates/cam-ui/src/view3d/mod.rs:199` | parcial | El 3D sólo existe en el shell egui; el host del producto no enlaza `cam-view` ni `cam-sim` |
+| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29` | parcial | El host del producto no enlaza `cam-view` ni `cam-sim` |
 | C-DOC-30 | Rejilla, ejes, página de trabajo y snapping configurables | `flatcam:docs/features/app-shell/data.md:71`, `flatcam:docs/glossary.md:327` | `src/lib/components/organisms/boardView.ts:63`, `src/lib/components/organisms/BoardCanvas.svelte:173`, `src-tauri/src/lib.rs:101` | parcial | Rejilla de 1 mm y ejes dibujados; sin snapping, sin página y sin claves de ajuste |
 | C-DOC-31 | Unidades de trabajo mm/pulgada y precisión decimal | `flatcam:docs/operations/config.md:43` | `src-tauri/src/board_geometry.rs:107`, `src/lib/components/organisms/StatusBar.svelte:51` | ausente | Milímetros fijos en payload, HUD y barra de estado |
 | C-DOC-32 | Lectura de coordenadas del cursor y de la escala del lienzo | `flatcam:docs/operations/config.md:123` | `src/lib/components/organisms/ViewportHud.svelte:50`, `src/lib/components/organisms/StatusBar.svelte:47-49` | paridad | Cursor y zoom en el HUD; X/Y/Z en la barra, con raya cuando no hay dato |
 | C-DOC-33 | Redibujar y teselar sin bloquear la interfaz | `flatcam:docs/architecture/nfr.md:39` | `src-tauri/src/lib.rs:298`, `src/lib/components/organisms/BoardCanvas.svelte:199` | ausente | La geometría se recalcula en cada lectura bajo el cerrojo y se pinta en la página |
-| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901`, `src-tauri/crates/cam-ui/src/view3d/mod.rs:199` | parcial | Existe en el shell egui con campo de alturas y reproducción; el host responde `NotAvailableInBuild` |
+| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901` | parcial | El host responde `NotAvailableInBuild` para la simulación |
 
 ## 5. Divergencias deliberadas
 
@@ -377,13 +356,11 @@ Lo que Camcraft decide hacer distinto a propósito, y por qué no es un gap.
   opciones dentro del proyecto y puede importarlo al abrir; Camcraft distingue `settings.json` (de la
   aplicación) del documento (que lleva stock y `postp`). La separación es deliberada y deja C-DOC-16 en
   `parcial`: no hay opciones de proyecto que viajen con el archivo.
-- **Camcraft supera a FlatCAM en tres puntos, y no son gaps.** El historial de deshacer por
+- **Camcraft supera a FlatCAM en dos puntos, y no son gaps.** El historial de deshacer por
   instantáneas con tope 128 (`src-tauri/crates/cam-app/src/lib.rs:39`) no tiene contrapartida en
-  FlatCAM, que no documenta deshacer en ninguna página de `project-io` ni de `app-shell`. La simulación
-  de remoción con campo de alturas, desvíos *gouge/uncut* y reproducción con velocidad
-  (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`) tampoco: FlatCAM no simula (§2.5). Y el picking con
-  caja de selección y snapping de `cam-view` (`src-tauri/crates/cam-view/src/pick.rs:25`) es más de lo
-  que FlatCAM documenta. Lo que sí es deuda interna, y no paridad: deshacer y picking existen en el
+  FlatCAM, que no documenta deshacer en ninguna página de `project-io` ni de `app-shell`. Y el picking
+  con caja de selección y snapping de `cam-view` (`src-tauri/crates/cam-view/src/pick.rs:25`) es más de
+  lo que FlatCAM documenta. Lo que sí es deuda interna, y no paridad: deshacer y picking existen en el
   código pero no en la ventana del producto (C-DOC-26 y §3.2).
 
 ## 6. Gaps priorizables

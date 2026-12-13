@@ -390,17 +390,10 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   (`src-tauri/crates/cam-export/src/excellon.rs:37`), con pruebas de round-trip, desde `a949ebe`
   (2026-11-21).
 - **G4.4 — Catálogo de dialectos. Estado: «ya no aplica».** Hay tres `.pp` versionados y fijados con
-  golden byte a byte: `src-tauri/crates/cam-post/posts/grbl.pp` (`2be97e3`, 2026-11-15, W4b E2.5),
+  golden byte a byte: `src-tauri/crates/cam-post/posts/grbl.pp:1` (`2be97e3`, 2026-11-15, W4b E2.5),
   `marlin.pp` y `repetier.pp` (`bb7a342`, 2026-11-21), más el estilo de toolchange M6 (`18af779`).
 
 ### Fase 5 — Interfaz
-
-La UI es el crate más grande del workspace (20.958 líneas en `src/`, §1) y ya tiene infraestructura
-real: el estado del shell y el ribbon (`Shell`, `src-tauri/crates/cam-ui/src/shell/mod.rs:57`, con
-categoría de ribbon en `:219` y bloque de capas en `:229`), el bloque de capas
-(`src-tauri/crates/cam-ui/src/chrome/layers.rs:5`), editor de estrategia, modal de librería de herramientas, panel de script,
-preview 3D integrado (las cuatro capas del preview, `src-tauri/crates/cam-ui/src/view3d/mod.rs:102`), cámara 2D y
-picking en `cam-view`.
 
 - **G5.1 — Capas con identidad de placa. Estado: «ya no aplica».** La capa ya es una capa de placa:
   `Layer` declara `role: LayerRole` (`src-tauri/crates/cam-model/src/lib.rs:274`) con los seis roles
@@ -412,25 +405,19 @@ picking en `cam-view`.
   hallazgo de modelo.
 - **G5.2 — Formularios por operación PCB. Estado: «ya no aplica» (los formularios ya existían; el hueco
   era «generar G-code» y lo cerró la [tarea 113](../../odd/tasks/113-gaps-g52-generate-gcode.md) con
-  `600d5dd`, `c0f41be` y `3eccded`).** `src-tauri/crates/cam-ui/src/shell/panels.rs` edita las seis
-  variantes de `Operation` —`OperationKind::ALL` (`:522`), con su bloque por variante desde `:534`—,
-  según E6.3 y la [tarea 073](../../odd/tasks/073-e6-3-operation-forms.md). El hueco que quedaba era
-  «generar G-code»: el botón se dibujaba y sólo se registraba como hit-target de test, y «Post…» se
+  `600d5dd`, `c0f41be` y `3eccded`).** El hueco que quedaba era
+  «generar G-code»: en el shell egui el botón se dibujaba y sólo se registraba como hit-target de
+  test, y «Post…» se
   dibujaba con `post: Option<String> = None` sin comando tampoco, porque la emisión con selección de
-  preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). Hoy el botón empuja
-  `UiAction::RequestGenerateProgram` (`src-tauri/crates/cam-ui/src/chrome/app_bar.rs:163`) y
-  `Shell::generate_program` (`src-tauri/crates/cam-ui/src/shell/action.rs:352`) escribe el programa por
-  la API pública que comparte con la CLI (`cam_cli::emit_program`,
-  `src-tauri/crates/cam-cli/src/lib.rs:39`), sin un emisor propio en `cam-ui`; el picker «Post…» también
-  está vivo (`Shell::choose_post`, `src-tauri/crates/cam-ui/src/shell/action.rs:320`, respuesta al botón
-  en `src-tauri/crates/cam-ui/src/chrome/app_bar.rs:180`) y el host sólo aporta la ruta
-  (`src-tauri/crates/cam-desktop/src/main.rs:311`). Lo que sigue sin formulario es paint/panelize sin
+  preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). La emisión vive hoy en
+  la API pública de `cam-cli` (`cam_cli::emit_program`,
+  `src-tauri/crates/cam-cli/src/lib.rs:39`). Lo que sigue sin formulario es paint/panelize sin
   ejecutor, que es G3.7 y no este hallazgo.
-- **G5.3 — Atajos y Ctrl+S. Estado: «ya no aplica».** El mapa de atajos existe y es explícito:
-  `src-tauri/crates/cam-ui/src/shell/input.rs:308-321` lee undo/redo, `Ctrl+S`, `Ctrl+Shift+S`, delete
-  y fit, con el comentario que separa Save de Save As. Entró con la
-  [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5); el plumbing de diálogos nativos que el
-  hallazgo marcaba **INFERIDO** también está (`src-tauri/crates/cam-desktop/src/main.rs:296-320`).
+- **G5.3 — Atajos y Ctrl+S. Estado: «ya no aplica».** El mapa de atajos existía y era explícito:
+  leía undo/redo, `Ctrl+S`, `Ctrl+Shift+S`, delete y fit, con el comentario que separa Save de Save As.
+  Entró con la [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5). Hoy el árbol no tiene
+  mapa de atajos: los dos únicos `keydown` son los de los diálogos
+  (`src/lib/components/organisms/SettingsDialog.svelte:416`).
 
 ### Fase 6 — Endurecimiento y publicación
 
