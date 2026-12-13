@@ -159,3 +159,36 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   RED observado: 13 errores de compilación, cada uno nombrando una pieza faltante de la superficie nueva.
   GREEN: `cargo test -p camcraft` 143 passed (129 + 14). `cargo test -p cam-app -p cam-model`: 13 suites,
   0 fallos. `pnpm vitest run` 507 (sin cambio, no hubo frontend). `pnpm lint` 143 files; `pnpm check` 0.
+
+- **L9 — Cierre de O10 (`fe17b4a`), tras dos transacciones de revisión nativa.** S11 y S13 nuevos; **S12
+  ya estaba implementada** y se verificó cláusula por cláusula sin tocar código (`new_document_impl`
+  `lib.rs:944`, comando `:1136`, registrado `:2327`; el único hueco real era el conteo de capas/toolpaths
+  *después* del comando, fijado con un pin nuevo sobre IPC). `New` de la ribbon **no** se cableó a
+  `new_document`: `page.test.ts:565` sella que pide carpeta y no crea documento.
+  **S11.** El archivo de preferencias gana etiqueta de versión y geometría de ventana. `load_settings`
+  separa **cuatro** desenlaces leyendo la etiqueta cruda antes de deserializar el esquema: sin archivo →
+  `Defaults`; etiqueta de esta build → `Loaded`; otra etiqueta → `VersionUnsupported`; no se puede leer o
+  no parsea → `Unreadable`. La captura al cerrar **escribe** `Defaults` y `Loaded` y **se niega** ante las
+  otras dos. Decisiones del padre respetadas: cero dependencias nuevas (tamaño y posición en el mismo
+  `settings.json`, no `tauri-plugin-window-state`) y un archivo que esta build no entiende nunca se pisa.
+  **S13.** `Command::SetLayerName` sobre el molde de `SetLayerVisible`, con `layer_rename` al final del
+  handler; duplicado → `layer_name_duplicate` reusando el `DuplicateLayerName` del modelo, vacío →
+  `layer_name_empty`, y un rechazo no escribe ni deja paso de historial. La UI de renombrado queda
+  diferida a T8.
+  **Lo que costó, y es la lección del tramo**: cuatro defectos críticos y una regresión, todos reales, en
+  dos rondas. (1) Un archivo de versión futura **con esquema cambiado** no parseaba y se clasificaba como
+  «sin archivo», que es el único desenlace escribible: se lo pisaba con versión 1 al cerrar. (2) Una
+  ventana cerrada **minimizada** guardaba geometría de relleno fuera de pantalla. (3) La primera
+  corrección negó de más y un usuario **con** archivo válido nunca habría guardado geometría. (4) Un
+  archivo **no-UTF-8** se leía como «sin archivo» y se lo pisaba igual. La causa común: la protección era
+  más angosta que la promesa escrita al lado — se razonó sobre el caso previsto, no sobre el espacio de
+  fallos del archivo. Ahora cada promesa es una rama con su test, no un comentario.
+  Suites: `cargo test -p camcraft` 150 passed (129 + 21 nuevos); `cam-app`/`cam-model` verde; `pnpm
+  vitest` 507; lint y check limpios. Revisión nativa **aprobada** y acuse consumado
+  (`review-47477ac9ac26c3e6`); la entrega vuelve a la política normal del repo.
+  **Follow-ups no bloqueantes que la revisión dejó dichos** (trabajo posterior, no corrigen este review):
+  `persist_captured_geometry` escribe en disco pero no reasigna a `state.settings`, así que un update
+  sólo-tema posterior puede volver a escribir geometría vieja (`lib.rs:2628-2629`); se captura con
+  `outer_size` y se restaura con `set_size`, que fija el tamaño **interno**, así que la ventana crece por
+  las decoraciones en cada arranque (`lib.rs:146`, `:2600`); `restore_window_geometry` no tiene test
+  (`lib.rs:2592`); y el caso «archivo previo sin etiqueta carga como versión 1» tampoco (`lib.rs:194`).
