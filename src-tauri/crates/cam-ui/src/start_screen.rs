@@ -272,68 +272,77 @@ impl Shell {
               bottom: 16,
             });
           let side_resp = side_frame.show(ui, |ui| {
-            ui.set_width(side_width - 32.0);
-            ui.set_min_height(MIN_HEIGHT);
-            ui.horizontal(|ui| {
-              glyph(ui, &palette, &metrics, Icon::View3d, 20.0, Role::Sel);
-              ui.label(
-                RichText::new("campilot")
-                  .size(theme::TITLE)
-                  .color(palette.get(Role::TextHi)),
-              );
-            });
-            words.push("campilot".to_owned());
-            ui.add_space(metrics.space(6));
-
-            heading(ui, &palette, START);
-            words.push(START.to_owned());
-            ui.add_space(metrics.space(2));
-
-            ui.scope(|ui| {
-              ui.spacing_mut().item_spacing.y = metrics.space(2);
-              for (icon, title, sentence, primary) in [
-                (Icon::New, NEW_PROJECT, NEW_PROJECT_SENTENCE, true),
-                (Icon::Open, OPEN_PROJECT, OPEN_PROJECT_SENTENCE, false),
-              ] {
-                let response = action_tile(
-                  ui,
-                  &palette,
-                  &metrics,
-                  Tile {
-                    icon,
-                    title,
-                    sentence,
-                    primary,
-                  },
-                  side_width - 32.0,
+            // A frame's content ui inherits its parent's layout, and the parent here is the row that holds the two
+            // columns side by side. Without this scope the acts are laid out *in* that row: the column becomes one
+            // long line, the dialog grows to hold it, and a centred `egui::Modal` re-centres a wider box on every
+            // frame until its own widgets leave the screen and a press on them lands on nothing.
+            ui.vertical(|ui| {
+              ui.set_width(side_width - 32.0);
+              ui.set_min_height(MIN_HEIGHT);
+              ui.horizontal(|ui| {
+                glyph(ui, &palette, &metrics, Icon::View3d, 20.0, Role::Sel);
+                ui.label(
+                  RichText::new("campilot")
+                    .size(theme::TITLE)
+                    .color(palette.get(Role::TextHi)),
                 );
-                let centre = response.rect.center();
-                hits.push((title.to_owned(), (centre.x, centre.y)));
-                words.push(title.to_owned());
-                words.push(sentence.to_owned());
-                if response.clicked() {
-                  pressed = Some(if primary {
-                    UiAction::NewProject
-                  } else {
-                    UiAction::RequestOpenFile
-                  });
-                }
-              }
-            });
+              });
+              words.push("campilot".to_owned());
+              ui.add_space(metrics.space(6));
 
-            ui.add_space(ui.available_height().max(0.0).max(metrics.space(4)));
-            ui.label(
-              RichText::new(FOOTER_PATH)
-                .size(theme::SMALL)
-                .color(palette.get(Role::TextDim)),
-            );
-            words.push(FOOTER_PATH.to_owned());
-            ui.label(
-              RichText::new(FOOTER_ESCAPE)
-                .size(theme::SMALL)
-                .color(palette.get(Role::TextDim)),
-            );
-            words.push(FOOTER_ESCAPE.to_owned());
+              heading(ui, &palette, START);
+              words.push(START.to_owned());
+              ui.add_space(metrics.space(2));
+
+              ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = metrics.space(2);
+                for (icon, title, sentence, primary) in [
+                  (Icon::New, NEW_PROJECT, NEW_PROJECT_SENTENCE, true),
+                  (Icon::Open, OPEN_PROJECT, OPEN_PROJECT_SENTENCE, false),
+                ] {
+                  let response = action_tile(
+                    ui,
+                    &palette,
+                    &metrics,
+                    Tile {
+                      icon,
+                      title,
+                      sentence,
+                      primary,
+                    },
+                    side_width - 32.0,
+                  );
+                  let centre = response.rect.center();
+                  hits.push((title.to_owned(), (centre.x, centre.y)));
+                  words.push(title.to_owned());
+                  words.push(sentence.to_owned());
+                  if response.clicked() {
+                    pressed = Some(if primary {
+                      UiAction::NewProject
+                    } else {
+                      UiAction::RequestOpenFile
+                    });
+                  }
+                }
+              });
+
+              // A fixed gap and not the column's leftover height: the column is sized by what it holds, so its
+              // remaining height is the dialog's height, and a gap of that height grows the dialog that grows the
+              // gap — the side column slides up a little every frame until the acts leave the screen.
+              ui.add_space(metrics.space(4));
+              ui.label(
+                RichText::new(FOOTER_PATH)
+                  .size(theme::SMALL)
+                  .color(palette.get(Role::TextDim)),
+              );
+              words.push(FOOTER_PATH.to_owned());
+              ui.label(
+                RichText::new(FOOTER_ESCAPE)
+                  .size(theme::SMALL)
+                  .color(palette.get(Role::TextDim)),
+              );
+              words.push(FOOTER_ESCAPE.to_owned());
+            });
           });
           // Side right border
           let side_rect = side_resp.response.rect;
@@ -356,7 +365,10 @@ impl Shell {
               })
               .show(ui, |ui| {
                 ui.set_min_height(40.0);
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                // `horizontal` and not `with_layout(left_to_right(..))`: the raw layout keeps the whole remaining
+                // height as its cross axis and grows to fill it, which makes the dialog taller every frame. The
+                // row asks for the height of what it holds, which is what a header is.
+                ui.horizontal(|ui| {
                   heading(ui, &palette, RECENTS_TITLE);
                   words.push(RECENTS_TITLE.to_owned());
                   ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
