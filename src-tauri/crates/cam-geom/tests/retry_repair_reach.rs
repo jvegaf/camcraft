@@ -56,6 +56,13 @@
 //! test cannot bound a process, and pinning eight more multi-second compositions here would buy nothing
 //! the harness does not already answer.
 //!
+//! Those eight are compared against FlatCAM here as well, and **two of them are not parity**:
+//! `kicad-4l-pours/silk-bottom` and `substitute-eagle/top` sit at 3.40e-03 and 1.58e-03 relative, outside
+//! the 1e-3 criterion, and [`RECORDED_DIVERGENCES`] names them for what they are. They are recorded,
+//! never exempted — the harness reports them on every run and its tolerance override stays empty — so a
+//! reader of this file meets the gap as a named divergence instead of reading a known difference as an
+//! accepted comparison.
+//!
 //! [`the_layer_that_already_relied_on_the_repair_composes_to_the_same_image`] is the PRESERVE half: the
 //! repair is on the path of every arrangement that is refused and retried, `kicad-2l-simple/top` among
 //! them, and its image must not move by a single vertex.
@@ -171,56 +178,133 @@ fn the_two_boards_of_g_imp_03_stop_being_refused_and_are_within_flatcams_area() 
       pinned.flatcam_area_mm2
     );
     // The bound that used to refuse these layers is a bound on work, not patience: both answer in
-    // seconds at the policy the app ships.
-    assert!(
-      elapsed.as_secs_f64() < 60.0,
-      "{} answers in seconds, not minutes: {elapsed:?}",
-      pinned.layer
-    );
+    // seconds at the policy the app ships. Printed rather than asserted — the image is the claim, and a
+    // wall clock inside the test process measures the machine as much as the arrangement.
+    println!("{} composed in {elapsed:?}", pinned.layer);
   }
 }
 
 /// `G-IMP-04`'s other eight: the layers the same bound refused and the same repair composes.
 ///
 /// They are here as one test with the numbers the harness measured, so a regression that re-refuses one
-/// of them names the layer instead of reporting a corpus diff somewhere else. Each entry is
-/// `(layer, boundaries, area)` as `scripts/parity/run.sh` measures it; the goldens still pin `refused`
-/// until the tramo's single re-pin pass, which is why this list and not the goldens is the alarm.
-const REPAIRED_BY_THE_SAME_BOUND: [(&str, usize, f64); 8] = [
-  ("kicad-4l-pours/bottom.gbr", 293, 9_479.544_281_421_091),
-  ("kicad-4l-pours/inner1.gbr", 840, 9_434.582_522_625_891),
-  ("kicad-4l-pours/inner2.gbr", 838, 9_435.119_947_483_001),
-  (
-    "kicad-4l-pours/silk-bottom.gbr",
-    924,
-    2_077.526_885_919_602_6,
-  ),
-  ("substitute-eagle/top.gbr", 196, 5_700.268_160_709_796),
-  ("substitute-eagle/bottom.gbr", 312, 4_711.777_251_029_048),
-  ("substitute-eagle/inner1.gbr", 401, 2_874.719_679_383_227),
-  ("substitute-eagle/inner2.gbr", 297, 6_543.101_225_989_023),
+/// of them names the layer instead of reporting a corpus diff somewhere else. Each entry is the layer,
+/// its boundaries and its area as `scripts/parity/run.sh` measures them, plus FlatCAM's area for the
+/// same file transcribed from `fixtures/baseline/<board>.json` — the same provenance and the same
+/// fields as [`SIX`] above. The goldens still pin `refused` until the tramo's single re-pin pass, which
+/// is why this list and not the goldens is the alarm.
+const REPAIRED_BY_THE_SAME_BOUND: [Pinned; 8] = [
+  Pinned {
+    layer: "kicad-4l-pours/bottom.gbr",
+    boundaries: 293,
+    area_mm2: 9_479.544_281_421_091,
+    flatcam_area_mm2: 9_479.882_282_396_103,
+  },
+  Pinned {
+    layer: "kicad-4l-pours/inner1.gbr",
+    boundaries: 840,
+    area_mm2: 9_434.582_522_625_891,
+    flatcam_area_mm2: 9_434.552_647_327_595,
+  },
+  Pinned {
+    layer: "kicad-4l-pours/inner2.gbr",
+    boundaries: 838,
+    area_mm2: 9_435.119_947_483_001,
+    flatcam_area_mm2: 9_435.090_185_948_876,
+  },
+  Pinned {
+    layer: "kicad-4l-pours/silk-bottom.gbr",
+    boundaries: 924,
+    area_mm2: 2_077.526_885_919_602_6,
+    flatcam_area_mm2: 2_070.460_233_736_454_5,
+  },
+  Pinned {
+    layer: "substitute-eagle/top.gbr",
+    boundaries: 196,
+    area_mm2: 5_700.268_160_709_796,
+    flatcam_area_mm2: 5_691.245_226_833_736,
+  },
+  Pinned {
+    layer: "substitute-eagle/bottom.gbr",
+    boundaries: 312,
+    area_mm2: 4_711.777_251_029_048,
+    flatcam_area_mm2: 4_711.983_902_130_437,
+  },
+  Pinned {
+    layer: "substitute-eagle/inner1.gbr",
+    boundaries: 401,
+    area_mm2: 2_874.719_679_383_227,
+    flatcam_area_mm2: 2_875.064_785_391_877_5,
+  },
+  Pinned {
+    layer: "substitute-eagle/inner2.gbr",
+    boundaries: 297,
+    area_mm2: 6_543.101_225_989_023,
+    flatcam_area_mm2: 6_543.262_680_212_519,
+  },
 ];
+
+/// The two of the eight that the comparison records as divergent, named here so no reader can mistake
+/// a known gap for a passing comparison.
+///
+/// `scripts/parity/compare-flatcam.py` gives the numbers and their provenance: `kicad-4l-pours/silk-bottom`
+/// reads 2,077.5269 against FlatCAM's 2,070.4602 (**3.40e-03** relative) and `substitute-eagle/top`
+/// reads 5,700.2682 against 5,691.2452 (**1.58e-03**). Both are outside [`RELATIVE`], neither is
+/// exempted in the harness (its override is keyed by role, so an entry for `silk-bottom` would cover six
+/// other boards' silk-bottom layers), and which side is right about the two is a geometry question with
+/// an owner. Until that is answered this list is the record, and the test below holds it to that: the
+/// set of these eight outside [`RELATIVE`] must be exactly these two and nobody else. Neither number is
+/// a tolerance and neither is widened.
+const RECORDED_DIVERGENCES: [&str; 2] =
+  ["kicad-4l-pours/silk-bottom.gbr", "substitute-eagle/top.gbr"];
 
 #[test]
 fn the_eight_layers_the_same_bound_refused_compose_to_what_was_measured() {
-  for (layer, boundaries, pinned_area) in REPAIRED_BY_THE_SAME_BOUND {
+  let mut divergent: Vec<(&'static str, f64)> = Vec::new();
+  for pinned in REPAIRED_BY_THE_SAME_BOUND {
     let started = Instant::now();
-    let image = compose(layer);
+    let image = compose(pinned.layer);
     let elapsed = started.elapsed();
 
     assert_eq!(
       image.boundaries.len(),
-      boundaries,
-      "{layer} composes the boundaries it was measured at"
+      pinned.boundaries,
+      "{} composes the boundaries it was measured at",
+      pinned.layer
     );
     let measured = area(&image);
     assert!(
-      (measured - pinned_area).abs() <= 1.0e-9 * pinned_area.abs(),
-      "{layer} composes the area it was measured at: {measured} against {pinned_area}"
+      (measured - pinned.area_mm2).abs() <= 1.0e-9 * pinned.area_mm2.abs(),
+      "{} composes the area it was measured at: {measured} against {}",
+      pinned.layer,
+      pinned.area_mm2
     );
+    // `G-IMP-03`'s criterion, on the eight: inside `RELATIVE` of FlatCAM, or one of the recorded
+    // divergences below. The layer's cost is printed, not asserted — a slower machine does not compose
+    // a different image, and a limit picked here would fail for no reason.
+    let relative = (measured - pinned.flatcam_area_mm2).abs() / pinned.flatcam_area_mm2.abs();
+    if relative > RELATIVE {
+      divergent.push((pinned.layer, relative));
+    }
+    println!(
+      "{} composed in {elapsed:?}; {relative:e} from FlatCAM",
+      pinned.layer
+    );
+  }
+
+  // Those two are recorded divergences and not accepted parity, and this is what says so in code: a
+  // layer outside the criterion that is not on the list fails the test, so a new gap cannot hide behind
+  // a clear one; a listed layer that is no longer outside fails too, so a divergence that closed cannot
+  // stay recorded as open.
+  assert_eq!(
+    divergent.len(),
+    RECORDED_DIVERGENCES.len(),
+    "outside {RELATIVE} of FlatCAM: {divergent:?}, and the recorded divergences are \
+     {RECORDED_DIVERGENCES:?}"
+  );
+  for (layer, relative) in &divergent {
     assert!(
-      elapsed.as_secs_f64() < 120.0,
-      "{layer} answers in seconds, not minutes: {elapsed:?}"
+      RECORDED_DIVERGENCES.contains(layer),
+      "{layer} is {relative:e} from FlatCAM, outside {RELATIVE}, and is not a recorded divergence"
     );
   }
 }
