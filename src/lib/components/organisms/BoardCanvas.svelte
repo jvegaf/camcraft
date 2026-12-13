@@ -11,6 +11,7 @@ import {
   type BoardGeometry,
   type BoardLayer,
   type Bounds,
+  centreOn,
   fitToBounds,
   gridStep,
   hasGeometry,
@@ -20,8 +21,14 @@ import {
   screenToWorld,
   type ViewTransform,
   worldToScreen,
+  ZOOM_STEP,
   zoomAt
 } from './boardView';
+import {
+  type BoardViewSurface,
+  registerBoardViewSurface,
+  setBoardViewFrame
+} from './boardViewCommands';
 
 // Organism (131 T3, S3 + S4 + S8 + S9 + S10). The viewport is a top-down 2D board view in
 // millimetres with Y up, drawn on a plain `Canvas2D` from the `board_geometry` payload of the open
@@ -247,8 +254,52 @@ function fitToViewport(bounds: Bounds) {
   if (viewportWidth <= 0 || viewportHeight <= 0) return;
   view = fitToBounds(bounds, viewportWidth, viewportHeight);
   fittedBounds = bounds;
-  setViewportZoom(view.scale);
+  publishView();
 }
+
+// 145 T1: the view the ribbon commands act on. The scale and the published frame travel together
+// so the HUD and the commands never disagree about what the canvas is showing.
+function publishView() {
+  setViewportZoom(view ? view.scale : null);
+  setBoardViewFrame(
+    view
+      ? {
+          scale: view.scale,
+          offsetX: view.offsetX,
+          offsetY: view.offsetY,
+          width: viewportWidth,
+          height: viewportHeight
+        }
+      : null
+  );
+}
+
+// The operations the view commands call (145 T1, S1 + S2 + S3). Each one answers `false` without
+// touching the view when there is nothing to act on, so a command can report a refusal instead of
+// moving a view that does not exist.
+const viewSurface: BoardViewSurface = {
+  fitToBoard() {
+    const bounds = geometry?.bounds ?? null;
+    if (!bounds) return false;
+    fitToViewport(bounds);
+    return view !== null;
+  },
+  zoomByStep(direction) {
+    if (!view) return false;
+    const factor = direction === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP;
+    view = zoomAt(view, viewportWidth / 2, viewportHeight / 2, factor);
+    publishView();
+    draw();
+    return true;
+  },
+  centreOnPoint(xMm, yMm) {
+    if (!view) return false;
+    view = centreOn(view, xMm, yMm, viewportWidth, viewportHeight);
+    publishView();
+    draw();
+    return true;
+  }
+};
 
 function resizeToViewport() {
   const element = canvas;
@@ -264,6 +315,7 @@ function resizeToViewport() {
   if (element.width !== pixelWidth) element.width = pixelWidth;
   if (element.height !== pixelHeight) element.height = pixelHeight;
   if (!view && geometry?.bounds) fitToViewport(geometry.bounds);
+  publishView();
   draw();
 }
 
@@ -286,7 +338,7 @@ async function loadGeometry() {
     layerPaths = [];
     view = null;
     fittedBounds = null;
-    setViewportZoom(null);
+    publishView();
     errorText = `Board geometry error: ${String(e)}`;
     draw();
   }
@@ -309,6 +361,7 @@ $effect(() => {
 
 onMount(() => {
   resizeToViewport();
+  registerBoardViewSurface(viewSurface);
   const element = canvas;
   // jsdom has no `ResizeObserver`; a browser always does. The canvas is sized just above, so only
   // live resizes are lost when the observer is unavailable, never the first fit.
@@ -319,8 +372,10 @@ onMount(() => {
   if (element && observer) observer.observe(element);
   return () => {
     observer?.disconnect();
+    registerBoardViewSurface(null);
     setPointerPosition(null);
     setViewportZoom(null);
+    setBoardViewFrame(null);
   };
 });
 
@@ -378,7 +433,7 @@ function handleWheel(event: WheelEvent) {
   event.preventDefault();
   const point = localPoint(event);
   view = zoomAt(view, point.x, point.y, Math.exp(-event.deltaY * 0.0015));
-  setViewportZoom(view.scale);
+  publishView();
   draw();
   publishPointer(event);
 }

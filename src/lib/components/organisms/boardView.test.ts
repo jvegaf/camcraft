@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centreOn,
+  FIT_PADDING_PX,
   fitToBounds,
   gridStep,
   hasGeometry,
   MAX_SCALE,
   MIN_GRID_PX,
   panBy,
+  parseJumpTarget,
   sameBounds,
   screenToWorld,
   type ViewTransform,
@@ -92,6 +95,62 @@ describe('zoomAt', () => {
     expect(zoomed.scale).toBe(MAX_SCALE);
     expect(after.x).toBeCloseTo(before.x, 6);
     expect(after.y).toBeCloseTo(before.y, 6);
+  });
+});
+
+// 145 T1 (S1): the margin the fit leaves is a published constant, not a number the canvas spells.
+// The view command fits the board inside the canvas with exactly this margin on the constrained axis.
+describe('fit padding', () => {
+  it('leaves the fitted board the 24 px margin the criterion names', () => {
+    expect(FIT_PADDING_PX).toBe(24);
+  });
+});
+
+// 145 T1 (S3): the coordinate the operator types and the centring the command applies. The parse is
+// the rejection path: a non-numeric value answers `null` and the view is never touched, so one test
+// per accepted shape and one sweep over the text that must be refused.
+describe('parseJumpTarget', () => {
+  it('reads a coordinate with parentheses, with a comma and with a bare space', () => {
+    expect(parseJumpTarget('(30, 40)')).toEqual({ x: 30, y: 40 });
+    expect(parseJumpTarget('30,40')).toEqual({ x: 30, y: 40 });
+    expect(parseJumpTarget('-5 12.5')).toEqual({ x: -5, y: 12.5 });
+  });
+
+  it('rejects anything that is not exactly two numbers', () => {
+    const rejected = [
+      '',
+      '   ',
+      '(30)',
+      '(30, 40, 50)',
+      'abc',
+      '(30, x)',
+      '(, 40)',
+      '30,,40',
+      'NaN, 1',
+      '1e400, 2',
+      '30 40 mm'
+    ];
+
+    for (const text of rejected) {
+      expect(parseJumpTarget(text), text).toBeNull();
+    }
+  });
+});
+
+describe('centreOn', () => {
+  const view = fitToBounds(BOUNDS, WIDTH, HEIGHT, PADDING);
+
+  it('puts the board point at the centre and keeps the scale untouched', () => {
+    const centred = centreOn(view, 30, 40, WIDTH, HEIGHT);
+    const screen = worldToScreen(centred, 30, 40);
+
+    expect(centred.scale).toBe(view.scale);
+    expect(screen.x).toBeCloseTo(WIDTH / 2, 10);
+    expect(screen.y).toBeCloseTo(HEIGHT / 2, 10);
+    // The whole drawing moved with the point: distances and the Y-up direction are unchanged.
+    const other = worldToScreen(centred, 31, 41);
+    expect(other.x - screen.x).toBeCloseTo(view.scale, 10);
+    expect(other.y - screen.y).toBeCloseTo(-view.scale, 10);
   });
 });
 

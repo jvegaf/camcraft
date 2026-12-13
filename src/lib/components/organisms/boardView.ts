@@ -106,6 +106,9 @@ export function fitToBounds(
   };
 }
 
+/** One press of a zoom command multiplies the scale by this factor (145 T1, S2). */
+export const ZOOM_STEP = 1.5;
+
 export function worldToScreen(
   view: ViewTransform,
   x: number,
@@ -160,6 +163,50 @@ export function panBy(
     offsetX: view.offsetX + dx,
     offsetY: view.offsetY + dy
   };
+}
+
+/**
+ * Put a board point at the centre of a `width`×`height` viewport, keeping the scale untouched
+ * (145 T1, S3: the zoom is intact, only the framing moves).
+ */
+export function centreOn(
+  view: ViewTransform,
+  xMm: number,
+  yMm: number,
+  width: number,
+  height: number
+): ViewTransform {
+  return {
+    scale: view.scale,
+    offsetX: width / 2 - xMm * view.scale,
+    offsetY: height / 2 + yMm * view.scale
+  };
+}
+
+/** A board point an operator typed, in millimetres. */
+export type JumpTarget = { x: number; y: number };
+
+// One number as an operator types it: a sign, digits and an optional fraction or exponent. `Number`
+// would also read `0x1f`, `Infinity` and an empty string, so the text is matched before converting.
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Read the coordinate an operator typed at `Jump to location`: `(30, 40)`, `30,40` or `30 40`.
+ *
+ * Answers `null` for anything that is not exactly two numbers, so the command can refuse a
+ * non-numeric value and leave the view where it was instead of centring on a made-up point.
+ */
+export function parseJumpTarget(text: string): JumpTarget | null {
+  const surrounded = /^\(([^()]*)\)$/.exec(text.trim());
+  const body = (surrounded ? surrounded[1] : text).trim();
+  const parts = body.split(/\s*,\s*|\s+/);
+  if (parts.length !== 2) return null;
+  if (!parts.every(part => NUMBER.test(part))) return null;
+  const [x, y] = parts.map(Number);
+  // An exponent can overflow to `Infinity` even though the text matched: no coordinate is centred
+  // on a value that has no position.
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x, y };
 }
 
 /**

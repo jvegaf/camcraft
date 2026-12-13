@@ -17,7 +17,10 @@ export type IconName =
   | 'search'
   | 'settings'
   | 'theme'
-  | 'tool-library';
+  | 'tool-library'
+  | 'zoom-fit'
+  | 'zoom-in'
+  | 'zoom-out';
 
 export type IconShape = { tag: 'path'; d: string };
 
@@ -166,6 +169,40 @@ export const ICONS: Record<IconName, IconDef> = {
         tag: 'path',
         d: 'M232,96a72,72,0,0,1-100.94,66L79,222.22c-.12.14-.26.29-.39.42a32,32,0,0,1-45.26-45.26c.14-.13.28-.27.43-.39L94,124.94a72.07,72.07,0,0,1,83.54-98.78,8,8,0,0,1,3.93,13.19L144,80l5.66,26.35L176,112l40.65-37.52a8,8,0,0,1,13.19,3.93A72.6,72.6,0,0,1,232,96Z'
       }
+    ]
+  },
+  // 145 T1 (S2): the three zoom commands of the `View` band. Each draws the same Phosphor
+  // magnifier ring `search` already carries — so the ring geometry is still vendored, never
+  // redrawn — over its own interior: a fitted frame, a plus and a minus. Three commands of one
+  // band group are three drawings, not one glyph relabelled.
+  'zoom-fit': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      },
+      { tag: 'path', d: 'M96,96h32v32H96Z' }
+    ]
+  },
+  'zoom-in': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      },
+      { tag: 'path', d: 'M104,88h16v16h16v16h-16v16h-16v-16H88v-16h16Z' }
+    ]
+  },
+  'zoom-out': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      },
+      { tag: 'path', d: 'M80,104h64v16H80Z' }
     ]
   }
 };
