@@ -31,6 +31,20 @@ expect_ok "the gate passes on a clean primary tree" run_in "$MAIN" ./scripts/che
 expect_contains "the gate runs the debt registry step" "$WORK/out" "== debts =="
 expect_contains "the debt registry gate is green on the fixture" "$WORK/out" "debts ok: 0 row(s)"
 
+# El paso de Rust del gate tiene que correr el workspace entero. Sin `--workspace`, `cargo test` mira
+# sólo el paquete raíz: dos binarios de test de 141 y un verde que no dice lo que su nombre dice. El
+# `cargo` del fixture es un stub que anota su línea de órdenes, así que la prueba mira qué invocó el
+# paso, no lo que el paso promete en un comentario.
+echo "== rust: the test step runs the whole workspace =="
+: >"$CARGO_STUB_LOG"
+mkdir -p "$WORK/wt102/src-tauri"
+printf '[package]\nname = "probe"\nversion = "0.0.0"\n' >"$WORK/wt102/src-tauri/Cargo.toml"
+expect_ok "the gate runs the Rust test step in a claimed worktree" \
+  run_in "$WORK/wt102" ./scripts/check.sh
+expect_contains "the Rust test step runs the whole workspace" "$CARGO_STUB_LOG" \
+  "cargo test --workspace"
+rm -rf "$WORK/wt102/src-tauri"
+
 mkdir -p "$MAIN/crates"
 printf 'fn a() {}\n' >"$MAIN/crates/probe.rs"
 expect_fail "the gate fails on a primary tree holding a new source file" run_in "$MAIN" ./scripts/check.sh

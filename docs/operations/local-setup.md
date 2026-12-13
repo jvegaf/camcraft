@@ -121,8 +121,8 @@ just dev
   citas: resuelve cada `path:line` y exige que la línea nombrada lleve el símbolo), después
   `scripts/check.sh:16-17` (GAPS), `:19-20` (records) y `:22-29` (el arnés de tooling),
   `scripts/check.sh:31-36` (`pnpm lint`), `:38-43` (`pnpm check`) y `:45-50` (`cargo check --workspace`),
-  `scripts/check.sh:52-57` (`cargo test --manifest-path src-tauri/Cargo.toml`) y `:59-71` (`pnpm test`).
-  Termina imprimiendo `all gates green` (`scripts/check.sh:73`).
+  `scripts/check.sh:55-60` (`cargo test --workspace`) y `:62-74` (`pnpm test`).
+  Termina imprimiendo `all gates green` (`scripts/check.sh:76`).
 
 Recetas sueltas del mismo gate, para correr una sola cosa:
 
