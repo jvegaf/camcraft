@@ -375,7 +375,7 @@ describe('ToolLibraryDetail', () => {
 
   it('keeps angle/flat-diameter fillable when absent (e.g. switching to v-bit/drill) and clearing sends explicit null', async () => {
     const onedit = vi.fn();
-    const { container } = render(ToolLibraryDetail, {
+    render(ToolLibraryDetail, {
       detail: {
         ...detail,
         includedAngleDeg: null,

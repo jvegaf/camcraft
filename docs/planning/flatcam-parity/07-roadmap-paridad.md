@@ -853,12 +853,12 @@ El roadmap **no inventa instrumentos**: reutiliza los que el árbol ya tiene y s
 | Gate de citas | Que cada `path:line` resuelva a un archivo y a una línea que existen; `--symbols-strict` además comprueba el identificador que la página nombra al lado | `bash scripts/check-citations.sh`, `bash scripts/check-citations.sh --symbols-strict` | `scripts/check-citations.sh:1`, `scripts/check.sh:14` |
 | Gate de estados de gaps | Que ningún hallazgo de `GAPS_CAMCRAFT.md` §3 pierda su id, su estado o su cita | `bash scripts/check-gaps-states.sh` | `scripts/check-gaps-states.sh:1` |
 | Gate de registros | Que las fichas de `odd/` conserven su forma | `bash scripts/check-records.sh` | `scripts/check-records.sh:1` |
-| Gate principal | Todo lo anterior más biome, svelte-check, `cargo check`, la suite de Rust y vitest | `just check` | la receta `check` del `justfile` (el gate no la atribuye: hay dos `justfile` en el árbol), `scripts/check.sh:54` |
+| Gate principal | Todo lo anterior más biome, svelte-check, `cargo check`, la suite de Rust y vitest | `just check` | la receta `check` del `justfile` (el gate no la atribuye: hay dos `justfile` en el árbol), `scripts/check.sh:57` |
 
 ### 7.1 La debilidad que hay que nombrar
 
 **El arnés de paridad está fuera del gate.** No es una impresión: `scripts/check.sh` corre
-`cargo test --manifest-path src-tauri/Cargo.toml` (`scripts/check.sh:54`), y los cuatro tests de
+`cargo test --workspace` (`scripts/check.sh:57`), y los cuatro tests de
 integridad del corpus están `#[ignore]`d en esa suite desde la tarea 126 porque medían 696 s de los 945 s
 de un shard (`.github/workflows/ci.yml:378`). Corren sólo en el job `parity`, que es `workflow_dispatch`
 —un humano lo despacha— y no en cada push (`.github/workflows/ci.yml:382`, `:396`). Y la comparación de

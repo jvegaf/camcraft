@@ -312,7 +312,9 @@ describe('workbench page', () => {
     );
 
     const status = within(screen.getByLabelText('Status bar'));
-    await waitFor(() => expect(status.getByText(/\/tmp\/board\.gcode/)).toBeTruthy());
+    await waitFor(() =>
+      expect(status.getByText(/\/tmp\/board\.gcode/)).toBeTruthy()
+    );
     expect(status.getByText(/412 lines/)).toBeTruthy();
     expect(status.getByText(/87 blocks/)).toBeTruthy();
     expect(workbenchState.statusKind).toBe('ok');
@@ -473,7 +475,8 @@ describe('workbench page', () => {
     invoke.mockImplementation((command: string, args?: unknown) => {
       if (command === 'document_status') return Promise.resolve(documentStatus);
       if (command === 'cam_context') return Promise.resolve(camContext);
-      if (command === 'cam_operations') return Promise.resolve({ operations: [] });
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
       if (command === 'list_recents') return Promise.resolve(recents);
       if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
       if (command === 'update_settings') return Promise.resolve(args);

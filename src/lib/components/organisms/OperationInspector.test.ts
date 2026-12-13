@@ -648,7 +648,9 @@ describe('OperationInspector', () => {
       '',
       'drilling'
     ]);
-    expect(within(select).queryByRole('option', { name: 'Isolation' })).toBeNull();
+    expect(
+      within(select).queryByRole('option', { name: 'Isolation' })
+    ).toBeNull();
     expect(within(select).queryByRole('option', { name: 'Cutout' })).toBeNull();
   });
 
@@ -669,7 +671,9 @@ describe('OperationInspector', () => {
     const select = (await screen.findByLabelText(
       'Operation'
     )) as HTMLSelectElement;
-    expect(Array.from(select.options).map(option => option.value)).toEqual(['']);
+    expect(Array.from(select.options).map(option => option.value)).toEqual([
+      ''
+    ]);
   });
 
   // 129 T3b (S7): absence is not permission. A row that omits `authorableOperations` altogether is a
@@ -695,7 +699,9 @@ describe('OperationInspector', () => {
     const select = (await screen.findByLabelText(
       'Operation'
     )) as HTMLSelectElement;
-    expect(Array.from(select.options).map(option => option.value)).toEqual(['']);
+    expect(Array.from(select.options).map(option => option.value)).toEqual([
+      ''
+    ]);
   });
 
   // 129 T4 (S4, S6): editing one parameter sends the operation object back whole — the published
@@ -1032,7 +1038,9 @@ describe('OperationInspector', () => {
 
     render(OperationInspector);
 
-    const drift = await screen.findByText(/this panel's field table does not know/);
+    const drift = await screen.findByText(
+      /this panel's field table does not know/
+    );
     expect(drift.closest('[data-drift]')?.getAttribute('data-drift')).toBe(
       'operation-fields'
     );
@@ -1062,7 +1070,9 @@ describe('OperationInspector', () => {
 
     render(OperationInspector);
 
-    const drift = await screen.findByText(/this panel's field table does not know/);
+    const drift = await screen.findByText(
+      /this panel's field table does not know/
+    );
     expect(drift.textContent).toContain('zigzag');
     expect(drift.textContent).toContain('direction');
     expect(

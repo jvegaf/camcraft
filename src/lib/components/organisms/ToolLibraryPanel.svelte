@@ -348,10 +348,13 @@ async function importTools() {
 }
 
 async function replaceLibrary() {
-  const { import: importLibrary, pickImportFile, peekFile, confirmReplace } =
-    source;
-  if (!importLibrary || !pickImportFile || !peekFile || !confirmReplace)
-    return;
+  const {
+    import: importLibrary,
+    pickImportFile,
+    peekFile,
+    confirmReplace
+  } = source;
+  if (!importLibrary || !pickImportFile || !peekFile || !confirmReplace) return;
   try {
     const path = await pickImportFile();
     if (path === null) return;

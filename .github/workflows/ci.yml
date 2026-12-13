@@ -238,6 +238,16 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      # El linter de biome (ficha 144, S2). Corre antes del codegen porque no necesita nada generado:
+      # lee el árbol tal como está versionado. Hasta la ficha 144 este paso no existía y `pnpm lint`
+      # daba 98 errores en `master` que ningún job miraba; el script es el mismo que invoca
+      # `scripts/check.sh`, así que local y CI no pueden divergir en qué se lintea ni en con qué
+      # configuración. `.md` queda fuera del alcance por `biome.json` (el formateador de markdown
+      # destruye el frontmatter YAML y reescribe las tablas de la documentación), y el porqué está en
+      # `docs/operations/tech-debt.md`.
+      - name: Run the biome linter
+        run: pnpm lint
+
       # `styled-system/` está en .gitignore y los tests importan `styled-system/*`; sin el codegen la
       # suite no resuelve sus imports. Es setup, no un gate.
       - name: Generate Panda CSS

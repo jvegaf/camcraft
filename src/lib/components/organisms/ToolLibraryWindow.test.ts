@@ -7,11 +7,11 @@ import process from 'node:process';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ICONS } from '../atoms/icons';
 import {
   closeToolLibrary,
   openToolLibrary
 } from '../workbench/workbench.svelte';
-import { ICONS } from '../atoms/icons';
 import ToolLibraryWindow from './ToolLibraryWindow.svelte';
 
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
