@@ -204,3 +204,9 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   una lista nombrada que el test exige exacta, en vez de una exención vacía o un comentario que se pasa por
   alto; (R3-002) los asserts de reloj fuera: un test que falla en una máquina lenta con geometría correcta
   enseña a ignorar el rojo. Costo del test nuevo: 0,6–0,9 s.
+- **L20 — Publicación (decisión del humano, 2026-12-13): PRs encadenados sólo donde hubo riesgo alto.** La
+  historia se reordenó una vez para que el kernel quede contiguo y su diff no arrastre documentación; el
+  árbol del tip es idéntico al de antes del reorden (verificado por `git diff` de árboles). Cadena publicada:
+  **#53** `.cmc` (riesgo item 1, ya revisado) → **#54** oráculo + `R3-001` → **#55** puerta de importación
+  (O3/O4/O5) → **#56** kernel booleano (riesgo alto, revisado con sus tres hallazgos cerrados) → **#57**
+  cierre documental. Cada PR declara su base en el anterior; mergear es decisión del humano y en ese orden.
