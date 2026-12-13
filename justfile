@@ -141,7 +141,3 @@ ui-review scene="":
 # Determinismo de una escena Svelte: dos capturas frías y el delta entre ellas.
 ui-review-determinism scene="":
   scripts/ui-review-svelte.sh determinism {{scene}}
-
-# Visual review del shell egui legado (solo escenas `renderer: "egui"`).
-ui-review-sway *scenes:
-  scripts/ui-review-sway.sh {{scenes}}

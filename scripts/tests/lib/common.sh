@@ -79,7 +79,7 @@ build_repo() {
   mkdir -p "$MAIN/scripts" "$MAIN/odd/tasks" "$WORK/bin"
 
   local script
-  for script in claim-task release-task check-worktree check check-docs check-citations check-records check-gaps-states deliver-task; do
+  for script in claim-task release-task check-worktree check check-docs check-citations check-records check-gaps-states check-debts deliver-task; do
     [ -f "$REPO_ROOT/scripts/$script.sh" ] && cp "$REPO_ROOT/scripts/$script.sh" "$MAIN/scripts/"
   done
   chmod +x "$MAIN"/scripts/*.sh
@@ -321,6 +321,19 @@ MD
     printf '\n## 4. El gap transversal\n\nFuera del §3, para que el gate tenga dónde parar.\n'
   } >"$MAIN/docs/planning/GAPS_CAMCRAFT.md"
   printf 'one\ntwo\nthree\n' >"$MAIN/src/lib.rs"
+
+  # `check.sh`'s `== debts ==` step reads `odd/debts.md` and the markers of every tracked code file,
+  # so the fixture carries an empty registry: a throwaway repository has no declared debt, and a row
+  # here would need a resolvable `path:line` evidence it has no reason to have. The gate's own rules
+  # are exercised by `scripts/tests/debts.sh`, which builds the registry each case needs.
+  cat >"$MAIN/odd/debts.md" <<'MD'
+# Deuda técnica — registro (fixture del arnés)
+
+Este archivo **no es** `odd/debts.md`: es el registro vacío que escribe `scripts/tests/lib/common.sh`
+para que el `check.sh` de los repositorios de prueba pueda pasar el gate real. No lo tomes por el
+registro de verdad, y no le agregues filas de relleno: una fila sin evidencia resoluble es un defecto
+que este fixture no puede pagar.
+MD
 
   # The real repository ignores the claims directory; without this the fixture's own claims make the
   # primary tree dirty and the gate test would be measuring the wrong thing.

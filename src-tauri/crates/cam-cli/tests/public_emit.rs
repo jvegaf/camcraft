@@ -1,6 +1,6 @@
 //! The document→program emission path as a public library API (S4).
 //!
-//! `cam-cli program` and, later, `cam-ui` must emit through the *same* function, so it has to be
+//! `cam-cli program` and any other emitter must emit through the *same* function, so it has to be
 //! reachable from outside the crate as `cam_cli::emit_program`. These tests call it there, never
 //! through `cam_cli::commands::…`, and assert the observable contract the promoted function keeps:
 //! the file it writes, its determinism, and the exact refusals it returns.

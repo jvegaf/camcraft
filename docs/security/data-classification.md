@@ -28,9 +28,8 @@ hay que proteger. Todo lo de este apartado está comprobado sobre el código, no
 
 - **No hay cuentas ni autenticación.** No hay pantalla de acceso, ni sesión, ni usuario, ni rol. La
   búsqueda de `auth`, `login`, `password`, `credential`, `account` sobre `src-tauri/src/` y
-  `src-tauri/crates/` no devuelve ninguna coincidencia de código (solo apariciones de *token* en el
-  sentido de token de diseño, en `src-tauri/crates/cam-ui/src/theme.rs`). No hay middleware, guarda
-  ni comprobación de identidad en ningún comando IPC. Por eso no existe `docs/security/auth.md`
+  `src-tauri/crates/` no devuelve ninguna coincidencia de código. No hay middleware, guarda ni
+  comprobación de identidad en ningún comando IPC. Por eso no existe `docs/security/auth.md`
   (S10): un documento que dijera «la app no autentica» sería el documento entero, y ya lo dice esta
   sección.
 - **No hay credenciales.** No hay llavero (`keyring`), ni variables de entorno con secretos, ni

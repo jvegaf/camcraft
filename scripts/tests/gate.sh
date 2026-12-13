@@ -26,6 +26,10 @@ expect_fail "the gate fails in an unclaimed worktree" run_in "$WORK/wt101" ./scr
 expect_contains "the gate's refusal is the claim check" "$WORK/err" "claim"
 expect_ok "the gate passes in a claimed worktree" run_in "$WORK/wt102" ./scripts/check.sh
 expect_ok "the gate passes on a clean primary tree" run_in "$MAIN" ./scripts/check.sh
+# El gate de deuda corre dentro de `check.sh`, no sólo en su propio arnés: si la línea se cae del gate
+# principal, un marcador sin fila deja de fallar para todo el mundo y nada lo nota.
+expect_contains "the gate runs the debt registry step" "$WORK/out" "== debts =="
+expect_contains "the debt registry gate is green on the fixture" "$WORK/out" "debts ok: 0 row(s)"
 
 mkdir -p "$MAIN/crates"
 printf 'fn a() {}\n' >"$MAIN/crates/probe.rs"

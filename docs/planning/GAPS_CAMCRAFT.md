@@ -20,65 +20,70 @@ módulos núcleo, y verificación cruzada por `grep` de las ausencias que este d
 afirmación lleva `path:line`. Lo que no se pudo verificar en fuente está marcado **INFERIDO** o
 **A VERIFICAR**.
 
-**Dos mediciones, no una.** El relevamiento original es **historia de 2026-05-09**: midió «16 crates,
-≈58k líneas en `src/`, ≈124k con tests» y esas cifras describen aquel árbol, no este. La medición
-vigente es de **2026-11-28**, y cada número lleva su comando para que otro lo repita:
+**Tres mediciones, no una.** El relevamiento original es **historia de 2026-05-09**: midió «16 crates,
+≈58k líneas en `src/`, ≈124k con tests» y esas cifras describen aquel árbol, no este. La segunda es de
+**2026-11-28** y también queda fechada como historia: **17 crates**, **57.786** líneas en `src/` y
+**107.014** contando tests, con los mismos comandos de abajo. La medición vigente es de **2026-12-13**,
+la primera sin el shell egui que retiró la ficha 143, y cada número lleva su comando para que otro lo
+repita:
 
-- `find src-tauri/crates -maxdepth 1 -mindepth 1 -type d | wc -l` → **17** crates hoy (más el paquete
-  Tauri `src-tauri/`), frente a los 16 del relevamiento viejo: salieron `cam-toolpath` y `cam-program`
-  (`fdb87cf`, [tarea 039](../../odd/tasks/039-wood-out-sweep.md)) y entraron `cam-ops`, `cam-gerber` y
-  `cam-excellon`.
-- `find src-tauri/crates/*/src -name '*.rs' -type f -exec cat {} + | wc -l` → **57.786** líneas en `src/`.
-- `find src-tauri/crates -name '*.rs' -type f -exec cat {} + | wc -l` → **107.014** líneas contando
+- `find src-tauri/crates -maxdepth 1 -mindepth 1 -type d | wc -l` → **15** crates hoy (más el paquete
+  Tauri `src-tauri/`): frente a los 17 de 2026-11-28 salieron `cam-ui` y `cam-desktop`, que retiró la
+  ficha 143 (`d7568dc`).
+- `find src-tauri/crates/*/src -name '*.rs' -type f -exec cat {} + | wc -l` → **42.919** líneas en `src/`.
+- `find src-tauri/crates -name '*.rs' -type f -exec cat {} + | wc -l` → **94.900** líneas contando
   tests, benches incluidos (el «≈124k» de 2026-05-09 no es comparable: es de aquel árbol).
 
 **Fecha del relevamiento.** La tabla del §1 y los conteos de `#[test]` de abajo son la medición de
-**2026-11-28**. La de 2026-05-09 queda arriba, fechada, como historia: no se refresca en silencio.
+**2026-12-13**. Las de 2026-05-09 y 2026-11-28 quedan arriba, fechadas, como historia: no se refrescan
+en silencio.
 
 ---
 
 ## 1. Inventario del estado actual
 
-Medición de **2026-11-28** sobre `src-tauri/crates/`: **17 crates**, **57.786** líneas en `src/`. El LOC
+Medición de **2026-12-13** sobre `src-tauri/crates/`: **15 crates**, **42.919** líneas en `src/`. El LOC
 de cada fila es el de `find src-tauri/crates/<crate>/src -name '*.rs' -type f -exec cat {} + | wc -l`,
 y el rol se verificó leyendo el `lib.rs` del crate que lo declara. La cifra «16 crates» del §Método de
-2026-05-09 no describe este árbol: las dos filas que ya no aplican están al pie de la tabla.
+2026-05-09 no describe este árbol: las cuatro filas que ya no aplican están al pie de la tabla.
 
 | Crate          | LOC `src/` | Rol verificado (fuente)                                                                                                                            | Estado              |
 | -------------- | ---------: | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| `cam-ui`       |     20.958 | Shell egui: paneles, canvas 2D/3D, input wiring; `handle_action` es el único punto que toca `AppState` (`src/lib.rs:1-9`)                          | sigue siendo cierto |
-| `cam-geom`     |      7.780 | Kernel 2D: `Contour`, `Region`, `Arc`, chaining, offset y booleanas; mm `f64` y tolerancia explícita (`src/lib.rs:1-11`)                           | sigue siendo cierto |
-| `cam-ops`      |      4.833 | Operaciones de mecanizado rescatadas de `cam-toolpath`: `follow`/profile, `peck`/drill, `rings`/pocket, más `isolation` y `ncc` (`src/lib.rs:1-4`) | cambió de forma     |
-| `cam-import`   |      4.484 | DXF/SVG → `Contour` mm + `ImportReport`; `folder` arma documento desde Gerber/Excellon; CSV de partes (`src/lib.rs:16-26`)                         | cambió de forma     |
-| `cam-cli`      |      4.246 | 16 subcomandos headless con contrato de exit codes (`src/lib.rs:230-245`)                                                                          | cambió de forma     |
-| `cam-store`    |      2.554 | `.cmc` (ZIP + `document.json`) y librería de herramientas SQLite con escalera de migraciones (`src/lib.rs:3-7`)                                    | cambió de forma     |
-| `cam-gerber`   |      2.256 | Lector Gerber RS-274X del dialecto que escribe KiCad: header, formato, aperturas, macros (`src/lib.rs:1-4`)                                        | cambió de forma     |
-| `cam-model`    |      2.071 | Documento `camcraft/document@1`: job, capas, entidades, toolpaths, operaciones (`src/lib.rs:27`)                                                   | sigue siendo cierto |
-| `cam-app`      |      1.978 | `AppState`, `Command`, undo por snapshot acotado, selección (`src/lib.rs:1-12`)                                                                    | sigue siendo cierto |
+| `cam-geom`     |     10.056 | Kernel 2D: `Contour`, `Region`, `Arc`, chaining, offset y booleanas; mm `f64` y tolerancia explícita (`src/lib.rs:1-11`)                           | sigue siendo cierto |
+| `cam-import`   |      5.056 | DXF/SVG → `Contour` mm + `ImportReport`; `folder` arma documento desde Gerber/Excellon; CSV de partes (`src/lib.rs:16-26`)                         | cambió de forma     |
+| `cam-ops`      |      4.957 | Operaciones de mecanizado rescatadas de `cam-toolpath`: `follow`/profile, `peck`/drill, `rings`/pocket, más `isolation` y `ncc` (`src/lib.rs:1-4`) | cambió de forma     |
+| `cam-cli`      |      4.294 | 16 subcomandos headless con contrato de exit codes (`src/lib.rs:230-245`)                                                                          | cambió de forma     |
+| `cam-app`      |      3.763 | `AppState`, `Command`, undo por snapshot acotado, selección (`src/lib.rs:1-12`)                                                                    | sigue siendo cierto |
+| `cam-gerber`   |      3.332 | Lector Gerber RS-274X del dialecto que escribe KiCad: header, formato, aperturas, macros (`src/lib.rs:1-4`)                                        | cambió de forma     |
+| `cam-store`    |      2.909 | `.cmc` (ZIP + `document.json`) y librería de herramientas SQLite con escalera de migraciones (`src/lib.rs:3-7`)                                    | cambió de forma     |
+| `cam-model`    |      2.198 | Documento `camcraft/document@1`: job, capas, entidades, toolpaths, operaciones (`src/lib.rs:27`)                                                   | sigue siendo cierto |
+| `cam-post`     |      1.532 | Parser de `.pp` data-driven + emisor de G-code, con emisión fijada contra `tests/fixtures` (`src/lib.rs:1-11`)                                     | sigue siendo cierto |
 | `cam-export`   |      1.371 | DXF (AC1015), SVG, y además Gerber/Excellon, deterministas (`src/lib.rs:1-12`, `src/gerber.rs`, `src/excellon.rs`)                                 | cambió de forma     |
-| `cam-post`     |      1.347 | Parser de `.pp` data-driven + emisor de G-code, con emisión fijada contra `tests/fixtures` (`src/lib.rs:1-11`)                                     | sigue siendo cierto |
 | `cam-sim`      |      1.150 | Simulación por heightfield, remoción de material, `target_for`/`deviations` (gouge/uncut) (`src/target.rs:151`, `:165`)                            | sigue siendo cierto |
 | `cam-view`     |      1.097 | Escena 2D/3D, cámara, mallas, picking (backend-agnóstico) (`src/lib.rs:1-12`)                                                                      | sigue siendo cierto |
-| `cam-desktop`  |        619 | Host eframe + diálogos nativos `rfd` (`Cargo.toml:16-17`); se verifica compilando porque necesita display (`src/main.rs:1-8`)                      | sigue siendo cierto |
-| `cam-excellon` |        503 | Parser Excellon: tabla de herramientas, coordenadas y ranuras, en mm (`src/lib.rs:1-10`)                                                           | cambió de forma     |
+| `cam-excellon` |        665 | Parser Excellon: tabla de herramientas, coordenadas y ranuras, en mm (`src/lib.rs:1-10`)                                                           | cambió de forma     |
 | `cam-move`     |        311 | `Move::{Rapid,Feed,Arc,Helix,Retract}`, `Segment`, `MoveStream` (`src/lib.rs:1-6`)                                                                 | sigue siendo cierto |
 | `cam-units`    |        228 | mm interno, conversión solo en frontera (`src/lib.rs:1-12`)                                                                                        | sigue siendo cierto |
 
-**Filas de 2026-05-09 que ya no aplican.** `cam-toolpath` (3.459 líneas entonces) y `cam-program`
+**Filas que ya no aplican.** `cam-toolpath` (3.459 líneas entonces) y `cam-program`
 (652) no existen hoy en `src-tauri/crates/`: los retiró `fdb87cf`, el cuarto corte del borrado de la
-[tarea 039](../../odd/tasks/039-wood-out-sweep.md) (L21), que dejó su parte útil a `cam-ops`. Por eso el
-conteo pasó de 16 a 17: −2 crates retirados, +3 creados (`cam-ops`, `cam-gerber`, `cam-excellon`).
+[tarea 039](../../odd/tasks/039-wood-out-sweep.md) (L21), que dejó su parte útil a `cam-ops`. Y `cam-ui`
+(20.958 líneas en `src/` en la medición de 2026-11-28) con su binario `cam-desktop` (619) los retiró la
+[ficha 143](../../odd/tasks/143-retire-egui-shell.md) el 2026-12-13 (`d7568dc`), con su shell egui. Por
+eso el conteo pasó de 16 a 15: −2 crates retirados en `fdb87cf`, −2 en `d7568dc`, +3 creados (`cam-ops`,
+`cam-gerber`, `cam-excellon`).
 
-**Dependencias externas del workspace** (`Cargo.toml:31-58`): `serde`, `serde_json`, `thiserror` 2,
-`zip` 2, `rusqlite` 0.32, `proptest` 1, `egui`/`eframe` 0.37, `rfd` 0.15, `criterion` 0.5, `rayon` 1.
-**No hay** ningún crate de geometría (`geo`, `i_overlay`, `clipper2`, `kurbo`, `lyon`,
+**Dependencias externas del workspace** (`Cargo.toml:29-50`): `serde`, `serde_json`, `thiserror` 2,
+`zip` 2, `rusqlite` 0.32, `proptest` 1, `criterion` 0.5, `rayon` 1; `egui`/`eframe` 0.37 y `rfd` 0.15
+salieron con `cam-ui` y `cam-desktop` (ficha 143). **No hay** ningún crate de geometría (`geo`,
+`i_overlay`, `clipper2`, `kurbo`, `lyon`,
 `cavalier_contours`, `parry`), **ni** índice espacial (`rstar`, `kdtree`): verificado con
 `grep -rnE '^(geo|i_overlay|clipper2|kurbo|lyon|cavalier_contours|parry|rstar|kdtree)[[:space:]]*=' --include=Cargo.toml .`
 sobre todo el repositorio, cero coincidencias. Dos afirmaciones de 2026-05-09 ya no aplican: **sí hay**
-`rayon` (`Cargo.toml:58`, usado en `src-tauri/crates/cam-ops/Cargo.toml:16`) y `flate2` salió del
+`rayon` (`Cargo.toml:50`, usado en `src-tauri/crates/cam-ops/Cargo.toml:16`) y `flate2` salió del
 workspace en `579194b` (2026-11-24), que también sumó `criterion` para los benches.
 
-**Testing:** `grep -rn '#\[test\]' src-tauri/crates --include='*.rs' | wc -l` → **1.395** atributos
+**Testing:** `grep -rn '#\[test\]' src-tauri/crates --include='*.rs' | wc -l` → **1.373** atributos
 `#[test]` (el «≈1.687» de 2026-05-09 ya no mide este árbol). Las tres ausencias que el relevamiento
 viejo afirmaba hoy son **«ya no aplica»**, cada una con su commit: **sí hay** `benches/`
 (`src-tauri/crates/cam-geom/benches/kernel.rs`, `src-tauri/crates/cam-ops/benches/`, con baselines
@@ -112,7 +117,7 @@ la CLI.
 | Veredicto               | Elementos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Reutilizar tal cual** | `cam-units`, `cam-move` (contrato de stream), `cam-post` (parser/emisor `.pp` con tres dialectos y golden byte a byte, G4.4), `cam-app` (undo/commands), `cam-sim` y el predicado de `src-tauri/crates/cam-ops/src/penetration.rs` como oráculos, `cam-cli` (contrato headless: `isolate`, `ncc`, `drill`, `cutout`, `program`), `cam-store` (escalera de migraciones; ángulo y punta de V-bit medidos y usados, G2.5), `cam-geom` (booleanas G0.1 y `offset_contour`, que conserva arcos; el rechazo de `Region::offset` es el riesgo de abajo, G3.2), `cam-gerber` y `cam-excellon`, y los cuatro escritores de `cam-export` |
-| **Adaptar**             | `cam-import` → dar a la semántica Gerber un IR propio en vez de aplanarla a contornos (G1.3); `cam-model` → stackup de placa y espejado de bottom sobre `Board`/`Layer`, que ya existen (G2.3); `cam-ui` → formularios de paint/panelize; el «Generate G-code» ya no es un hit-target y escribe el programa por el emisor compartido con la CLI (G5.2, «ya no aplica»)                                                                                                                                                                                                                                                         |
+| **Adaptar**             | `cam-import` → dar a la semántica Gerber un IR propio en vez de aplanarla a contornos (G1.3); `cam-model` → stackup de placa y espejado de bottom sobre `Board`/`Layer`, que ya existen (G2.3); el «Generate G-code» ya no es un hit-target y escribe el programa por el emisor compartido con la CLI (G5.2, «ya no aplica»)                                                                                                                                                                                                                                                         |
 | **Construir**           | Ejecutores de paint y panelize (G3.7); autolevelling (G4.1); índice espacial fuera de NCC y las primitivas de conjunto que faltan (G0.2, G0.3). Ya no se construyen: motor booleano (G0.1), isolation (G3.1), NCC (G3.3), drill Excellon (G3.4), ordenamiento por cercanía (G3.5), tabs (G3.6), ruteo de exclusiones (G4.2), escritores (G4.3), corpus y arnés (G1.4, G6.3), benches (G6.2) ni CI (G6.1)                                                                                                                                                                                                                       |
 | **Riesgo de rediseño**  | El rechazo de `Region::offset` en cobre denso (G3.2); el supuesto de un solo `Board`/`Frame` por documento (G2.3); el `EntityKind` de tres variantes con 140 sitios en 41 archivos (G2.1, el tope de D3); autolevelling como retrofit del stream (G4.1)                                                                                                                                                                                                                                                                                                                                                                        |
 
@@ -390,17 +395,10 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   (`src-tauri/crates/cam-export/src/excellon.rs:37`), con pruebas de round-trip, desde `a949ebe`
   (2026-11-21).
 - **G4.4 — Catálogo de dialectos. Estado: «ya no aplica».** Hay tres `.pp` versionados y fijados con
-  golden byte a byte: `src-tauri/crates/cam-post/posts/grbl.pp` (`2be97e3`, 2026-11-15, W4b E2.5),
+  golden byte a byte: `src-tauri/crates/cam-post/posts/grbl.pp:1` (`2be97e3`, 2026-11-15, W4b E2.5),
   `marlin.pp` y `repetier.pp` (`bb7a342`, 2026-11-21), más el estilo de toolchange M6 (`18af779`).
 
 ### Fase 5 — Interfaz
-
-La UI es el crate más grande del workspace (20.958 líneas en `src/`, §1) y ya tiene infraestructura
-real: el estado del shell y el ribbon (`Shell`, `src-tauri/crates/cam-ui/src/shell/mod.rs:57`, con
-categoría de ribbon en `:219` y bloque de capas en `:229`), el bloque de capas
-(`src-tauri/crates/cam-ui/src/chrome/layers.rs:5`), editor de estrategia, modal de librería de herramientas, panel de script,
-preview 3D integrado (las cuatro capas del preview, `src-tauri/crates/cam-ui/src/view3d/mod.rs:102`), cámara 2D y
-picking en `cam-view`.
 
 - **G5.1 — Capas con identidad de placa. Estado: «ya no aplica».** La capa ya es una capa de placa:
   `Layer` declara `role: LayerRole` (`src-tauri/crates/cam-model/src/lib.rs:274`) con los seis roles
@@ -412,25 +410,19 @@ picking en `cam-view`.
   hallazgo de modelo.
 - **G5.2 — Formularios por operación PCB. Estado: «ya no aplica» (los formularios ya existían; el hueco
   era «generar G-code» y lo cerró la [tarea 113](../../odd/tasks/113-gaps-g52-generate-gcode.md) con
-  `600d5dd`, `c0f41be` y `3eccded`).** `src-tauri/crates/cam-ui/src/shell/panels.rs` edita las seis
-  variantes de `Operation` —`OperationKind::ALL` (`:522`), con su bloque por variante desde `:534`—,
-  según E6.3 y la [tarea 073](../../odd/tasks/073-e6-3-operation-forms.md). El hueco que quedaba era
-  «generar G-code»: el botón se dibujaba y sólo se registraba como hit-target de test, y «Post…» se
+  `600d5dd`, `c0f41be` y `3eccded`).** El hueco que quedaba era
+  «generar G-code»: en el shell egui el botón se dibujaba y sólo se registraba como hit-target de
+  test, y «Post…» se
   dibujaba con `post: Option<String> = None` sin comando tampoco, porque la emisión con selección de
-  preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). Hoy el botón empuja
-  `UiAction::RequestGenerateProgram` (`src-tauri/crates/cam-ui/src/chrome/app_bar.rs:163`) y
-  `Shell::generate_program` (`src-tauri/crates/cam-ui/src/shell/action.rs:352`) escribe el programa por
-  la API pública que comparte con la CLI (`cam_cli::emit_program`,
-  `src-tauri/crates/cam-cli/src/lib.rs:39`), sin un emisor propio en `cam-ui`; el picker «Post…» también
-  está vivo (`Shell::choose_post`, `src-tauri/crates/cam-ui/src/shell/action.rs:320`, respuesta al botón
-  en `src-tauri/crates/cam-ui/src/chrome/app_bar.rs:180`) y el host sólo aporta la ruta
-  (`src-tauri/crates/cam-desktop/src/main.rs:311`). Lo que sigue sin formulario es paint/panelize sin
+  preprocesador vivía sólo en la CLI (`cam-cli program --post`, `cam-cli postp`). La emisión vive hoy en
+  la API pública de `cam-cli` (`cam_cli::emit_program`,
+  `src-tauri/crates/cam-cli/src/lib.rs:39`). Lo que sigue sin formulario es paint/panelize sin
   ejecutor, que es G3.7 y no este hallazgo.
-- **G5.3 — Atajos y Ctrl+S. Estado: «ya no aplica».** El mapa de atajos existe y es explícito:
-  `src-tauri/crates/cam-ui/src/shell/input.rs:308-321` lee undo/redo, `Ctrl+S`, `Ctrl+Shift+S`, delete
-  y fit, con el comentario que separa Save de Save As. Entró con la
-  [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5); el plumbing de diálogos nativos que el
-  hallazgo marcaba **INFERIDO** también está (`src-tauri/crates/cam-desktop/src/main.rs:296-320`).
+- **G5.3 — Atajos y Ctrl+S. Estado: «ya no aplica».** El mapa de atajos existía y era explícito:
+  leía undo/redo, `Ctrl+S`, `Ctrl+Shift+S`, delete y fit, con el comentario que separa Save de Save As.
+  Entró con la [tarea 075](../../odd/tasks/075-e6-5-shortcuts-save.md) (E6.5). Hoy el árbol no tiene
+  mapa de atajos: los dos únicos `keydown` son los de los diálogos
+  (`src/lib/components/organisms/SettingsDialog.svelte:416`).
 
 ### Fase 6 — Endurecimiento y publicación
 
@@ -466,7 +458,7 @@ cifra lleva el comando que la produjo.
 
 | Palanca                                               | 2026-05-09 (historia)                                                                                    | Evidencia y medición de 2026-11-28                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Estado          |
 | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| Paralelismo                                           | Ausente: «Sin `rayon` en ningún `Cargo.toml`; cero usos en `cam-geom`, `cam-toolpath`, `cam-sim`»        | `rayon` está en el workspace (`Cargo.toml:58`) y en `cam-ops` (`src-tauri/crates/cam-ops/Cargo.toml:16`), con **un solo** punto de uso: `src-tauri/crates/cam-ops/src/ncc.rs:18`, `:141` (`par_iter` sobre las islas del relleno NCC, `8d0ad9d`). `cam-geom` y `cam-sim` siguen sin ningún uso (`grep -rn 'rayon' src-tauri/crates --include='*.rs'` → 4 líneas, todas en `cam-ops`). Medido: el bench de tres islas **no gana con hilos** (3,72 ms a 1 hilo vs 3,83 ms a 16). `cam-toolpath` no existe (§1).                                                                                                                                                                                                                       | cambió de forma |
+| Paralelismo                                           | Ausente: «Sin `rayon` en ningún `Cargo.toml`; cero usos en `cam-geom`, `cam-toolpath`, `cam-sim`»        | `rayon` está en el workspace (`Cargo.toml:50`) y en `cam-ops` (`src-tauri/crates/cam-ops/Cargo.toml:16`), con **un solo** punto de uso: `src-tauri/crates/cam-ops/src/ncc.rs:18`, `:141` (`par_iter` sobre las islas del relleno NCC, `8d0ad9d`). `cam-geom` y `cam-sim` siguen sin ningún uso (`grep -rn 'rayon' src-tauri/crates --include='*.rs'` → 4 líneas, todas en `cam-ops`). Medido: el bench de tres islas **no gana con hilos** (3,72 ms a 1 hilo vs 3,83 ms a 16). `cam-toolpath` no existe (§1).                                                                                                                                                                                                                       | cambió de forma |
 | Índice espacial                                       | Ausente: «Sin `rstar`/`kdtree`; sin grilla propia»                                                       | `rstar`/`kdtree` siguen sin entrar (`grep -rn 'rstar' --include=Cargo.toml .` y `grep -rn 'kdtree' --include=Cargo.toml .` → sin coincidencias, código 1), pero **sí hay grilla propia**, y una por operación: `SpatialGrid` en `src-tauri/crates/cam-ops/src/ncc_index.rs:62` (E4.3, `8d0ad9d`) y `SegmentGrid` en `src-tauri/crates/cam-geom/src/boolean.rs:1889-1895` («local to a single boolean operation», `b6f6643`), más la grilla de vértices de `src-tauri/crates/cam-geom/src/boolean.rs:925` (`139f299`). No hay índice compartido ni uso del mismo en `cam-model`. Medido en el bench del propio índice: 200 consultas AABB sobre el relleno NCC, **83,9 µs** recorriendo todos los segmentos vs **16,5 µs** con la grilla. | cambió de forma |
 | Algoritmos preparados para rest/offsets incrementales | Parcial: «Anillos de offset existen en `pocket`, sin acumulación multipasada ni rest entre herramientas» | Los anillos siguen en `pocket` (`src-tauri/crates/cam-ops/src/rings.rs:1-2`, `:90`) y ahora hay además ley de offset multipasada acumulada en isolation (`src-tauri/crates/cam-ops/src/isolation.rs:5-8`; `isolation_passes`, `:273`; `e91882b`) y rest machining de NCC (`src-tauri/crates/cam-ops/src/ncc.rs:345`; `ncc_rest_region`, `:349`; `8d0ad9d`), con su prueba en `src-tauri/crates/cam-ops/tests/ncc.rs:575`. Sigue siendo **por operación**: no hay un contrato de rest fuera de NCC ni de offset multipasada fuera de isolation.                                                                                                                                                                                      | cambió de forma |
 | Medición                                              | Ausente: «Sin `benches/`, sin CI, sin baseline»                                                          | `benches/` con baselines criterion comprometidos entró con `cfb7feb` (2026-11-13): `src-tauri/crates/cam-geom/benches/kernel.rs` (2 benches) y `src-tauri/crates/cam-ops/benches/toolpaths.rs` (5, los dos de NCC desde `8d0ad9d`, 2026-11-21); el CI entró con `65d1499` (2026-11-13). Límites medidos: el job `bench` es un placeholder que **no corre ningún bench** (`.github/workflows/ci.yml:110-121`), el baseline comprometido cubre 5 de los 7 benches —los dos de NCC no lo tienen— y `src-tauri/crates/cam-ops/benches/check_regression.sh:6` copia el baseline a `src-tauri/target/criterion` mientras cargo lee `target/criterion`, así que el script **aborta** sin comparar.                                         | ya no aplica    |
@@ -545,13 +537,14 @@ medición de hoy contradice.
    (§6): la semántica PCB —rol de capa, apertura, herramienta, archivo de origen— vive en metadata
    (`Layer.role: LayerRole`, `:274`; `Entity.source: Provenance`, `:297`), no en variantes. Agregar
    una cuarta toca `cam-model`, `cam-app`, `cam-import`, `cam-export` (DXF, SVG, Gerber y Excellon),
-   `cam-ui` y `cam-view` a la vez: **140** sitios de `match`/construcción en **41** archivos
-   (`grep -rn 'EntityKind::' src-tauri/crates --include='*.rs' | wc -l` → 140; los mismos sitios
-   repartidos por crate dan nueve crates (`… | cut -d/ -f3 | sort -u | wc -l` → 9), con los seis que el
-   riesgo nombra entre ellos). Esa es la
+   `cam-view`, `cam-cli` y `cam-store` a la vez: **162** sitios de `match`/construcción en **37**
+   archivos (`grep -rn 'EntityKind::' src-tauri/crates --include='*.rs' | wc -l` → 162; los mismos
+   sitios repartidos por crate dan siete crates (`… | cut -d/ -f3 | sort -u | wc -l` → 7), con los
+   cinco que el riesgo nombra entre ellos —el sexto, `cam-ui`, se retiró en la ficha 143—). Esa es la
    razón por la que las pseudo-variantes —pads, aperturas, pours— **no** se modelan como `EntityKind`.
    **Estado:** «sigue siendo cierto» (los «142 sitios» fueron un error de medición de este mismo
-   barrido, corregido a **140** al re-medir).
+   barrido, corregido a **140** al re-medir; re-medido otra vez sobre el árbol sin `cam-ui`, da **162**
+   sitios en **37** archivos y **siete** crates).
 3. **`Arc` de Z constante y moves de Z fijo.** La mitad «moves de Z fijo» ya no describe el contrato:
    cada move lleva su Z (`Point3.z`, `src-tauri/crates/cam-move/src/lib.rs:22`), `Move::Arc` es de Z
    constante **por contrato escrito** y no por costumbre (`:64-69`: el bloque de arco de un post-procesador
@@ -664,8 +657,9 @@ se re-litiga por sus méritos.
   quería para CI existe y es el que corre: `penetration_ratio`
   (`src-tauri/crates/cam-ops/src/penetration.rs:54`) y
   `cut_model_overlaps_copper` (`:71`), con `PENETRATION_THRESHOLD` como juez del anti-gouge de
-  isolation (`src-tauri/crates/cam-ops/src/isolation.rs:682`) y el job de tests del CI corriéndolo
-  (`cargo test --workspace --exclude cam-ui --exclude cam-desktop`, `.github/workflows/ci.yml:90`).
+  isolation (`src-tauri/crates/cam-ops/src/isolation.rs:682`) y el job de tests del CI corriéndolo en
+  sus dos shards (`.github/workflows/ci.yml:287`, `:341`, donde `RUST_CRATES` reparte todas las crates
+  del workspace, sin exclusiones).
   Sigue dependiendo de D1: el predicado es una intersección de regiones. **Estado:** «sigue siendo
   cierto».
 - **D6. Leer `.FlatPrj` — diferido, fuera de alcance.** Sigue diferido y el hecho decisivo se re-midió:

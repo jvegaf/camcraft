@@ -567,11 +567,11 @@ pub fn emit_program(
 
 /// Emit `stream` through a post-processor held as **source text**, to `out` or to stdout.
 ///
-/// This is the emission path itself: [`emit_program`] reads a post file and hands the text here, and a
-/// window (`cam-ui/src/shell/action.rs`) hands the text it holds, so a program has one writer and not
-/// two. The post is held as text by a caller whose session can outlive the file it came from, which is
-/// why this takes no path: `post_name` is the label a refusal names — the file's own name, or its path
-/// when the caller read one — and reading the post is never part of this function.
+/// This is the emission path itself: [`emit_program`] reads a post file and hands the text here, and
+/// a caller that holds the text hands it here, so a program has one writer and not two. The post is
+/// held as text by a caller whose session can outlive the file it came from, which is why this takes
+/// no path: `post_name` is the label a refusal names — the file's own name, or its path when the
+/// caller read one — and reading the post is never part of this function.
 ///
 /// The file write is whole or not at all, exactly as [`emit_program`] documents: the text is written
 /// to a `.tmp` sibling and renamed, so a failed write leaves no truncated program behind. A refusal

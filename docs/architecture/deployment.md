@@ -86,8 +86,9 @@ citas de la documentación (`ci.yml:71-72`)— y emite el veredicto (`ci.yml:78-
   ante un diff indeterminable imprime `rust=true` y corre todo.
 - `frontend` (`ci.yml:196-224`, 15 min): `pnpm install --frozen-lockfile`, `pnpm codegen` y `pnpm test`.
 - `rust-a` (`ci.yml:257-309`) y `rust-b` (`ci.yml:311-361`), 30 min cada uno: shards disjuntos del
-  workspace por `RUST_CRATES`, y cada uno separa construir de correr y suma los doctests. `cam-ui` y
-  `cam-desktop` quedan fuera porque necesitan display (`ci.yml:230-232`).
+  workspace por `RUST_CRATES` (`ci.yml:287`, `:341`), y cada uno separa construir de correr y suma los
+  doctests. No queda ninguna exclusión: las dos que había —`cam-ui` y su binario `cam-desktop`— se
+  retiraron con la ficha 143 porque necesitaban display (`ci.yml:253-254`).
 
 A pedido, nunca por push:
 

@@ -49,7 +49,7 @@ publica paquetes: `.github/workflows/ci.yml` corre el gate (`gate`, `frontend`, 
 ## Ajustes del perfil de release
 
 El perfil de release vive en la raíz del workspace, porque el workspace controla los perfiles
-(`Cargo.toml:61-66`):
+(`Cargo.toml:53-58`):
 
 | Ajuste | Valor | Efecto |
 |---|---|---|
@@ -61,7 +61,7 @@ El perfil de release vive en la raíz del workspace, porque el workspace control
 
 Un `panic = "abort"` implica que el build de release no puede capturar un pánico para mostrar un
 diálogo: el proceso termina. No hay `[profile.release]` en `src-tauri/Cargo.toml`; el comentario de
-`Cargo.toml:60` dice que se movió a la raíz justamente porque el workspace manda.
+`Cargo.toml:52` dice que se movió a la raíz justamente porque el workspace manda.
 
 ## Origen de la versión
 
@@ -82,8 +82,8 @@ es, hoy, editar a mano cada lugar que deba coincidir.
 ## Verificar el paquete
 
 No hay health check ni smoke test automatizado del paquete: la ventana "se verifica compilándola, no
-por automatización", y el comportamiento que expone se prueba sin pantalla en `cam-app`, `cam-view` y
-`cam-ui` (`src-tauri/crates/cam-desktop/src/main.rs:6-8`). La comprobación honesta es abrir el paquete
+por automatización", y el comportamiento que expone se prueba sin pantalla en `cam-app`. La
+comprobación honesta es abrir el paquete
 instalado y confirmar que la ventana arranca en el workbench, sin documento abierto —la pantalla de
 inicio ya no existe— y que la app puede abrir un `.cmc` (`/` monta `src/routes/workbench/+page.svelte`,
 `src/routes/+page.svelte:2-8`; el estado inicial del host es un documento nuevo vacío,
@@ -107,8 +107,7 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    (`:2249`) y `tools.sqlite` en el mismo directorio (`:1315`, `:1368`). Reinstalar una versión anterior
    no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
    (`ToolLibrary::open`, `src-tauri/src/lib.rs:1729`), así que un downgrade sobre una biblioteca
-   existente la deja como está. El shell egui heredado sí la siembra, y sólo cuando el archivo no
-   existe (`cam-ui/src/tool_library/library.rs:98-106`).
+   existente la deja como está.
 
 4. **Los documentos sí pueden volverse ilegibles.** Un `.cmc` guardado por un build más nuevo lleva la
    etiqueta `camcraft/document@1` (`cam-model/src/lib.rs:27`) y un build que no la soporte lo rechaza

@@ -128,15 +128,20 @@ Recetas sueltas del mismo gate, para correr una sola cosa:
 
 | Receta | Qué ejecuta | Fuente |
 |---|---|---|
-| `just check-rust` | `cargo check --workspace` | `justfile:70-71` |
-| `just test-rust` | `cargo test --manifest-path src-tauri/Cargo.toml` | `justfile:73-74` |
-| `just test-rust-workspace` | `cargo test --workspace --exclude cam-ui --exclude cam-desktop` | `justfile:76-77` |
-| `just check-ui` | `pnpm check` (`svelte-kit sync && svelte-check`) | `justfile:63-64`, `package.json:16` |
-| `just lint` / `just fmt-check` | `pnpm lint` (`biome check .`) | `justfile:54-55`, `justfile:60-61`, `package.json:14` |
-| `just test` | `pnpm test` (`vitest run`) | `justfile:66-67`, `package.json:18` |
+| `just check-rust` | `cargo check --workspace` | `justfile:77-78` |
+| `just test-rust` | `cargo test --manifest-path src-tauri/Cargo.toml` | `justfile:80-81` |
+| `just test-rust-workspace` | `cargo test --workspace` | `justfile:83-84` |
+| `just check-ui` | `pnpm check` (`svelte-kit sync && svelte-check`) | `justfile:70-71`, `package.json:16` |
+| `just lint` / `just fmt-check` | `pnpm lint` (`biome check .`) | `justfile:61-62`, `justfile:67-68`, `package.json:14` |
+| `just test` | `pnpm test` (`vitest run`) | `justfile:73-74`, `package.json:18` |
+
+La receta `test-rust-workspace` todavía pasa `--exclude cam-ui --exclude cam-desktop` (`justfile:84`):
+las dos crates se retiraron en `d7568dc` y `cargo` avisa que no están en el workspace. La deuda está en
+`odd/debts.md` (`DEBT-005`) porque el `justfile` lo toca otra unidad; hasta entonces, el comando que esta
+receta quiere ejecutar es el de la tabla.
 
 La primera compilación del workspace es la parte lenta: el perfil `test` compila todo con
-`opt-level = 2` a propósito (`Cargo.toml:68-72`), lo que cuesta una recompilación inicial del grafo.
+`opt-level = 2` a propósito (`Cargo.toml:60-64`), lo que cuesta una recompilación inicial del grafo.
 El repositorio no mide ni declara el tiempo total de la puesta en marcha.
 
 ## Problemas frecuentes
@@ -150,7 +155,7 @@ Solo fallos cuya causa está en el repositorio.
 | `just dev` sale con error de puerto en uso | `strictPort: true` en `vite.config.js:19` | liberar el 1420; `scripts/free-port.sh 1420` lo hace para un Vite anterior (`scripts/ds-dev.sh:11-12`) |
 | `just tauri-dev` falla al compilar `webkit2gtk` / `gtk` / `libsoup` | faltan las bibliotecas de sistema | instalar la lista de `.github/workflows/ci.yml:273-282` |
 | Los commits no disparan lint ni el chequeo de docs | nunca se corrió `just hooks`, así que `core.hooksPath` no apunta a `.githooks` | `just hooks` (`justfile:124-127`) |
-| `cargo test` tarda mucho más de lo esperado la primera vez | el perfil `test` compila con `opt-level = 2` (`Cargo.toml:68-72`) | es esperado; la segunda corrida reusa `target/` |
+| `cargo test` tarda mucho más de lo esperado la primera vez | el perfil `test` compila con `opt-level = 2` (`Cargo.toml:60-64`) | es esperado; la segunda corrida reusa `target/` |
 
 ## Preguntas abiertas
 

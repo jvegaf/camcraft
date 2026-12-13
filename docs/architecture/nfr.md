@@ -28,7 +28,7 @@ gate se ponga en rojo.
 | Importación de una placa entera | ≤ 1.25× el tiempo release pineado | Suma de los tiempos parse-plus-compose por capa de `import_folder` en `kicad-2l-simple` | `src-tauri/crates/cam-import/tests/folder.rs:716,750,796` | Techo **9.51 s** (base 7.61 s) |
 | Regresión de benchmarks Criterion | +10 % relativo, sólo para benches de ≥ 1 ms | `check_regression.sh` parsea el intervalo `change:` de Criterion | `src-tauri/crates/cam-geom/benches/check_regression.sh:44`, `src-tauri/crates/cam-ops/benches/check_regression.sh:44,46` | `THRESHOLD_PCT=10`; los benches bajo 1 ms son informativos y nunca deciden el rojo |
 | Costo de corrida del gate de performance | informativo, no gate | Reloj de pared del script completo | `scripts/perf-board-compose.sh:28-31` | ~35 s después del build, de los cuales ~4 s son la capa recuperada |
-| Tiempo de CPU del perfil de tests | informativo | Comentario del manifiesto que justifica `[profile.test]` | `Cargo.toml:68-70` | Los tests de geometría en debug cuestan ~5× más que optimizados |
+| Tiempo de CPU del perfil de tests | informativo | Comentario del manifiesto que justifica `[profile.test]` | `Cargo.toml:60-62` | Los tests de geometría en debug cuestan ~5× más que optimizados |
 | Delta release → debug | informativo | Comentario del gate | `scripts/perf-board-compose.sh:9-10` | El mismo código es ~4.3× más lento en debug |
 | Presupuesto de CI: paraguas `gate` | 15 min | `timeout-minutes` del job | `.github/workflows/ci.yml:46` | 15 min |
 | Presupuesto de CI: shards de Rust | 30 min cada uno | `timeout-minutes` | `.github/workflows/ci.yml:262,316` | 30 min |
@@ -42,7 +42,7 @@ gate se ponga en rojo.
 
 ## Perfiles de compilación
 
-`Cargo.toml:61-66` define `[profile.release]` con `codegen-units = 1`, `lto = true`,
+`Cargo.toml:53-58` define `[profile.release]` con `codegen-units = 1`, `lto = true`,
 `opt-level = 3`, `panic = "abort"` y `strip = true`. Lo que implican:
 
 - `lto = true` junto con `codegen-units = 1` es lo que hace que el número de release sea el número
@@ -54,8 +54,8 @@ gate se ponga en rojo.
 - `strip = true` quita los símbolos del binario distribuido, así que un reporte de fallo de un bundle
   no trae backtrace con nombres.
 
-`Cargo.toml:71-72` define `[profile.test]` con `opt-level = 2`: todos los tests del workspace se
-compilan optimizados, y el comentario del manifiesto (`Cargo.toml:68-70`) dice que es porque los tests
+`Cargo.toml:63-64` define `[profile.test]` con `opt-level = 2`: todos los tests del workspace se
+compilan optimizados, y el comentario del manifiesto (`Cargo.toml:60-62`) dice que es porque los tests
 de geometría en debug cuestan ~5× más. El costo es una recompilación del grafo la primera vez.
 
 ## Open questions

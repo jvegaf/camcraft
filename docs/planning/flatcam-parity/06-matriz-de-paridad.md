@@ -23,8 +23,8 @@ aquí (§8).
 
 **Cuánto hay.** 190 filas de capacidad, **53 gaps vivos**, 11 que la decisión de producto S6 retiró y 7
 que el Tramo 1 cumplió (§5). 57 filas en `paridad` (30,0 % de las 190; 35,4 % de las 161 que no son
-`fuera-de-alcance`), 32 en `parcial`, 37 en `ausente`, 25 en `sustituido`, 10 en `divergente` y 29 en
-`fuera-de-alcance`. En bruto: tres décimas de paridad, una quinta parte de ausencia y casi un tercio de
+`fuera-de-alcance`), 27 en `parcial`, 46 en `ausente`, 25 en `sustituido`, 6 en `divergente` y 29 en
+`fuera-de-alcance`. En bruto: tres décimas de paridad, casi un cuarto de ausencia y un sexto de
 renuncia deliberada —que no es deuda, y que sube el porcentaje de paridad sobre lo evaluable en vez de
 bajarlo—.
 
@@ -38,33 +38,32 @@ retirados —no resueltos— y la autoría geométrica está fuera del objetivo.
 
 **El más lejos.** `04-toolpaths-y-cncjob.md`: 7 de sus 32 filas evaluables en `paridad` (21,9 %, la tasa
 más baja del set) y 20 gaps en 32 filas (0,63 por fila, la más alta). Le sigue `01-documento-y-espacio.md`
-con 25,8 % de paridad. `05-exportacion-y-automatizacion.md` tiene más filas `ausente` en absoluto (11 de
-34 evaluables, 32,4 %) pero una tasa de paridad algo mejor (26,5 %); si se mide por ausencia pura, el
-más lejano es `05`.
+con 25,8 % de paridad. `05-exportacion-y-automatizacion.md` tiene 13 filas `ausente` de 37 (34
+evaluables, 38,2 %) y una tasa de paridad algo mejor (9 de 34, 26,5 %); por ausencia pura el más lejano
+sigue siendo `04` (14 de 32, 43,8 %).
 
 **Tres cosas que un lector asumiría mal.**
 
-1. **Que `divergente` es un defecto.** No lo es en 6 de sus 10 filas: son deuda de documentación —
+1. **Que `divergente` es un defecto.** No lo es en 3 de sus 6 filas: son deuda de documentación —
    líneas desplazadas, símbolos renombrados, una ayuda que enumera menos de lo que el código hace—, y
-   la capacidad existe. Otras dos van al revés: en C-EXP-01 el documento promete una conservación que
-   el código no cumple (DIV-DOC-1) y en C-JOB-24 la tarjeta de herramienta promete un tiempo estimado
-   que el código nunca dibuja (DIV-JOB-1), así que en ésas el defecto está del lado del código. Las
-   otras 2 (C-IMP-20, C-IMP-37) son divergencias **deliberadas** de comportamiento frente a FlatCAM, y
-   ninguna arrastra ya gap: el de la tercera, C-IMP-35, era G-IMP-10 y quedó cumplido en el Tramo 1, que
-   es lo que la devolvió a `paridad`. Los defectos de verdad —código que incumple una garantía que el
-   producto promete— son 6 filas de §6, no las 10 de aquí, y dos de esas seis —C-EXP-01 (DIV-DOC-1) y
-   C-JOB-24 (DIV-JOB-1)— están también entre las diez.
+   la capacidad existe. Una va al revés: en C-EXP-01 el documento promete una conservación que el
+   código no cumple (DIV-DOC-1), así que el defecto está del lado del código. Las otras 2 (C-IMP-20,
+   C-IMP-37) son divergencias **deliberadas** de comportamiento frente a FlatCAM, y ninguna arrastra ya
+   gap: el de la tercera, C-IMP-35, era G-IMP-10 y quedó cumplido en el Tramo 1, que es lo que la
+   devolvió a `paridad`. Los defectos de verdad —código que incumple una garantía que el producto
+   promete— son 5 filas de §6, las cinco `codigo-incumple-garantia` vivas, no las 6 de aquí, y una de
+   esas cinco —C-EXP-01 (DIV-DOC-1)— está también entre las seis.
 2. **Que `fuera-de-alcance` significa «capacidad rechazada».** Lo es en 24 de sus 29 filas —4 por D1 o
    una decisión anterior (C-DOC-07, C-DOC-11, C-DOC-19, C-EXP-20) y 20 por S6 (§2)—. Las otras 5
    **delegan** la fila a otro documento del set, y las cinco tienen ya fila correspondiente en el
    documento dueño (§7, C-2): antes de T11 eran diez delegaciones y seis apuntaban a un documento que no
    tenía la fila.
 3. **Que `parcial` significa «media capacidad construida».** Varias filas `parcial` son la capacidad
-   entera que existe donde el producto no está: C-DOC-29 y C-DOC-34 (3D y simulación, sólo en la shell
-   egui), C-JOB-26 (el recorrido del job, también sólo ahí) y C-EXP-22 (un script desde el escritorio,
-   sólo en esa shell), o que la capacidad está entera en el motor y no tiene quien la invoque (C-GEO-07,
-   el diagnóstico de validez que sólo publica `cam-cli check`; C-JOB-23, revisar el programa). La
-   distancia no es toda trabajo de motor: buena parte es la superficie que la invoca.
+   entera que existe en el motor y no tiene quien la invoque (C-GEO-07, el diagnóstico de validez que
+   sólo publica `cam-cli check`; C-JOB-23, revisar el programa). La distancia no es toda trabajo de
+   motor: buena parte es la superficie que la invoca. Y una capacidad que existía sólo en el shell egui
+   retirado no es `parcial` sino `ausente`: un shell retirado no es una implementación (C-DOC-29,
+   C-DOC-34, C-JOB-26, C-EXP-22, C-EXP-33 y las tres filas de `03` que perdieron su superficie).
 
 Y una que se lee al revés pero no compensa: Camcraft tiene cosas que FlatCAM no tiene —historial de
 deshacer por instantáneas con tope 128, arcos de primera clase, emisión determinista, campo de alturas
@@ -91,34 +90,34 @@ usan `02`–`05` sin redefinirlos.
 | Token | A qué se compromete | Qué no dice |
 |---|---|---|
 | `paridad` | Existe código de Camcraft que hace lo mismo que el documento de FlatCAM declara | No dice que el camino, el formato o el contrato sean los mismos: C-IMP-16 conserva el arco donde FlatCAM lo aplana, y C-JOB-01 comparte la ley de offset con otro parámetro de entrada |
-| `parcial` | Existe un ángulo o una parte de la capacidad, no la capacidad entera | Tampoco dice lo contrario: por convención de `01`, una capacidad completa que sólo vive en la shell egui también se marca `parcial`, porque el producto es el host Tauri |
+| `parcial` | Existe un ángulo o una parte de la capacidad **en el producto**, no la capacidad entera | No cubre una capacidad completa que sólo vivía en el shell egui retirado (ficha 143): esa se marca `ausente`, porque un shell retirado no es una implementación (`01` §1) |
 | `ausente` | No hay código que la haga | No dice que sea difícil, ni que FlatCAM la haga bien |
-| `divergente` | Los documentos de Camcraft dicen una cosa y el código otra | Que el código esté mal: en 6 de las 10 filas el que está desfasado es el documento; en C-EXP-01 y C-JOB-24 el que incumple la promesa es el código (§6, DIV-DOC-1 y DIV-JOB-1). `02` usa además el token para la divergencia deliberada de comportamiento (§5.2, §5.3); los dos sentidos y el reparto por fila están en §7 y en el párrafo siguiente |
+| `divergente` | Los documentos de Camcraft dicen una cosa y el código otra | Que el código esté mal: en 3 de las 6 filas el que está desfasado es el documento; en C-EXP-01 el que incumple la promesa es el código (§6, DIV-DOC-1). `02` usa además el token para la divergencia deliberada de comportamiento (§5.2, §5.3); los dos sentidos y el reparto por fila están en §7 y en el párrafo siguiente |
 | `sustituido` | Camcraft la cubre con otro mecanismo, por decisión D1 o D3 del set | Que sea equivalente byte a byte: C-DOC-18 y C-EXP-31 cubren el caso con otro contenedor y otro contrato |
 | `fuera-de-alcance` | La capacidad se rechazó a propósito: por D1, por una decisión de `GAPS_CAMCRAFT.md` o por la decisión de producto S6 | Que no exista en el mundo: 5 de las 29 filas están delegadas a otro documento del set, no rechazadas, y las cinco tienen fila en su dueño (§7). Tampoco dice «no pudimos»: 20 de las 24 rechazadas se renunciaron con la razón escrita en su fila y `retirado (S6)` en el gap (§2) |
 
 **`divergente` nombra dos cosas, y el contador no las separa.** (i) *docs↔código*: la documentación
-de Camcraft afirma una cosa y el código hace otra —C-IMP-24, C-GEO-31, C-GEO-32, C-GEO-41, C-JOB-24,
-C-EXP-01, C-EXP-05 y C-EXP-07—, y de ellas sólo dos tienen el defecto del lado del código —C-EXP-01
-(DIV-DOC-1) y C-JOB-24 (DIV-JOB-1)—: las otras seis son deuda de documentación. (ii) *divergencia
-deliberada frente a FlatCAM*: el comportamiento de Camcraft difiere a propósito y el §5 del documento
-dueño lo razona —C-IMP-20 (§5.2 de `02`) y C-IMP-37 (§5.3 de `02`)—. El «divergente 10» de §3 suma los
-dos sentidos: seis filas de deuda documental, dos garantías incumplidas y dos decisiones. El sentido (i) no
-dice que el código esté mal; el (ii) no es deuda.
+de Camcraft afirma una cosa y el código hace otra —C-IMP-24, C-EXP-01, C-EXP-05 y C-EXP-07—, y de ellas
+sólo una tiene el defecto del lado del código —C-EXP-01 (DIV-DOC-1)—: las otras tres son deuda de
+documentación. (ii) *divergencia deliberada frente a FlatCAM*: el comportamiento de Camcraft difiere a
+propósito y el §5 del documento dueño lo razona —C-IMP-20 (§5.2 de `02`) y C-IMP-37 (§5.3 de `02`)—. El
+«divergente 6» de §3 suma los dos sentidos: tres filas de deuda documental, una garantía incumplida y dos
+decisiones. El sentido (i) no dice que el código esté mal; el (ii) no es deuda. **Actualizado (143):**
+cuatro filas dejaron de ser `divergente` al retirarse el shell que sostenía la divergencia —C-GEO-31,
+C-GEO-32, C-GEO-41 y C-JOB-24—, y pasaron a `ausente`.
 
 **S6 no es evidencia nueva sobre el código: es un objetivo nuevo.** Diecinueve filas de
 `03-geometria-y-autoria.md` —dibujar, editar, transformar, unir, restar, fundir, explotar, simplificar,
 buffer, texto, y crear un objeto de geometría vacío— pasaron de `paridad`, `parcial` y `ausente` a
 `fuera-de-alcance`, y sus diez gaps quedaron `retirado (S6)` (§5). **No es un hallazgo y no debe leerse
-como tal:** la columna `Camcraft` de esas filas sigue diciendo exactamente lo mismo que decía —`cam-geom`
-sabe hacerlo y `cam-ui` lo ofrece (§4.3)—, ninguna cita se movió y ningún contador subió por código
+como tal:** la columna `Camcraft` de esas filas sigue diciendo lo mismo que decía sobre el motor —`cam-geom`
+sabe hacerlo (§4.3)— y ningún contador subió por código
 nuevo. Lo que cambió es la decisión de producto S6 (L4 de `odd/tasks/138-flatcam-parity.md`): el banco de
 trabajo es un **visor**, la geometría viene del CAD y la ribbon no lleva autoría. Por eso un lector
 futuro no debe leer `fuera-de-alcance` en `03` como «no se pudo» ni como «falta quien lo exponga»: es
-trabajo que se decidió no hacer, con la razón escrita. La convención de `01` que marca `parcial` una
-capacidad que sólo vive en el shell egui heredado sigue valiendo para todo lo demás, y es la razón por la
+trabajo que se decidió no hacer, con la razón escrita. Es la razón por la
 que ocho de estas filas eran `paridad` antes de S6: el kernel sabe dibujar, mover, copiar, unir y
-recortar, y `cam-ui` lo ofrece; el producto ya no lo quiere. Las otras once eran cinco `parcial`
+recortar; el producto ya no lo quiere. Las otras once eran cinco `parcial`
 (transformar, buffer, unir, restar, simplificar) y seis `ausente` (objeto vacío, texto, eraser,
 explotar, fusión de objetos, intersección). Si S6 se revierte, el criterio verificable de cada gap retirado sigue en su fila, listo para
 volver a contar.
@@ -158,14 +157,14 @@ las líneas `| G-` que no están `retirado (S6)` ni `cumplido (Tramo 1…)`.
 
 | Dominio | Documento | filas | paridad | parcial | ausente | divergente | sustituido | fuera-de-alcance | gaps |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Documento, shell y simulación | `01-documento-y-espacio.md` | 34 | 8 | 11 | 8 | 0 | 4 | 3 | 13 |
+| Documento, shell y simulación | `01-documento-y-espacio.md` | 34 | 8 | 9 | 10 | 0 | 4 | 3 | 13 |
 | Importación de fabricación | `02-importacion-de-fabricacion.md` | 46 | 27 | 2 | 5 | 3 | 6 | 3 | 3 |
-| Geometría y autoría | `03-geometria-y-autoria.md` | 41 | 6 | 4 | 1 | 3 | 7 | 20 | 5 |
-| Toolpaths y CNCJob | `04-toolpaths-y-cncjob.md` | 32 | 7 | 10 | 12 | 1 | 2 | 0 | 20 |
-| Exportación y automatización | `05-exportacion-y-automatizacion.md` | 37 | 9 | 5 | 11 | 3 | 6 | 3 | 12 |
-| **Total** | **los cinco** | **190** | **57** | **32** | **37** | **10** | **25** | **29** | **53** |
+| Geometría y autoría | `03-geometria-y-autoria.md` | 41 | 6 | 4 | 4 | 0 | 7 | 20 | 5 |
+| Toolpaths y CNCJob | `04-toolpaths-y-cncjob.md` | 32 | 7 | 9 | 14 | 0 | 2 | 0 | 20 |
+| Exportación y automatización | `05-exportacion-y-automatizacion.md` | 37 | 9 | 3 | 13 | 3 | 6 | 3 | 12 |
+| **Total** | **los cinco** | **190** | **57** | **27** | **46** | **6** | **25** | **29** | **53** |
 
-Las columnas de estado suman las filas de cada dominio y el total: 57 + 32 + 37 + 10 + 25 + 29 = 190.
+Las columnas de estado suman las filas de cada dominio y el total: 57 + 27 + 46 + 6 + 25 + 29 = 190.
 Los gaps vivos son **53**; los once `retirado (S6)` —los diez de `03` y `G-EXP-09` de `05`— y los siete
 `cumplido (Tramo 1)` de `02` siguen en la tabla de §5 con su id, su criterio y la medición que los cerró, y
 no se cuentan.
@@ -191,7 +190,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2280`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto; el segundo shell está en C-DOC-29 |
+| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2280`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto, y el 3D que sólo tenía el shell retirado está en C-DOC-29 |
 | C-DOC-02 | Restaurar geometría y estado de la ventana entre ejecuciones | `flatcam:docs/operations/config.md:124` | `src-tauri/Cargo.toml:20-36` (sin plugin de estado de ventana), `src-tauri/src/lib.rs:2280` | ausente | La ventana abre con el tamaño del manifiesto en cada arranque |
 | C-DOC-03 | Preferencias persistentes en archivo versionado, con migración entre versiones | `flatcam:docs/features/app-shell/data.md:88` | `src-tauri/src/lib.rs:101` (dos campos), `src-tauri/src/lib.rs:134` (escritura) | parcial | Hay archivo y escritura atómica; no hay etiqueta de versión ni migración |
 | C-DOC-04 | Apariencia claro/oscuro/auto y lienzo oscuro, aplicados al reiniciar | `flatcam:docs/operations/config.md:119` | `src/lib/ds/theme.ts:13`, `src/lib/components/organisms/BoardCanvas.svelte:205` | parcial | Preferencia `dark`/`light`/`system` aplicada en caliente; el lienzo es siempre oscuro y no se elige |
@@ -216,15 +215,15 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-DOC-23 | Cierre ordenado que persiste preferencias y estado de la ventana | `flatcam:docs/features/app-shell/states.md:50` | `src-tauri/src/lib.rs:2280` (sin gancho de salida) | ausente | Cerrar la ventana descarta el documento modificado sin escribir nada |
 | C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:369`, `src-tauri/src/lib.rs:2325` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
 | C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:332-346`, `src-tauri/src/lib.rs:1317` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
-| C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, en el shell egui) |
+| C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, que el host no enlaza) |
 | C-DOC-27 | Editor propio por tipo de objeto (propiedades, herramientas, geometría) | `flatcam:docs/architecture/c4-containers.md:105` | `src/lib/components/organisms/OperationInspector.svelte:1` | parcial | Hay inspector de toolpaths; una capa no tiene formulario de propiedades |
 | C-DOC-28 | Lienzo 2D con paneo, zoom y encaje al tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src/lib/components/organisms/boardView.ts:80`, `:135`, `:153` | paridad | Un `Path2D` por capa; encaje con 24 px y escala 0,05–500 px/mm |
-| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29`, `src-tauri/crates/cam-ui/src/view3d/mod.rs:199` | parcial | El 3D sólo existe en el shell egui; el host del producto no enlaza `cam-view` ni `cam-sim` |
+| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29` | ausente | El host del producto no enlaza `cam-view` ni `cam-sim`, y el 3D sólo existía en el shell retirado (143); `G-DOC-11` la cubre sólo en parte (§8.4 de `07`) |
 | C-DOC-30 | Rejilla, ejes, página de trabajo y snapping configurables | `flatcam:docs/features/app-shell/data.md:71`, `flatcam:docs/glossary.md:327` | `src/lib/components/organisms/boardView.ts:63`, `src/lib/components/organisms/BoardCanvas.svelte:173`, `src-tauri/src/lib.rs:101` | parcial | Rejilla de 1 mm y ejes dibujados; sin snapping, sin página y sin claves de ajuste |
 | C-DOC-31 | Unidades de trabajo mm/pulgada y precisión decimal | `flatcam:docs/operations/config.md:43` | `src-tauri/src/board_geometry.rs:107`, `src/lib/components/organisms/StatusBar.svelte:51` | ausente | Milímetros fijos en payload, HUD y barra de estado |
 | C-DOC-32 | Lectura de coordenadas del cursor y de la escala del lienzo | `flatcam:docs/operations/config.md:123` | `src/lib/components/organisms/ViewportHud.svelte:50`, `src/lib/components/organisms/StatusBar.svelte:47-49` | paridad | Cursor y zoom en el HUD; X/Y/Z en la barra, con raya cuando no hay dato |
 | C-DOC-33 | Redibujar y teselar sin bloquear la interfaz | `flatcam:docs/architecture/nfr.md:39` | `src-tauri/src/lib.rs:298`, `src/lib/components/organisms/BoardCanvas.svelte:199` | ausente | La geometría se recalcula en cada lectura bajo el cerrojo y se pinta en la página |
-| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901`, `src-tauri/crates/cam-ui/src/view3d/mod.rs:199` | parcial | Existe en el shell egui con campo de alturas y reproducción; el host responde `NotAvailableInBuild` |
+| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901` | ausente | El host responde `NotAvailableInBuild` para la simulación y sólo el shell retirado la dibujaba (143); `G-DOC-11` la cubre sólo en parte (§8.4 de `07`) |
 
 ### 4.2 Importación de fabricación — 46 filas de `02-importacion-de-fabricacion.md`
 
@@ -281,47 +280,47 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-GEO-01 | Crear un objeto de geometría vacío para dibujar dentro | `flatcam:docs/features/geometry/README.md:116` | No hay comando que cree una capa: `cam-ui/src/actions/handle.rs:527`, `cam-import/src/folder.rs:1015` | fuera-de-alcance | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (`G-GEO-03` retirado) |
+| C-GEO-01 | Crear un objeto de geometría vacío para dibujar dentro | `flatcam:docs/features/geometry/README.md:116` | No hay comando que cree una capa: la capa nace de la importación (`cam-import/src/folder.rs:1015`) | fuera-de-alcance | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (`G-GEO-03` retirado) |
 | C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:632`) | sustituido | §5.1 |
 | C-GEO-03 | Unidades por objeto con conversión mm/in | `flatcam:docs/features/geometry/data.md:172` | Milímetros internos; conversión sólo en el borde (`cam-units/src/lib.rs:5`) | sustituido | §5.2 |
 | C-GEO-04 | Transformar el objeto entero: mover, rotar, escalar, espejar, **inclinar** | `flatcam:docs/features/geometry/states.md:54` | `Transform` con trasladar, rotar, escalar y espejar (`cam-app/src/command.rs:27`); sin skew | fuera-de-alcance | S6: transformar la geometría es autoría; `Transform` sigue en el motor (`G-GEO-11` retirado) |
 | C-GEO-05 | Fusionar dos objetos fundiendo las herramientas iguales | `flatcam:docs/features/geometry/data.md:163` | No hay comando de fusión de capas; `CombineEntities` une dos contornos en una región (`cam-app/src/command.rs:257`) | fuera-de-alcance | S6: fundir dos objetos es unir geometría de autor (`G-GEO-12` retirado) |
 | C-GEO-06 | Editar la geometría de un objeto y devolverla al proyecto | `flatcam:docs/features/geometry/states.md:53` | El documento **es** la geometría: cada edición es un comando con un paso de deshacer (`cam-app/src/lib.rs:207`) | sustituido | §5.3 |
 | C-GEO-07 | Diagnosticar un contorno: abierto, auto-intersectado, degenerado, sentido | no documentado; `flatcam:appEditors/appGeoEditor.py:442` | `validate::inspect` (`cam-geom/src/validate.rs:53`) sólo alcanzable por `cam-cli check` (`cam-cli/src/commands/check.rs:14`) | parcial | `G-GEO-15` |
-| C-GEO-08 | Dibujar una línea y una polilínea | `flatcam:docs/features/geometry/README.md:82` | `line`/`polyline` (`cam-geom/src/primitive.rs:42`, `:52`); `DrawShape::Line`/`Polyline` (`cam-ui/src/shell/tool.rs:83`, `:90`) | fuera-de-alcance | S6: dibujar es autoría; `line`/`polyline` siguen en `cam-geom` y en `cam-ui` |
-| C-GEO-09 | Dibujar un rectángulo | `flatcam:docs/features/geometry/README.md:82` | `cam-geom/src/primitive.rs:61`; `cam-ui/src/shell/tool.rs:75` | fuera-de-alcance | S6: dibujar es autoría; la primitiva sigue en `cam-geom/src/primitive.rs:61` |
+| C-GEO-08 | Dibujar una línea y una polilínea | `flatcam:docs/features/geometry/README.md:82` | `line`/`polyline` (`cam-geom/src/primitive.rs:42`, `:52`) | fuera-de-alcance | S6: dibujar es autoría; `line`/`polyline` siguen en `cam-geom` |
+| C-GEO-09 | Dibujar un rectángulo | `flatcam:docs/features/geometry/README.md:82` | `cam-geom/src/primitive.rs:61` | fuera-de-alcance | S6: dibujar es autoría; la primitiva sigue en `cam-geom/src/primitive.rs:61` |
 | C-GEO-10 | Dibujar un círculo | `flatcam:docs/features/geometry/README.md:82` | Dos arcos de medio giro, arco nativo (`cam-geom/src/primitive.rs:86`; `cam-app/src/command.rs:137`) | fuera-de-alcance | S6: dibujar es autoría; el arco nativo sigue en `cam-geom` (§5.4) |
-| C-GEO-11 | Dibujar un arco por tres puntos | `flatcam:appEditors/appGeoEditor.py:3298` | `arc_through(a, b, c)` (`cam-geom/src/primitive.rs:219`); `DrawShape::Arc` (`cam-ui/src/shell/tool.rs:98`) | fuera-de-alcance | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` |
+| C-GEO-11 | Dibujar un arco por tres puntos | `flatcam:appEditors/appGeoEditor.py:3298` | `arc_through(a, b, c)` (`cam-geom/src/primitive.rs:219`) | fuera-de-alcance | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` |
 | C-GEO-12 | Dibujar un polígono regular | `flatcam:docs/features/geometry/README.md:81` | `primitive::polygon` (`cam-geom/src/primitive.rs:141`) | fuera-de-alcance | S6: dibujar es autoría; `primitive::polygon` sigue en `cam-geom` |
 | C-GEO-13 | Insertar texto como geometría | `flatcam:docs/features/geometry/README.md:82` | No hay primitiva de texto (`cam-geom/src/primitive.rs:276` cierra el enum) | fuera-de-alcance | S6: insertar texto es crear geometría; el texto entra como contorno por SVG (T2) (`G-GEO-10` retirado) |
 | C-GEO-14 | Rellenar una región con la herramienta (paint de autoría) | `flatcam:docs/features/geometry/README.md:82` | `Operation::Paint` existe y la guarda la rechaza por no haber estrategia (`cam-app/src/authoring.rs:493`) | fuera-de-alcance | Es generación de operación: `04`, C-JOB-32 (T11, §7 C-2 de `06`) |
-| C-GEO-15 | Rejilla con paso por eje y enlace entre ejes | `flatcam:appEditors/appGeoEditor.py:308` | Paso derivado del zoom, no configurable (`cam-ui/src/shell/paint.rs:19`) | parcial | `G-GEO-13` |
-| C-GEO-16 | Mover la selección | `flatcam:docs/features/geometry/README.md:81` | `TransformEntities` (`cam-app/src/command.rs:286`); `UiAction::Transform` (`cam-ui/src/actions/mod.rs:100`) | fuera-de-alcance | S6: mover la geometría es autoría; `TransformEntities` sigue en el motor |
-| C-GEO-17 | Copiar la selección, también en matriz | `flatcam:docs/features/geometry/README.md:82` | `ArrayCopy` filas×columnas (`cam-app/src/command.rs:304`); `UiAction::Array` (`cam-ui/src/actions/mod.rs:102`) | fuera-de-alcance | S6: copiar y la matriz crean geometría; `ArrayCopy` sigue en el motor |
-| C-GEO-18 | Buffer/offset de una forma | `flatcam:docs/features/geometry/README.md:82` | `offset_contour`, arcos conservados (`cam-geom/src/offset.rs:78`); comando y acción (`cam-app/src/command.rs:341`, `cam-ui/src/actions/mod.rs:115`) | fuera-de-alcance | S6: el buffer edita geometría; `offset_contour` sigue en el motor (`G-GEO-06` retirado) |
-| C-GEO-19 | Borrar el área barrida por un trazo (eraser) | `flatcam:appEditors/appGeoEditor.py:5678` | No existe la herramienta ni el gesto (`cam-ui/src/shell/tool.rs:73` no la tiene) | fuera-de-alcance | S6: el eraser edita geometría (`G-GEO-04` retirado) |
+| C-GEO-15 | Rejilla con paso por eje y enlace entre ejes | `flatcam:appEditors/appGeoEditor.py:308` | Ningún ajuste de rejilla por eje ni enlace entre ejes en el árbol | parcial | `G-GEO-13` |
+| C-GEO-16 | Mover la selección | `flatcam:docs/features/geometry/README.md:81` | `TransformEntities` (`cam-app/src/command.rs:286`) | fuera-de-alcance | S6: mover la geometría es autoría; `TransformEntities` sigue en el motor |
+| C-GEO-17 | Copiar la selección, también en matriz | `flatcam:docs/features/geometry/README.md:82` | `ArrayCopy` filas×columnas (`cam-app/src/command.rs:304`) | fuera-de-alcance | S6: copiar y la matriz crean geometría; `ArrayCopy` sigue en el motor |
+| C-GEO-18 | Buffer/offset de una forma | `flatcam:docs/features/geometry/README.md:82` | `offset_contour`, arcos conservados (`cam-geom/src/offset.rs:78`); comando en `cam-app/src/command.rs:341` | fuera-de-alcance | S6: el buffer edita geometría; `offset_contour` sigue en el motor (`G-GEO-06` retirado) |
+| C-GEO-19 | Borrar el área barrida por un trazo (eraser) | `flatcam:appEditors/appGeoEditor.py:5678` | No existe la herramienta ni el gesto en el árbol | fuera-de-alcance | S6: el eraser edita geometría (`G-GEO-04` retirado) |
 | C-GEO-20 | Explotar una forma compuesta en sus piezas | `flatcam:appEditors/appGeoEditor.py:4438` | No existe; la unión ya reparte fronteras en entidades (`cam-app/src/command.rs:250`) | fuera-de-alcance | S6: explotar es cirugía de geometría (`G-GEO-05` retirado) |
-| C-GEO-21 | Unir contornos abiertos en uno | `flatcam:docs/features/geometry/README.md:82` (módulo vacío) | `join` (`cam-geom/src/join.rs:27`); `JoinEntities` (`cam-app/src/command.rs:358`); `UiAction::Join` (`cam-ui/src/actions/mod.rs:120`) | fuera-de-alcance | S6: unir contornos es autoría; `join` sigue en el motor |
-| C-GEO-22 | Simplificar una forma con una tolerancia | `flatcam:docs/features/geometry/README.md:82` | La política `Simplify` existe y ningún kernel la consume (`cam-geom/src/tolerance.rs:22`, `:66`); sólo hay suavizado al importar (`cam-ui/src/shell/action.rs:518`) | fuera-de-alcance | S6: simplificar edita geometría (`G-GEO-14` retirado) |
+| C-GEO-21 | Unir contornos abiertos en uno | `flatcam:docs/features/geometry/README.md:82` (módulo vacío) | `join` (`cam-geom/src/join.rs:27`); `JoinEntities` (`cam-app/src/command.rs:358`) | fuera-de-alcance | S6: unir contornos es autoría; `join` sigue en el motor |
+| C-GEO-22 | Simplificar una forma con una tolerancia | `flatcam:docs/features/geometry/README.md:82` | La política `Simplify` existe y ningún kernel la consume (`cam-geom/src/tolerance.rs:22`, `:66`) | fuera-de-alcance | S6: simplificar edita geometría (`G-GEO-14` retirado) |
 | C-GEO-23 | Unión de las formas seleccionadas | `flatcam:appEditors/appGeoEditor.py:1992` | `combine` (`cam-geom/src/boolean.rs:3045`) y `CombineEntities` (`cam-app/src/command.rs:257`), sin shell que lo ofrezca | fuera-de-alcance | S6: unir formas es autoría (`G-GEO-02` retirado) |
 | C-GEO-24 | Intersección de dos regiones | `flatcam:appEditors/appGeoEditor.py:2082` | `BooleanOp::Intersection` existe (`cam-geom/src/boolean.rs:1714`) y ningún `Command` la usa (`cam-app/src/command.rs:114`) | fuera-de-alcance | S6: intersecar formas es autoría (`G-GEO-01` retirado) |
 | C-GEO-25 | Restar una región de otra conservando las islas | `flatcam:appEditors/appGeoEditor.py:2145` | `Region::subtract` (`cam-geom/src/region.rs:156`) y `SubtractEntities` (`cam-app/src/command.rs:270`), sin shell que lo ofrezca | fuera-de-alcance | S6: restar es autoría (`G-GEO-02` retirado) |
-| C-GEO-26 | Seleccionar por clic y por marquesina | `flatcam:docs/features/geometry/README.md:81` | `pick` (`cam-view/src/pick.rs:25`), `box_select` (`:69`), `SetSelection` (`cam-ui/src/actions/mod.rs:133`) | paridad | |
+| C-GEO-26 | Seleccionar por clic y por marquesina | `flatcam:docs/features/geometry/README.md:81` | `pick` (`cam-view/src/pick.rs:25`), `box_select` (`:69`) | paridad | |
 | C-GEO-27 | Snap a rejilla y a vértices con distancia máxima | `flatcam:appEditors/appGeoEditor.py:1757` | Cuatro clases: `Endpoint`, `Midpoint`, `Center`, `Grid` (`cam-view/src/pick.rs:150`, `:283`) | paridad | Camcraft tiene más clases; la distancia es fija en píxeles |
 | C-GEO-28 | Fijar el sentido de fresado al dibujar | `flatcam:docs/features/geometry/data.md:169` | `MillingDirection` en el toolpath (`cam-model/src/lib.rs:453`) | sustituido | §5.5 |
 | C-GEO-29 | Biblioteca de herramientas persistente fuera del proyecto | `flatcam:docs/architecture/c4-containers.md:43` | `tools.sqlite` con migraciones (`cam-store/src/tools.rs:378`, `:39`) | paridad | §5.6 para el formato |
-| C-GEO-30 | Alta, edición y copia de una herramienta | `flatcam:appDatabase.py:1891`, `flatcam:appDatabase.py:2043` | `cam-ui/src/tool_library/shell.rs:67`, `:83` en `cam-ui`; IPC `create`/`duplicate`/`save` (`src-tauri/src/lib.rs:2029`, `:2037`, `:2021`) | paridad | |
-| C-GEO-31 | Borrar una herramienta de la biblioteca | `flatcam:appDatabase.py:2076` | `remove_tool` (`cam-store/src/tool_edit.rs:265`) llamado desde `cam-ui/src/tool_library/shell.rs:100`; sin comando IPC | divergente | D5 |
-| C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `flatcam:docs/features/cam-tools/data.md:22` | Formulario de `cam-ui` (`cam-ui/src/tool_library/form.rs:46`) y escritura en `cam-ui/src/tool_library/dialog.rs:1123`; el IPC de Tauri no acepta esas claves (`src-tauri/src/lib.rs:1765`) | divergente | D4 |
-| C-GEO-33 | Importar y exportar la biblioteca como archivo | `flatcam:appDatabase.py:2110`, `flatcam:appDatabase.py:2168` | `cam-store/src/tool_file.rs:26`; `cam-ui/src/tool_library/shell.rs:213`, `:258`; IPC `src-tauri/src/lib.rs:2240`, `:2248` | paridad | |
-| C-GEO-34 | Siete formas de herramienta, con punta en V de diámetro y ángulo | `flatcam:appDatabase.py:31`, `flatcam:appDatabase.py:1914` | `ToolKind::ALL` con siete (`cam-store/src/tools.rs:173`); campos por tipo (`cam-ui/src/tool_library/family.rs:70`); `included_angle`/`flat_diameter` (`cam-store/src/tools.rs:286-288`) | paridad | Vocabularios distintos: `C1..L` frente a `flat-end-mill…` |
+| C-GEO-30 | Alta, edición y copia de una herramienta | `flatcam:appDatabase.py:1891`, `flatcam:appDatabase.py:2043` | IPC `create`/`duplicate`/`save` (`src-tauri/src/lib.rs:2029`, `:2037`, `:2021`) | paridad | Alta, copia y guardado de los campos editables desde el panel de la SPA y por IPC; los datos de corte son C-GEO-32 |
+| C-GEO-31 | Borrar una herramienta de la biblioteca | `flatcam:appDatabase.py:2076` | `remove_tool` (`cam-store/src/tool_edit.rs:265`), sin llamador en el árbol; sin comando IPC | ausente | D5 resuelta: el shell que la llamaba se retiró (143) y la función sigue sin llamador |
+| C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `flatcam:docs/features/cam-tools/data.md:22` | Ninguna superficie: el IPC de Tauri no acepta esas claves (`src-tauri/src/lib.rs:1765`) | ausente | D4 resuelta: el formulario que las editaba se retiró con el shell (143) |
+| C-GEO-33 | Importar y exportar la biblioteca como archivo | `flatcam:appDatabase.py:2110`, `flatcam:appDatabase.py:2168` | `cam-store/src/tool_file.rs:26`; IPC `src-tauri/src/lib.rs:2240`, `:2248` | paridad | |
+| C-GEO-34 | Siete formas de herramienta, con punta en V de diámetro y ángulo | `flatcam:appDatabase.py:31`, `flatcam:appDatabase.py:1914` | `ToolKind::ALL` con siete (`cam-store/src/tools.rs:173`); `included_angle`/`flat_diameter` (`cam-store/src/tools.rs:286-288`) | paridad | Vocabularios distintos: `C1..L` frente a `flat-end-mill…` |
 | C-GEO-35 | Destino de la herramienta (para qué operación se propone) | `flatcam:appDatabase.py:30` | `ToolKind` codifica un uso (`cam-store/src/tools.rs:148`); no hay campo de destino | parcial | `G-GEO-09` |
 | C-GEO-36 | Ventana de diámetro `tol_min`/`tol_max` de la ficha | `flatcam:appDatabase.py:2497` | Ningún campo equivalente (`cam-store/src/tools.rs:273`) | ausente | `G-GEO-08` |
 | C-GEO-37 | Traer a la operación una herramienta que ya existe en la biblioteca | `flatcam:appDatabase.py:2631` | Referencia por `tool_id`/número en vez de copia (`cam-model/src/lib.rs:643-645`, `cam-store/src/tools.rs:1008`) | sustituido | §5.7 |
 | C-GEO-38 | Tabla de herramientas por objeto, con parámetros por herramienta | `flatcam:docs/features/geometry/data.md:100` | Datos de corte por herramienta en la biblioteca; la operación lleva los suyos (`cam-model/src/lib.rs:570`) | sustituido | §5.8 |
 | C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:453`) | sustituido | §5.8; la generación es `04` |
 | C-GEO-40 | Huella de la herramienta en el barrido; con punta en V la profundidad depende del ángulo | `flatcam:appPlugins/ToolMilling.py:2362` | `ToolShape` con dos variantes (`cam-move/src/lib.rs:124`) derivadas del ángulo (`cam-app/src/generate.rs:597`) | parcial | `G-GEO-07` |
-| C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | `cam-ui` la edita; la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | divergente | D1–D3 |
+| C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | Ninguna superficie la edita: la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | ausente | D2 y D3 resueltas con el retiro del shell (143); ninguna superficie edita geometría, y D1 sigue siendo deuda de documento (§3.5) |
 
 ### 4.4 Toolpaths y CNCJob — 32 filas de `04-toolpaths-y-cncjob.md`
 
@@ -333,7 +332,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-JOB-04 | Aislar con punta en V ajustando el ancho a la profundidad | `flatcam:appPlugins/ToolIsolation.py:832`, `flatcam:defaults.py:387-388` | `crates/cam-ops/src/isolation.rs:602` | parcial | La ley existe y está probada; `crates/cam-app/src/generate.rs:309` aísla con el diámetro nominal, sólo `crates/cam-cli/src/commands/isolate.rs:219` deriva profundidad |
 | C-JOB-05 | Rest machining del aislamiento | `flatcam:defaults.py:396`, `flatcam:appPlugins/ToolIsolation.py:3077` | `crates/cam-ops/src/ncc.rs:349` (sin llamador en producción) | ausente | G-JOB-11 |
 | C-JOB-06 | Despejar el no-cobre por anillos, líneas o seed, con margen y offset de cobre | `flatcam:defaults.py:534-541` | `crates/cam-app/src/ncc.rs:131-160`, `crates/cam-ops/src/ncc.rs:115` | paridad | Los tres métodos del modelo (`crates/cam-model/src/lib.rs:464-472`) se usan |
-| C-JOB-07 | NCC: conectar regiones y seguir el contorno | `flatcam:defaults.py:537-538` | `crates/cam-app/src/ncc.rs:131-193` | ausente | Los flags se guardan y se pintan (`crates/cam-ui/src/shell/panels.rs:561-562`) pero no cambian ningún move |
+| C-JOB-07 | NCC: conectar regiones y seguir el contorno | `flatcam:defaults.py:537-538` | `crates/cam-app/src/ncc.rs:131-193` | ausente | Los flags se guardan en el modelo pero no cambian ningún move |
 | C-JOB-08 | Cutout con margen, pestañas de retención y multidepth | `flatcam:defaults.py:553-558` | `crates/cam-ops/src/follow.rs:50-96`, `crates/cam-model/src/lib.rs:552-565` | paridad | Pestaña con posición/ancho/alto (`crates/cam-model/src/lib.rs:502-509`) frente a gap/gap_type de FlatCAM |
 | C-JOB-09 | Mouse bites parametrizados | `flatcam:defaults.py:565-568` | `crates/cam-ops/src/follow.rs:182-183` | parcial | Diámetro y paso son constantes de compilación, no parámetros |
 | C-JOB-10 | Bajar el corte en varias pasadas Z | cncjob/data.md:111-112 | `crates/cam-ops/src/shared.rs:425-439` | parcial | Perfil, pocket y taladro sí; aislamiento y NCC no aceptan profundidad por pasada (`crates/cam-model/src/lib.rs:513-527`, `:531-548`) |
@@ -350,9 +349,9 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
 | C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:632-674` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
 | C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:237`) |
-| C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | `crates/cam-ui/src/view3d/playback.rs:457`, `crates/cam-ui/src/view3d/shell.rs:494` | divergente | La proyección existe y el reloj la muestra; la línea de estimación del shell está documentada y no dibujada (`crates/cam-ui/src/chrome/ribbon.rs:295` vs `:428`) |
+| C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | Ninguna superficie: la proyección y el reloj vivían en el shell retirado | ausente | Sin proyección ni reloj en la ventana; DIV-JOB-1 quedó resuelta al retirarse la tarjeta que los prometía (143). G-JOB-15 |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
-| C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | `crates/cam-ui/src/view3d/scene.rs:284-288` | parcial | Sólo en el shell egui deprecated (`docs/architecture/c4-containers.md:55`) y sólo en 3D |
+| C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | Ninguna superficie: el recorrido sólo se dibujaba en el shell retirado | ausente | Sólo existía en el shell egui, y sólo en 3D (143). G-DOC-11 lo cubre sólo en parte (§8.4 de `07`) |
 | C-JOB-27 | Panelizar para mecanizar una rejilla de copias | cam-tools/README.md:23 | `crates/cam-model/src/lib.rs:597-610`, `crates/cam-app/src/generate.rs:427-431` | ausente | El parámetro existe; el generador rechaza la operación |
 | C-JOB-28 | Respetar zonas de exclusión en el desplazamiento | `flatcam:defaults.py:445`, `flatcam:camlib.py:4385-4392` | `crates/cam-ops/src/exc_travel.rs:47-58`, `crates/cam-app/src/generate.rs:413-418` | sustituido | FlatCAM rechaza el job si hay puntos dentro de la zona; Camcraft rodea la zona con el travel |
 | C-JOB-29 | Mecanizar slots del Excellon (taladrados o en trayectoria) | `flatcam:defaults.py:430` | `crates/cam-ops/src/excellon_drill.rs:20-27` | parcial | El plan los soporta; la ruta del documento rechaza la entidad slot (`crates/cam-app/src/generate.rs:547`) |
@@ -376,16 +375,16 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-EXP-10 | Exportar la geometría a SVG desde una ventana | `flatcam:appHandlers/appIO.py:296,1418` | `src-tauri/Cargo.toml:28-36` | ausente | G-EXP-02 |
 | C-EXP-11 | Exportar SVG desde automatización | `flatcam:docs/features/scripting/README.md:92` | `cam-export/src/svg.rs:96`; observado `--format svg` | paridad | Página en milímetros igual a los bounds; un documento sin geometría se rechaza (`cam-export/src/svg.rs:211`). La identidad de capa se pierde. |
 | C-EXP-12 | Exportar la vista (encuadre en pantalla) a SVG o PNG | `flatcam:appHandlers/appIO.py:296,351` | sin escritor de vista: `cam-export` escribe geometría | ausente | G-EXP-03 (depende de T1) |
-| C-EXP-13 | Imprimir el trabajo a PDF | `flatcam:appHandlers/appIO.py:1183-1416` | ninguna coincidencia de PDF como salida; `cam-ui/src/actions/mod.rs:176` sólo lo importa | ausente | G-EXP-04 |
+| C-EXP-13 | Imprimir el trabajo a PDF | `flatcam:appHandlers/appIO.py:1183-1416` | ninguna coincidencia de PDF como salida | ausente | G-EXP-04 |
 | C-EXP-14 | Elegir el dialecto de la máquina de un catálogo por nombre | `flatcam:docs/glossary.md:232-244`, `flatcam:defaults.py:427-428` | `cam-post/src/lib.rs:46`, `:51`, `:56` | parcial | Tres incorporados y el resto por ruta de archivo; no hay catálogo ni selección por nombre. G-EXP-05 |
 | C-EXP-15 | Añadir un post-procesador propio sin pasar la ruta en cada uso | `flatcam:appPreProcessor.py:148-160` | `src-tauri/src/program.rs:31-40` (la ruta la da el diálogo) | ausente | G-EXP-05 |
-| C-EXP-16 | Escribir el programa G-code a un archivo desde la ventana | `flatcam:tclCommands/TclCommandWriteGCode.py:13-30` | `src-tauri/src/program.rs:96`; `src/lib/components/organisms/RibbonToolbar.svelte:239`; `cam-ui/src/shell/action.rs:375` | paridad | Escritura entera-o-nada (`src-tauri/src/program.rs:181`). |
+| C-EXP-16 | Escribir el programa G-code a un archivo desde la ventana | `flatcam:tclCommands/TclCommandWriteGCode.py:13-30` | `src-tauri/src/program.rs:96`; `src/lib/components/organisms/RibbonToolbar.svelte:239` | paridad | Escritura entera-o-nada (`src-tauri/src/program.rs:181`). |
 | C-EXP-17 | Preámbulo y postámbulo arbitrarios al escribir el programa | `flatcam:tclCommands/TclCommandWriteGCode.py:26-30` | bloques `HEADER`/`FOOTER` del `.pp` (`cam-post/src/lib.rs:1-30`) | sustituido | Sin flag de texto libre: el texto viaja en el dialecto, no en la invocación. §5 D3. |
 | C-EXP-18 | Obtener el programa como texto en la salida en vez de en un archivo | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:551`; observado `--help` («Write the G-code to stdout») | paridad | Con `--post` y sin `--out` stdout lleva sólo el programa; el reporte va a stderr (`cam-cli/src/commands/cutout.rs:379`). |
 | C-EXP-19 | Unir dos programas ya emitidos | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:580` (una emisión, un documento) | sustituido | La unión es concatenación de archivos fuera de la herramienta; el `.pp` fija cabecera y pie. §5 D3. |
-| C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL: el panel ejecuta un archivo (`cam-ui/src/script_panel.rs:1-27`) | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
+| C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL en el árbol | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
 | C-EXP-21 | Ejecutar un archivo de script contra el documento | `flatcam:appMain.py:7884-7949` | `cam-cli/src/script.rs:121`; observado en `--help` | sustituido | Un proceso, un documento, una transacción; el rechazo nombra línea y columna (`cam-cli/src/script.rs:20-28`). |
-| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `cam-ui/src/script_panel.rs:194` (shell egui) frente a `src-tauri/src/lib.rs:2325-2364` (host sin comando) | parcial | Sólo el shell egui lo tiene. G-EXP-06 |
+| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `src-tauri/src/lib.rs:2325-2364` (host sin comando) | ausente | Ninguna superficie lo ofrece hoy: el panel que ejecutaba guiones se retiró con el shell (143). G-EXP-06 |
 | C-EXP-23 | Pasar parámetros a un script en la invocación | `flatcam:appMain.py:157-192,1440-1447` | `cam-cli/src/script.rs:121` (una sola ruta) | ausente | G-EXP-07 |
 | C-EXP-24 | Variables, condicionales y bucles dentro de un script | `flatcam:docs/features/scripting/README.md:26-54` (intérprete Tcl) | `cam-cli/src/script.rs:1-13` (sin variables ni control de flujo) | ausente | G-EXP-08 |
 | C-EXP-25 | Editar geometría desde un script (mirror, scale, skew, align, offset, join) | `flatcam:docs/features/scripting/README.md:93-96` | `cam-cli/src/script.rs:70-119` (siete comandos, ninguno de geometría) | fuera-de-alcance | S6: editar geometría es autoría y el visor no la lleva en ninguna superficie, tampoco desde un guion; `G-EXP-09` queda retirado. El lenguaje de `cam-cli` sigue con sus siete comandos (C-EXP-21). |
@@ -396,11 +395,11 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-EXP-30 | Intercambiar el archivo de preferencias entre instalaciones | `flatcam:docs/operations/config.md:106-108`, `flatcam:appHandlers/appIO.py:1483,1513` | no existe: `update_settings_impl` escribe sólo el archivo propio (`src-tauri/src/lib.rs:1108`) | ausente | G-EXP-12 |
 | C-EXP-31 | Llevar las preferencias de la app dentro del proyecto y re-aplicarlas al abrir | `flatcam:docs/operations/config.md:96-104`, `flatcam:docs/features/project-io/flows.md:94-97` | el documento sólo lleva `postp` (`cam-model/src/lib.rs:666`) | sustituido | No hay opciones globales de mecanizado que transportar; lo del documento ya es del documento. §5 D5. |
 | C-EXP-32 | Guardar idioma y geometría de ventana con el estado de escritorio | `flatcam:docs/operations/config.md:110-133` | sólo tema (`src-tauri/src/lib.rs:101-119`) | fuera-de-alcance | Idioma y geometría de ventana son de T1 (shell); el tema se verificó aquí porque su almacén es `settings.json`. |
-| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `cam-ui/src/tool_library/library.rs:9-12` frente a `src-tauri/src/lib.rs:2293` | parcial | El override mueve sólo los datos del shell egui. G-EXP-13 |
-| C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en el host y 12 en el shell (`cam-ui/src/start_screen.rs:43`): dos listas. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
+| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `src-tauri/src/lib.rs:2293` (sin override) | ausente | El directorio de datos lo da Tauri y nadie lo puede mover; el override era del shell retirado (143). G-EXP-13 |
+| C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en `recents.json`. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
 | C-EXP-35 | Sobrevivir a un archivo de preferencias ilegible | `flatcam:docs/operations/config.md:85-89` | `src-tauri/src/lib.rs:125` | paridad | Default en vez de fallo; el archivo se reescribe en la siguiente escritura. |
 | C-EXP-36 | Descubrir los comandos y su ayuda desde la herramienta | `flatcam:docs/features/scripting/README.md:24` | `cam-cli/src/lib.rs:57`; observado en `--help` | paridad | La ayuda de `parts` promete flags que su parser no acepta (§3 divergencias). |
-| C-EXP-37 | Guardar un script dentro del proyecto, junto a los objetos | `flatcam:docs/features/project-io/data.md:68` (`kind` incluye `script` y `document`) | el script es un archivo con ruta: `cam-cli/src/script.rs:121`, `cam-ui/src/script_panel.rs:194` | sustituido | El `.cmc` no embebe scripts. No cuesta paridad: un job de CI ejecuta el archivo, y el documento guarda lo que el script produjo. §5 D1. |
+| C-EXP-37 | Guardar un script dentro del proyecto, junto a los objetos | `flatcam:docs/features/project-io/data.md:68` (`kind` incluye `script` y `document`) | el script es un archivo con ruta: `cam-cli/src/script.rs:121` | sustituido | El `.cmc` no embebe scripts. No cuesta paridad: un job de CI ejecuta el archivo, y el documento guarda lo que el script produjo. §5 D1. |
 
 ## 5. Índice de gaps
 
@@ -457,7 +456,7 @@ y restar, y el producto decidió no exponerlo.
 | G-GEO-02 | **Retirado (S6):** la unión y la resta desde una superficie existen para editar geometría de autor. Criterio original: Desde la shell, unir dos contornos cerrados da una entidad y un paso de deshacer; restar deja las islas separadas; un contorno citado por un toolpath se rechaza nombrando el toolpath | — | retirado (S6) | — |
 | G-GEO-03 | **Retirado (S6):** crear una capa vacía y elegir dónde dibujar es autoría; las capas nacen de la importación. Criterio original: Un comando crea una capa vacía con id, nombre, rol y lado y el documento sigue validando; dibujar con capa seleccionada va a **esa** capa y sin selección se niega nombrándola; ambos deshacibles en un paso | — | retirado (S6) | — |
 | G-IMP-06 | El documento importado de `kicad-2l-simple/top` expone sus aperturas con tipo y medidas, sin las que no produjeron geometría, y `Document::validate` lo acepta | `cam-model` | cumplido (Tramo 1, O5) | 3 |
-| G-JOB-16 | Simulación y `cam_program` parten del mismo `MoveStream`: cambiar un avance cambia el tiempo simulado y el texto emitido en la misma proporción | `crates/cam-ui/src/view3d/program.rs:9-17` | M | Task Size item 5 |
+| G-JOB-16 | Simulación y `cam_program` parten del mismo `MoveStream`: cambiar un avance cambia el tiempo simulado y el texto emitido en la misma proporción | `crates/cam-sim/src/lib.rs:1-13`, `src-tauri/Cargo.toml:29-36` | M | Task Size item 5 |
 
 ### 5.4 Geometría y herramienta: lo que el kernel no puede construir
 
@@ -638,35 +637,33 @@ clasificación sigue una sola regla: **qué lado hay que corregir**.
 | ID | Documento que lo afirma (cita) | Código que lo contradice (cita) | Tipo | Gap asignado |
 |---|---|---|---|---|
 | DIV-DOC-1 | `docs/features/document-workspace/data.md:43` (y el comentario del módulo, `src-tauri/crates/cam-store/src/document.rs:17-19`): los extras se cargan y «se reescribe byte a byte» | `src-tauri/crates/cam-store/src/document.rs:171` descarta los extras al cargar; `:156` los escribe con un mapa vacío | codigo-incumple-garantia | G-DOC-10 |
-| DIV-DOC-2 | `docs/architecture/c4-containers.md:55`: el shell egui es «heredado, deprecated, no recibe trabajo nuevo» | `docs/features/simulation-preview/README.md` y `docs/planning/GAPS_CAMCRAFT.md:398` tratan `cam-ui` como la interfaz con el preview 3D; el código no decide: `src-tauri/crates/cam-ui/src/view3d/mod.rs:199` y `src-tauri/src/lib.rs:901` | doc-contra-doc | ninguno propio; decide el estado de C-DOC-29 y C-DOC-34, que cerraría G-DOC-11 |
+| DIV-DOC-2 | La documentación de arquitectura declaraba el shell egui «heredado, deprecated, no recibe trabajo nuevo», mientras las páginas de features lo trataban como la interfaz con el preview 3D | **Resuelta (143):** el humano decidió que el producto es el host Tauri y `cam-ui` se retiró; no quedan dos documentos en disputa, y `docs/architecture/c4-containers.md` ya no describe un segundo shell | doc-contra-doc (resuelta) | ninguno; C-DOC-29 y C-DOC-34 pasaron a `ausente` al retirarse la superficie que los implementaba |
 | DIV-DOC-3a | `docs/features/document-workspace/states.md:113` cita `src-tauri/src/lib.rs:2213-2248` para la lista de comandos | La lista empieza hoy en `src-tauri/src/lib.rs:2311` | doc-desfasada | ninguno |
 | DIV-DOC-3b | `docs/features/document-workspace/states.md:92` cita `src-tauri/src/lib.rs:1220-1227` para `layer_set_visible` | Hoy es `src-tauri/src/lib.rs:1303` | doc-desfasada | ninguno |
 | DIV-DOC-3c | `docs/features/document-workspace/README.md:48` cita `workbench.svelte.ts:285` para `clearProject` | Hoy es `src/lib/components/workbench/workbench.svelte.ts:297` | doc-desfasada | ninguno |
-| DIV-DOC-4 | El filtro del diálogo del shell egui es `c2d` (`src-tauri/crates/cam-desktop/src/main.rs:287`) | El contenedor es `.cmc` y esa misma interfaz lo llama `.cmc` (`src-tauri/crates/cam-ui/src/shell/mod.rs:658`) | codigo-contra-codigo | ninguno (afecta al shell heredado) |
 | DIV-IMP-1 | `odd/reports/flatcam-baseline.md:35` (dos rechazos compartidos) y `:98` (seis `timeout`) | `scripts/parity/README.md:208`: los goldens re-pinados no dejan rechazo compartido ni timeout | doc-contra-doc | ninguno; se resuelve repinando el informe |
 | DIV-IMP-2 | `docs/features/board-import/data.md:67` y `docs/features/board-import/README.md:83-92` describían los roles y el detector sin decir que el cobre interno se contaba `unrecognized` | **Resuelta (Tramo 1):** desde la ola O5 `inner1`/`inner2` tienen rol propio por nombre y por `%TF.FileFunction` y `docs/features/board-import/README.md:98-100` lo recoge; el kernel compone ya las dos capas, y lo único que sigue sin rol es una capa interna más allá de la segunda, donde el código devuelve `None` (`cam-import/src/folder.rs:709`) | doc-desfasada (resuelta) | G-IMP-05, cumplido |
 | DIV-IMP-3 | `docs/features/board-import/README.md:86-89`: `%TF.FileFunction … plated/drill` mapea al rol de taladro | `cam-import/src/folder.rs:581-587,637` decide el lector por rol, así que ese Gerber se entrega al lector Excellon y se pierde | codigo-incumple-garantia | G-IMP-07 |
 | DIV-IMP-4 | `docs/features/board-import/README.md:67` llama al lector «dialecto KiCad de RS-274X» | 48 de los 54 artefactos parsean, incluidos 22 de los 28 de los tableros sustitutos (Altium, Eagle y EasyEDA) | doc-desfasada (subconjunto declarado de menos) | ninguno |
 | DIV-GEO-D1 | `docs/features/cam-authoring/flows.md:137`: los «cuatro comandos `geometry_*`» no tienen consumidor | `src-tauri/src/lib.rs:2329` registra seis, y dos no aparecen en el documento | doc-desfasada | ninguno |
-| DIV-GEO-D2 | `docs/features/cam-authoring/README.md:12` documenta la autoría como la SPA de Tauri | La edición vive en `cam-ui`, que el host no depende (`src-tauri/crates/cam-desktop/Cargo.toml`, `src-tauri/Cargo.toml:20`) | doc-desfasada (omisión de superficie) | ninguno |
-| DIV-GEO-D3 | `docs/features/cam-authoring/flows.md:140`: el camino de la persona es «el dibujo y el borrado por comando interno» | En la SPA no hay dibujo ni borrado invocable; en `cam-ui` hay nueve gestos y siete comandos (`cam-ui/src/actions/mod.rs:98`) | doc-desfasada | ninguno |
-| DIV-GEO-D4 | `docs/features/tool-library/README.md:161`: los campos de *Cutting data* son de sólo lectura | `cam-ui/src/tool_library/form.rs:46` los edita y `cam-ui/src/tool_library/dialog.rs:1123` los escribe con `save_tool` | doc-desfasada | ninguno (C-GEO-32 queda `divergente` por esto, sin gap) |
-| DIV-GEO-D5 | `docs/features/tool-library/README.md:210`: borrar una herramienta «ningún comando lo expone» | Cierto para el IPC; `cam-store/src/tool_edit.rs:265` la borra y `cam-ui/src/tool_library/shell.rs:100` la llama | doc-desfasada | ninguno (C-GEO-31 queda `divergente` por esto, sin gap) |
-| DIV-JOB-1 | La tarjeta de herramienta promete una línea de tiempo estimado (`crates/cam-ui/src/chrome/ribbon.rs:295-300`) | La función termina sin dibujarla (`crates/cam-ui/src/chrome/ribbon.rs:428-431`: sólo `add_space` y `return`) | codigo-incumple-garantia | sin gap propio; C-JOB-24 está `divergente` por esta causa y lo toca G-JOB-15 |
-| DIV-JOB-2 | `crates/cam-sim/src/lib.rs:5-7`: la entrada es el `MoveStream` que el emisor correría | El único productor es el preview, que fija avances y husillo constantes (`crates/cam-ui/src/view3d/program.rs:9-11`, `:17`) | codigo-contra-codigo | G-JOB-16 |
+| DIV-GEO-D2 | `docs/features/cam-authoring/README.md:12` documenta la autoría como la SPA de Tauri | **Resuelta (143):** la edición de geometría vivía en `cam-ui`, retirado; ninguna superficie la ofrece | doc-desfasada (omisión de superficie) | ninguno |
+| DIV-GEO-D3 | `docs/features/cam-authoring/flows.md:140`: el camino de la persona es «el dibujo y el borrado por comando interno» | **Resuelta (143):** en la SPA no hay dibujo ni borrado invocable, y la superficie que tenía los gestos y los comandos se retiró | doc-desfasada | ninguno |
+| DIV-GEO-D4 | `docs/features/tool-library/README.md:161`: los campos de *Cutting data* son de sólo lectura | **Resuelta (143):** el formulario que los editaba se retiró; el IPC no acepta esas claves | doc-desfasada | ninguno |
+| DIV-GEO-D5 | `docs/features/tool-library/README.md:210`: borrar una herramienta «ningún comando lo expone» | Cierto: `cam-store/src/tool_edit.rs:265` la borra y ningún comando IPC la expone | doc-desfasada | ninguno |
+| DIV-JOB-1 | La tarjeta de herramienta del shell egui prometía una línea de tiempo estimado y la función terminaba sin dibujarla | **Resuelta (143):** la tarjeta y su función se retiraron con `cam-ui` | codigo-incumple-garantia (resuelta) | `G-JOB-15`, que publica tiempo y distancia; C-JOB-24 quedó `ausente` |
 | DIV-JOB-3 | `src-tauri/src/lib.rs:889-890`: el build de escritorio no enlaza `cam-post` | `src-tauri/Cargo.toml:32` lo enlaza y de ahí sale `cam_program_write` | codigo-contra-codigo | ninguno |
 | DIV-JOB-4 | `src-tauri/src/lib.rs:912`: `cam_output` publica el export como no disponible en el build | `src-tauri/src/lib.rs:1330-1339`: el comando de export escribe el archivo | codigo-contra-codigo | ninguno propio; lo citan G-JOB-15 y G-DOC-11 |
-| DIV-JOB-5 | `crates/cam-model/src/lib.rs:538-541` documenta `connect` y `contour` como comportamiento y `crates/cam-ui/src/shell/panels.rs:561-562` los ofrece como casillas | `crates/cam-app/src/ncc.rs:131-193` no lee ninguno de los dos: no cambian un solo move | codigo-incumple-garantia | G-JOB-10 |
-| DIV-JOB-6 | `crates/cam-model/src/lib.rs:544-545` declara `NonCopperClearParams.direction` y `crates/cam-ui/src/shell/panels.rs:575` lo edita | `crates/cam-app/src/ncc.rs:150-160` no lo usa; el relleno no orienta contornos | codigo-incumple-garantia | G-JOB-20 |
+| DIV-JOB-5 | `crates/cam-model/src/lib.rs:538-541` documenta `connect` y `contour` como comportamiento | `crates/cam-app/src/ncc.rs:131-193` no lee ninguno de los dos: no cambian un solo move | codigo-incumple-garantia | G-JOB-10 |
+| DIV-JOB-6 | `crates/cam-model/src/lib.rs:544-545` declara `NonCopperClearParams.direction` | `crates/cam-app/src/ncc.rs:150-160` no lo usa; el relleno no orienta contornos | codigo-incumple-garantia | G-JOB-20 |
 | DIV-EXP-1 | `docs/api/cli.md` §`export` y `docs/features/export-interchange/README.md` (Open questions) dicen «dxf or svg» | `cam-cli/src/commands/export.rs:27`, `:50` frente a `cam-export/src/lib.rs:72`: el parser acepta los cuatro y los cuatro escriben archivo | doc-desfasada | ninguno por el texto; C-EXP-05 y C-EXP-07 están `divergente` por esto |
 | DIV-EXP-2 | `src-tauri/src/lib.rs:888` y `docs/api/tauri-ipc.md:160` afirman que el build «does not even link cam-export or cam-post» | `src-tauri/Cargo.toml:32` enlaza `cam-post` y `src-tauri/src/program.rs:121` lo usa | doc-desfasada | ninguno |
 | DIV-EXP-3 | `docs/architecture/c4-context.md:73` presenta Gerber/Excellon/DXF/SVG como salida del producto sin decir por qué interfaz | `src-tauri/Cargo.toml:28-36` no enlaza `cam-export`; sólo lo alcanza `cam-cli/Cargo.toml:17` | doc-desfasada | G-EXP-02 |
-| DIV-EXP-4 | `docs/architecture/c4-containers.md:54` enumera los comandos de `cam-cli` y omite `isolate` y `ncc` | `cam-cli/src/lib.rs:262`, `:263` los despacha | doc-desfasada | ninguno |
+| DIV-EXP-4 | `docs/architecture/c4-containers.md:50` enumera los comandos de `cam-cli` y omite `isolate` y `ncc` | `cam-cli/src/lib.rs:262`, `:263` los despacha | doc-desfasada | ninguno |
 | DIV-EXP-5 | `src/lib/ds/theme.ts:8` cita `src-tauri/src/lib.rs:274-342` como ubicación de `get_settings`/`update_settings` | Ese rango es `cam_context`/`board_geometry`; las implementaciones están en `src-tauri/src/lib.rs:1100`, `:1108` | doc-desfasada | ninguno |
 | DIV-EXP-6 | El doc de módulo de `cam-cli` promete un código de salida `7` (`cam-cli/src/lib.rs:129-130`) | Ningún constructor lo produce | doc-desfasada (o `codigo-contra-codigo` si el código 7 debía existir; `05` no decide) | ya registrado en `docs/api/cli.md#open-questions` |
 | DIV-EXP-7 | El `--help` de `parts` anuncia flags (`cam-cli/src/lib.rs:129-130`) | Su parser no los acepta (`cam-cli/src/pieces.rs:59-87`) | codigo-incumple-garantia | ya registrado en `docs/api/cli.md#open-questions` |
 
-**Las seis filas `codigo-incumple-garantia` son las que tienen consecuencia de producto**, y conviene
+**Las cinco filas `codigo-incumple-garantia` que siguen vivas son las que tienen consecuencia de producto**, y conviene
 decirlo sin adorno:
 
 - **DIV-DOC-1** — abrir y guardar un `.cmc` borra las entradas que este build no interpreta. Es pérdida
@@ -674,16 +671,14 @@ decirlo sin adorno:
   (G-DOC-10) guarda el criterio; el arreglo pide ficha propia (L3 de `odd/tasks/138-flatcam-parity.md`).
 - **DIV-IMP-3** — un archivo de taladro en Gerber se detecta como taladro y se descarta, así que un
   tablero llega a la máquina con agujeros de menos o con una capa menos. El gap es G-IMP-07.
-- **DIV-JOB-5** y **DIV-JOB-6** — dos parámetros de NCC que la interfaz ofrece y ningún move refleja. El
+- **DIV-JOB-5** y **DIV-JOB-6** — dos parámetros de NCC que el modelo documenta y ningún move refleja. El
   operador cree haber pedido un contorno, una conexión o una dirección que no existen; G-JOB-10 cubre
   `connect` y `contour`, y G-JOB-20 cubre `direction`, que hasta T11 no tenía gap en ninguno de los cinco
   documentos.
-- **DIV-JOB-1** — la tarjeta de herramienta promete un tiempo estimado que no se dibuja.
 - **DIV-EXP-7** — la ayuda de un subcomando anuncia flags que su parser rechaza.
 
-De las seis, cinco tienen la promesa en `docs/`, en la ayuda de la CLI o en la propia UI —DIV-DOC-1,
-DIV-IMP-3, DIV-EXP-7 y DIV-JOB-5/6, que el operador ve como casillas— y una sólo en un comentario del
-código (DIV-JOB-1). Las 22 restantes no son garantías incumplidas: son deriva de documento, omisión de
+De las cinco, tres tienen la promesa en `docs/` o en la ayuda de la CLI —DIV-DOC-1,
+DIV-IMP-3 y DIV-EXP-7— y dos en el comentario de un módulo (DIV-JOB-5 y DIV-JOB-6). Las 20 restantes no son garantías incumplidas: son deriva de documento, omisión de
 superficie, o dos páginas o dos módulos que se contradicen sin una promesa al usuario de por medio.
 
 ## 7. Colisiones
@@ -694,13 +689,15 @@ se registran las dos lecturas y cuál sostiene la evidencia.
 **C-1 — `divergente` con dos sentidos.** `01` define el token como «los documentos de Camcraft dicen una
 cosa y el código otra» (`docs/planning/flatcam-parity/01-documento-y-espacio.md:49`); `02` lo usa además
 para la divergencia **deliberada** de comportamiento frente a FlatCAM. Reparto medido por las notas de
-cada fila: 8 filas son doc↔código (C-IMP-24, C-GEO-31, C-GEO-32, C-GEO-41, C-JOB-24, C-EXP-01, C-EXP-05,
-C-EXP-07) y 2 son deliberadas (C-IMP-20 §5.2 y C-IMP-37 §5.3). La evidencia está en la
+cada fila: 4 filas son doc↔código (C-IMP-24, C-EXP-01, C-EXP-05, C-EXP-07) y 2 son deliberadas
+(C-IMP-20 §5.2 y C-IMP-37 §5.3). La evidencia está en la
 columna `Nota` de
 cada fila: las dos deliberadas remiten a las secciones de divergencia deliberada de `02`, no a su §3. El
-contador «divergente 10» de §3 mezcla las dos cosas y no debe leerse como diez defectos. **Actualizado
+contador «divergente 6» de §3 mezcla las dos cosas y no debe leerse como seis defectos. **Actualizado
 (Tramo 1):** C-IMP-35 pasó a `paridad` al cumplirse G-IMP-10, así que la tercera deliberada ya no está en
-el contador. **resuelto (T11):**
+el contador. **Actualizado (143):** C-GEO-31, C-GEO-32, C-GEO-41 y C-JOB-24 dejaron de ser `divergente`
+—la superficie que sostenía la divergencia se retiró— y pasaron a `ausente`, así que las filas doc↔código
+bajan de 8 a 4. **resuelto (T11):**
 §2 gana un párrafo que define los dos sentidos y asigna las filas a cada uno; ninguna fila se reclasificó
 por esta colisión.
 
@@ -777,11 +774,10 @@ migración (G-DOC-01), `05` cuenta las claves de mecanizado que faltan (G-EXP-11
 se solapan en el criterio; se registran para que no se lean como dos gaps del mismo trabajo. **Sin cambio
 en T11:** son dos criterios distintos sobre el mismo archivo y ninguno se reclasifica.
 
-**C-8 — Los recientes tienen dos listas y sólo una está en `01`.** C-DOC-10 y C-EXP-34 dicen `paridad`
-los dos, pero `05` añade un hecho que `01` no recoge: la shell egui mantiene su propia lista con tope 12
-(`cam-ui/src/start_screen.rs:43`). No es colisión de estado, sí de alcance: «los recientes están
-completos» es cierto para el host y no para el árbol. La evidencia sostiene a `05`. **Sin cambio en T11:**
-la evidencia sigue sosteniendo a `05` y C-DOC-10 no cambia, porque el hecho que falta lo aporta `05`.
+**C-8 — Resuelto.** C-DOC-10 y C-EXP-34 decían `paridad` los dos, y `05` añadía un hecho que `01` no
+recogía: la lista de recientes del shell egui, con tope 12. Esa segunda lista se retiró con el shell
+(ficha 143), así que el hecho que `05` aportaba ya no existe y los dos documentos no pueden discrepar en
+esto. **Sin cambio en T11:** ninguna de las dos filas cambia de estado.
 
 ## 8. Lo que esta matriz no dice
 

@@ -371,14 +371,8 @@ los ajustes escriben preferencias (`src/lib/components/organisms/SettingsDialog.
 `cam_program` (`src-tauri/src/lib.rs:2351`) **no tienen una sola invocación en `src/`**: existen, están
 probados y la ventana no los llama. La capacidad está en el motor y la superficie no la publica.
 
-**La otra shell.** `cam-ui` (la shell egui anterior) sí tiene un enum de acciones completo —`UiAction`,
-«Everything the user can ask for» (`src-tauri/crates/cam-ui/src/actions/mod.rs:64`)— con deshacer, rehacer,
-encuadre, transformar, matriz, alinear, offset, unir, recortar, borrar, importar, guardar, publicar el
-programa y elegir el post (`src-tauri/crates/cam-ui/src/actions/mod.rs:68`, `:100`, `:102`, `:120`, `:131`,
-`:169`, `:175`, `:316`), más una barra con Settings / Generate G-code / Post
-(`src-tauri/crates/cam-ui/src/chrome/app_bar.rs:129`, `:153`, `:173`). El producto es el host Tauri, así
-que esa shell cuenta como **capacidad con superficie en otra ventana**, no como comando del producto; es
-la misma convención que `01` aplica a la vista 3D y a la simulación.
+**La otra shell.** `cam-ui` (la shell egui anterior) ya no existe en el workspace: sus acciones se
+retiraron con la crate (ficha 143).
 
 ### 4.2 Los comandos sin ventana
 
@@ -396,7 +390,7 @@ desfasado, no que el código esté mal.
 
 | Afirmación documentada | Lo que dice el código | Qué lado corregir |
 |---|---|---|
-| El banco de trabajo edita la geometría: «mover, borrar, combinar o restar geometría» (`docs/features/cam-authoring/README.md:19`) | La SPA no invoca **ningún** comando `geometry_*`: `src-tauri/src/lib.rs:2329` los registra y `src/` no los llama; `toolpath_delete` sí se invoca (`src/lib/components/workbench/workbench.svelte.ts:769`) | El documento: la superficie de geometría existe en el IPC y en la shell egui, no en la ventana del producto (es la divergencia de C-GEO-41, aquí medida sobre los comandos) |
+| El banco de trabajo edita la geometría: «mover, borrar, combinar o restar geometría» (`docs/features/cam-authoring/README.md:19`) | La SPA no invoca **ningún** comando `geometry_*`: `src-tauri/src/lib.rs:2329` los registra y `src/` no los llama; `toolpath_delete` sí se invoca (`src/lib/components/workbench/workbench.svelte.ts:769`) | El documento: la superficie de geometría existe en el IPC y existía en el shell retirado (143), no en la ventana del producto (es la divergencia de C-GEO-41, aquí medida sobre los comandos) |
 | El ribbon crea proyectos: «el comando `New` del ribbon pide primero la carpeta» (`docs/features/document-workspace/README.md:37`) | Dice la verdad, y por eso `New` no es un «proyecto nuevo» sino una importación: `src/routes/workbench/+page.svelte:177` llama a `:96` | Ninguno: lo que falta es el comando en blanco (G-DOC-03), no la frase |
 | *Tool library* del ribbon abre su ventana (`docs/features/document-workspace/README.md:228`) | Cierto: `src/lib/components/organisms/RibbonToolbar.svelte:339` y `src/routes/workbench/+page.svelte:254` | Ninguno: paridad verificada por la propia cita |
 
@@ -426,7 +420,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Recent files | `File` | Sólo se abren proyectos: `src/routes/workbench/+page.svelte:72` | fuera-de-alcance | descartar | C-DOC-11 decide que la entrada es la carpeta de fabricación |
 | — | Save Project | `File > Save` | `Save` → `save_document`: `src/routes/workbench/+page.svelte:132`, `src-tauri/src/lib.rs:2316` | paridad | imprescindible | Escritura atómica: C-DOC-17 |
 | — | Save Project As | `File > Save` | `Save as` → `save_document` con ruta nueva: `src/routes/workbench/+page.svelte:154` | paridad | imprescindible | |
-| — | New Script | `File > Scripting` | El script es un archivo que ejecuta `cam-cli script` (`src-tauri/crates/cam-cli/src/script.rs:121`); el panel que lo corre está en la shell egui (`src-tauri/crates/cam-ui/src/script_panel.rs:194`) | sustituido | descartar | C-EXP-21 |
+| — | New Script | `File > Scripting` | El script es un archivo que ejecuta `cam-cli script` (`src-tauri/crates/cam-cli/src/script.rs:121`) | sustituido | descartar | C-EXP-21 |
 | — | Open Script | `File > Scripting` | Ídem: la ruta la da el usuario, no la app | sustituido | descartar | C-EXP-21 |
 | — | Open Example | `File > Scripting` | No hay ejemplos y el lenguaje no es Tcl: `src-tauri/crates/cam-cli/src/script.rs:1` | sustituido | descartar | C-EXP-24 |
 | → G-EXP-06 | Run Script | `File > Scripting`, barra `Shell` | `cam-cli script` sí (`src-tauri/crates/cam-cli/src/lib.rs:57`); la ventana del producto no tiene comando (`src-tauri/src/lib.rs:2311`) | parcial | deseable | C-EXP-22 |
@@ -461,16 +455,16 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Join Geo/Gerber/Exc -> Geo | `Edit > Join Objects` | Unir contornos existe (`src-tauri/crates/cam-app/src/command.rs:358`), fundir objetos no: `src-tauri/crates/cam-app/src/command.rs:257` es intra-capa | fuera-de-alcance | descartar | S6: fundir objetos es unir geometría de autor (`G-GEO-12` retirado) |
 | — | Join Excellon(s) -> Excellon | `Edit > Join Objects` | Automático al importar: dos `.drl` del mismo rol y lado dan una capa (`src-tauri/crates/cam-import/src/folder.rs:746`) | sustituido | descartar | C-IMP-42 |
 | — | Join Gerber(s) -> Gerber | `Edit > Join Objects` | No hay objeto Gerber que unir | sustituido | descartar | C-IMP-42 |
-| — | Copy | `Edit`, barra `Edit`, menú contextual | Sólo matriz: `ArrayCopy` (`src-tauri/crates/cam-app/src/command.rs:304`); no hay copia simple ni en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:102`) | fuera-de-alcance | descartar | S6: duplicar geometría es autoría (`G-UI-02` retirado); `ArrayCopy` sigue en el motor |
+| — | Copy | `Edit`, barra `Edit`, menú contextual | Sólo matriz: `ArrayCopy` (`src-tauri/crates/cam-app/src/command.rs:304`); no hay copia simple en el host | fuera-de-alcance | descartar | S6: duplicar geometría es autoría (`G-UI-02` retirado); `ArrayCopy` sigue en el motor |
 | G-UI-03 | Delete | `Edit`, barra `Edit`, menú contextual | `geometry_delete` y `toolpath_delete` existen (`src-tauri/src/lib.rs:2330`); el toolpath sí se borra (`src/lib/components/workbench/workbench.svelte.ts:769`), la geometría y la capa no: cero invocaciones de `geometry_delete` en `src/` | parcial | imprescindible | C-GEO-41: la SPA no invoca ningún `geometry_*` |
-| — | Num Move | `Edit`, menú contextual | `Transform::Translate` (`src-tauri/crates/cam-app/src/command.rs:29`) con `UiAction::Transform` en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:100`); el host no lo publica | fuera-de-alcance | descartar | S6: desplazar la geometría es autoría (`G-UI-04` retirado) |
+| — | Num Move | `Edit`, menú contextual | `Transform::Translate` (`src-tauri/crates/cam-app/src/command.rs:29`); el host no lo publica | fuera-de-alcance | descartar | S6: desplazar la geometría es autoría (`G-UI-04` retirado) |
 | — | Set Origin | `Edit`, barra `Edit` | La ribbon lo declara no cableado: `src/lib/components/organisms/RibbonToolbar.svelte:314`; el modelo sólo tiene la esquina de origen de la máquina (`src-tauri/crates/cam-model/src/lib.rs:125`) | fuera-de-alcance | descartar | S6: el origen de trabajo sale siempre del tablero y no se fija en la app (`G-UI-05` retirado) |
 | — | Move to Origin | `Edit` | Depende de que exista un origen de trabajo | fuera-de-alcance | descartar | S6: con el origen del tablero, mover al origen no es un comando de la app (`G-UI-06` retirado) |
 | — | Custom Origin | `Edit` | Un segundo origen de referencia | fuera-de-alcance | descartar | S6: el origen sale del tablero; ningún origen se escribe en la app |
 | G-UI-07 | Jump to Location | `Edit`, barra `Edit` | No hay centrado por coordenada: `src/lib/components/organisms/boardView.ts:80` sólo encuadra límites | ausente | deseable | |
 | — | Locate in Object | `Edit`, barra `Edit` | Ídem, sobre un punto predefinido del objeto | ausente | descartar | §6: sin picking ni puntos de referencia por objeto |
-| G-UI-08 | Select All | `Edit`, `Objects` | Selección existe (`src-tauri/crates/cam-ui/src/actions/mod.rs:133`) pero la SPA sólo selecciona con clic en una fila del browser (`src/lib/components/organisms/CamObjectBrowser.svelte:398`) | parcial | deseable | Cubre también Deselect All |
-| G-UI-08 | Deselect All | `Objects` | Ídem: limpiar la selección existe en la shell egui y no en la SPA | parcial | deseable | Misma brecha que Select All |
+| G-UI-08 | Select All | `Edit`, `Objects` | La SPA sólo selecciona con clic en una fila del browser (`src/lib/components/organisms/CamObjectBrowser.svelte:398`) | parcial | deseable | Cubre también Deselect All |
+| G-UI-08 | Deselect All | `Objects` | Ídem: limpiar la selección no existe en la SPA | parcial | deseable | Misma brecha que Select All |
 | — | Preferences | `Edit` | `Settings` → diálogo → `update_settings`: `src/lib/components/organisms/RibbonToolbar.svelte:345`, `src/lib/components/organisms/SettingsDialog.svelte:430` | paridad | imprescindible | C-EXP-29 |
 
 ### 5.3 `Options`
@@ -483,7 +477,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:56`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
 | — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:277` | ausente | descartar | §6 |
 | — | Tools Database | `Options` | `Tool library` → panel → `tools.sqlite`: `src/lib/components/organisms/RibbonToolbar.svelte:339`, `src-tauri/crates/cam-store/src/tools.rs:378` | paridad | imprescindible | C-GEO-29 |
-| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El 3D sólo existe en la shell egui: `src-tauri/crates/cam-ui/src/view3d/mod.rs:199`; el host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:911-912`) | ausente | deseable | C-DOC-34 |
+| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:911-912`) | ausente | deseable | C-DOC-34 |
 
 ### 5.4 `View`
 
@@ -517,7 +511,7 @@ que ya nombran este menú en su columna `Dónde vive`. Repetirlas aquí contarí
 
 | ID | Comando FlatCAM | Dónde vive | Camcraft (evidencia) | Estado | Propuesta | Nota |
 |---|---|---|---|---|---|---|
-| — | Command Line | `Plugins`, barra `Shell` | `cam-cli` sin ventana (`src-tauri/crates/cam-cli/src/main.rs:8`) y el panel de scripts de la shell egui (`src-tauri/crates/cam-ui/src/script_panel.rs:194`) | sustituido | descartar | D1: la consola Tcl no se replica |
+| — | Command Line | `Plugins`, barra `Shell` | `cam-cli` sin ventana (`src-tauri/crates/cam-cli/src/main.rs:8`) | sustituido | descartar | D1: la consola Tcl no se replica |
 
 ### 5.7 `Help`
 
@@ -538,12 +532,12 @@ que ya nombran este menú en su columna `Dónde vive`. Repetirlas aquí contarí
 
 | ID | Comando FlatCAM | Dónde vive | Camcraft (evidencia) | Estado | Propuesta | Nota |
 |---|---|---|---|---|---|---|
-| G-UI-19 | Distance | barra `Edit` | No hay herramienta de medida: `src-tauri/crates/cam-ui/src/ruler.rs:1` son las reglas del chrome, no un medidor | ausente | deseable | El HUD da coordenadas y no distancias |
+| G-UI-19 | Distance | barra `Edit` | No hay herramienta de medida en el árbol | ausente | deseable | El HUD da coordenadas y no distancias |
 | → G-DOC-08 | Snap to corner | barra `Grid` | El ajuste por clases existe en `cam-view` (`src-tauri/crates/cam-view/src/pick.rs:150`) y el host no lo enciende | ausente | deseable | El ajuste por clases existe en `cam-view` (`src-tauri/crates/cam-view/src/pick.rs:150`) y el host no lo enciende; el gap es el de la rejilla (C-GEO-27) |
 | → G-DOC-08 | Snap to grid | barra `Grid` | Ver §5.4 | ausente | deseable | Misma brecha que Toggle Grid Snap |
 | — | Drilling | barra `Plugin` | `cam-cli drill` (`src-tauri/crates/cam-cli/src/lib.rs:57`); en la ventana, la generación está deshabilitada: `src/lib/components/organisms/RibbonToolbar.svelte:322` | sustituido | imprescindible | C-JOB-16 y C-JOB-29: la operación existe en la CLI y no en la ribbon |
 | — | Milling | barra `Plugin` | `cam-cli cutout` (`src-tauri/crates/cam-cli/src/commands/cutout.rs:1`) y el generador del documento (`src-tauri/crates/cam-app/src/generate.rs:309`) | sustituido | imprescindible | El job del contorno: C-JOB-08 |
-| — | Levelling | barra `Plugin` | No existe sondeo de altura; el campo de alturas es de simulación (`src-tauri/crates/cam-ui/src/view3d/mod.rs:199`) | ausente | descartar | §6: FlatCAM también lo entrega deshabilitado, y el sondeo es de la máquina |
+| — | Levelling | barra `Plugin` | No existe sondeo de altura; el campo de alturas de la simulación no tiene superficie en la ventana | ausente | descartar | §6: FlatCAM también lo entrega deshabilitado, y el sondeo es de la máquina |
 | — | Isolation | barra `Plugin` | `cam-cli isolate` (`src-tauri/crates/cam-cli/src/commands/isolate.rs:219`) y la ley de pasadas (`src-tauri/crates/cam-ops/src/isolation.rs:582`) | sustituido | imprescindible | C-JOB-01…04 |
 | — | Follow | barra `Plugin` | `crates/cam-ops` calcula el contorno (`src-tauri/crates/cam-ops/src/follow.rs:50`) y `cam-cli cutout` lo emite | sustituido | imprescindible | C-JOB-08 |
 | — | NCC | barra `Plugin` | `cam-cli ncc` (`src-tauri/crates/cam-cli/src/commands/ncc.rs:1`), `src-tauri/crates/cam-ops/src/ncc.rs:115` | sustituido | deseable | C-JOB-06, C-JOB-07 |
@@ -551,7 +545,7 @@ que ya nombran este menú en su columna `Dónde vive`. Repetirlas aquí contarí
 | — | Cutout | barra `Plugin` | `cam-cli cutout` con pestañas (`src-tauri/crates/cam-cli/src/commands/cutout.rs:1`) | sustituido | imprescindible | C-JOB-08 |
 | → G-JOB-14 | Panel | barra `Plugin` | El parámetro de panelizado existe y el generador lo rechaza: `src-tauri/crates/cam-app/src/generate.rs:427` | ausente | deseable | C-JOB-27 |
 | — | Film | barra `Plugin` | No hay concepto de película ni de negativo | fuera-de-alcance | descartar | §6: es un artefacto de insoladora, no de fresado |
-| — | Align | barra `Plugin` | `AlignEntities` existe (`src-tauri/crates/cam-app/src/command.rs:324`) con `UiAction::Align` (`src-tauri/crates/cam-ui/src/actions/mod.rs:113`); el host no lo publica | fuera-de-alcance | descartar | S6: alinear la geometría es autoría (`G-UI-20` retirado); `AlignEntities` sigue en el motor |
+| — | Align | barra `Plugin` | `AlignEntities` existe (`src-tauri/crates/cam-app/src/command.rs:324`); el host no lo publica | fuera-de-alcance | descartar | S6: alinear la geometría es autoría (`G-UI-20` retirado); `AlignEntities` sigue en el motor |
 | — | 2-Sided | barra `Plugin` | El modelo tiene lado por capa (`src-tauri/crates/cam-model/src/lib.rs:177`) y no hay asistente de alineado entre caras | fuera-de-alcance | descartar | S6: la alineación de dos caras es procedimiento de taller, no de la app (`G-UI-21` retirado) |
 | — | Thieving | barra `Plugin` | No existe | ausente | descartar | §6: parches de cobre para baños; nicho de fabricación química |
 | — | Markers | barra `Plugin` | No existe | ausente | descartar | §6 |
@@ -570,23 +564,23 @@ sigue diciendo qué hay en el motor, que es lo que un roadmap necesita saber si 
 
 | ID | Comando FlatCAM | Dónde vive | Camcraft (evidencia) | Estado | Propuesta | Nota |
 |---|---|---|---|---|---|---|
-| → G-DOC-05 | Select | Geo editor | La SPA no tiene picking en el lienzo: `src/lib/components/organisms/BoardCanvas.svelte:391`; la shell egui sí (`src-tauri/crates/cam-view/src/pick.rs:25`) | ausente | deseable | C-DOC-26 |
-| — | Circle | Geo editor | `primitive::circle` (`src-tauri/crates/cam-geom/src/primitive.rs:86`) y `DrawShape` en la shell egui (`src-tauri/crates/cam-ui/src/shell/tool.rs:73`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
+| → G-DOC-05 | Select | Geo editor | La SPA no tiene picking en el lienzo: `src/lib/components/organisms/BoardCanvas.svelte:391`; `cam-view` sí lo tiene (`src-tauri/crates/cam-view/src/pick.rs:25`), sin consumidor | ausente | deseable | C-DOC-26 |
+| — | Circle | Geo editor | `primitive::circle` (`src-tauri/crates/cam-geom/src/primitive.rs:86`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Arc | Geo editor | `arc_through` (`src-tauri/crates/cam-geom/src/primitive.rs:219`) | fuera-de-alcance | descartar | S6: dibujar es autoría; `arc_through` sigue en `cam-geom` (gap retirado) |
-| — | Rectangle | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:61`, `UiAction::AddRectangle` (`src-tauri/crates/cam-ui/src/actions/mod.rs:91`) | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
+| — | Rectangle | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:61` | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Path (line/polyline) | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:42` | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Polygon | Geo editor | `src-tauri/crates/cam-geom/src/primitive.rs:141` | fuera-de-alcance | descartar | S6: dibujar es autoría; la primitiva sigue en `cam-geom` (gap retirado) |
 | — | Text | Geo editor | No hay función de texto entre las primitivas: la última es `ellipse` (`src-tauri/crates/cam-geom/src/primitive.rs:276`) | fuera-de-alcance | descartar | S6: insertar texto es crear geometría; el texto entra del CAD como contorno por SVG |
 | — | Simplification | Geo editor | La política existe y ningún kernel la consume: `src-tauri/crates/cam-geom/src/tolerance.rs:22` | fuera-de-alcance | descartar | S6: simplificar edita geometría de autor (gap retirado) |
-| — | Buffer | Geo editor | `offset_contour` (`src-tauri/crates/cam-geom/src/offset.rs:78`), `UiAction::Offset` (`src-tauri/crates/cam-ui/src/actions/mod.rs:115`) | fuera-de-alcance | descartar | S6: el buffer edita geometría de autor (gap retirado) |
+| — | Buffer | Geo editor | `offset_contour` (`src-tauri/crates/cam-geom/src/offset.rs:78`) | fuera-de-alcance | descartar | S6: el buffer edita geometría de autor (gap retirado) |
 | — | Paint | Geo editor | `Operation::Paint` en la guarda: `src-tauri/crates/cam-app/src/authoring.rs:493` | fuera-de-alcance | descartar | S6: el relleno de autoría sale; la operación de `paint` sigue en `04` (C-JOB-32) |
-| — | Eraser | Geo editor | No existe la herramienta: `src-tauri/crates/cam-ui/src/shell/tool.rs:73` no la tiene | fuera-de-alcance | descartar | S6: el eraser edita geometría de autor (gap retirado) |
+| — | Eraser | Geo editor | No existe la herramienta en el árbol | fuera-de-alcance | descartar | S6: el eraser edita geometría de autor (gap retirado) |
 | — | Union | Geo editor | `combine` (`src-tauri/crates/cam-geom/src/boolean.rs:3045`) y `CombineEntities` (`src-tauri/crates/cam-app/src/command.rs:257`) sin superficie | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
 | — | Explode | Geo editor | No existe: `src-tauri/crates/cam-app/src/command.rs:257` | fuera-de-alcance | descartar | S6: explotar es cirugía de geometría de autor (gap retirado) |
 | — | Intersection | Geo editor | `BooleanOp::Intersection` existe (`src-tauri/crates/cam-geom/src/boolean.rs:1714`) y ninguna variante de `Command` la usa (`src-tauri/crates/cam-app/src/command.rs:114`) | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
 | — | Subtraction | Geo editor | `SubtractEntities` (`src-tauri/crates/cam-app/src/command.rs:270`) sin superficie | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
 | — | Alt Subtraction | Geo editor | No hay variante que conserve el minuendo | fuera-de-alcance | descartar | S6: los booleanos editan geometría de autor (gap retirado) |
-| — | Cut Path | Geo editor | `Trim` existe en la shell egui (`src-tauri/crates/cam-ui/src/actions/mod.rs:122`) y el host no lo publica | fuera-de-alcance | descartar | S6: recortar es editar geometría de autor (gap retirado) |
+| — | Cut Path | Geo editor | `Trim` no tiene superficie en el host | fuera-de-alcance | descartar | S6: recortar es editar geometría de autor (gap retirado) |
 | — | Copy | Geo editor | Ver §5.2 | fuera-de-alcance | descartar | S6: duplicar geometría es autoría (`G-UI-02` retirado) |
 | — | Delete | Geo editor | Ver §5.2 | fuera-de-alcance | descartar | S6: el editor modal no existe; borrar objetos desde la ventana es `G-UI-03`, que sigue en §5.2 |
 | — | Transform | Geo editor | Ver §5.3 | fuera-de-alcance | descartar | S6: transformar geometría es autoría (`G-UI-09` retirado) |

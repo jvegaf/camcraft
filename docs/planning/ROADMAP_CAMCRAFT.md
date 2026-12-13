@@ -9,6 +9,9 @@ status: current
 
 # Roadmap y plan de ejecución: camcraft
 
+> **Nota (ficha 143):** `cam-ui` y `cam-desktop` se retiraron del workspace el 2026-12-13; las
+> menciones a esas crates en este plan son historia y no describen el árbol de hoy.
+
 **Propósito.** Convertir el diagnóstico de [GAPS_CAMCRAFT.md](GAPS_CAMCRAFT.md) y las decisiones
 D1–D6 asentadas allí (§6) en un plan ejecutable: fases con dependencias explícitas, tareas acotadas y
 **criterios de salida medibles**. Este documento reemplaza el orden de fases de

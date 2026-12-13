@@ -875,6 +875,19 @@ else
     expect_missing "the strict symbol step excerpt is that step and not the plain one" \
       "$WORK/policy-symbols-step.txt" "Check live docs citations resolve"
   fi
+  # El registro de deuda: si el paso se cae de `policy`, un marcador de deuda sin fila deja de fallar en
+  # el lugar donde el rojo barato llega primero, y nada lo nota.
+  expect_contains "policy runs the debt registry gate" "$WORK/policy-job.txt" \
+    "bash scripts/check-debts.sh"
+  step_block "$WORK/policy-job.txt" "check-debts.sh" >"$WORK/policy-debts-step.txt"
+  if [ ! -s "$WORK/policy-debts-step.txt" ]; then
+    fail "the debt registry step could not be read from the policy job"
+  else
+    expect_missing "policy's debt step does not swallow its failure with continue-on-error" \
+      "$WORK/policy-debts-step.txt" "continue-on-error"
+    expect_no_swallow_on "policy's debt step does not swallow its failure" \
+      "$WORK/policy-debts-step.txt" "check-debts.sh"
+  fi
 fi
 
 # `step_block` is only worth having if it yields the whole step. A key written *after* the line it
@@ -1077,8 +1090,8 @@ fi
 
 # S6: el reparto en shards no puede dejar un crate sin correr. La lista de crates se lee del workflow
 # y se compara contra `cargo metadata`, así que un crate nuevo que nadie asigna falla acá en vez de
-# dormir para siempre. `cam-ui` y `cam-desktop` son las dos exclusiones ya decididas (necesitan un
-# display que un runner no tiene) y quedan fuera del conjunto esperado, no del guard.
+# dormir para siempre. Hoy ninguna crate queda fuera del conjunto esperado: el workspace entero tiene
+# que estar asignado.
 echo "== los shards de Rust cubren el workspace entero y no se solapan =="
 shard_count=$(grep -cE '^[[:space:]]*RUST_CRATES:' "$CI" || true)
 expect_equal "the workflow declares exactly two Rust crate lists" "2" "$shard_count"
@@ -1101,8 +1114,8 @@ metadata = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 lists = [line.split() for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines()
          if line.strip()]
 
-# The two exclusions this workspace has already decided: they need a display to build and run.
-EXCLUDED = {"cam-ui", "cam-desktop"}
+# No crate is excluded today: the two that needed a display were retired (odd/tasks/143-retire-egui-shell.md).
+EXCLUDED = set()
 
 if len(lists) != 2:
     print(f"fail the workflow must declare exactly two shard crate lists (found {len(lists)})")
@@ -1120,7 +1133,7 @@ overlap = sorted(first & second)
 if missing:
     print("fail a workspace crate has no shard: " + ", ".join(missing))
 else:
-    print("ok the shards cover every workspace member except cam-ui and cam-desktop")
+    print("ok the shards cover every workspace member")
 
 if extra:
     print("fail a shard names a crate that is excluded or not a workspace member: "

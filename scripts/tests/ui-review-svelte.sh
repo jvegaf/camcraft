@@ -2,7 +2,7 @@
 # Tests for the Svelte/Tauri visual-review harness (task 125 T3+T4, S4+S6).
 #
 # This test must run without a display and without building anything: it reads the harness, the
-# manifest and the justfile, it runs both harnesses only far enough to prove that an unknown scene
+# manifest and the justfile, it runs the harness only far enough to prove that an unknown scene
 # is refused before a compositor, a frontend build or a Rust build is touched, and it drives
 # `scripts/lib/ui-diff.py` directly over synthetic PNGs. The integration path (an actual capture)
 # is opt-in through `just ui-review <scene>` / `just ui-review-determinism` and is not run here.
@@ -11,11 +11,10 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
 HARNESS="$REPO_ROOT/scripts/ui-review-svelte.sh"
-SWAY="$REPO_ROOT/scripts/ui-review-sway.sh"
 MANIFEST="$REPO_ROOT/fixtures/ui/manifest.json"
 JUSTFILE="$REPO_ROOT/justfile"
 
-for path in "$HARNESS" "$SWAY" "$MANIFEST" "$JUSTFILE"; do
+for path in "$HARNESS" "$MANIFEST" "$JUSTFILE"; do
   if [ ! -f "$path" ]; then
     fail "missing file: $path"
     summary
@@ -25,7 +24,7 @@ done
 
 # The recipe body of a `just` target: lines after `target:` (optionally parameterized) until the
 # next unindented target. The space after the target name keeps `ui-review` from matching
-# `ui-review-sway`.
+# `ui-review-determinism`.
 recipe() { # target
   awk -v target="$1" '
     $0 ~ "^" target "([[:space:]].*)?:[[:space:]]*$" { inside = 1; next }
@@ -92,14 +91,14 @@ for id in svelte-start-empty svelte-start-recents svelte-workbench; do
   fi
 done
 
-for id in start-screen floating-shell settings; do
-  if jq -e --arg id "$id" '.scenes[] | select(.id == $id and .renderer == "egui")' \
-    "$MANIFEST" >/dev/null; then
-    pass "existing egui scene keeps its renderer: $id"
-  else
-    fail "egui scene lost its renderer: $id"
-  fi
-done
+# The egui product was retired with its crates (task 143), so a scene whose renderer is not `tauri`
+# names a harness the tree no longer has. The manifest may not declare one.
+non_tauri=$(jq -r '[.scenes[] | select(.renderer != "tauri") | .id] | join(", ")' "$MANIFEST")
+if [ -z "$non_tauri" ]; then
+  pass "the manifest declares no scene for a renderer other than tauri"
+else
+  fail "the manifest still declares scenes for a retired renderer: $non_tauri"
+fi
 
 if jq -e '.scenes[] | select(.id == "svelte-workbench")
   | select(.artboard == "design/ribbon-toolbar/02-tabbed-ribbon.html")' "$MANIFEST" >/dev/null; then
@@ -210,67 +209,6 @@ else
   fail "the harness does not unset SWAYSOCK and WAYLAND_DISPLAY before launching sway"
 fi
 
-# The greps below pin the wording; this block runs the branch for real. sway, grim and
-# cargo are stubs so the test does not need them installed and so a launch, if one happened, is
-# observable: refusing an unknown scene is exactly the guarantee that no build or compositor starts.
-echo "== ui-review-sway refuses an unknown scene before any launch =="
-STUB_BIN="$WORK/sway-stub-bin"
-STUB_LOG="$WORK/sway-stub.log"
-mkdir -p "$STUB_BIN"
-: >"$STUB_LOG"
-for cmd in sway grim cargo; do
-  cat >"$STUB_BIN/$cmd" <<'STUB'
-#!/usr/bin/env bash
-printf '%s %s\n' "$(basename "$0")" "$*" >>"${SWAY_STUB_LOG:?}"
-exit 0
-STUB
-  chmod +x "$STUB_BIN/$cmd"
-done
-sway_rc=0
-( cd "$REPO_ROOT" && PATH="$STUB_BIN:$PATH" SWAY_STUB_LOG="$STUB_LOG" \
-  bash "$SWAY" definitely-not-a-scene ) >"$WORK/out" 2>"$WORK/err" || sway_rc=$?
-if [ "$sway_rc" -eq 2 ]; then
-  pass "ui-review-sway exits 2 for an unknown scene"
-else
-  fail "ui-review-sway did not exit 2 for an unknown scene (got $sway_rc)"
-  sed 's/^/      /' "$WORK/err" >&2
-fi
-if grep -Fq "escena desconocida: definitely-not-a-scene" "$WORK/err"; then
-  pass "ui-review-sway names the unknown scene"
-else
-  fail "ui-review-sway does not name the unknown scene in its refusal"
-  sed 's/^/      /' "$WORK/err" >&2
-fi
-egui_ids=$(jq -r '[.scenes[] | select(.renderer == "egui") | .id] | join(", ")' "$MANIFEST")
-if grep -Fq "escenas egui: $egui_ids" "$WORK/err"; then
-  pass "ui-review-sway lists the egui ids that do exist"
-else
-  fail "ui-review-sway does not list the egui ids that do exist (expected «escenas egui: $egui_ids»)"
-  sed 's/^/      /' "$WORK/err" >&2
-fi
-if [ -s "$STUB_LOG" ]; then
-  fail "an unknown scene reached a build or a compositor: $(tr '\n' ';' <"$STUB_LOG")"
-else
-  pass "no sway, grim or cargo runs for an unknown scene"
-fi
-
-echo "== each harness takes only its own scenes =="
-if grep -Fq '.renderer == "egui"' "$SWAY"; then
-  pass "ui-review-sway filters the manifest to egui scenes"
-else
-  fail "ui-review-sway does not filter the manifest to egui scenes"
-fi
-if grep -Fq "escena desconocida" "$SWAY"; then
-  pass "ui-review-sway distinguishes an unknown scene from the other renderer"
-else
-  fail "ui-review-sway reports an unknown scene as the other renderer"
-fi
-if grep -Fq "escenas egui:" "$SWAY"; then
-  pass "ui-review-sway lists the egui ids an unknown scene could be"
-else
-  fail "ui-review-sway does not list the egui ids for an unknown scene"
-fi
-
 # Under `set -u` an EXIT trap that runs before the variable is assigned replaces the real failure
 # with an unbound-variable error, so every pid the trap touches has to be guarded.
 if grep -Eq '\$\{sway_pid:-\}' "$HARNESS"; then
@@ -292,7 +230,7 @@ if grep -Fq "MAX_PCT" "$DIFF_LIB" 2>/dev/null \
 else
   fail "the shared script does not own the tolerance constants"
 fi
-for harness in "$HARNESS" "$SWAY"; do
+for harness in "$HARNESS"; do
   name=$(basename "$harness")
   if grep -Fq "scripts/lib/ui-diff.py" "$harness"; then
     pass "$name calls the shared comparison"
@@ -308,9 +246,9 @@ for harness in "$HARNESS" "$SWAY"; do
 done
 
 # Existence and greps do not prove the comparator works: a wrong exit code, a swapped argument or a
-# missing zero-diff cleanup would still pass them. These assertions pin the behaviour both gates
-# rely on, over 2x2 PNGs written by the comparator's own writer (no PIL, no fixture, no display).
-echo "== the shared comparator behaves as both gates rely on =="
+# missing zero-diff cleanup would still pass them. These assertions pin the behaviour the gate
+# relies on, over 2x2 PNGs written by the comparator's own writer (no PIL, no fixture, no display).
+echo "== the shared comparator behaves as the gate relies on =="
 PNG="$WORK/png"
 mkdir -p "$PNG"
 python3 - "$DIFF_LIB" "$PNG" <<'PY'
@@ -452,11 +390,12 @@ if grep -Fq "scripts/ui-review-svelte.sh" <<<"$det_recipe" \
 else
   fail "just ui-review-determinism does not run the determinism check"
 fi
-sway_recipe=$(recipe ui-review-sway)
-if grep -Fq "scripts/ui-review-sway.sh" <<<"$sway_recipe"; then
-  pass "just ui-review-sway still runs the egui harness"
+# The egui harness was retired with its crates (task 143). A recipe that brought it back would name
+# a script the tree does not have, so its absence is the contract.
+if [ -z "$(recipe ui-review-sway)" ]; then
+  pass "just has no ui-review-sway recipe for the retired egui harness"
 else
-  fail "just ui-review-sway no longer runs the egui harness"
+  fail "just still declares a ui-review-sway recipe for the retired egui harness"
 fi
 
 summary

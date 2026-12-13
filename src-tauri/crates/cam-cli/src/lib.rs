@@ -30,8 +30,8 @@ pub use commands::validate::report as validate_report;
 ///
 /// Reading the post is `cam_post::parse_post` and emitting is `cam_post::emit`; the refusals keep
 /// this crate's [`Failure`] codes, so a caller needs no new error mapping. It is exported here so a
-/// window (`cam-ui`) can emit through the same function `cam-cli cutout` and `cam-cli program` call,
-/// without a second emitter and without reaching into [`commands`].
+/// caller outside the crate can emit through the same function `cam-cli cutout` and `cam-cli program`
+/// call, without a second emitter and without reaching into [`commands`].
 ///
 /// Three commands still hold emission code of their own: `commands::isolate` and `commands::ncc`
 /// each keep a private `emit_program` copy, and `commands::drill` reads its post and calls

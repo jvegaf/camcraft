@@ -147,8 +147,8 @@ igual y sólo se
 - Lo que un formato no puede llevar se rechaza por nombre y no se aproxima (`cam-export/src/lib.rs:82-96`),
   con las negativas de cada módulo en `cam-export/src/dxf.rs:81`, `cam-export/src/svg.rs:211`,
   `cam-export/src/gerber.rs:68` y `cam-export/src/excellon.rs:94`.
-- El crate **no lo enlaza ninguna ventana**: no está en las dependencias del host (`src-tauri/Cargo.toml:28-36`)
-  ni en las del shell egui (`cam-ui/Cargo.toml:13-15`); sólo lo enlaza la CLI (`cam-cli/Cargo.toml:17`).
+- El crate **no lo enlaza ninguna ventana**: no está en las dependencias del host (`src-tauri/Cargo.toml:28-36`);
+  sólo lo enlaza la CLI (`cam-cli/Cargo.toml:17`).
 
 ### 3.2 La CLI, observada
 
@@ -173,9 +173,6 @@ igual y sólo se
   (`cam-cli/src/script.rs:1-13`); la invocación toma una sola ruta (`cam-cli/src/script.rs:121`) y
   cada rechazo
   nombra línea y columna (`cam-cli/src/script.rs:20-28`).
-- El panel del shell egui ejecuta un script contra el documento en memoria con `run_script_on`
-  (`cam-ui/src/script_panel.rs:194`), que rechaza `open` y `save` porque el archivo lo escribe el
-  propio shell.
 - El host Tauri **no registra ningún comando de script**: la lista de IPC no lo tiene
   (`src-tauri/src/lib.rs:2325-2364`).
 
@@ -185,9 +182,8 @@ igual y sólo se
   (`cam-post/src/lib.rs:1-30`), tres incorporados por `include_str!` —GRBL, Marlin, Repetier—
   (`cam-post/src/lib.rs:46`, `:51`, `:56`) y `postp validate` para comprobarlos antes de emitir
   (`cam-cli/src/commands/postp.rs:5`).
-- Emisión: `emit_program` (`cam-cli/src/commands/cutout.rs:551`) y `emit_program_from_source` (`:580`), que es
-  lo que la ventana egui usa (`cam-ui/src/shell/action.rs:375`). Sin `--out` el programa va a stdout y el
-  reporte a stderr (`cam-cli/src/commands/cutout.rs:379`).
+- Emisión: `emit_program` (`cam-cli/src/commands/cutout.rs:551`) y `emit_program_from_source` (`:580`). Sin
+  `--out` el programa va a stdout y el reporte a stderr (`cam-cli/src/commands/cutout.rs:379`).
 - El host emite con `program_impl` y `program_write_impl` (`src-tauri/src/program.rs:77`, `:96`), escribe
   entero-o-nada (`src-tauri/src/program.rs:181`) y el botón «Export G-code» de la cinta lo llama
   (`src/lib/components/organisms/RibbonToolbar.svelte:239`). El post y el destino son siempre rutas que el
@@ -213,10 +209,8 @@ igual y sólo se
   (`src-tauri/src/lib.rs:125`) y escrito con `.tmp` y `rename` (`src-tauri/src/lib.rs:134`); el tema se aplica
   en `src/lib/ds/theme.ts:23`.
 - Recientes: `recents.json` con tope 10 (`src-tauri/src/lib.rs:39`, `:53`) y `lastOpened` siempre vacío
-  (`src-tauri/src/lib.rs:93`); el shell egui mantiene la suya con tope 12 (`cam-ui/src/start_screen.rs:43`).
-- Directorio de datos: `<app_data_dir>/camcraft` (`src-tauri/src/lib.rs:2293`); la biblioteca del
-shell egui en
-  `CAM_PILOT_DATA_DIR` o `<base>/campilot` (`cam-ui/src/tool_library/library.rs:9-12`).
+  (`src-tauri/src/lib.rs:93`).
+- Directorio de datos: `<app_data_dir>/camcraft` (`src-tauri/src/lib.rs:2293`).
 - **No hay autoguardado**: ni `autosave` ni equivalente en `src-tauri/` ni en `src/`; el único escritor del
   documento es el guardado explícito (`src-tauri/src/lib.rs:1061`).
 
@@ -227,7 +221,7 @@ shell egui en
 | La ayuda de `export` y su mensaje dicen «dxf or svg», pero el parser acepta los cuatro formatos y los cuatro escriben archivo (observado). | `docs/api/cli.md` §`export`; `docs/features/export-interchange/README.md` (Open questions) | `cam-cli/src/commands/export.rs:27`, `:50` frente a `cam-export/src/lib.rs:72` |
 | Un comentario del host y la referencia IPC afirman que el build de escritorio «does not even link cam-export or cam-post»; `cam-post` sí está enlazado y es el emisor de `cam_program` y `cam_program_write`. | `src-tauri/src/lib.rs:888`; `docs/api/tauri-ipc.md:160` | `src-tauri/Cargo.toml:32`; `src-tauri/src/program.rs:121` |
 | El diagrama de contexto presenta Gerber/Excellon/DXF/SVG como salida del producto sin decir por qué interfaz; hoy sólo `cam-cli` la alcanza, porque el host no enlaza `cam-export`. | `docs/architecture/c4-context.md:73` | `src-tauri/Cargo.toml:28-36`; `cam-cli/Cargo.toml:17` |
-| La tabla de contenedores enumera los comandos de `cam-cli` y **omite `isolate` y `ncc`**, que el despacho sí tiene. | `docs/architecture/c4-containers.md:54` | `cam-cli/src/lib.rs:262`, `:263` |
+| La tabla de contenedores enumera los comandos de `cam-cli` y **omite `isolate` y `ncc`**, que el despacho sí tiene. | `docs/architecture/c4-containers.md:50` | `cam-cli/src/lib.rs:262`, `:263` |
 | `theme.ts` cita `src-tauri/src/lib.rs:274-342` como ubicación de `get_settings`/`update_settings`; ese rango es `cam_context`/`board_geometry` y las implementaciones están más abajo. | `src/lib/ds/theme.ts:8` | `src-tauri/src/lib.rs:1100`, `:1108` |
 
 Dos divergencias ya registradas en la documentación de la CLI y no repetidas aquí salvo como recordatorio de
@@ -261,16 +255,16 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-10 | Exportar la geometría a SVG desde una ventana | `flatcam:appHandlers/appIO.py:296,1418` | `src-tauri/Cargo.toml:28-36` | ausente | G-EXP-02 |
 | C-EXP-11 | Exportar SVG desde automatización | `flatcam:docs/features/scripting/README.md:92` | `cam-export/src/svg.rs:96`; observado `--format svg` | paridad | Página en milímetros igual a los bounds; un documento sin geometría se rechaza (`cam-export/src/svg.rs:211`). La identidad de capa se pierde. |
 | C-EXP-12 | Exportar la vista (encuadre en pantalla) a SVG o PNG | `flatcam:appHandlers/appIO.py:296,351` | sin escritor de vista: `cam-export` escribe geometría | ausente | G-EXP-03 (depende de T1) |
-| C-EXP-13 | Imprimir el trabajo a PDF | `flatcam:appHandlers/appIO.py:1183-1416` | ninguna coincidencia de PDF como salida; `cam-ui/src/actions/mod.rs:176` sólo lo importa | ausente | G-EXP-04 |
+| C-EXP-13 | Imprimir el trabajo a PDF | `flatcam:appHandlers/appIO.py:1183-1416` | ninguna coincidencia de PDF como salida | ausente | G-EXP-04 |
 | C-EXP-14 | Elegir el dialecto de la máquina de un catálogo por nombre | `flatcam:docs/glossary.md:232-244`, `flatcam:defaults.py:427-428` | `cam-post/src/lib.rs:46`, `:51`, `:56` | parcial | Tres incorporados y el resto por ruta de archivo; no hay catálogo ni selección por nombre. G-EXP-05 |
 | C-EXP-15 | Añadir un post-procesador propio sin pasar la ruta en cada uso | `flatcam:appPreProcessor.py:148-160` | `src-tauri/src/program.rs:31-40` (la ruta la da el diálogo) | ausente | G-EXP-05 |
-| C-EXP-16 | Escribir el programa G-code a un archivo desde la ventana | `flatcam:tclCommands/TclCommandWriteGCode.py:13-30` | `src-tauri/src/program.rs:96`; `src/lib/components/organisms/RibbonToolbar.svelte:239`; `cam-ui/src/shell/action.rs:375` | paridad | Escritura entera-o-nada (`src-tauri/src/program.rs:181`). |
+| C-EXP-16 | Escribir el programa G-code a un archivo desde la ventana | `flatcam:tclCommands/TclCommandWriteGCode.py:13-30` | `src-tauri/src/program.rs:96`; `src/lib/components/organisms/RibbonToolbar.svelte:239` | paridad | Escritura entera-o-nada (`src-tauri/src/program.rs:181`). |
 | C-EXP-17 | Preámbulo y postámbulo arbitrarios al escribir el programa | `flatcam:tclCommands/TclCommandWriteGCode.py:26-30` | bloques `HEADER`/`FOOTER` del `.pp` (`cam-post/src/lib.rs:1-30`) | sustituido | Sin flag de texto libre: el texto viaja en el dialecto, no en la invocación. §5 D3. |
 | C-EXP-18 | Obtener el programa como texto en la salida en vez de en un archivo | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:551`; observado `--help` («Write the G-code to stdout») | paridad | Con `--post` y sin `--out` stdout lleva sólo el programa; el reporte va a stderr (`cam-cli/src/commands/cutout.rs:379`). |
 | C-EXP-19 | Unir dos programas ya emitidos | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:580` (una emisión, un documento) | sustituido | La unión es concatenación de archivos fuera de la herramienta; el `.pp` fija cabecera y pie. §5 D3. |
-| C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL: el panel ejecuta un archivo (`cam-ui/src/script_panel.rs:1-27`) | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
+| C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL en el árbol | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
 | C-EXP-21 | Ejecutar un archivo de script contra el documento | `flatcam:appMain.py:7884-7949` | `cam-cli/src/script.rs:121`; observado en `--help` | sustituido | Un proceso, un documento, una transacción; el rechazo nombra línea y columna (`cam-cli/src/script.rs:20-28`). |
-| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `cam-ui/src/script_panel.rs:194` (shell egui) frente a `src-tauri/src/lib.rs:2325-2364` (host sin comando) | parcial | Sólo el shell egui lo tiene. G-EXP-06 |
+| C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `src-tauri/src/lib.rs:2325-2364` (host sin comando) | ausente | Ninguna superficie lo ofrece hoy: el panel que ejecutaba guiones se retiró con el shell (143). G-EXP-06 |
 | C-EXP-23 | Pasar parámetros a un script en la invocación | `flatcam:appMain.py:157-192,1440-1447` | `cam-cli/src/script.rs:121` (una sola ruta) | ausente | G-EXP-07 |
 | C-EXP-24 | Variables, condicionales y bucles dentro de un script | `flatcam:docs/features/scripting/README.md:26-54` (intérprete Tcl) | `cam-cli/src/script.rs:1-13` (sin variables ni control de flujo) | ausente | G-EXP-08 |
 | C-EXP-25 | Editar geometría desde un script (mirror, scale, skew, align, offset, join) | `flatcam:docs/features/scripting/README.md:93-96` | `cam-cli/src/script.rs:70-119` (siete comandos, ninguno de geometría) | fuera-de-alcance | S6: editar geometría es autoría y el visor no la lleva en ninguna superficie, tampoco desde un guion; `G-EXP-09` queda retirado. El lenguaje de `cam-cli` sigue con sus siete comandos (C-EXP-21). |
@@ -281,16 +275,16 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-30 | Intercambiar el archivo de preferencias entre instalaciones | `flatcam:docs/operations/config.md:106-108`, `flatcam:appHandlers/appIO.py:1483,1513` | no existe: `update_settings_impl` escribe sólo el archivo propio (`src-tauri/src/lib.rs:1108`) | ausente | G-EXP-12 |
 | C-EXP-31 | Llevar las preferencias de la app dentro del proyecto y re-aplicarlas al abrir | `flatcam:docs/operations/config.md:96-104`, `flatcam:docs/features/project-io/flows.md:94-97` | el documento sólo lleva `postp` (`cam-model/src/lib.rs:666`) | sustituido | No hay opciones globales de mecanizado que transportar; lo del documento ya es del documento. §5 D5. |
 | C-EXP-32 | Guardar idioma y geometría de ventana con el estado de escritorio | `flatcam:docs/operations/config.md:110-133` | sólo tema (`src-tauri/src/lib.rs:101-119`) | fuera-de-alcance | Idioma y geometría de ventana son de T1 (shell); el tema se verificó aquí porque su almacén es `settings.json`. |
-| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `cam-ui/src/tool_library/library.rs:9-12` frente a `src-tauri/src/lib.rs:2293` | parcial | El override mueve sólo los datos del shell egui. G-EXP-13 |
-| C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en el host y 12 en el shell (`cam-ui/src/start_screen.rs:43`): dos listas. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
+| C-EXP-33 | Elegir el directorio de datos (modo portable) | `flatcam:docs/operations/config.md:135-151` | `src-tauri/src/lib.rs:2293` (sin override) | ausente | El directorio de datos lo da Tauri y nadie lo puede mover; el override era del shell retirado (143). G-EXP-13 |
+| C-EXP-34 | Recordar los proyectos recientes con un tope | `flatcam:docs/operations/config.md:57,162` | `src-tauri/src/lib.rs:39`, `:53` | paridad | Tope 10 en `recents.json`. `lastOpened` se escribe vacío (`src-tauri/src/lib.rs:93`). |
 | C-EXP-35 | Sobrevivir a un archivo de preferencias ilegible | `flatcam:docs/operations/config.md:85-89` | `src-tauri/src/lib.rs:125` | paridad | Default en vez de fallo; el archivo se reescribe en la siguiente escritura. |
 | C-EXP-36 | Descubrir los comandos y su ayuda desde la herramienta | `flatcam:docs/features/scripting/README.md:24` | `cam-cli/src/lib.rs:57`; observado en `--help` | paridad | La ayuda de `parts` promete flags que su parser no acepta (§3 divergencias). |
-| C-EXP-37 | Guardar un script dentro del proyecto, junto a los objetos | `flatcam:docs/features/project-io/data.md:68` (`kind` incluye `script` y `document`) | el script es un archivo con ruta: `cam-cli/src/script.rs:121`, `cam-ui/src/script_panel.rs:194` | sustituido | El `.cmc` no embebe scripts. No cuesta paridad: un job de CI ejecuta el archivo, y el documento guarda lo que el script produjo. §5 D1. |
+| C-EXP-37 | Guardar un script dentro del proyecto, junto a los objetos | `flatcam:docs/features/project-io/data.md:68` (`kind` incluye `script` y `document`) | el script es un archivo con ruta: `cam-cli/src/script.rs:121` | sustituido | El `.cmc` no embebe scripts. No cuesta paridad: un job de CI ejecuta el archivo, y el documento guarda lo que el script produjo. §5 D1. |
 
 ## 5. Divergencias deliberadas
 
-- **D1 — La consola Tcl no se replica.** Ningún binario de Camcraft abre un intérprete interactivo; el panel
-  del shell ejecuta un archivo y muestra su salida (`cam-ui/src/script_panel.rs:1-27`). La capacidad que la
+- **D1 — La consola Tcl no se replica.** Ningún binario de Camcraft abre un intérprete interactivo;
+  `cam-cli script` ejecuta un archivo (`cam-cli/src/script.rs:121`). La capacidad que la
   consola habilita —operar sin el ratón, con guion y sin ventana— se juzga por lo que `cam-cli` ofrece
   (C-EXP-18, C-EXP-21, C-EXP-27, C-EXP-28). No es un gap: un REPL no aporta nada a un job de CI, y mantener un
   intérprete embebido obliga a un lenguaje de scripting propio que nadie pidió.

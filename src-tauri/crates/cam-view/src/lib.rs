@@ -12,7 +12,7 @@
 //! depth. Both are data — the projection is math and the mesh is a vertex list — so the 3D view is
 //! testable headless, and `egui::Mesh` (or a later wgpu backend) only paints what it is handed.
 //!
-//! Must not depend on `cam-ui`, `egui`, `wgpu` or any rendering crate.
+//! Must not depend on `egui`, `wgpu` or any rendering crate.
 
 #![warn(missing_docs)]
 
