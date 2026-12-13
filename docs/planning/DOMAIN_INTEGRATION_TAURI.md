@@ -11,6 +11,9 @@ status: current
 
 > Estado: mapeo base actualizado; los crates de dominio ya fueron movidos físicamente a `src-tauri/crates/` en `feat/tauri`.
 
+> **Nota (ficha 143):** `cam-ui` y `cam-desktop` se retiraron del workspace el 2026-12-13; la decisión
+> «Retirar» de la tabla de abajo ya está ejecutada.
+
 ## Objetivo
 
 Reusar el dominio CAM existente ahora ubicado en `src-tauri/crates/` desde el host Tauri (`src-tauri/`) sin arrastrar egui/eframe al nuevo shell.

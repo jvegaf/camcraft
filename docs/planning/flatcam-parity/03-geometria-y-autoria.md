@@ -22,7 +22,7 @@ automatización (T5).
 | FlatCAM C4 — herramientas | `flatcam:docs/features/cam-tools/README.md`, `data.md`, `flows.md`, `states.md`; `flatcam:docs/architecture/c4-containers.md`; `flatcam:docs/glossary.md` |
 | FlatCAM — código | `flatcam:appDatabase.py` (`ToolsDB2`), `flatcam:appEditors/appGeoEditor.py` (editor y herramientas de dibujo), `flatcam:appEditors/geo_plugins/*.py`, `flatcam:appPlugins/ToolMilling.py` (sólo la ficha de herramienta), `flatcam:appMain.py` (apertura de la ToolsDB) |
 | Camcraft — documentos (sólo como intención) | `docs/features/cam-authoring/README.md`, `docs/features/cam-authoring/flows.md`, `docs/features/tool-library/README.md`, `docs/features/tool-library/data.md`, `docs/features/tool-library/flows.md`, `docs/architecture/c4-context.md`, `docs/architecture/c4-containers.md` |
-| Camcraft — código | `cam-geom` completo (`primitive`, `contour`, `region`, `boolean`, `offset`, `join`, `trim`, `edit`, `transform`, `validate`, `winding`, `tolerance`), `cam-move`, `cam-model`, `cam-app` (`command.rs`, `authoring.rs`, `generate.rs`), `cam-view` (`pick.rs`), `cam-ui` (`actions/`, `shell/`, `tool_library/`), `cam-store` (`tools.rs`, `tool_edit.rs`, `tool_file.rs`), `cam-cli` (`commands/check.rs`), `src-tauri/src/lib.rs`, `src/lib/**` |
+| Camcraft — código | `cam-geom` completo (`primitive`, `contour`, `region`, `boolean`, `offset`, `join`, `trim`, `edit`, `transform`, `validate`, `winding`, `tolerance`), `cam-move`, `cam-model`, `cam-app` (`command.rs`, `authoring.rs`, `generate.rs`), `cam-view` (`pick.rs`), `cam-store` (`tools.rs`, `tool_edit.rs`, `tool_file.rs`), `cam-cli` (`commands/check.rs`), `src-tauri/src/lib.rs`, `src/lib/**` |
 | Camcraft — evidencia | `cam-geom/tests/{boolean_properties,validate,region,trim,join,offset,transform}.rs`, `cam-geom/benches/`, `odd/reports/arc-stroke-procedure.md` |
 
 Dos convenciones de cita de esta ficha:
@@ -313,9 +313,9 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | C-GEO-27 | Snap a rejilla y a vértices con distancia máxima | `flatcam:appEditors/appGeoEditor.py:1757` | Cuatro clases: `Endpoint`, `Midpoint`, `Center`, `Grid` (`cam-view/src/pick.rs:150`, `:283`) | paridad | Camcraft tiene más clases; la distancia es fija en píxeles |
 | C-GEO-28 | Fijar el sentido de fresado al dibujar | `flatcam:docs/features/geometry/data.md:169` | `MillingDirection` en el toolpath (`cam-model/src/lib.rs:453`) | sustituido | §5.5 |
 | C-GEO-29 | Biblioteca de herramientas persistente fuera del proyecto | `flatcam:docs/architecture/c4-containers.md:43` | `tools.sqlite` con migraciones (`cam-store/src/tools.rs:378`, `:39`) | paridad | §5.6 para el formato |
-| C-GEO-30 | Alta, edición y copia de una herramienta | `flatcam:appDatabase.py:1891`, `flatcam:appDatabase.py:2043` | IPC `create`/`duplicate`/`save` (`src-tauri/src/lib.rs:2029`, `:2037`, `:2021`) | paridad | |
-| C-GEO-31 | Borrar una herramienta de la biblioteca | `flatcam:appDatabase.py:2076` | `remove_tool` (`cam-store/src/tool_edit.rs:265`), sin llamador en el árbol; sin comando IPC | divergente | D5 |
-| C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `flatcam:docs/features/cam-tools/data.md:22` | Ninguna superficie: el IPC de Tauri no acepta esas claves (`src-tauri/src/lib.rs:1765`) | divergente | D4 |
+| C-GEO-30 | Alta, edición y copia de una herramienta | `flatcam:appDatabase.py:1891`, `flatcam:appDatabase.py:2043` | IPC `create`/`duplicate`/`save` (`src-tauri/src/lib.rs:2029`, `:2037`, `:2021`) | paridad | Alta, copia y guardado de los campos editables desde el panel de la SPA y por IPC; los datos de corte son C-GEO-32 |
+| C-GEO-31 | Borrar una herramienta de la biblioteca | `flatcam:appDatabase.py:2076` | `remove_tool` (`cam-store/src/tool_edit.rs:265`), sin llamador en el árbol; sin comando IPC | ausente | D5 resuelta: el shell que la llamaba se retiró (143) y la función sigue sin llamador |
+| C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `flatcam:docs/features/cam-tools/data.md:22` | Ninguna superficie: el IPC de Tauri no acepta esas claves (`src-tauri/src/lib.rs:1765`) | ausente | D4 resuelta: el formulario que las editaba se retiró con el shell (143) |
 | C-GEO-33 | Importar y exportar la biblioteca como archivo | `flatcam:appDatabase.py:2110`, `flatcam:appDatabase.py:2168` | `cam-store/src/tool_file.rs:26`; IPC `src-tauri/src/lib.rs:2240`, `:2248` | paridad | |
 | C-GEO-34 | Siete formas de herramienta, con punta en V de diámetro y ángulo | `flatcam:appDatabase.py:31`, `flatcam:appDatabase.py:1914` | `ToolKind::ALL` con siete (`cam-store/src/tools.rs:173`); `included_angle`/`flat_diameter` (`cam-store/src/tools.rs:286-288`) | paridad | Vocabularios distintos: `C1..L` frente a `flat-end-mill…` |
 | C-GEO-35 | Destino de la herramienta (para qué operación se propone) | `flatcam:appDatabase.py:30` | `ToolKind` codifica un uso (`cam-store/src/tools.rs:148`); no hay campo de destino | parcial | `G-GEO-09` |
@@ -324,7 +324,7 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | C-GEO-38 | Tabla de herramientas por objeto, con parámetros por herramienta | `flatcam:docs/features/geometry/data.md:100` | Datos de corte por herramienta en la biblioteca; la operación lleva los suyos (`cam-model/src/lib.rs:570`) | sustituido | §5.8 |
 | C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:453`) | sustituido | §5.8; la generación es `04` |
 | C-GEO-40 | Huella de la herramienta en el barrido; con punta en V la profundidad depende del ángulo | `flatcam:appPlugins/ToolMilling.py:2362` | `ToolShape` con dos variantes (`cam-move/src/lib.rs:124`) derivadas del ángulo (`cam-app/src/generate.rs:597`) | parcial | `G-GEO-07` |
-| C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | Ninguna superficie la edita: la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | divergente | D1–D3 |
+| C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | Ninguna superficie la edita: la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | ausente | D2 y D3 resueltas con el retiro del shell (143); ninguna superficie edita geometría, y D1 sigue siendo deuda de documento (§3.5) |
 
 ## 5. Divergencias deliberadas
 
@@ -384,8 +384,10 @@ ninguna superficie autoriza geometría.
 
 ## 6. Gaps priorizables
 
-Los gaps de las filas `parcial` y `ausente` funcionales. Las filas `divergente` (C-GEO-31, C-GEO-32,
-C-GEO-41) no producen gap: producen las correcciones D1–D5 de §3.5. `Tamaño`: S/M/L. `Riesgo`: el número
+Los gaps de las filas `parcial` y `ausente` funcionales. Las filas `ausente` que perdieron su única
+superficie con el retiro del shell egui (C-GEO-31, C-GEO-32, C-GEO-41) no producen gap propio: su
+corrección era la divergencia de §3.5, ya resuelta, y el roadmap las cuenta entre las filas que ningún
+gap reclama (§8.2 y §8.3 de `07`). `Tamaño`: S/M/L. `Riesgo`: el número
 del ítem de alto riesgo de Task Size; aquí sólo se usan el 3 —cambia la salida que una ruta existente
 produce para una entrada dada, tal como se usa en `odd/tasks/013-raster-far-edge-pass.md:37`— y el 5
 —añade una dependencia al binario, `odd/tasks/014-shell-open-document.md:37`—.

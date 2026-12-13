@@ -15,6 +15,10 @@ status: current
 
 ## Contexto
 
+> **Nota (ficha 143):** este plan ya se ejecutó y las dos crates que describe se retiraron del workspace
+> el 2026-12-13 (`cam-ui` y `cam-desktop`). El documento se conserva como historia de la migración; no
+> describe el árbol de hoy.
+
 Camcraft usa hoy `cam-ui` (~16.8k LOC) sobre `egui/eframe 0.37`, con `cam-desktop` como host. El design system está definido en HTML/CSS en `design/system.md` y artboards en `design/`. La paridad visual con egui es costosa y ruidosa porque egui no es HTML/CSS.
 
 Se ejecutaron dos spikes en paralelo (worktrees 077/078):

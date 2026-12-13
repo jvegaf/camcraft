@@ -55,8 +55,8 @@ Total: **344 filas**. Ninguna ola de este roadmap puede cerrar una fila que no e
 
 ### 1.2 Qué está ya en la línea de llegada
 
-**Capacidades (190).** 49 en `paridad`, 23 en `sustituido` y 29 en `fuera-de-alcance`: **101 filas ya
-cumplen**. Las 23 `sustituido` cumplen porque otro mecanismo nombrado hace el trabajo (`cam-cli` en vez
+**Capacidades (190).** 57 en `paridad`, 25 en `sustituido` y 29 en `fuera-de-alcance`: **111 filas ya
+cumplen**. Las 25 `sustituido` cumplen porque otro mecanismo nombrado hace el trabajo (`cam-cli` en vez
 de consola Tcl, referencia por `tool_id` en vez de copia de herramienta, entidad nativa en vez de
 polígono). De las 29 `fuera-de-alcance`, 4 son rechazos por D1 o una decisión anterior (C-DOC-07,
 C-DOC-11, C-DOC-19, C-EXP-20), 5 son delegaciones a otro documento del set —todas con fila en su dueño
@@ -69,17 +69,17 @@ alineado— y 9 son artefactos de la shell de FlatCAM que D1 rechaza (`08` §6).
 
 ### 1.3 El trabajo que queda, contado
 
-**Capacidades: 89 filas de trabajo** (33 `parcial` + 45 `ausente` + 11 `divergente`). De ellas:
+**Capacidades: 79 filas de trabajo** (27 `parcial` + 46 `ausente` + 6 `divergente`). De ellas:
 
-- **3 son divergencia deliberada** frente a FlatCAM, razonada en `02` §5.2 y §5.3: C-IMP-20, C-IMP-35 y
-  C-IMP-37. Cuentan como decididas por escrito y no se programan. Quedan **86**.
-- De esas 86, **8 son divergencias docs↔código** (`06` §2): 6 son deuda de documentación y dos
-  —C-EXP-01 (DIV-DOC-1) y C-JOB-24 (DIV-JOB-1)— son defectos del código. Se cierran corrigiendo la frase
+- **2 son divergencia deliberada** frente a FlatCAM, razonada en `02` §5.2 y §5.3: C-IMP-20 y
+  C-IMP-37. Cuentan como decididas por escrito y no se programan. Quedan **77**.
+- De esas 77, **4 son divergencias docs↔código** (`06` §2): 3 son deuda de documentación y una
+  —C-EXP-01 (DIV-DOC-1)— es un defecto del código. Se cierran corrigiendo la frase
   o el código que nombra `06` §6, no con una ola: tres arrastran además un gap propio (`G-IMP-07`,
-  `G-DOC-10` y `G-EXP-14`) y C-JOB-24 lo toca `G-JOB-15`. Son el inciso (d) de §1.5.
-- Las **78 filas `parcial`/`ausente`** restantes se reparten así: **5 están renunciadas** por una decisión
-  escrita (§8.2), **9 no tienen gap entero** (§8.3 y §8.4: 6 sin gap y 3 con gap parcial) y **64 son el
-  sujeto de alguno de los 60 gaps vivos** de capacidad. No hay biyección entre gaps y filas y esta página
+  `G-DOC-10` y `G-EXP-14`). Son el inciso (d) de §1.5.
+- Las **73 filas `parcial`/`ausente`** restantes se reparten así: **6 están renunciadas** por una decisión
+  escrita (§8.2), **11 no tienen gap entero** (§8.3 y §8.4: 8 sin gap y 3 con gap parcial) y **56 son el
+  sujeto de alguno de los 53 gaps vivos** de capacidad. No hay biyección entre gaps y filas y esta página
   no la inventa: un gap puede cerrar varias filas y una fila puede necesitar dos gaps.
 
 **Comandos: 58 filas de trabajo** (13 `parcial` + 45 `ausente`), repartidas por la columna `Propuesta`
@@ -104,9 +104,9 @@ Nada de eso aparece en §3 como trabajo programado. Está nombrado una sola vez 
 
 > **La similitud funcional con FlatCAM está alcanzada cuando, recontando `06` §4, `06` §5 y `08` §5 con
 > sus propios comandos: (a) los 53 gaps vivos de capacidad y los 14 `G-UI-*` vivos de superficie están
-> cerrados; (b) las 9 filas de §8.3 y §8.4 —las que ningún gap reclama y ninguna decisión renuncia—
+> cerrados; (b) las 11 filas de §8.3 y §8.4 —las que ningún gap reclama y ninguna decisión renuncia—
 > tienen ficha propia con criterio o una decisión escrita que las renuncie; (c) de las 190 filas de
-> `06` §4 no queda ninguna en `parcial` ni en `ausente` salvo las 5 de §8.2; (d) las 10 filas
+> `06` §4 no queda ninguna en `parcial` ni en `ausente` salvo las 6 de §8.2; (d) las 6 filas
 > `divergente` están cada una corregida o razonada por escrito; y (e) de las 27 filas
 > `imprescindible` de `08` §5 no queda ninguna en `parcial` ni en `ausente`.**
 
@@ -114,21 +114,21 @@ Es comprobable sin juicio de valor y sin leer esta página, porque los recuentos
 de `06` §2 cuenta estados por documento, y `08` §5 se cuenta igual sobre su columna `Estado`.
 
 **Lo que no es la línea de llegada.** No es «190 de 190 en `paridad`»: D1 rechaza 4 filas, 5 están
-delegadas, 20 las renunció S6 y 23 están cubiertas por otro mecanismo. Tampoco es «los 67 gaps
-cerrados»: cerrarlos deja en pie las 9 filas de §8.3 y §8.4, y por eso el inciso (b) está en la frase y
+delegadas, 20 las renunció S6 y 25 están cubiertas por otro mecanismo. Tampoco es «los 67 gaps
+cerrados»: cerrarlos deja en pie las 11 filas de §8.3 y §8.4, y por eso el inciso (b) está en la frase y
 no en una nota al pie. La condición (c) es la que impide que «cerramos todos los gaps» se lea como
 «llegamos»: un gap cerrado no es una fila cerrada.
 
 ### 1.6 El hueco entre los gaps y las filas, dicho en números
 
-Los 67 gaps (53 + 14) no cubren las 69 filas `parcial`/`ausente` de capacidad:
+Los 67 gaps (53 + 14) no cubren las 73 filas `parcial`/`ausente` de capacidad:
 
-- **14 filas** no tienen gap entero (§8.2, §8.3 y §8.4): 11 sin gap alguno y 3 cubiertas sólo en parte
-  por un gap existente. De esas 14, **5 están renunciadas** con una decisión escrita y **9 siguen vivas**
-  —6 límites conocidos y 3 parciales—.
-- Las **55 restantes** son el sujeto de alguno de los 53 gaps vivos, y por eso el inciso (a) de §1.5 y
-  este párrafo se cuentan distinto: 67 gaps no son 55 filas.
-- Consecuencia honesta: aun cerrando los 67 gaps, esas 9 filas seguirían fuera de la línea de llegada.
+- **17 filas** no tienen gap entero (§8.2, §8.3 y §8.4): 14 sin gap alguno y 3 cubiertas sólo en parte
+  por un gap existente. De esas 17, **6 están renunciadas** con una decisión escrita y **11 siguen vivas**
+  —8 límites conocidos y 3 parciales—.
+- Las **56 restantes** son el sujeto de alguno de los 53 gaps vivos, y por eso el inciso (a) de §1.5 y
+  este párrafo se cuentan distinto: 67 gaps no son 56 filas.
+- Consecuencia honesta: aun cerrando los 67 gaps, esas 11 filas seguirían fuera de la línea de llegada.
   El inciso (b) de §1.5 las nombra para que no se pierdan, y §8 dice de cada una por qué no hay hoy
   criterio que la cierre: **este roadmap no inventa gaps**; abrir ficha propia es una decisión, no una
   ola.
@@ -681,7 +681,7 @@ la superficie mecanizada.
   (`G-JOB-15`). Es el final de la cadena que `06` §5.11 llama la más larga del set
   (`G-DOC-11 ← dominio 04 y G-DOC-02`), y `G-JOB-16` ↔ `G-DOC-11` son las dos mitades del mismo cable.
 - **Desbloquea.** El cierre de C-DOC-29, C-DOC-34 y C-JOB-26, y la fila `Experimental > 3D Area` de
-  `08` §5.3, sujeto a la puerta A de §6 (qué shell es el producto).
+  `08` §5.3. La puerta A de §6 ya está resuelta (143): la ventana del producto es el host Tauri.
 - **Coste.** 500–750 líneas; 2 slices.
 
 ### 3.9 El total, dicho sin adornos
@@ -698,7 +698,8 @@ la superficie mecanizada.
 | 7 — Cierre: la ventana ve lo que el motor sabe | O34 | 2 | 500–750 | 2 |
 | **Total** | **34 olas** | **74** | **8.990–16.230** | **59** |
 
-- **74 gaps** programados: los 60 vivos de capacidad y los 14 `G-UI-*` vivos. Ni uno `retirado (S6)`.
+- **74 gaps** programados: los 53 vivos de capacidad, los 7 que el Tramo 1 cumplió —siguen en su ola
+  como la medición que los cerró— y los 14 `G-UI-*` vivos. Ni uno `retirado (S6)`.
 - **59 slices** de ≤400 líneas autoradas: es el número de PRs que alguien tendrá que revisar.
 - La diferencia entre el extremo bajo y el alto no es una horquilla de calendario: es la escala S/M/L que
   declararon los documentos de origen, no una medición, y un L puede ser 350 o 450 líneas según cuánta
@@ -806,17 +807,23 @@ List`, `Film`, `Thieving`, `Markers`, `Punch`, `Levelling`, `Distance`, `Jump to
 puerta: es la lista de §8.5 y el humano puede revertirla fila a fila sin tocar ninguna decisión de
 producto.
 
-### 6.2 Las dos que siguen abiertas
+### 6.2 La que sigue abierta
 
-**Puerta A — ¿Cuál es la shell?** `01` y `06` §6 (DIV-DOC-2) dejaron la disputa abierta: la página de
-contenedores declara `cam-ui` «heredado, deprecated, no recibe trabajo nuevo»
-(`docs/architecture/c4-containers.md:55`), mientras las páginas de simulación y de autoría tratan
-`cam-ui` como la interfaz que tiene el preview 3D y la edición de geometría. El código no decide.
-*Por defecto:* el producto es el host Tauri, como aplica `01` por convención; `cam-ui` sigue deprecated y
-**no recibe trabajo nuevo**; `G-DOC-11` se cierra enlazando `cam-view` y `cam-sim` en el host (O34).
-*Condiciona:* O34 entera, y qué superficie cuenta como «la ventana del producto» en el criterio de O7,
-O8, O9, O14, O23, O24 y O31–O33. Si el humano elige `cam-ui`, O34 no puede cerrar `G-DOC-11` —cuyo
-criterio nombra la ventana Tauri— y hay que reescribir el criterio antes de programarlo.
+**Puerta A — ¿Cuál es la shell? Resuelta (143): es el host Tauri.** `01` y `06` §6 (DIV-DOC-2) dejaron
+esta pregunta abierta: la página de contenedores declaraba el shell egui «heredado, deprecated, no recibe
+trabajo nuevo», mientras las páginas de simulación y de autoría lo trataban como la interfaz que tiene el
+preview 3D y la edición de geometría. El humano la cerró al retirar `cam-ui` y su binario `cam-desktop`
+(`odd/tasks/143-retire-egui-shell.md`, S1): **la ventana del producto es el host Tauri y no hay otra
+superficie**, así que la pregunta tiene una sola respuesta, y `docs/architecture/c4-containers.md` ya no
+describe un segundo shell.
+*Consecuencia sobre lo que condicionaba.* O34 se programa sin condición: `G-DOC-11` se cierra enlazando
+`cam-view` y `cam-sim` en el host. Los criterios que preguntaban qué superficie cuenta como «la ventana
+del producto» —O7, O8, O9, O14, O23, O24 y O31–O33— tienen desde ahora un solo referente, el host Tauri;
+ninguno de ellos nombra la otra opción en §3, así que se leen como están y no hay que reescribir ninguno.
+Lo que sí se reasienta son las filas: las capacidades que sólo tenían implementación en `cam-ui` pasan a
+`ausente` y no a `parcial` (C-DOC-29, C-DOC-34, C-GEO-31, C-GEO-32, C-GEO-41, C-EXP-22, C-EXP-33,
+C-JOB-24 y C-JOB-26), porque un shell retirado no es una implementación; `DIV-DOC-2` queda resuelta en
+`06` §6 y `06` §3 recontó los estados.
 
 **Puerta B — ¿Se mete la medición del corpus en el gate?** El arnés de paridad y el baseline corren hoy
 fuera de `scripts/check.sh` (§7.1). O1 cierra la mitad barata —comparar los conteos de operación contra
@@ -890,7 +897,7 @@ Borrar algo que se abrió sigue en pie y es O14: no es autoría.
 
 ### 8.2 Filas sin gap que una decisión escrita renuncia
 
-Cinco filas de trabajo que no son el sujeto de ningún gap y que no piden uno, porque una decisión
+Seis filas de trabajo que no son el sujeto de ningún gap y que no piden uno, porque una decisión
 registrada las saca del objetivo. Se nombran para que no se lean como olvido:
 
 | Fila | Qué es | Decisión que la renuncia |
@@ -898,12 +905,13 @@ registrada las saca del objetivo. Se nombran para que no se lean como olvido:
 | C-DOC-04 | Elegir la apariencia del **lienzo** (el tema sí entra en `G-DOC-01`) | D1: la apariencia del lienzo es presentación del shell. `G-DOC-01` cierra la mitad del tema; el lienzo oscuro fijo se queda |
 | C-DOC-08 | Docks, pestañas y cambio de layout del árbol | D1: es la disposición de widgets de la shell Qt, explícitamente fuera de S5 |
 | C-DOC-16 | Llevar el diccionario de opciones de la aplicación dentro del proyecto | `01` §5 y `05` §5 D5: preferencias de app y documento son dos cosas; no hay opciones de mecanizado globales que transportar |
+| C-GEO-41 | Editar la geometría del documento desde la interfaz | S6: editar geometría es autoría; el shell que la editaba se retiró con la ficha 143 y ninguna otra superficie la ofrece. Su fila quedó `ausente` en `03`, y el aviso de §8.3 explica por qué |
 | C-IMP-27 | Editor de aperturas, trazos, pads y regiones del objeto Gerber | S6: es el editor modal de FlatCAM y editar geometría importada es autoría |
 | C-IMP-44 | Editor Excellon: diámetros, arrays, copias, resize | S6: teclear o redimensionar agujeros edita el dato de origen, que viene del CAD |
 
 ### 8.3 Filas sin gap que siguen siendo límite conocido
 
-Seis filas sin gap y sin renuncia. **Este roadmap no les inventa un gap** —no hay criterio que copiar de
+Ocho filas sin gap y sin renuncia. **Este roadmap no les inventa un gap** —no hay criterio que copiar de
 su documento— y por eso están en el inciso (b) de §1.5: mientras sigan así, la línea de llegada no se
 alcanza. Cada una con su razón:
 
@@ -912,26 +920,29 @@ alcanza. Cada una con su razón:
 | C-IMP-11 | Primitivas de macro 2, 5, 6 y 7 del Gerber | La documentación de FlatCAM no enumera el conjunto que soporta, así que no hay contra qué comparar; `02` §4 lo dice en su nota |
 | C-IMP-19 | Geometría `solid`/`clear`/`follow` por apertura y línea central de cada camino | Su consumidor es la operación Follow de `04`, que hoy se genera desde el contorno; ningún documento del set declaró el criterio, y el roadmap no lo inventa |
 | C-IMP-43 | Cargar la biblioteca de herramientas por diámetro al importar (`autoload_db`) | El import no consulta `tools.sqlite`; atarlo por diámetro toca la biblioteca de `03` y no hay criterio declarado en ninguno de los dos documentos |
+| C-GEO-31 | Borrar una herramienta de la biblioteca | `03` no tiene gap para ello: `remove_tool` existe en el store y ningún comando IPC la expone. La corrección D5 quedó resuelta con el retiro y la página de la biblioteca documenta la ausencia, pero no hay criterio de cierre |
+| C-GEO-32 | Editar avances, pasadas y paso lateral de una herramienta | `03` no tiene gap para ello: el formulario que las editaba se retiró con el shell (143) y el IPC no acepta esas claves. La página de la biblioteca lo dice, y no hay criterio de cierre |
 | C-JOB-18 | Cambio de herramienta con aproximación en Z/XY | `04` no tiene gap para él: la fila está `parcial` por tres estilos de toolchange sin aproximación, y la capacidad que falta no tiene criterio escrito |
 | C-JOB-30 | Sellar pasta de soldar | El modelo no tiene rol de pasta; `Paint` es de máscara. Es una operación de fabricación y no una autoría, pero no tiene gap ni criterio |
 | C-JOB-32 | Rellenar la región de una capa con la herramienta (`paint`) | `PaintParams` está completo y el generador lo rechaza porque `cam-ops` no tiene estrategia; la fila no tiene gap propio |
 
-**Un aviso de clasificación, no una corrección.** C-IMP-27 y C-IMP-44 siguen diciendo `ausente` en `02`
-aunque la decisión de producto las renuncie; por el criterio de `03` deberían decir `fuera-de-alcance`.
+**Un aviso de clasificación, no una corrección.** C-IMP-27, C-IMP-44 y C-GEO-41 siguen diciendo
+`ausente` en su documento —`02` en los dos primeros, `03` en el tercero— aunque una decisión de producto
+las renuncie; por el criterio de `03` deberían decir `fuera-de-alcance`.
 No se tocan —este roadmap no reclasifica (principio 7)— y se reporta: si el set se reconcilia alguna
-vez, esas dos filas son las primeras que hay que mover, y con ellas el contador de `ausente` de `02`
-baja de 13 a 11.
+vez, esas tres filas son las primeras que hay que mover, y con ellas el contador de `ausente` baja en
+tres —de 5 a 3 en `02` y de 4 a 3 en `03`—.
 
 ### 8.4 Filas cubiertas sólo en parte por un gap existente
 
-Tres filas que están en el sujeto de un gap, pero no entero. Se quedan con su token y su parte sin
-criterio:
+Tres filas que están en el sujeto de un gap, pero no entero. Cambiaron de token con el retiro del shell
+(143) —de `parcial` a `ausente`— y su parte sin criterio sigue fuera:
 
 | Fila | Gap que la toca | Qué parte queda fuera |
 |---|---|---|
-| C-DOC-29 | `G-DOC-11` (O34) | El host enlaza `cam-view`/`cam-sim` y publica la malla, pero **elegir motor por preferencia con repliegue al 2D** no se programa: es presentación de la shell (D1) y con un solo motor en el producto no hay nada que elegir |
-| C-DOC-34 | `G-DOC-11` (O34) | El comando devuelve la malla de la superficie simulada; el **campo de alturas y la reproducción** con velocidad, que hoy sólo tiene `cam-ui`, no tienen criterio propio en el gap |
-| C-JOB-26 | `G-DOC-11` (O34) | El gap publica la superficie simulada, no el **recorrido del job con viaje y corte distinguidos**: `06` §5.2 lo nombra como el caso parcial de manual |
+| C-DOC-29 | `G-DOC-11` (O34) | El host enlaza `cam-view`/`cam-sim` y publica la malla, pero **elegir motor por preferencia con repliegue al 2D** no se programa: es presentación de la shell (D1), y hoy el host no enlaza ningún motor de 3D, así que no hay nada que elegir |
+| C-DOC-34 | `G-DOC-11` (O34) | El comando devuelve la malla de la superficie simulada; el **campo de alturas y la reproducción** con velocidad, que sólo tenía el shell retirado (143), no tienen criterio propio en el gap |
+| C-JOB-26 | `G-DOC-11` (O34) | El gap publica la superficie simulada, no el **recorrido del job con viaje y corte distinguidos**, que el shell retirado sí dibujaba en 3D (143) |
 
 ### 8.5 Los comandos que no programa y por qué
 
@@ -978,7 +989,7 @@ preferencia) y C-IMP-37 (diámetros sintéticos). Camcraft eligió otra cosa y l
 
 ### 8.7 Lo que este roadmap tampoco hace
 
-No reclasifica ninguna fila de `06` ni de `08`; no promete que cerrar los 67 gaps cierre las 69 filas de
+No reclasifica ninguna fila de `06` ni de `08`; no promete que cerrar los 67 gaps cierre las 73 filas de
 trabajo de capacidad (§1.6); no convierte `06` en una página viva —su recuento se hace al cerrar cada ola, no se
 actualiza solo—; y no sustituye la ficha propia del defecto del `.cmc`: `G-DOC-10` guarda el criterio, y
 la ficha que arregla la pérdida de datos es otra cosa (L3 de la ficha de la tarea).

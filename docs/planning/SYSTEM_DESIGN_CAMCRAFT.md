@@ -10,6 +10,10 @@ status: current
 # System design: camcraft (v0.1 — para iterar)
 
 > **Nota de migración (2026-05-24).** Camcraft migró la decisión de shell desktop a **Tauri 2 + Svelte 5 + Panda CSS**. Este documento sigue siendo la referencia del dominio/arquitectura de producto, pero las secciones de UI/desktop (`cam-ui` egui, `cam-desktop` eframe) están en transición. Ver [`MIGRATION_TAURI.md`](MIGRATION_TAURI.md) para el plan y fases.
+>
+> **Nota (ficha 143):** la transición terminó: `cam-ui` y `cam-desktop` se retiraron del workspace el
+> 2026-12-13. Las secciones que las describen como vivas se leen como historia del diseño anterior al
+> retiro; el producto es el host Tauri de `docs/architecture/c4-containers.md`.
 
 **Estado.** Propuesta de arquitectura. Este documento **reemplaza**:
 

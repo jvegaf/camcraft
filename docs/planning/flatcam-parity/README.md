@@ -109,9 +109,9 @@ producto (S6, L4 de la ficha) fijó que la geometría viene del CAD y que la rib
 filas de capacidad y 56 de comando pasaron a `fuera-de-alcance` con la razón escrita, y sus 11 gaps de
 capacidad y sus 8 `G-UI-*` de comando quedaron `retirado (S6)` conservando el criterio. La consecuencia
 de lectura es dura: un `fuera-de-alcance` en `03` **no** significa «no pudimos» ni «falta quien lo
-exponga» —`cam-geom` sabe dibujar, mover, unir y recortar, y `cam-ui` supo ofrecerlo—, significa «se
-decidió no hacerlo». Si S6 se revierte, cada criterio sigue en su fila y vuelve a contar sin reescribir
-el set.
+exponga» —`cam-geom` sabe dibujar, mover, unir y recortar, y el shell egui retirado supo ofrecerlo
+(ficha 143)—, significa «se decidió no hacerlo». Si S6 se revierte, cada criterio sigue en su fila y
+vuelve a contar sin reescribir el set.
 
 ## 6. Cómo se mantiene honesto
 

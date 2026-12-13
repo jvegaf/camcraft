@@ -55,9 +55,11 @@ deuda se paga con trabajo ya decidido y el alcance necesita una decisión nueva.
 
 ## Cómo se ve hoy en este repositorio
 
-El registro arranca con cuatro filas, y tres son clase 4 por la misma razón: hay instrumentos que
+El registro arranca con cinco filas, y cuatro son clase 4 por la misma razón: hay instrumentos que
 mienten en silencio. Dos gates corren de menos (el paso de Rust del gate local, y biome —que CI no
-corre en ningún job—), dos tests de `cam-ui` están rojos desde antes de este tramo, y falta el
+corre en ningún job—), una receta del `justfile` sigue pasando `--exclude` de dos crates que ya no
+existen y hace avisar a `cargo` mientras el comando sale 0 (`DEBT-005`), y los dos tests rojos de
+`cam-ui` dejaron de existir cuando la crate se retiró (`DEBT-003`, pagada); falta el
 artefacto `%ADD10P` que cierra el tercer inciso de `G-IMP-01`, que es clase 3 porque el corpus necesita
 un artefacto y un baseline medidos en otro host. Las filas, con su medición y el commit donde se midió,
 están en el registro: el registro es la fuente de verdad y esta página no las repite, para que no haya

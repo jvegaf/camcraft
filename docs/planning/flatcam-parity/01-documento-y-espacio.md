@@ -42,16 +42,16 @@ presentación de capas y del modelo de objetos; visor 2D y 3D; simulación y rep
 | Camcraft `docs/architecture/` | `c4-context.md`, `c4-containers.md`, `nfr.md` |
 | Camcraft `docs/features/document-workspace/`, `docs/features/simulation-preview/` | `README.md`, `data.md`, `flows.md`, `states.md` (sólo como afirmaciones a verificar) |
 | Camcraft `docs/api/tauri-ipc.md` | comandos de documento y estado de CAM |
-| Camcraft código | `src-tauri/src/lib.rs`, `src-tauri/src/board_geometry.rs`, `crates/cam-app`, `cam-store`, `cam-model`, `cam-view`, `cam-sim`, `cam-ui`, `cam-desktop`, `src/lib/**`, `src/routes/**` |
+| Camcraft código | `src-tauri/src/lib.rs`, `src-tauri/src/board_geometry.rs`, `crates/cam-app`, `cam-store`, `cam-model`, `cam-view`, `cam-sim`, `src/lib/**`, `src/routes/**` |
 
 **Dos convenciones que usa la tabla del §4.**
 
 - Los tokens clasifican **la capacidad de FlatCAM** frente a Camcraft: `paridad` (existe y cumple lo
-  mismo), `parcial` (existe ángulo o parte, no la capacidad entera), `ausente` (no hay código que la
-  haga), `divergente` (los documentos de Camcraft dicen una cosa y el código otra), `sustituido`
+  mismo), `parcial` (existe en el producto, pero sólo un ángulo o una parte), `ausente` (no hay código
+  que la haga), `divergente` (los documentos de Camcraft dicen una cosa y el código otra), `sustituido`
   (Camcraft la cubre por otro mecanismo, decisión D1/D3 del set), `fuera-de-alcance` (rechazada a
-  propósito por D1 o por una decisión de `GAPS_CAMCRAFT.md`). Una capacidad que existe **sólo** en el
-  shell egui heredado se marca `parcial`, y la nota dice dónde vive.
+  propósito por D1 o por una decisión de `GAPS_CAMCRAFT.md`). Una capacidad que existía **sólo** en el
+  shell egui retirado (ficha 143) se marca `ausente`: un shell retirado no es una implementación.
 - Las citas a FlatCAM llevan el prefijo `flatcam:` (`flatcam:docs/architecture/c4-context.md:20`, por
   ejemplo): lo que sigue al prefijo es la ruta relativa a la raíz de su repositorio,
   `/home/th3g3ntl3man/Code/flatcam`, con la línea, el rango `N-M` o la lista `N,M` detrás. Se
@@ -300,7 +300,7 @@ que no genera gap de paridad: se registra en §5.
 
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
-| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2280`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto; el segundo shell está en C-DOC-29 |
+| C-DOC-01 | Arrancar como aplicación de escritorio de un solo proceso y una sola ventana, sin servidor ni multiusuario | `flatcam:docs/architecture/c4-context.md:20` | `src-tauri/src/main.rs:5`, `src-tauri/src/lib.rs:2280`, `src-tauri/tauri.conf.json:13` | paridad | El host Tauri es el producto, y el 3D que sólo tenía el shell retirado está en C-DOC-29 |
 | C-DOC-02 | Restaurar geometría y estado de la ventana entre ejecuciones | `flatcam:docs/operations/config.md:124` | `src-tauri/Cargo.toml:20-36` (sin plugin de estado de ventana), `src-tauri/src/lib.rs:2280` | ausente | La ventana abre con el tamaño del manifiesto en cada arranque |
 | C-DOC-03 | Preferencias persistentes en archivo versionado, con migración entre versiones | `flatcam:docs/features/app-shell/data.md:88` | `src-tauri/src/lib.rs:101` (dos campos), `src-tauri/src/lib.rs:134` (escritura) | parcial | Hay archivo y escritura atómica; no hay etiqueta de versión ni migración |
 | C-DOC-04 | Apariencia claro/oscuro/auto y lienzo oscuro, aplicados al reiniciar | `flatcam:docs/operations/config.md:119` | `src/lib/ds/theme.ts:13`, `src/lib/components/organisms/BoardCanvas.svelte:205` | parcial | Preferencia `dark`/`light`/`system` aplicada en caliente; el lienzo es siempre oscuro y no se elige |
@@ -325,15 +325,15 @@ que no genera gap de paridad: se registra en §5.
 | C-DOC-23 | Cierre ordenado que persiste preferencias y estado de la ventana | `flatcam:docs/features/app-shell/states.md:50` | `src-tauri/src/lib.rs:2280` (sin gancho de salida) | ausente | Cerrar la ventana descarta el documento modificado sin escribir nada |
 | C-DOC-24 | Colección de objetos tipados en árbol, con nombre editable | `flatcam:docs/architecture/c4-containers.md:102` | `src-tauri/src/lib.rs:212`, `src-tauri/crates/cam-model/src/lib.rs:369`, `src-tauri/src/lib.rs:2325` (sin comando de renombrado) | parcial | Se listan y agrupan por rol; el nombre no se puede cambiar desde la ventana |
 | C-DOC-25 | Visibilidad por objeto, persistida con el proyecto | `flatcam:docs/glossary.md:209` | `src-tauri/crates/cam-model/src/lib.rs:332-346`, `src-tauri/src/lib.rs:1317` | paridad | `Layer.visible` es estado del documento y su cambio es un paso de historial |
-| C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, en el shell egui) |
+| C-DOC-26 | Hover y selección de objetos sobre el lienzo | `flatcam:docs/architecture/c4-containers.md:126` | `src/lib/components/organisms/BoardCanvas.svelte:391` (sólo paneo y zoom) | ausente | La selección existe en los paneles; el lienzo no tiene picking (sí lo tiene `cam-view`, que el host no enlaza) |
 | C-DOC-27 | Editor propio por tipo de objeto (propiedades, herramientas, geometría) | `flatcam:docs/architecture/c4-containers.md:105` | `src/lib/components/organisms/OperationInspector.svelte:1` | parcial | Hay inspector de toolpaths; una capa no tiene formulario de propiedades |
 | C-DOC-28 | Lienzo 2D con paneo, zoom y encaje al tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src/lib/components/organisms/boardView.ts:80`, `:135`, `:153` | paridad | Un `Path2D` por capa; encaje con 24 px y escala 0,05–500 px/mm |
-| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29` | parcial | El host del producto no enlaza `cam-view` ni `cam-sim` |
+| C-DOC-29 | Elegir motor de lienzo 2D/3D por preferencia, con repliegue al 2D | `flatcam:docs/operations/config.md:45` | `src-tauri/Cargo.toml:29` | ausente | El host del producto no enlaza `cam-view` ni `cam-sim`, y el 3D sólo existía en el shell retirado (143); `G-DOC-11` la cubre sólo en parte (§8.4 de `07`) |
 | C-DOC-30 | Rejilla, ejes, página de trabajo y snapping configurables | `flatcam:docs/features/app-shell/data.md:71`, `flatcam:docs/glossary.md:327` | `src/lib/components/organisms/boardView.ts:63`, `src/lib/components/organisms/BoardCanvas.svelte:173`, `src-tauri/src/lib.rs:101` | parcial | Rejilla de 1 mm y ejes dibujados; sin snapping, sin página y sin claves de ajuste |
 | C-DOC-31 | Unidades de trabajo mm/pulgada y precisión decimal | `flatcam:docs/operations/config.md:43` | `src-tauri/src/board_geometry.rs:107`, `src/lib/components/organisms/StatusBar.svelte:51` | ausente | Milímetros fijos en payload, HUD y barra de estado |
 | C-DOC-32 | Lectura de coordenadas del cursor y de la escala del lienzo | `flatcam:docs/operations/config.md:123` | `src/lib/components/organisms/ViewportHud.svelte:50`, `src/lib/components/organisms/StatusBar.svelte:47-49` | paridad | Cursor y zoom en el HUD; X/Y/Z en la barra, con raya cuando no hay dato |
 | C-DOC-33 | Redibujar y teselar sin bloquear la interfaz | `flatcam:docs/architecture/nfr.md:39` | `src-tauri/src/lib.rs:298`, `src/lib/components/organisms/BoardCanvas.svelte:199` | ausente | La geometría se recalcula en cada lectura bajo el cerrojo y se pinta en la página |
-| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901` | parcial | El host responde `NotAvailableInBuild` para la simulación |
+| C-DOC-34 | Ver el trabajo mecanizado en 3D sobre el tablero | `flatcam:docs/architecture/c4-containers.md:100` | `src-tauri/src/lib.rs:901` | ausente | El host responde `NotAvailableInBuild` para la simulación y sólo el shell retirado la dibujaba (143); `G-DOC-11` la cubre sólo en parte (§8.4 de `07`) |
 
 ## 5. Divergencias deliberadas
 
@@ -383,6 +383,6 @@ seguridad (`odd/tasks/016-shell-tools-ref.md:37`), 3 cambia salida que un consum
 | G-DOC-08 | Rejilla, snapping y página de trabajo configurables (C-DOC-30) | Los ajustes declaran `gridX`, `gridY`, `snapMax` y `workspace`; con `gridX: 0.5` la rejilla menor mide 0,5 mm en un test de `gridStep` y con `snapMax: 0.05` un punto a 0,03 mm de la rejilla se ajusta mientras uno a 0,07 mm no; con `workspace: "A4"` el lienzo dibuja el rectángulo de la página | G-DOC-01 | M | none |
 | G-DOC-09 | Unidades de trabajo configurables (C-DOC-31) | Con `units: "in"` y `unitsPrecision: 3`, el HUD y la barra de estado muestran pulgadas con tres decimales mientras `board_geometry` sigue publicando milímetros; `get_settings` devuelve el valor escrito y un valor fuera de `mm`/`in` se rechaza con código propio | G-DOC-01 | M | none |
 | G-DOC-10 | El `.cmc` conserva las entradas que este build no interpreta (C-DOC-15, §3.7.1) | Abrir un `.cmc`, añadirle una entrada extra al ZIP, abrirlo y guardarlo desde la ventana conserva esa entrada byte a byte; el test parte de un archivo con `assets/logo.png` y compara los bytes después del ciclo completo por los comandos IPC | — | S | 1 |
-| G-DOC-11 | Vista 3D del mecanizado en la ventana del producto (C-DOC-29, C-DOC-34) | La ventana Tauri enlaza `cam-view` y `cam-sim` y publica un comando que devuelve la malla de la superficie simulada del documento abierto; con un documento de `fixtures/` la malla tiene más de cero triángulos y `cam_output` deja de responder `NotAvailableInBuild` para simulación | `04` (stream de movimiento), G-DOC-02 | L | none |
+| G-DOC-11 | Vista 3D del mecanizado en la ventana del producto (C-DOC-29, C-DOC-34, y C-JOB-26 de `04`) | La ventana Tauri enlaza `cam-view` y `cam-sim` y publica un comando que devuelve la malla de la superficie simulada del documento abierto; con un documento de `fixtures/` la malla tiene más de cero triángulos y `cam_output` deja de responder `NotAvailableInBuild` para simulación | `04` (stream de movimiento), G-DOC-02 | L | none |
 | G-DOC-12 | Fallo visible y reportable (C-DOC-12) | Un pánico provocado en un comando deja una entrada con el mensaje en el archivo de log bajo el directorio de datos, y la ventana muestra el texto del error con la ruta del log; ambos se comprueban en un test que provoca el pánico y lee el archivo | — | S | none |
 | G-DOC-13 | Idioma de la interfaz (C-DOC-05) | Con `language: "es"` los textos del estado vacío, el HUD y la barra de estado salen en español, y un catálogo ausente deja la interfaz en inglés sin error; el test cambia la preferencia y compara el título del estado vacío | G-DOC-01 | M | none |

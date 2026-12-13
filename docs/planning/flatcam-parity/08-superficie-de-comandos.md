@@ -390,7 +390,7 @@ desfasado, no que el código esté mal.
 
 | Afirmación documentada | Lo que dice el código | Qué lado corregir |
 |---|---|---|
-| El banco de trabajo edita la geometría: «mover, borrar, combinar o restar geometría» (`docs/features/cam-authoring/README.md:19`) | La SPA no invoca **ningún** comando `geometry_*`: `src-tauri/src/lib.rs:2329` los registra y `src/` no los llama; `toolpath_delete` sí se invoca (`src/lib/components/workbench/workbench.svelte.ts:769`) | El documento: la superficie de geometría existe en el IPC y en la shell egui, no en la ventana del producto (es la divergencia de C-GEO-41, aquí medida sobre los comandos) |
+| El banco de trabajo edita la geometría: «mover, borrar, combinar o restar geometría» (`docs/features/cam-authoring/README.md:19`) | La SPA no invoca **ningún** comando `geometry_*`: `src-tauri/src/lib.rs:2329` los registra y `src/` no los llama; `toolpath_delete` sí se invoca (`src/lib/components/workbench/workbench.svelte.ts:769`) | El documento: la superficie de geometría existe en el IPC y existía en el shell retirado (143), no en la ventana del producto (es la divergencia de C-GEO-41, aquí medida sobre los comandos) |
 | El ribbon crea proyectos: «el comando `New` del ribbon pide primero la carpeta» (`docs/features/document-workspace/README.md:37`) | Dice la verdad, y por eso `New` no es un «proyecto nuevo» sino una importación: `src/routes/workbench/+page.svelte:177` llama a `:96` | Ninguno: lo que falta es el comando en blanco (G-DOC-03), no la frase |
 | *Tool library* del ribbon abre su ventana (`docs/features/document-workspace/README.md:228`) | Cierto: `src/lib/components/organisms/RibbonToolbar.svelte:339` y `src/routes/workbench/+page.svelte:254` | Ninguno: paridad verificada por la propia cita |
 
