@@ -10,6 +10,12 @@ export type IconName =
   | 'folder'
   | 'import'
   | 'layers'
+  | 'layers-all'
+  | 'layers-none'
+  | 'panel'
+  | 'panel-right'
+  | 'hud'
+  | 'fullscreen'
   | 'origin'
   | 'plus'
   | 'save'
@@ -203,6 +209,66 @@ export const ICONS: Record<IconName, IconDef> = {
         d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
       },
       { tag: 'path', d: 'M80,104h64v16H80Z' }
+    ]
+  },
+  // 145 T2 (S4, S6, S7): the six band commands of the wave — every layer shown, every layer hidden,
+  // the panel column, the HUD cards and the four corner brackets of fullscreen. Like `save-as`,
+  // they have no upstream Phosphor glyph in this set, so they are drawn here in the same solid
+  // language: straight line geometry on the native 256-unit grid, filled in currentColor. Shown and
+  // hidden are two drawings and not one glyph relabelled, for the same reason Save and Save as are.
+  'layers-all': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M32,40H224V76H32ZM32,108H224V144H32ZM32,176H224V212H32Z'
+      }
+    ]
+  },
+  'layers-none': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: [
+          'M32,32H224V48H32ZM32,64H224V80H32ZM32,48H48V64H32ZM208,48H224V64H208Z',
+          'M32,100H224V116H32ZM32,132H224V148H32ZM32,116H48V132H32ZM208,116H224V132H208Z',
+          'M32,168H224V184H32ZM32,200H224V216H32ZM32,184H48V200H32ZM208,184H224V200H208Z'
+        ].join('')
+      }
+    ]
+  },
+  panel: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M32,32H224V56H32ZM32,200H224V224H32ZM200,56H224V200H200ZM32,56H96V200H32Z'
+      }
+    ]
+  },
+  // The Inspector is the same card on the other side, so it gets the mirror of the drawing rather
+  // than the same glyph under another name: two panels the operator hides separately.
+  'panel-right': {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M32,32H224V56H32ZM32,200H224V224H32ZM32,56H56V200H32ZM160,56H224V200H160Z'
+      }
+    ]
+  },
+  hud: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [{ tag: 'path', d: 'M32,48H168V112H32ZM88,144H224V208H88Z' }]
+  },
+  fullscreen: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M32,32H104V56H56V104H32ZM224,32V104H200V56H152V32ZM224,224H152V200H200V152H224ZM32,224V152H56V200H104V224Z'
+      }
     ]
   }
 };

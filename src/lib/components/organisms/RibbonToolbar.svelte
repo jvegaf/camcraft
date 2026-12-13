@@ -6,6 +6,13 @@ import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import { setStatus, workbenchState } from '../workbench/workbench.svelte';
 import {
+  setAllLayersVisible,
+  toggleBrowserPanel,
+  toggleFullscreen,
+  toggleHud,
+  toggleInspectorPanel
+} from '../workbench/workbenchView.svelte';
+import {
   fitBoardView,
   jumpBoardView,
   zoomBoardView
@@ -83,6 +90,12 @@ function selectTab(id: string) {
 const NO_BOARD_REASON = '— no board is open.';
 let hasBoardView = $derived(workbenchState.viewportZoom !== null);
 let jumpText = $state('');
+
+// 145 T2 (S4): the bulk visibility commands act on the document's own layers, so they need a
+// document with layers rather than a mounted view. 145 T2 (S5, S6, S7): the chrome toggles are
+// about the window, so they are always available — hiding the HUD or leaving fullscreen needs no
+// board.
+let hasLayers = $derived((workbenchState.document?.layerCount ?? 0) > 0);
 
 function handleJump() {
   jumpBoardView(jumpText);
@@ -262,6 +275,52 @@ async function handleTheme() {
       onclick={() => zoomBoardView('out')}
     />
   {/snippet}
+  {#snippet layerCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="layers-all"
+      label="Show all layers"
+      {size}
+      disabled={!hasLayers}
+      reason={hasLayers ? undefined : NO_BOARD_REASON}
+      onclick={() => setAllLayersVisible(true)}
+    />
+    <RibbonCommand
+      icon="layers-none"
+      label="Hide all layers"
+      {size}
+      disabled={!hasLayers}
+      reason={hasLayers ? undefined : NO_BOARD_REASON}
+      onclick={() => setAllLayersVisible(false)}
+    />
+  {/snippet}
+  {#snippet panelCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="panel"
+      label="Toggle browser"
+      {size}
+      onclick={toggleBrowserPanel}
+    />
+    <RibbonCommand
+      icon="panel-right"
+      label="Toggle inspector"
+      {size}
+      onclick={toggleInspectorPanel}
+    />
+  {/snippet}
+  {#snippet displayCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="hud"
+      label="Toggle HUD"
+      {size}
+      onclick={toggleHud}
+    />
+    <RibbonCommand
+      icon="fullscreen"
+      label="Toggle fullscreen"
+      {size}
+      onclick={() => toggleFullscreen()}
+    />
+  {/snippet}
   {#snippet jumpField()}
     <div class={jumpForm}>
       <input
@@ -306,6 +365,12 @@ async function handleTheme() {
           {@render zoomCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render jumpField()}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render layerCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render panelCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render displayCommands('mini')}
         </div>
       {:else}
         <div class={miniRow} role="group" aria-label="Home commands, collapsed">
@@ -413,6 +478,15 @@ async function handleTheme() {
         </RibbonGroup>
         <RibbonGroup label="Jump">
           {@render jumpField()}
+        </RibbonGroup>
+        <RibbonGroup label="Layers">
+          {@render layerCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Panels">
+          {@render panelCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Display">
+          {@render displayCommands('big')}
         </RibbonGroup>
         {@render bandTail()}
       </div>

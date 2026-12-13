@@ -6,6 +6,7 @@ import {
   setViewportZoom,
   workbenchState
 } from '../workbench/workbench.svelte';
+import { workbenchView } from '../workbench/workbenchView.svelte';
 import { registerBoardViewSurface } from './boardViewCommands';
 import RibbonToolbar from './RibbonToolbar.svelte';
 
@@ -530,6 +531,43 @@ describe('RibbonToolbar', () => {
       setViewportZoom(null);
     });
 
+    it('renders the layer, panel and display groups of the band', async () => {
+      const user = userEvent.setup();
+      render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const labels = (group: string) =>
+        within(screen.getByRole('group', { name: group }))
+          .getAllByRole('button')
+          .map(button => button.getAttribute('aria-label'));
+
+      expect(labels('Layers')).toEqual(['Show all layers', 'Hide all layers']);
+      expect(labels('Panels')).toEqual(['Toggle browser', 'Toggle inspector']);
+      expect(labels('Display')).toEqual(['Toggle HUD', 'Toggle fullscreen']);
+
+      // 145 T2 (S5 + S6): the chrome commands flip the presentation state the page renders, and
+      // the bulk visibility commands need a document, so they are disabled with their reason here.
+      workbenchView.hudVisible = true;
+      workbenchView.browserVisible = true;
+      workbenchView.inspectorVisible = true;
+      await user.click(screen.getByRole('button', { name: 'Toggle HUD' }));
+      await user.click(screen.getByRole('button', { name: 'Toggle browser' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Toggle inspector' })
+      );
+      expect(workbenchView.hudVisible).toBe(false);
+      expect(workbenchView.browserVisible).toBe(false);
+      expect(workbenchView.inspectorVisible).toBe(false);
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Show all layers'
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+    });
+
     it('renders the View commands and reports each press to the canvas', async () => {
       const user = userEvent.setup();
       const commands = surface();
@@ -593,7 +631,18 @@ describe('RibbonToolbar', () => {
           .map(
             button => button.getAttribute('aria-label') ?? button.textContent
           )
-      ).toEqual(['Zoom fit', 'Zoom in', 'Zoom out', 'Jump to location']);
+      ).toEqual([
+        'Zoom fit',
+        'Zoom in',
+        'Zoom out',
+        'Jump to location',
+        'Show all layers',
+        'Hide all layers',
+        'Toggle browser',
+        'Toggle inspector',
+        'Toggle HUD',
+        'Toggle fullscreen'
+      ]);
       // The Home commands belong to the Home tab: collapsing does not merge the two bands.
       expect(
         screen.queryByRole('group', { name: 'Home commands, collapsed' })
