@@ -86,3 +86,30 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   que no se pueden rehacer, así que llevan su propia revisión y su commit aislado.
 - **L4** — Puerta A ya resuelta (ficha 143): la ventana del producto es el host Tauri y no hay otra
   superficie, así que los criterios de O7, O8, O9, O14 se leen como están y tienen un solo referente.
+- **L5 — Cierre de O7 (`b0773a9`).** Los tres criterios verdes con RED observado (7 fallas) antes de que
+  existiera la superficie de comandos. **No hizo falta IPC**: `fitToBounds` y `zoomAt` ya estaban en el
+  núcleo geométrico, pero el transform vivía como local de `BoardCanvas.svelte` y nada lo comandaba. Se
+  agregaron `ZOOM_STEP = 1.5`, `centreOn` y `parseJumpTarget` puros; un registro de comandos que el lienzo
+  publica al montar (`boardViewCommands.ts`); un marco de vista publicado para que encuadre/zoom/salto sean
+  estado observable y no internals del lienzo; y una pestaña `View` aditiva en la ribbon (`Zoom fit`,
+  `Zoom in`, `Zoom out`, `Jump to location`) con Home intacta. Suite completa 459 passed. Dos cosas quedan
+  dichas para la revisión: la pestaña `View` es UI nueva que el artboard (`1 pestaña · 4 grupos`) no
+  dibuja, y la ribbon colapsada ahora muestra la fila mini de la pestaña activa (Home por defecto, así que
+  el pin de paridad sigue en verde).
+
+- **L6 — Cierre de O8 (`af573e5`).** Los cuatro criterios verdes con RED observado (7 fallas) antes de la
+  superficie. Hallazgo que ahorra trabajo: **S4 no necesitó IPC nuevo** — `layer_set_visible`
+  (`src-tauri/src/lib.rs:1317`) ya existía y «mostrar todas» se resuelve como dos comandos de lote que
+  llaman al existente por cada capa que no está ya en el estado pedido. Lo único que sí hizo falta en el
+  host fue `window_set_fullscreen` (`:2373`), registrado como **última** entrada de `invoke_handler`
+  (`:2362`) para no mover ninguna línea citada por encima. El estado de chrome (HUD, browser, inspector,
+  pantalla completa) vive en un módulo hermano, `workbenchView.svelte.ts`, y no en `WorkbenchState`:
+  agregar campos ahí movería `workbench.svelte.ts:535-552`, citado por `docs/features/document-workspace/*`
+  — la misma restricción que O7 ya había encontrado en el registro IPC. El «ancho liberado» de S6 es real
+  porque `WorkbenchTemplate.svelte` deriva la combinación de paneles y `src/lib/ds/templates.ts` gana una
+  variante `panels`, en vez de dejar una zona muerta. Suite completa 471 passed (47 files); `cargo test -p
+  camcraft` 129 passed. Assess: riesgo `medium`, `reviewDue: false` (under budget). Queda dicha una deuda
+  de clase 2: `docs/api/tauri-ipc.md` y los rangos del handler list en el roadmap quedaron desfasados por
+  un comando nuevo, y `docs` estaba fuera de la superficie del writer.
+  Nota de entrega: el tramo acumula 2.210 líneas en 3 commits, así que al publicar se entrega en PRs
+  encadenados y no en un solo PR.
