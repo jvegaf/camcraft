@@ -8,36 +8,88 @@ entrar en [`../AGENTS.md`](../AGENTS.md), y la ficha que las define y les pone u
 
 ## Forma
 
-Una fila del registro empieza por `| DEBT-` y tiene **siete** celdas, ninguna vacía:
+Una fila del registro es **una línea** que empieza por `| DEBT-` en la primera columna, sin sangría, y
+tiene **siete** celdas separadas por `|`, ninguna vacía:
 
 | celda            | contenido                                                                  | lo que un checker puede exigir                                                                              |
 | ---------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `id`             | `DEBT-` y tres dígitos, sin code span                                      | único en el archivo; se asigna en orden y no se reutiliza ni se renumera nunca, como el número de una ficha |
 | `clase`          | `1`, `2`, `3` o `4`                                                        | uno de los cuatro valores, sin code span; es lo que decide el momento de pago                               |
-| `qué la produce` | la causa, no el síntoma: qué archivo, qué comando o qué ausencia la genera | no vacía                                                                                                    |
-| `tamaño`         | estimación con la unidad dicha (líneas, artefactos, sesiones)              | no vacía                                                                                                    |
-| `evidencia`      | `path:line` o un comando reproducible, con el commit donde se midió        | no vacía; lleva al menos un `path:line` o un comando, y el commit de la medición                            |
-| `se paga en`     | la ficha, la ola o la unidad concreta                                      | no vacía y distinta de `—`: una deuda sin lugar de pago no está anotada                                     |
+| `qué la produce` | la causa, no el síntoma: qué archivo, qué comando o qué ausencia la genera | no vacía, y ningún guion de relleno                                                                         |
+| `tamaño`         | estimación con la unidad dicha (líneas, artefactos, sesiones)              | no vacía, y ningún guion de relleno                                                                         |
+| `evidencia`      | `path:line` o un comando reproducible, con el commit donde se midió        | no vacía, y ningún guion de relleno; cada cita entre backticks se resuelve desde la raíz del repositorio    |
+| `se paga en`     | la ficha, la ola o la unidad concreta                                      | no vacía, y ningún guion de relleno: una deuda sin lugar de pago no está anotada                            |
 | `estado`         | `abierta` o `pagada`, sin code span                                        | uno de los dos valores                                                                                      |
 
-Un checker consume esto sin leer prosa: parte por `|` las líneas que empiezan por `| DEBT-` y exige
-siete celdas no vacías, ninguna `—`, `clase` en 1–4, `estado` en `abierta`/`pagada` e `id` único. La
-tabla de arriba no se confunde con el registro porque sus filas no empiezan por `| DEBT-`, y este
-archivo no lleva ninguna fila de ejemplo por la misma razón: un ejemplo es una fila repetida para el
-checker.
+Ninguna de las siete celdas admite un guion por valor, y no sólo `se paga en`: `—`, `–` y `-` son lo
+que alguien teclea cuando no tiene el dato, y un relleno no es un valor en ninguna celda. Donde la celda
+nombra un conjunto cerrado la regla no cambia de sentido, pero tampoco se relaja: `clase` con `-`
+incumple las dos cosas, y un guion en `id` o en `estado` incumple la suya.
+
+Un checker consume esto sin leer prosa, y las decisiones que eso le obliga a tomar están dichas acá para
+que no las tenga que inventar: parte por `|` las líneas que empiezan por `| DEBT-` y exige siete celdas
+no vacías; un `|` dentro de una celda la parte en dos y la fila pasa a tener ocho, que también es
+defecto. El prefijo **es** el filtro, y eso tiene una consecuencia que conviene decir: una línea que no
+empieza exactamente por `| DEBT-` —con una sangría delante, con `debt-` en minúsculas, con el prefijo
+roto— no es una fila, así que ningún checker puede reportarla como defecto; a quien reporta es al
+marcador que la nombra, que queda sin fila y se lee como deuda no registrada. Una fila que se pierde no
+avisa; el marcador sí. Un id que conserva el prefijo y no tiene la forma —`DEBT-02`, `DEBT-1`,
+`DEBT-1234`— sí se lee como fila, y se reporta como `id` defectuoso. Las celdas se recortan de espacios
+en los extremos, y `id`, `clase` y `estado` se comparan tal cual: un code span, un espacio interior o una
+palabra de más los rompen. Un id repetido es un defecto en la segunda fila y no cambia lo que el id
+significa —la primera fila es la que vale—. La tabla de arriba no se confunde con el registro porque
+sus filas no empiezan por `| DEBT-`, y este archivo no lleva fila de ejemplo por la misma razón: un
+ejemplo es una fila repetida para el checker.
+
+La salida es la de sus hermanos: un defecto por línea en stderr como `<regla>  <dónde>  <detalle>`,
+ordenados por archivo, línea y regla, más una línea de resumen; sin defectos, una línea en stdout con lo
+que contó, y código 0. Sólo hay dos veredictos: un registro ilegible es un defecto, no una caída.
 
 **Marcadores.** Un marcador de deuda en el código se escribe `TODO(DEBT-NNN): …` —el id entre
-paréntesis es lo que lo ata a su fila— y también `FIXME`, `XXX` y `HACK`. Vale para los archivos de
-código (`*.rs`, `*.ts`, `*.js`, `*.svelte`, `*.css`, `*.sh`, `*.yml`, `*.toml`); la prosa que nombra un
-token no declara deuda, porque este registro y la política tienen que nombrarlos para definirlos. Una
-fila `pagada` no puede conservar ningún marcador que la nombre.
+paréntesis es lo que lo ata a su fila— y también `FIXME`, `XXX` y `HACK`, como palabra entera: `DATABASE`
+y `TODOX` no son marcadores. El id va **inmediatamente** después de la palabra, sin nada en medio —ni un
+espacio—; un marcador sin id, o con un id que ninguna fila lleva, es una deuda que nadie escribió.
 
-Dos hechos medidos que el gate de la ficha 142 va a tener que digerir, dichos acá para que no los
-descubra como sorpresa: el gate de citas excluye `odd/` por ser registro
+Un marcador vive en un comentario, y se lee sólo a partir de donde abre uno en esa línea: `#`, `//`,
+`/*` o `<!--`. De ahí salen dos corolarios, y son la regla, no una excusa: una palabra dentro de un
+literal de cadena es un dato que el programa compara o imprime, no una declaración sobre el código —por
+eso los tests que escriben la palabra para negarla no son deuda—; y una palabra antes del abridor de
+comentario es código, no un marcador. Para eso se rastrean las comillas: la doble abre literal siempre, y
+dentro de ella la barra invierte el carácter siguiente, como en bash; la simple abre literal sólo cuando
+cierra en la misma línea y no nombra un lifetime de Rust (`'a`), porque leer un lifetime como literal
+escondería un comentario que sí está. Y una línea que contiene `debts-check: ignore` no se lee: es la
+misma salida que `docs-check: ignore` y `citations-check: no-symbol` dan a una página que cita a
+propósito, y este gate la necesita porque su propio código y sus propios tests tienen que nombrar las
+palabras para definirlas.
+
+**Qué archivos.** Sólo los versionados, según `git ls-files`: una deuda lo es desde que el archivo está
+en el índice, no desde que se commitea —un marcador en un archivo preparado y sin commitear cuenta—, y un
+borrador que git no ve no es de nadie. Y sólo los de código, por extensión: `*.rs`, `*.ts`, `*.js`,
+`*.svelte`, `*.css`, `*.sh`, `*.yml`, `*.toml`. **La lista es exhaustiva, no ilustrativa**: un marcador
+en `*.yaml`, `*.mjs`, `*.py` o `*.md` es prosa para el gate, y quien quiera que cuente tiene que ampliar
+esta lista primero, porque el gate no adivina qué es código. La prosa que nombra un token tampoco declara
+deuda, porque este registro y la política tienen que nombrarlos para definirlos. Una fila `pagada` no
+puede conservar ningún marcador que la nombre.
+
+**Evidencia.** El checker no juzga el commit donde se midió —CI hace un clon superficial, y un commit que
+no resuelve ahí no dice nada del registro— ni la prosa de una celda, que necesita un lector. Lo que sí
+juzga es la parte que ningún otro gate cubre: las citas `path:line` de la celda `evidencia`. Una cita es
+un span entre backticks con la forma `path:line` o `path:line-line`, y nada más dentro del span; se
+resuelve **desde la raíz del repositorio**, así que una ruta relativa a la página no resuelve; no puede
+ser absoluta ni salir de la raíz con `..`; tiene que ser un archivo —un directorio es un defecto— y cada
+línea citada tiene que existir en él, con la línea 0 y el rango invertido también fuera. Un span que no
+tiene esa forma exacta no se lee como cita, ni para bien ni para mal, y una celda de evidencia que no
+lleva ninguna cita no es un defecto: distinguir un comando de una prosa es trabajo de un lector. Lo que
+el gate promete es cada cita que la celda sí lleva.
+
+Un hecho medido que hay que digerir: el gate de citas excluye `odd/` por ser registro
 (`scripts/check-citations.sh:174`), así que la evidencia de estas filas no la verifica
-`check-citations.sh` —la verifica quien la reproduce—; y el árbol no tiene hoy ningún marcador de
-deuda, salvo dos literales de test que escriben la palabra para negarla
-(`scripts/tests/ui-review-svelte.sh:438-441`).
+`check-citations.sh` —la verifica quien la reproduce, y el `path:line` de cada cita, el gate de la ficha
+142—. Y el árbol no tiene hoy ningún marcador vivo: en los archivos que el gate lee, las apariciones
+que hay son la palabra dentro de un literal, en tests que la escriben para negarla
+(`scripts/tests/ui-review-svelte.sh:376-379`) o para probar el gate (`scripts/tests/debts.sh:102`), más
+una línea del propio gate que se nombra con `debts-check: ignore` para definir las cuatro palabras
+(`scripts/check-debts.sh:22`).
 
 ## Registro
 
