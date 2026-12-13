@@ -55,6 +55,7 @@ Atajos: [Glosario](glossary.md) · [Contexto de sistema](architecture/c4-context
 | [Configuración](operations/config.md) | Las variables de entorno y los archivos que la aplicación escribe en su directorio de datos. |
 | [Catálogo de errores](operations/errors.md) | Qué significa cada error de las tres capas, qué ve la persona y si reintentar sirve. |
 | [Distribución y rollback](operations/deploy-and-rollback.md) | Cómo se produce y se instala el bundle, y cómo se vuelve a la versión anterior. |
+| [Deuda técnica por clase](operations/tech-debt.md) | Las cuatro clases de deuda, cuándo se paga cada una y el registro que las lleva. |
 
 ## Seguridad
 
