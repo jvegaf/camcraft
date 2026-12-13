@@ -5,6 +5,15 @@ label sobre el glifo y se lee chica, y su set de iconos —SVG propios de 16 px 
 `src/lib/components/atoms/icons.ts`— no está a la altura del resto del producto. Esta ficha fija la
 geometría nueva, la elección del set de iconos y la verificación visual contra un artboard.
 
+## Surfaces
+
+- `src/lib/components/organisms/RibbonToolbar.svelte` y sus tests
+- `src/lib/components/atoms/RibbonCommand.svelte`, `RibbonTab.svelte`, `Icon.svelte`, `icons.ts` y sus
+  tests
+- `src/app.css` (tokens de geometría del cromo)
+- `design/ribbon-toolbar/`, `design/system.md`
+- `odd/tasks/137-ribbon-bar-visual.md`, `odd/tasks/INDEX.md`
+
 ## Specs
 
 - **S1** — El label de un comando nunca se superpone con su glifo, en ninguna de las dos

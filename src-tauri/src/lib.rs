@@ -3474,33 +3474,48 @@ mod tests {
     assert_eq!(err.code, "document_path_missing");
   }
 
-  #[test]
-  fn opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret() {
-    let directory = std::env::temp_dir().join(format!(
-      "camcraft-tauri-extras-{}-{}",
+  /// A directory of this test's own for the archives it writes, removed by the test that made it.
+  fn archive_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "camcraft-tauri-extras-{name}-{}-{}",
       std::process::id(),
       std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("time")
         .as_nanos()
     ));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("mkdir");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    dir
+  }
 
-    // The .cmc a newer build would produce: a valid document archive plus one entry this build does
-    // not interpret, written by the store's own writer so the file is a real document.
-    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff];
-    let path = directory.join("project.cmc");
+  /// The .cmc a newer build would produce: a valid document archive plus one entry this build does
+  /// not interpret, written by the store's own writer so the file is a real document.
+  fn write_archive_with_entry(path: &Path, name: &str, bytes: &[u8]) {
     let mut file = cam_store::document::DocumentFile {
       document: Document::new(Board::default_board()),
-      extras: std::collections::BTreeMap::new(),
+      extras: BTreeMap::new(),
     };
+    file.extras.insert(name.to_owned(), bytes.to_vec());
     file
+      .save(path)
+      .expect("the archive with its entry is written");
+  }
+
+  /// The entries a saved archive carries, read back through the store's own loader.
+  fn saved_extras(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    cam_store::document::DocumentFile::load(path)
+      .expect("the saved archive loads")
       .extras
-      .insert("assets/logo.png".to_owned(), asset.clone());
-    file
-      .save(&path)
-      .expect("the archive with its asset is written");
+  }
+
+  #[test]
+  fn opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret() {
+    let directory = archive_dir("kept");
+
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff];
+    let path = directory.join("project.cmc");
+    write_archive_with_entry(&path, "assets/logo.png", &asset);
 
     // The window's cycle: the open command, then the save command without a path of its own.
     let rt = runtime();
@@ -3529,27 +3544,11 @@ mod tests {
 
   #[test]
   fn a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own() {
-    let directory = std::env::temp_dir().join(format!(
-      "camcraft-tauri-refused-save-{}-{}",
-      std::process::id(),
-      std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("time")
-        .as_nanos()
-    ));
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).expect("mkdir");
+    let directory = archive_dir("refused-save");
 
     let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     let path = directory.join("project.cmc");
-    let mut file = cam_store::document::DocumentFile {
-      document: Document::new(Board::default_board()),
-      extras: std::collections::BTreeMap::new(),
-    };
-    file.extras.insert("assets/logo.png".to_owned(), asset);
-    file
-      .save(&path)
-      .expect("the archive with its asset is written");
+    write_archive_with_entry(&path, "assets/logo.png", &asset);
 
     let rt = runtime();
     open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
@@ -3595,6 +3594,154 @@ mod tests {
       names,
       vec!["project.cmc".to_owned()],
       "a refused save leaves no temporary and writes no archive"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// Opening a file that carries no entries must drop the ones the previous file left in the state:
+  /// otherwise the next save copies one archive's entries into another's archive.
+  #[test]
+  fn opening_a_file_without_entries_clears_the_entries_of_the_previous_file() {
+    let directory = archive_dir("open-clears");
+
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let carrying = directory.join("carrying.cmc");
+    write_archive_with_entry(&carrying, "assets/logo.png", &asset);
+
+    // A plain .cmc written by this build: a valid document with no entry it does not interpret.
+    let plain = directory.join("plain.cmc");
+    cam_store::document::DocumentFile {
+      document: Document::new(Board::default_board()),
+      extras: BTreeMap::new(),
+    }
+    .save(&plain)
+    .expect("the plain archive is written");
+
+    let rt = runtime();
+    open_document_impl(&rt, carrying.to_string_lossy().into_owned())
+      .expect("open the carrying file");
+    open_document_impl(&rt, plain.to_string_lossy().into_owned()).expect("open the plain file");
+
+    // Saving the document just opened under a new name must carry only that document's entries,
+    // which are none.
+    let saved = directory.join("saved.cmc");
+    save_document_impl(&rt, Some(saved.to_string_lossy().into_owned())).expect("save as");
+    let entries = saved_extras(&saved);
+    assert!(
+      entries.is_empty(),
+      "the entries of the file opened before must not follow the open: {entries:?}"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// A new document is not made from a file, so it carries neither that file's path nor its
+  /// entries: a save as after it must write a clean archive, never the one opened before.
+  #[test]
+  fn a_new_document_clears_the_path_and_the_entries_of_the_file_opened_before_it() {
+    let directory = archive_dir("new-document");
+
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let path = directory.join("project.cmc");
+    write_archive_with_entry(&path, "assets/logo.png", &asset);
+
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    let fresh = new_document_impl(&rt).expect("new document");
+    assert_eq!(fresh.path, None, "a new document has no path");
+
+    let saved = directory.join("fresh.cmc");
+    save_document_impl(&rt, Some(saved.to_string_lossy().into_owned()))
+      .expect("a new document saves under a path of its own");
+    let entries = saved_extras(&saved);
+    assert!(
+      entries.is_empty(),
+      "a new document must not carry the entries of the file opened before it: {entries:?}"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// A pristine import replaces the drawing with one that came from a folder, so the path and the
+  /// entries go together: a save under a new path must carry nothing from the file opened before.
+  #[test]
+  fn a_pristine_board_import_clears_the_path_and_the_entries_together() {
+    let directory = archive_dir("pristine-import");
+
+    // The pristine branch needs a runtime with no path, and no command leaves one holding entries,
+    // so the pairing is broken in the state directly: the import still has to clear them.
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let rt = runtime();
+    {
+      let mut state = rt.0.lock().expect("lock");
+      state
+        .extras
+        .insert("assets/logo.png".to_owned(), asset.clone());
+    }
+
+    // `kicad-2l-simple` is the fixture the existing pristine-import test uses.
+    let sources =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    let imported = open_board_sources_impl(&rt, sources.to_string_lossy().into_owned())
+      .expect("import board sources");
+    assert_eq!(
+      imported.document.path, None,
+      "an imported drawing has no file of its own"
+    );
+
+    let saved = directory.join("imported.cmc");
+    save_document_impl(&rt, Some(saved.to_string_lossy().into_owned())).expect("save as");
+    let entries = saved_extras(&saved);
+    assert!(
+      entries.is_empty(),
+      "an import must not carry the entries of the file that was open before: {entries:?}"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// A refused save must not consume the entries: the file it refused to rewrite still owns them,
+  /// so the valid save that follows writes them back.
+  #[test]
+  fn a_refused_save_keeps_the_entries_for_the_next_valid_save() {
+    let directory = archive_dir("refused-save-keeps");
+
+    let asset: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    let path = directory.join("project.cmc");
+    write_archive_with_entry(&path, "assets/logo.png", &asset);
+
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+
+    // The model refuses this document, and no command can produce one — that is the point — so the
+    // break is written into the state the commands read, as the refused-save test above does.
+    let valid = {
+      let state = rt.0.lock().expect("lock");
+      state.app.document().clone()
+    };
+    let mut broken = valid.clone();
+    broken.schema = "c2d/document@1".to_owned();
+    {
+      let mut state = rt.0.lock().expect("lock");
+      state.app.replace_document(broken);
+    }
+
+    let refusal = save_document_impl(&rt, None).expect_err("an invalid document must not save");
+    assert_eq!(refusal.code, "document_save_failed");
+
+    // The valid document is back (an undo, in practice): the same save now succeeds.
+    {
+      let mut state = rt.0.lock().expect("lock");
+      state.app.replace_document(valid);
+    }
+    save_document_impl(&rt, None).expect("the valid document saves");
+
+    let entries = saved_extras(&path);
+    assert_eq!(
+      entries.get("assets/logo.png"),
+      Some(&asset),
+      "a refused save must keep the entries for the next valid save"
     );
 
     let _ = fs::remove_dir_all(&directory);
