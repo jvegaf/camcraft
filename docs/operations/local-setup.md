@@ -119,8 +119,8 @@ just dev
 - **Gate completo:** `just check` (`justfile:11-12`) ejecuta `./scripts/check.sh`, que corre en
   orden: `scripts/check.sh:6-7` (gate de worktree), `:9-10` (`check-docs.sh`) y `:12-14` (el gate de
   citas: resuelve cada `path:line` y exige que la línea nombrada lleve el símbolo), después
-  `scripts/check.sh:16-17` (GAPS), `:19-20` (records) y `:22-29` (el arnés de tooling),
-  `scripts/check.sh:31-36` (`pnpm lint`), `:38-43` (`pnpm check`) y `:45-50` (`cargo check --workspace`),
+  `scripts/check.sh:16-17` (GAPS), `:19-20` (deudas) y `:22-23` (records), `:25-32` (el arnés de tooling),
+  `scripts/check.sh:34-39` (`pnpm lint`), `:41-46` (`pnpm check`) y `:48-53` (`cargo check --workspace`),
   `scripts/check.sh:55-60` (`cargo test --workspace`) y `:62-74` (`pnpm test`).
   Termina imprimiendo `all gates green` (`scripts/check.sh:76`).
 
