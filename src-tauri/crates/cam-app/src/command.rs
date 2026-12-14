@@ -16,7 +16,7 @@ use cam_geom::region::Region;
 use cam_geom::transform;
 use cam_geom::trim::trim;
 use cam_geom::{primitive, Bounds, Contour, Point2, TolerancePolicy, Vec2};
-use cam_model::{Document, Entity, EntityKind, ModelError, Operation, Toolpath};
+use cam_model::{Document, Entity, EntityKind, LayerRole, ModelError, Operation, Side, Toolpath};
 
 /// One geometric transform applied to a whole selection.
 ///
@@ -496,6 +496,34 @@ pub enum Command {
     /// The new display name.
     name: String,
   },
+  /// Change one layer's role, leaving its geometry, side, name and id alone.
+  ///
+  /// The role is the model's own enum, so a value the document cannot hold is refused where the
+  /// command is built, before the variant exists; the command's own refusal is the layer.
+  SetLayerRole {
+    /// Layer to change.
+    layer_id: String,
+    /// The new role.
+    role: LayerRole,
+  },
+  /// Change one layer's side, leaving its geometry, role, name and id alone.
+  SetLayerSide {
+    /// Layer to change.
+    layer_id: String,
+    /// The new side.
+    side: Side,
+  },
+  /// Change one layer's display color, leaving its geometry, role, side, name and id alone.
+  ///
+  /// A color that is not `#RRGGBB` is refused before anything is assigned, the way
+  /// [`Command::SetLayerName`] refuses a blank name: a color the browser cannot render as written
+  /// would be a value nobody chose, and a step that wrote it would lie about what it changed.
+  SetLayerColor {
+    /// Layer to change.
+    layer_id: String,
+    /// The new display color, as `#RRGGBB`.
+    color: String,
+  },
 }
 
 impl Command {
@@ -517,6 +545,9 @@ impl Command {
       Self::SubtractEntities { .. } => "subtract entities",
       Self::SetLayerVisible { .. } => "change layer visibility",
       Self::SetLayerName { .. } => "rename layer",
+      Self::SetLayerRole { .. } => "set layer role",
+      Self::SetLayerSide { .. } => "set layer side",
+      Self::SetLayerColor { .. } => "set layer color",
       Self::TransformEntities { transform, .. } => match transform {
         Transform::Translate { .. } => "move entities",
         Transform::Rotate { .. } => "rotate entities",
@@ -847,6 +878,39 @@ impl Command {
         document.layers[index].name = name.clone();
         Ok(CommandOutcome::default())
       }
+      Self::SetLayerRole { layer_id, role } => {
+        // The layer is resolved first, the way every other layer command resolves its target, so
+        // an id the document does not hold is refused by name rather than by a complaint about
+        // the value.
+        let index = document
+          .layers
+          .iter()
+          .position(|layer| layer.id == *layer_id)
+          .ok_or_else(|| CommandError::UnknownLayer(layer_id.clone()))?;
+        document.layers[index].role = *role;
+        Ok(CommandOutcome::default())
+      }
+      Self::SetLayerSide { layer_id, side } => {
+        let index = document
+          .layers
+          .iter()
+          .position(|layer| layer.id == *layer_id)
+          .ok_or_else(|| CommandError::UnknownLayer(layer_id.clone()))?;
+        document.layers[index].side = *side;
+        Ok(CommandOutcome::default())
+      }
+      Self::SetLayerColor { layer_id, color } => {
+        let index = document
+          .layers
+          .iter()
+          .position(|layer| layer.id == *layer_id)
+          .ok_or_else(|| CommandError::UnknownLayer(layer_id.clone()))?;
+        if !is_layer_color(color) {
+          return Err(CommandError::InvalidLayerColor(color.clone()));
+        }
+        document.layers[index].color = color.clone();
+        Ok(CommandOutcome::default())
+      }
     }
   }
 }
@@ -932,6 +996,12 @@ pub enum CommandError {
   /// name that never did.
   #[error("a layer's name must not be empty")]
   EmptyLayerName,
+  /// The layer's new color was not `#RRGGBB`, so there is no display color to write.
+  ///
+  /// The model stores the color as a string, so the command is where the `#RRGGBB` shape is
+  /// checked; a refusal writes nothing, and the color the browser showed before stays on screen.
+  #[error("a layer's color must be #RRGGBB, got {0:?}")]
+  InvalidLayerColor(String),
   /// A count parameter was below the minimum the shape needs.
   #[error("{kind} must be at least {minimum}, got {value}")]
   TooFew {
@@ -955,6 +1025,21 @@ pub enum CommandError {
   /// Geometry construction failed.
   #[error("invalid geometry: {0}")]
   Geometry(String),
+}
+
+/// Whether `value` is a display color in the model's own `#RRGGBB` shape.
+///
+/// The model stores the color as a string (`cam_model::Layer.color`), so the command is where the
+/// contract is checked: a value that is not `#RRGGBB` would be written to the document and read
+/// back by `cam_context`, and no layer color anywhere in the app is anything else. Six hex digits
+/// after the `#`, either case, is the whole rule.
+fn is_layer_color(value: &str) -> bool {
+  let bytes = value.as_bytes();
+  bytes.len() == 7
+    && bytes[0] == b'#'
+    && bytes[1..]
+      .iter()
+      .all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn require_positive(kind: &'static str, value: f64) -> Result<(), CommandError> {

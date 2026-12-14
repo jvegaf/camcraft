@@ -21,6 +21,9 @@ import {
   selectOperation,
   setBrowserTab,
   setDocument,
+  setLayerColor,
+  setLayerRole,
+  setLayerSide,
   setLayerVisible,
   setOperations,
   setPointerPosition,
@@ -268,6 +271,7 @@ describe('workbench browser cam_context adapter', () => {
       name: 'top.gtl',
       role: 'copper_top',
       side: 'top',
+      color: null,
       visible: true,
       entityCount: 1284,
       authorableOperations: ['isolation', 'non_copper_clear', 'cutout'],
@@ -313,6 +317,7 @@ describe('workbench browser cam_context adapter', () => {
       name: null,
       role: null,
       side: null,
+      color: null,
       visible: null,
       entityCount: null,
       authorableOperations: null,
@@ -1464,5 +1469,181 @@ describe('workbench autosave (145 T5, S14)', () => {
     // interval the page installs. Thirty seconds is slow enough never to interrupt typing and fast
     // enough that a crash loses seconds of work, not the session.
     expect(AUTOSAVE_INTERVAL_MS).toBe(30_000);
+  });
+});
+
+// 145 T5 (S15): the layer form's writable properties. Each one sends its own command, installs the
+// document the command answered with and lets the Browser re-read `cam_context` — a refusal writes
+// nothing, exactly like the visibility command it sits beside.
+describe('layer properties (145 T5, S15)', () => {
+  let restore: (() => void) | null = null;
+
+  const documentStatus: DocumentStatus = {
+    schema: 'cam-document-status@1',
+    documentSchema: 'camcraft.document',
+    dirty: true,
+    path: null,
+    layerCount: 1,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+
+  const sourceRow = {
+    kind: 'source' as const,
+    id: 'l1',
+    name: 'top.gtl',
+    role: 'copper_top',
+    side: 'top',
+    color: '#dc5a5a',
+    visible: true,
+    entityCount: 12,
+    provenance: null
+  };
+
+  function editAnswer(): {
+    schema: string;
+    document: DocumentStatus;
+    historyDepth: number;
+    canUndo: boolean;
+    canRedo: boolean;
+    createdEntities: never[];
+    removedEntities: never[];
+  } {
+    return {
+      schema: 'cam-geometry@1',
+      document: documentStatus,
+      historyDepth: 1,
+      canUndo: true,
+      canRedo: false,
+      createdEntities: [],
+      removedEntities: []
+    };
+  }
+
+  beforeEach(() => {
+    workbenchState.browserSources = [{ ...sourceRow }];
+    workbenchState.browserToolpaths = [];
+    workbenchState.browserSelectedId = 'l1';
+    workbenchState.browserTab = 'sources';
+    workbenchState.browserLoad = { status: 'ready' };
+    workbenchState.document = null;
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('setLayerRole sends { layerId, role } and renders the row cam_context re-published', async () => {
+    const calls: [string, unknown][] = [];
+    const revision = workbenchState.boardRevision;
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_role') {
+        expect(args).toEqual({ layerId: 'l1', role: 'drill' });
+        return editAnswer();
+      }
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ ...sourceRow, role: 'drill' }],
+          toolpaths: []
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await setLayerRole('l1', 'drill');
+
+    expect(applied).toBe(true);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'layer_set_role',
+      'cam_context'
+    ]);
+    expect(workbenchState.browserSources[0].role).toBe('drill');
+    expect(workbenchState.boardRevision).toBe(revision + 1);
+  });
+
+  it('setLayerSide sends { layerId, side } and renders the row cam_context re-published', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_side') {
+        expect(args).toEqual({ layerId: 'l1', side: 'bottom' });
+        return editAnswer();
+      }
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ ...sourceRow, side: 'bottom' }],
+          toolpaths: []
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await setLayerSide('l1', 'bottom');
+
+    expect(applied).toBe(true);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'layer_set_side',
+      'cam_context'
+    ]);
+    expect(workbenchState.browserSources[0].side).toBe('bottom');
+  });
+
+  it('setLayerColor sends { layerId, color } and renders the row cam_context re-published', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_color') {
+        expect(args).toEqual({ layerId: 'l1', color: '#12ab34' });
+        return editAnswer();
+      }
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ ...sourceRow, color: '#12ab34' }],
+          toolpaths: []
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await setLayerColor('l1', '#12ab34');
+
+    expect(applied).toBe(true);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'layer_set_color',
+      'cam_context'
+    ]);
+    expect(workbenchState.browserSources[0].color).toBe('#12ab34');
+  });
+
+  it('a refused color write leaves the displayed row, document and board revision untouched', async () => {
+    const before = [{ ...sourceRow }];
+    workbenchState.browserSources = before;
+    const beforeDocument: DocumentStatus = { ...documentStatus };
+    workbenchState.document = beforeDocument;
+    const revision = workbenchState.boardRevision;
+    const calls: string[] = [];
+
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      throw {
+        code: 'layer_color_invalid',
+        message: 'a layer\'s color must be #RRGGBB, got "red"'
+      };
+    });
+
+    const applied = await setLayerColor('l1', 'red');
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['layer_set_color']);
+    expect(workbenchState.browserSources).toEqual(before);
+    expect(workbenchState.document).toEqual(beforeDocument);
+    expect(workbenchState.boardRevision).toBe(revision);
   });
 });

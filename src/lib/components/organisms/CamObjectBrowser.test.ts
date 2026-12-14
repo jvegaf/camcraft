@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within
+} from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -26,6 +32,7 @@ const layers: CamContextLayer[] = [
     effectiveName: 'top.gtl',
     role: 'copper_top',
     side: 'top',
+    color: '#dc5a5a',
     visible: true,
     entityCount: 1284,
     provenance: {
@@ -40,6 +47,7 @@ const layers: CamContextLayer[] = [
     effectiveName: 'top-rev2.gtl',
     role: 'copper_top',
     side: 'top',
+    color: '#4a90d9',
     visible: true,
     entityCount: 902,
     provenance: {
@@ -54,6 +62,7 @@ const layers: CamContextLayer[] = [
     effectiveName: 'drill.drl',
     role: 'drill',
     side: null,
+    color: '#7cc7ff',
     visible: true,
     entityCount: 312,
     provenance: {
@@ -471,5 +480,204 @@ describe('CamObjectBrowser', () => {
     await tick();
 
     expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // 145 T5 (S15): the single-selection detail block is a layer form. Its role, side, color and
+  // visible are read from `cam_context`, every writable field sends its own command, and the rows
+  // after a write are the re-read `cam_context` rows — never a locally patched row.
+  function editAnswer() {
+    return {
+      schema: 'cam-geometry@1',
+      document: {
+        schema: 'cam-document-status@1',
+        documentSchema: 'camcraft.document',
+        dirty: true,
+        path: null,
+        layerCount: layers.length,
+        toolpathCount: toolpaths.length,
+        boardWidthMm: 100,
+        boardHeightMm: 50,
+        boardThicknessMm: 1.6
+      },
+      historyDepth: 1,
+      canUndo: true,
+      canRedo: false,
+      createdEntities: [],
+      removedEntities: []
+    };
+  }
+
+  async function openLayerForm(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: /^top\.gtl/ }));
+    return screen.getByLabelText('Selected object details');
+  }
+
+  it('opens a form for the selected layer reading role, side, color and visible from cam_context', async () => {
+    const user = userEvent.setup();
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const form = await openLayerForm(user);
+
+    expect(form.getAttribute('data-layer-form')).toBe('l1');
+    const role = within(form).getByLabelText('Role');
+    expect((role as HTMLSelectElement).value).toBe('copper_top');
+    const side = within(form).getByLabelText('Side');
+    expect((side as HTMLSelectElement).value).toBe('top');
+    const color = within(form).getByLabelText('Color');
+    expect((color as HTMLInputElement).value).toBe('#dc5a5a');
+    const visible = within(form).getByLabelText('Visible');
+    expect((visible as HTMLInputElement).checked).toBe(true);
+    // Provenance stays on the form as read-only context.
+    expect(within(form).getByText('File')).toBeTruthy();
+  });
+
+  it('sends layer_set_role for the role field and renders the re-read row', async () => {
+    const user = userEvent.setup();
+    const calls: [string, unknown][] = [];
+    const after = layers.map(row =>
+      row.id === 'l1' ? { ...row, role: 'drill' } : row
+    );
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_role') return editAnswer();
+      if (cmd === 'cam_context')
+        return { schema: 'cam-context@2', layers: after, toolpaths };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const form = await openLayerForm(user);
+    await user.selectOptions(within(form).getByLabelText('Role'), 'drill');
+
+    await waitFor(() =>
+      expect(calls[0]).toEqual([
+        'layer_set_role',
+        { layerId: 'l1', role: 'drill' }
+      ])
+    );
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByLabelText('Selected object details') as HTMLElement
+        ).getAttribute('data-layer-form')
+      ).toBe('l1')
+    );
+    expect(
+      (
+        within(screen.getByLabelText('Selected object details')).getByLabelText(
+          'Role'
+        ) as HTMLSelectElement
+      ).value
+    ).toBe('drill');
+  });
+
+  it('sends layer_set_side for the side field and renders the re-read row', async () => {
+    const user = userEvent.setup();
+    const calls: [string, unknown][] = [];
+    const after = layers.map(row =>
+      row.id === 'l1' ? { ...row, side: 'bottom' } : row
+    );
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_side') return editAnswer();
+      if (cmd === 'cam_context')
+        return { schema: 'cam-context@2', layers: after, toolpaths };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const form = await openLayerForm(user);
+    await user.selectOptions(within(form).getByLabelText('Side'), 'bottom');
+
+    await waitFor(() =>
+      expect(calls[0]).toEqual([
+        'layer_set_side',
+        { layerId: 'l1', side: 'bottom' }
+      ])
+    );
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByLabelText('Selected object details')
+          ).getByLabelText('Side') as HTMLSelectElement
+        ).value
+      ).toBe('bottom')
+    );
+  });
+
+  it('sends layer_set_color for the color field and renders the re-read row', async () => {
+    const user = userEvent.setup();
+    const calls: [string, unknown][] = [];
+    const after = layers.map(row =>
+      row.id === 'l1' ? { ...row, color: '#12ab34' } : row
+    );
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_color') return editAnswer();
+      if (cmd === 'cam_context')
+        return { schema: 'cam-context@2', layers: after, toolpaths };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const form = await openLayerForm(user);
+    fireEvent.change(within(form).getByLabelText('Color'), {
+      target: { value: '#12ab34' }
+    });
+
+    await waitFor(() =>
+      expect(calls[0]).toEqual([
+        'layer_set_color',
+        { layerId: 'l1', color: '#12ab34' }
+      ])
+    );
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByLabelText('Selected object details')
+          ).getByLabelText('Color') as HTMLInputElement
+        ).value
+      ).toBe('#12ab34')
+    );
+  });
+
+  it('sends layer_set_visible for the form visible checkbox', async () => {
+    const user = userEvent.setup();
+    const calls: [string, unknown][] = [];
+    const after = layers.map(row =>
+      row.id === 'l1' ? { ...row, visible: false } : row
+    );
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_set_visible') return editAnswer();
+      if (cmd === 'cam_context')
+        return { schema: 'cam-context@2', layers: after, toolpaths };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    load({ layers, toolpaths });
+    render(CamObjectBrowser);
+
+    const form = await openLayerForm(user);
+    await user.click(within(form).getByLabelText('Visible'));
+
+    await waitFor(() =>
+      expect(calls[0]).toEqual([
+        'layer_set_visible',
+        { layerId: 'l1', visible: false }
+      ])
+    );
+    expect(
+      (
+        within(screen.getByLabelText('Selected object details')).getByLabelText(
+          'Visible'
+        ) as HTMLInputElement
+      ).checked
+    ).toBe(false);
   });
 });
