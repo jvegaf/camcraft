@@ -275,3 +275,21 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   objeto plano, así que un valor como `"constructor"` devolvería algo del prototipo en vez del inglés —
   brecha de robustez en el borde, no en el camino normal. Suites: `cargo test -p camcraft` 181;
   `pnpm vitest` 572 en 48 archivos; lint y check limpios.
+
+- **L14 — Cierre de O13 (`3bd153b`), S19.** Etapa de importación en el runtime como **atómico junto al
+  lock** (leerla no compite con el parseo ni con la aplicación): el comando publica `reading` antes del
+  parseo sin lock, `applying` después del parseo y antes de tomar el lock para el intercambio, y la
+  limpia en todo desenlace — éxito, rechazo de parseo, o rechazo de barrera que nunca la fijó. Un comando
+  nuevo `import_progress` la responde sin lock; la página lo sondea mientras la promesa está pendiente y
+  muestra la etapa por el mensaje que la barra **ya renderiza** (la barra y el store no se tocaron), con
+  un guardia de generación para que un sondeo tardío no pise el resumen, el error ni el cancelado.
+  `src-tauri/src/program.rs` cambió **una sola línea**: su helper de test construye el runtime entero.
+  La prueba de que `document_status` responde durante la importación usa un handshake (tomar el lock
+  después de leer la etapa y afirmar que sigue en `reading`); el writer la presentó como determinista,
+  pero la revisión mostró que la aserción posterior depende del tiempo de parseo — es un handshake con
+  margen ancho, no una garantía. Revisión nativa **aprobada** en una sola ronda
+  (`review-50ef6f1cb78bf1d5`). Suites: `cargo test -p camcraft` 186; `pnpm vitest` 575 en 48 archivos.
+  **Follow-ups no bloqueantes dichos por la revisión**: `ImportProgressTracker.start()` pisa `timer` sin
+  limpiar el intervalo anterior, así que una segunda importación deja un intervalo huérfano sondeando
+  cada 150 ms; el `AtomicU8` es único del proceso, así que dos importaciones concurrentes se pisan la
+  etapa; y la prueba de handshake depende del tiempo de parseo.
