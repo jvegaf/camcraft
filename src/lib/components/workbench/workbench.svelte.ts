@@ -831,3 +831,43 @@ export async function setToolpathOperation(
     operation
   });
 }
+
+// --- 145 T5 (S14): the autosave tick -----------------------------------------------------------
+//
+// Autosave is a flag plus one command: the host decides whether a tick writes (autosave on, unsaved
+// changes, a file to write into), and the page only offers ticks on a timer. This module keeps the
+// one offer the page makes and the constant it installs, so the timer wiring in `+page.svelte` is
+// two lines and the behaviour is testable without fake timers.
+
+/** How often the page offers the host an autosave tick. */
+export const AUTOSAVE_INTERVAL_MS = 30_000;
+
+/**
+ * One autosave tick: ask the host to write the open document to disk under the command's own rules.
+ *
+ * The page never decides what may be written — `autosave_document` answers the document status
+ * either way, and this offer only relays it. An answer whose dirty flag went false is an autosave
+ * that happened; an answer that still says dirty is a tick that did nothing (no flag, no changes,
+ * no file to write into), and it is not claimed as one. A refusal is surfaced verbatim and the
+ * document on screen stays exactly as it was: a failed write never claims "saved".
+ *
+ * Answers whether the command was reached, so a caller can tell a silent no-document tick from a
+ * relayed answer.
+ */
+export async function runAutosave(): Promise<boolean> {
+  if (!workbenchState.document) return false;
+  const wasDirty = workbenchState.document.dirty;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const status = await invoke<DocumentStatus>('autosave_document');
+    setDocument(status);
+    if (wasDirty && !status.dirty) {
+      setStatus('Autosaved', 'ok');
+    }
+    return true;
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+    return false;
+  }
+}

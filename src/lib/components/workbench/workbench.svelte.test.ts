@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
+  AUTOSAVE_INTERVAL_MS,
   addToolpath,
   applyCamContext,
   clearProject,
@@ -14,6 +15,7 @@ import {
   refreshOperations,
   renameToolpath,
   retoolToolpath,
+  runAutosave,
   selectBoardObject,
   selectBrowserObject,
   selectOperation,
@@ -1349,5 +1351,118 @@ describe('measure chrome (145 T3, S9)', () => {
     expect(workbenchView.measuring).toBe(false);
     expect(workbenchView.measureAnchor).toBeNull();
     expect(workbenchView.measureSegment).toBeNull();
+  });
+});
+
+// 145 T5 (S14): autosave is one command the page offers on a timer. The tick asks the host to write
+// the open document under the host's own rules — autosave on, unsaved changes, a file to write
+// into — and the page claims an autosave only from a dirty flag that actually went false: a
+// refusal or a tick that did nothing never says "Autosaved".
+describe('workbench autosave (145 T5, S14)', () => {
+  const savedStatus: DocumentStatus = {
+    schema: 'cam-document-status@1',
+    documentSchema: 'camcraft.document/1',
+    dirty: false,
+    path: '/tmp/project.cmc',
+    layerCount: 1,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 80,
+    boardThicknessMm: 1.6
+  };
+
+  afterEach(() => {
+    clearProject();
+  });
+
+  it('asks the host to autosave and installs the document it answers with', async () => {
+    setDocument({ ...savedStatus, dirty: true });
+    const restore = installBridge(command => {
+      if (command === 'autosave_document') return Promise.resolve(savedStatus);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    try {
+      const offered = await runAutosave();
+
+      expect(offered).toBe(true);
+      expect(workbenchState.document).toEqual(savedStatus);
+      expect(workbenchState.statusMessage).toBe('Autosaved');
+      expect(workbenchState.statusKind).toBe('ok');
+    } finally {
+      restore();
+    }
+  });
+
+  it('invokes nothing while no document is open', async () => {
+    clearProject();
+    const calls: string[] = [];
+    const restore = installBridge(async command => {
+      calls.push(command);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    try {
+      const offered = await runAutosave();
+
+      expect(offered).toBe(false);
+      expect(calls).toEqual([]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('claims nothing when the tick ran but did not write', async () => {
+    setDocument({ ...savedStatus, dirty: true });
+    const restore = installBridge(command => {
+      // The command answers its snapshot unchanged when autosave is off, the document is clean or
+      // it has no path — so the answer still says dirty and the page must not celebrate.
+      if (command === 'autosave_document') {
+        return Promise.resolve({ ...savedStatus, dirty: true });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    try {
+      const offered = await runAutosave();
+
+      expect(offered).toBe(true);
+      expect(workbenchState.document).toEqual({ ...savedStatus, dirty: true });
+      expect(workbenchState.statusMessage).not.toBe('Autosaved');
+      expect(workbenchState.statusMessage).toBe('Unsaved changes');
+    } finally {
+      restore();
+    }
+  });
+
+  it('surfaces the refusal verbatim and keeps the dirty document', async () => {
+    setDocument({ ...savedStatus, dirty: true });
+    const restore = installBridge(command => {
+      if (command === 'autosave_document') {
+        return Promise.reject({
+          code: 'document_save_failed',
+          message: 'the file is read-only'
+        });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    try {
+      const offered = await runAutosave();
+
+      expect(offered).toBe(false);
+      // A failed write is not a save: the document the command could not replace stays installed,
+      // and the status names the refusal instead of claiming anything was written.
+      expect(workbenchState.document).toEqual({ ...savedStatus, dirty: true });
+      expect(workbenchState.statusKind).toBe('error');
+      expect(workbenchState.statusMessage).toContain('document_save_failed');
+      expect(workbenchState.statusMessage).toContain('the file is read-only');
+      expect(workbenchState.statusMessage).not.toBe('Autosaved');
+    } finally {
+      restore();
+    }
+  });
+
+  it('autosaves on a documented thirty-second interval', () => {
+    // The page and this file read the same constant, so the timer test advances exactly the
+    // interval the page installs. Thirty seconds is slow enough never to interrupt typing and fast
+    // enough that a crash loses seconds of work, not the session.
+    expect(AUTOSAVE_INTERVAL_MS).toBe(30_000);
   });
 });
