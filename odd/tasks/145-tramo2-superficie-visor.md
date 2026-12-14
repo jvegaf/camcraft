@@ -293,3 +293,19 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   limpiar el intervalo anterior, así que una segunda importación deja un intervalo huérfano sondeando
   cada 150 ms; el `AtomicU8` es único del proceso, así que dos importaciones concurrentes se pisan la
   etapa; y la prueba de handshake depende del tiempo de parseo.
+
+- **L15 — Cierre de O14 (`9ffb9c1`), S20.** El comando de borrado **ya existía y estaba registrado**
+  (`geometry_delete`, un paso de historial, con el rechazo que nombra los toolpaths); lo que faltaba era
+  que la ventana pudiera **nombrar una entidad**. `board_geometry` publica ahora el `id` del modelo en
+  cada contorno, taladro y ranura; `pickEntityAt` es puro y reusa el mismo recorrido que `pickLayerAt`
+  (que ahora delega: la semántica de S8 queda igual porque es el mismo código). Un clic selecciona
+  entidad y capa, el lienzo resalta exactamente la primitiva que un borrado quitaría, y un efecto de poda
+  suelta una selección cuya entidad ya no está — la misma regla de auto-curación de las filas. `Delete`
+  y `Backspace` (con guarda de entrada de texto) más un botón `Delete selection` en un grupo `Edit`
+  nuevo llaman al comando registrado con un id: un comando, un paso de historial, sin segundo camino. Al
+  acertar instala el documento y sube la revisión para que el lienzo redibuje sin la entidad; al rechazar
+  muestra la frase del comando, que nombra el toolpath, y no instala nada. Sobre vacío no hace nada y no
+  da error. `workbench.svelte.ts` **no se tocó**. El pin de JSON de `board_geometry` cambió sólo en el
+  taladro (gana `id`, aditivo); el de documento vacío no se movió porque su payload no tiene capas.
+  Assess: riesgo `medium`, `reviewDue: false` (under budget). Suites: `cargo test -p camcraft` 187;
+  `pnpm vitest` 597 en 48 archivos.
