@@ -222,6 +222,166 @@ describe('workbench page', () => {
     );
   });
 
+  // 145 T7 (S19): while the import command is pending, the page polls `import_progress` and shows
+  // the stage through the status message the bar already renders; the command's own summary
+  // replaces it when the import settles. The mock scripts the stages, so the change the criterion
+  // asks for is observed, not assumed.
+  it('shows an import progress that changes while the import is pending and ends with the summary', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    let resolveImport: (result: unknown) => void = () => {};
+    let progressCalls = 0;
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'open_board_sources':
+          return new Promise(resolve => {
+            resolveImport = resolve;
+          });
+        case 'import_progress': {
+          const stage = progressCalls++ === 0 ? 'reading' : 'applying';
+          return Promise.resolve({
+            schema: 'cam-import-progress@1',
+            active: true,
+            stage
+          });
+        }
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/Importing board sources/)).toBeTruthy()
+    );
+    await waitFor(() =>
+      expect(status.getByText(/reading the folder/)).toBeTruthy()
+    );
+    // The progress changes while the same import is still pending: the stage advances.
+    await waitFor(() =>
+      expect(status.getByText(/applying to the document/)).toBeTruthy()
+    );
+    resolveImport({
+      schema: 'cam-board-sources@1',
+      document: { ...documentStatus, dirty: true, path: null, layerCount: 8 },
+      importedCount: 8,
+      unrecognizedCount: 2,
+      warningCount: 0
+    });
+    await waitFor(() =>
+      expect(status.getByText(/8 layers from 8 files/)).toBeTruthy()
+    );
+    expect(status.queryByText(/Importing board sources/)).toBeNull();
+  });
+
+  // A failed import must not leave the bar on the progress: the error has the last word (S19,
+  // the progress ends cleanly).
+  it('does not leave the status bar on the import progress when the import fails', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/broken-folder');
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'open_board_sources':
+          return new Promise((_, reject) => {
+            setTimeout(
+              () => reject('no fabrication layer could be imported'),
+              50
+            );
+          });
+        case 'import_progress':
+          return Promise.resolve({
+            schema: 'cam-import-progress@1',
+            active: true,
+            stage: 'reading'
+          });
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/Importing board sources/)).toBeTruthy()
+    );
+    await waitFor(() =>
+      expect(
+        status.getByText(/no fabrication layer could be imported/)
+      ).toBeTruthy()
+    );
+    expect(status.queryByText(/Importing board sources/)).toBeNull();
+  });
+
+  // The operator's decline ends the import before it starts, and the tracker riding the refusing
+  // invoke must not leave the bar claiming an import that never ran (preserve test: the refusal
+  // path's final message predates the progress tracker).
+  it('does not leave the status bar on the import progress when the operator declines', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    vi.mocked(dialog.ask).mockResolvedValue(false);
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'open_board_sources':
+          return Promise.reject(unsavedRefusal);
+        case 'import_progress':
+          return Promise.resolve({
+            schema: 'cam-import-progress@1',
+            active: true,
+            stage: 'reading'
+          });
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/Import cancelled/)).toBeTruthy()
+    );
+    expect(status.queryByText(/Importing board sources/)).toBeNull();
+  });
+
   // 095 T3: the file actions became icon actions. Their accessible names are the contract, and each
   // one must still reach the same Tauri command it reached as a text button (S8).
   it('wires every named file action to its Tauri command', async () => {
@@ -513,6 +673,43 @@ describe('workbench page', () => {
     expect(commands.indexOf('update_settings')).toBeLessThan(
       commands.indexOf('cam_program_write')
     );
+  });
+
+  // 145 T9 (S21): a panicking command crosses as its own structured refusal whose message already
+  // carries the panic's text and the log path; the bar shows both, nothing rewritten. The host
+  // owns the panic itself — this pins only how the window reports what it received.
+  it('reports a panicking command with its panic text and log path', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    const refusal = {
+      code: 'command_panicked',
+      message:
+        'the command panicked: forced panic for the test. The panic was logged to /tmp/camcraft-data/camcraft.log'
+    };
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      if (command === 'update_settings') return Promise.resolve(args);
+      if (command === 'cam_program_write') return Promise.reject(refusal);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/command_panicked/)).toBeTruthy()
+    );
+    expect(status.getByText(/forced panic for the test/)).toBeTruthy();
+    expect(status.getByText(/camcraft\.log/)).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('error');
   });
 
   // 129 T6: the dialogs are host code and can fail. Both pickers live inside the handler's `try`, so

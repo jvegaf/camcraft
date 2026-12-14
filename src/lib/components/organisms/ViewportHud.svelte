@@ -1,7 +1,9 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
+import { catalogueFor } from '$lib/i18n';
 import { workbenchState } from '../workbench/workbench.svelte';
 import { workbenchView } from '../workbench/workbenchView.svelte';
+import { formatBoardLength } from './boardView';
 
 // Organism (131 T3, S4 + S9): the viewport HUD of
 // `design/camcraft-workbench-v2/02-floating-studio.html` `.hud`. The label card names what the app
@@ -32,31 +34,48 @@ const card = css({
   '& b': { color: 'text', fontWeight: '500' }
 });
 
-function millimetres(value: number): string {
-  return value.toFixed(2);
-}
+// 145 T6 (S17): the readout unit is the stored one. The formatter lives in `boardView` so the HUD
+// and the status bar read the same figure for the same board value; with the built-in `mm` and
+// two decimals the strings are byte-identical with the old `toFixed(2)` readout.
+const displaySettings = $derived(workbenchState.displaySettings);
+const units = $derived(displaySettings.units);
+const digits = $derived(displaySettings.unitsPrecision);
 
+// 145 T6 (S18): the card copy follows the stored interface language through the store, like the
+// units do; the catalogue falls back to English for anything it does not declare.
+const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
 let cursorLabel = $derived(
   workbenchState.pointer
-    ? `X ${millimetres(workbenchState.pointer.x)} · Y ${millimetres(workbenchState.pointer.y)} mm`
-    : 'Cursor —'
+    ? copy.hudCursor(
+        formatBoardLength(workbenchState.pointer.x, units, digits),
+        formatBoardLength(workbenchState.pointer.y, units, digits),
+        units
+      )
+    : copy.hudCursorAbsent
 );
 let zoomLabel = $derived(
   workbenchState.viewportZoom !== null
-    ? `Zoom ${workbenchState.viewportZoom.toFixed(2)} px/mm`
-    : 'Zoom —'
+    ? copy.hudZoom(workbenchState.viewportZoom.toFixed(2))
+    : copy.hudZoomAbsent
 );
 // 145 T3 (S9): the figure the two clicks produce, in the same millimetres the cursor card reports,
 // so the distance is read where the coordinates are. Absent while no measurement is on screen.
 let distanceLabel = $derived(
   workbenchView.measureSegment
-    ? `Distance ${workbenchView.measureSegment.distanceMm.toFixed(2)} mm`
+    ? copy.hudDistance(
+        formatBoardLength(
+          workbenchView.measureSegment.distanceMm,
+          units,
+          digits
+        ),
+        units
+      )
     : null
 );
 </script>
 
-<div class={hud} aria-label="Viewport status">
-  <div class={card}><b>2D Board</b></div>
+<div class={hud} aria-label={copy.hudAriaLabel}>
+  <div class={card}><b>{copy.hudView}</b></div>
   <div class={card}>{cursorLabel}</div>
   <div class={card}>{zoomLabel}</div>
   {#if distanceLabel}

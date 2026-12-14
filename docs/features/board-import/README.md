@@ -80,7 +80,7 @@ flowchart TB
 
 Los campos de lo importado —capa, entidad, procedencia, unidades— están en
 [docs/features/board-import/data.md](data.md). Las formas de los argumentos de
-`open_board_sources` (`src-tauri/src/lib.rs:1149-1155`, implementación en `:1002-1038`) están en
+`open_board_sources` (`src-tauri/src/lib.rs:1712-1719`, implementación en `:1427-1506`) están en
 [docs/api/tauri-ipc.md](../../api/tauri-ipc.md), junto con su código de rechazo,
 `board_sources_import_failed`.
 
@@ -144,7 +144,7 @@ ausencia, no se inventan.
 
 - Usa: `cam-gerber`, `cam-excellon`, `cam-geom` (contornos, booleanos, transformaciones), `cam-model`,
   `cam-units`.
-- Lo usan: el comando IPC `open_board_sources` (`src-tauri/src/lib.rs:1149`) y `cam-cli import`
+- Lo usan: el comando IPC `open_board_sources` (`src-tauri/src/lib.rs:1712`) y `cam-cli import`
   (`src-tauri/crates/cam-cli/src/commands/import.rs:61`).
 - Lo consume [cam-authoring](../cam-authoring/README.md): los toolpaths se autorizan sobre las capas
   que este import produce.

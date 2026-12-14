@@ -240,3 +240,101 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   barrerlo bajo la alfombra.
   Suites: `cargo test -p camcraft` 171; `cam-app` commands 88; `pnpm vitest` 531; lint y check limpios.
   Assess: riesgo `medium`, `reviewDue: false` (under budget).
+
+- **L12 — Cierre de O12/T6a (`85f2ccf`), S16–S17.** Ajustes con `gridX`, `gridY`, `snapMax`, `workspace`,
+  `units` y `unitsPrecision`, todos `Option<…>` para que un guardado sólo-tema no los resetee; ausencia
+  de campo resuelve a los defaults (rejilla 1 mm, sin snap, sin página, mm, 2 decimales) y **ambas
+  respuestas de ajustes llevan los valores efectivos**, así el diálogo y el store no adivinan. La rejilla
+  se dibuja por eje con `gridStep`; el snapping es `snapToGrid` puro (0.03 ajusta, 0.07 no; `snapMax: 0`
+  nunca mueve); `workspace: "A4"` dibuja la hoja orientada según el aspecto del tablero. Con
+  `units: "in"` y `unitsPrecision: 3` el HUD y la barra muestran pulgadas por un formateador compartido,
+  y **`board_geometry` sigue publicando milímetros**, fijado con un test de Rust. `units` fuera de
+  `mm`/`in` se rechaza con `settings_units_invalid` antes de reparar o escribir.
+  **Ronda de revisión nativa**: halló que `workspace: Option<String>` colapsa «omitido» y «null», así que
+  elegir «Off» no podía borrar un A4 guardado (el repair lo leía como «no lo mandé» y respondía éxito).
+  Se corrigió con doble opcional y deserializador de presencia: `Some(Some("A4"))` pone, `Some(None)`
+  borra, `None` conserva — con las dos caras probadas. Segunda ronda con validador dirigido:
+  **aprobada** (`review-2ea046acfd07ab0d`).
+  Suites: `cargo test -p camcraft` 177; `pnpm vitest` 560; lint y check limpios.
+  **Follow-ups no bloqueantes dichos por la revisión**: valores fuera del dominio documentado (rejilla 0,
+  decimales 7) se aceptan y persisten pero después `normalizeDisplaySettings` los mapea a default, así que
+  el guardado aceptado y los efectivos pueden discrepar; y el refresh tras guardar es fire-and-forget —
+  si `get_settings` falla, el diálogo cierra como si todo hubiera salido bien y el store queda viejo.
+
+- **L13 — Cierre de O12/T6b (`3c06729`), S18.** `language` como campo de ajustes opcional en el cable
+  (ausente = `"en"`), con caída a inglés al **leer** un valor desconocido y rechazo al **escribir** uno
+  inválido con `settings_language_invalid`, sin tocar el archivo — la misma forma que fijaron las
+  unidades. Catálogo mínimo con registros `en` y `es` y una única búsqueda, sin dependencias ni
+  framework: el registro `en` reproduce byte a byte los textos de hoy, por eso todas las expectativas ya
+  fijadas pasan sin tocarse. Las tres superficies que nombra el criterio leen su copia del catálogo y
+  nada más se tradujo en esta ola. `catalogueFor` responde el registro inglés ante cualquier valor que
+  su tabla no declare, así que un catálogo ausente degrada en vez de tirar. El selector vive en la página
+  `Appearance` del diálogo, junto a `Theme`. **Ningún comando IPC nuevo**: el idioma viaja por
+  `get_settings`/`update_settings`. Revisión nativa **aprobada** en una sola ronda
+  (`review-093093c04e73a048`), sin bloqueantes; queda un aviso: `catalogueFor` busca directo sobre un
+  objeto plano, así que un valor como `"constructor"` devolvería algo del prototipo en vez del inglés —
+  brecha de robustez en el borde, no en el camino normal. Suites: `cargo test -p camcraft` 181;
+  `pnpm vitest` 572 en 48 archivos; lint y check limpios.
+
+- **L14 — Cierre de O13 (`3bd153b`), S19.** Etapa de importación en el runtime como **atómico junto al
+  lock** (leerla no compite con el parseo ni con la aplicación): el comando publica `reading` antes del
+  parseo sin lock, `applying` después del parseo y antes de tomar el lock para el intercambio, y la
+  limpia en todo desenlace — éxito, rechazo de parseo, o rechazo de barrera que nunca la fijó. Un comando
+  nuevo `import_progress` la responde sin lock; la página lo sondea mientras la promesa está pendiente y
+  muestra la etapa por el mensaje que la barra **ya renderiza** (la barra y el store no se tocaron), con
+  un guardia de generación para que un sondeo tardío no pise el resumen, el error ni el cancelado.
+  `src-tauri/src/program.rs` cambió **una sola línea**: su helper de test construye el runtime entero.
+  La prueba de que `document_status` responde durante la importación usa un handshake (tomar el lock
+  después de leer la etapa y afirmar que sigue en `reading`); el writer la presentó como determinista,
+  pero la revisión mostró que la aserción posterior depende del tiempo de parseo — es un handshake con
+  margen ancho, no una garantía. Revisión nativa **aprobada** en una sola ronda
+  (`review-50ef6f1cb78bf1d5`). Suites: `cargo test -p camcraft` 186; `pnpm vitest` 575 en 48 archivos.
+  **Follow-ups no bloqueantes dichos por la revisión**: `ImportProgressTracker.start()` pisa `timer` sin
+  limpiar el intervalo anterior, así que una segunda importación deja un intervalo huérfano sondeando
+  cada 150 ms; el `AtomicU8` es único del proceso, así que dos importaciones concurrentes se pisan la
+  etapa; y la prueba de handshake depende del tiempo de parseo.
+
+- **L15 — Cierre de O14 (`9ffb9c1`), S20.** El comando de borrado **ya existía y estaba registrado**
+  (`geometry_delete`, un paso de historial, con el rechazo que nombra los toolpaths); lo que faltaba era
+  que la ventana pudiera **nombrar una entidad**. `board_geometry` publica ahora el `id` del modelo en
+  cada contorno, taladro y ranura; `pickEntityAt` es puro y reusa el mismo recorrido que `pickLayerAt`
+  (que ahora delega: la semántica de S8 queda igual porque es el mismo código). Un clic selecciona
+  entidad y capa, el lienzo resalta exactamente la primitiva que un borrado quitaría, y un efecto de poda
+  suelta una selección cuya entidad ya no está — la misma regla de auto-curación de las filas. `Delete`
+  y `Backspace` (con guarda de entrada de texto) más un botón `Delete selection` en un grupo `Edit`
+  nuevo llaman al comando registrado con un id: un comando, un paso de historial, sin segundo camino. Al
+  acertar instala el documento y sube la revisión para que el lienzo redibuje sin la entidad; al rechazar
+  muestra la frase del comando, que nombra el toolpath, y no instala nada. Sobre vacío no hace nada y no
+  da error. `workbench.svelte.ts` **no se tocó**. El pin de JSON de `board_geometry` cambió sólo en el
+  taladro (gana `id`, aditivo); el de documento vacío no se movió porque su payload no tiene capas.
+  Assess: riesgo `medium`, `reviewDue: false` (under budget). Suites: `cargo test -p camcraft` 187;
+  `pnpm vitest` 597 en 48 archivos.
+
+- **L16 — Cierre de O15 (`30e1cf0`), S21. TRAMO 2 COMPLETO: O7–O15.** Un hook de pánico instalado una vez
+  al arrancar escribe una línea por pánico en `<data_dir>/camcraft.log` (el mismo `data_dir` de
+  `recitas.json`/`settings.json`/`tools.sqlite`); la entrada lleva el mensaje y dónde ocurrió, porque el
+  hook ve la ubicación y el envoltorio que atrapa el unwind no. Se encadena al hook anterior y la
+  escritura **falla suave**: sin `data_dir` o sin permiso, no tira ni aborta. Los **43 comandos** corren
+  dentro de un `catch_command_panics` compartido, así que un pánico se vuelve un rechazo estructurado
+  `command_panicked` cuyo mensaje es el texto del pánico **más la ruta del log**; la ventana lo muestra
+  por el camino de rechazo que ya tenía, **sin tocar `workbench.svelte.ts` ni `StatusBar.svelte`**.
+  `tool_kinds` fue el único comando cuya respuesta tuvo que ganar un brazo de rechazo, y su lista desnuda
+  de éxito quedó pinneada. El test provoca el pánico por un comando sonda `#[cfg(test)]` envuelto por el
+  mismo helper de producción (ningún pánico deliberado en código de producción), lee el archivo y afirma
+  la entrada y el rechazo. Sin `data_dir` el hook no escribe y el rechazo igual lleva el texto, diciendo
+  que no se registró. Revisión nativa **aprobada** (`review-a544938fe81b8038`) en una sola ronda; avisos:
+  el rechazo afirma que el pánico quedó registrado aunque el hook haya descartado un fallo de escritura
+  — con disco lleno o directorio sin permiso, el diagnóstico miente.
+  Suites: `cargo test -p camcraft` 189; `pnpm vitest` 598 en 48 archivos; lint y check limpios.
+
+- **L17 — Cierre documental del Tramo 2.** `b92562b`: 81 citas de símbolo re-ancladas en 21 archivos de
+  docs (las líneas de `lib.rs` crecieron por las nueve olas), y `docs/api/tauri-ipc.md` documenta lo que
+  el tramo agregó — ventana e importación, capas y autoguardado, `confirmed` con su rechazo
+  `document_unsaved`, los campos nuevos de `SettingsDto` con sus códigos, `color` en `cam_context`, el
+  `id` de entidad en las primitivas y la lista de handlers con su recuento. Cuatro referencias desnudas
+  falsas en `document-workspace/data.md` se pagaron en la misma unidad, junto con la frase que decía que
+  el DTO llevaba dos campos. `mxnst7ms-i-8zvu`: **`DEBT-006`** (clase 3) registra que el gate de citas
+  saltea 528 referencias — 243 desnudas sin ancla y 284 ambiguas —, la forma de deuda clase 1 que este
+  cierre pagó dos veces a mano. Verificación: citas strict 0 misses, docs 257 archivos, deuda 6 filas,
+  registros 137 tareas. Suites al cerrar: `cargo test -p camcraft` 189; `pnpm vitest` 598 en 48 archivos;
+  lint y check limpios. **Tramo 2 completo en código, documentación y deuda registrada; sin publicar.**

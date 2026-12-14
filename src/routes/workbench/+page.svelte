@@ -88,6 +88,67 @@ function isUnsavedDiscardRefusal(error: unknown): boolean {
   return normalizeCommandRefusal(error).code === 'document_unsaved';
 }
 
+// 145 T7 (S19): while the import command is pending, the page polls `import_progress` and shows
+// the stage through the status message the bar already renders; no event channel, no listener,
+// no new dependency — one read command, a few times a second. The stage names are the ones the
+// backend's `ImportStage` publishes (`src-tauri/src/lib.rs`); a stage this build does not know is
+// left off the bar instead of being guessed.
+type ImportProgress = {
+  schema: string;
+  active: boolean;
+  stage: string | null;
+};
+
+const IMPORT_PROGRESS_POLL_MS = 150;
+
+const IMPORT_STAGE_COPY: Record<string, string> = {
+  reading: 'Importing board sources… reading the folder',
+  applying: 'Importing board sources… applying to the document'
+};
+
+/** Shows and ends the polled import progress around one import command. */
+class ImportProgressTracker {
+  // Bumped on every end, so a poll that was in flight when the import settled can never write
+  // the stage over the summary, the error or the cancelled message: the settled guard is the
+  // first thing a poll checks after its read comes back.
+  private generation = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  start(): void {
+    const token = ++this.generation;
+    setStatus('Importing board sources…', 'info');
+    this.timer = setInterval(
+      () => void this.poll(token),
+      IMPORT_PROGRESS_POLL_MS
+    );
+  }
+
+  /** Ends the polling and cancels every poll still in flight. */
+  stop(): void {
+    this.generation += 1;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private async poll(token: number): Promise<void> {
+    try {
+      const progress = await invoke<ImportProgress>('import_progress');
+      // Settled guard: the import finished or a later import started while this read was on the
+      // wire — its answer belongs to a progress nobody is showing anymore.
+      if (token !== this.generation || !progress.active) return;
+      const message = progress.stage ? IMPORT_STAGE_COPY[progress.stage] : null;
+      if (message) setStatus(message, 'info');
+    } catch {
+      // A failed poll is silence, not an error on the bar: the import's own answer carries the
+      // outcome, and the stage read failing must not turn an import into a fake failure.
+    }
+  }
+}
+
+const importProgress = new ImportProgressTracker();
+
 function reportRefusal(error: unknown): void {
   const refusal = normalizeCommandRefusal(error);
   setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
@@ -159,15 +220,20 @@ async function openDocumentAt(path: string): Promise<void> {
 
 /** Import one fabrication folder or artefact through the discard barrier. */
 async function importBoardSourcesAt(path: string): Promise<void> {
+  importProgress.start();
   try {
     const result = await invoke<BoardSourcesResult>('open_board_sources', {
       path,
       confirmed: false
     });
     installBoardSources(result);
+    // Stopped after the install: a poll in flight is cancelled before its next write, and the
+    // summary is the last thing this block writes on the bar.
+    importProgress.stop();
   } catch (e) {
     if (!isUnsavedDiscardRefusal(e)) {
       reportRefusal(e);
+      importProgress.stop();
       return;
     }
     let confirmed = false;
@@ -175,6 +241,7 @@ async function importBoardSourcesAt(path: string): Promise<void> {
       confirmed = await askBeforeImportAddsToDocument();
     } catch (dialogError) {
       reportRefusal(dialogError);
+      importProgress.stop();
       return;
     }
     if (!confirmed) {
@@ -182,6 +249,7 @@ async function importBoardSourcesAt(path: string): Promise<void> {
         'Import cancelled: the document keeps its unsaved changes.',
         'info'
       );
+      importProgress.stop();
       return;
     }
     try {
@@ -190,8 +258,10 @@ async function importBoardSourcesAt(path: string): Promise<void> {
         confirmed: true
       });
       installBoardSources(result);
+      importProgress.stop();
     } catch (confirmedError) {
       reportRefusal(confirmedError);
+      importProgress.stop();
     }
   }
 }
@@ -215,7 +285,11 @@ onMount(() => {
     () => void runAutosave(),
     AUTOSAVE_INTERVAL_MS
   );
-  return () => clearInterval(autosaveTimer);
+  return () => {
+    clearInterval(autosaveTimer);
+    // 145 T7 (S19): an import in flight at unmount stops being polled with the screen.
+    importProgress.stop();
+  };
 });
 
 async function handleOpen() {

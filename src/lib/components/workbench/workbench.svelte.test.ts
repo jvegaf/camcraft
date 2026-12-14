@@ -6,12 +6,15 @@ import {
   applyCamContext,
   clearProject,
   closeToolLibrary,
+  DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
   normalizeCamContext,
   normalizeCommandRefusal,
+  normalizeDisplaySettings,
   normalizeOperationsPayload,
   openToolLibrary,
   refreshCamContext,
+  refreshDisplaySettings,
   refreshOperations,
   renameToolpath,
   retoolToolpath,
@@ -20,6 +23,7 @@ import {
   selectBrowserObject,
   selectOperation,
   setBrowserTab,
+  setDisplaySettings,
   setDocument,
   setLayerColor,
   setLayerRole,
@@ -37,10 +41,12 @@ import {
 import {
   cancelMeasure,
   clearBrowserSelection,
+  deleteSelectedEntity,
   pruneLayerSelection,
   recordMeasurePoint,
   selectAllVisibleLayers,
   selectBoardObjectAt,
+  selectEntityAt,
   toggleMeasure,
   workbenchView
 } from './workbenchView.svelte';
@@ -1298,6 +1304,143 @@ describe('browser layer multi-selection (145 T3, S10)', () => {
   });
 });
 
+// 145 T8 (S20): the entity a canvas click names and the delete that removes it. The selection is
+// presentation state like the layer set above — nothing here is saved — and the delete is the one
+// registered command, `geometry_delete`, so there is no second delete path: its answer installs the
+// document, its refusal is the command's own sentence naming the toolpath, and an empty selection
+// invokes nothing.
+describe('entity selection and its delete (145 T8, S20)', () => {
+  const documentStatus: DocumentStatus = {
+    schema: 'cam-document-status@1',
+    documentSchema: 'camcraft.document/1',
+    dirty: true,
+    path: null,
+    layerCount: 1,
+    toolpathCount: 1,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+
+  let restore: (() => void) | null = null;
+
+  beforeEach(() => {
+    workbenchView.entitySelection = null;
+    workbenchState.browserSelectedId = null;
+    workbenchView.layerSelection = [];
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+    workbenchView.entitySelection = null;
+  });
+
+  it('names the entity and its layer through the one browser selection channel', () => {
+    workbenchView.layerSelection = ['l1', 'l2'];
+
+    selectEntityAt({ layerId: 'l1', entityId: 'c1' });
+    expect(workbenchView.entitySelection).toEqual({
+      layerId: 'l1',
+      entityId: 'c1'
+    });
+    expect(workbenchState.browserSelectedId).toBe('l1');
+    expect(workbenchView.layerSelection).toEqual([]);
+
+    // The empty-space click clears both channels at once.
+    selectEntityAt(null);
+    expect(workbenchView.entitySelection).toBeNull();
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  it('deletes the selected entity through geometry_delete and installs the document it answers', async () => {
+    const calls: [string, unknown][] = [];
+    const revision = workbenchState.boardRevision;
+    workbenchState.document = documentStatus;
+    workbenchView.entitySelection = { layerId: 'l1', entityId: 'c1' };
+
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'geometry_delete') {
+        return {
+          schema: 'cam-geometry@1',
+          document: documentStatus,
+          historyDepth: 1,
+          canUndo: true,
+          canRedo: false,
+          createdEntities: [],
+          removedEntities: ['c1']
+        };
+      }
+      if (cmd === 'cam_context') {
+        return { layers: [], toolpaths: [] };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await deleteSelectedEntity();
+
+    expect(applied).toBe(true);
+    expect(calls[0]).toEqual([
+      'geometry_delete',
+      { request: { entityIds: ['c1'] } }
+    ]);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'geometry_delete',
+      'cam_context'
+    ]);
+    expect(workbenchState.document).toEqual(documentStatus);
+    expect(workbenchState.boardRevision).toBe(revision + 1);
+    expect(workbenchView.entitySelection).toBeNull();
+  });
+
+  it('answers without invoking anything when nothing is selected', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await deleteSelectedEntity();
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('a cited refusal shows the command sentence naming the toolpath and leaves the document alone', async () => {
+    setStatus('Ready', 'ok');
+    workbenchState.document = { ...documentStatus };
+    const before = workbenchState.document;
+    const revision = workbenchState.boardRevision;
+    workbenchView.entitySelection = { layerId: 'l1', entityId: 'c1' };
+    const calls: string[] = [];
+
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      throw {
+        code: 'geometry_entity_cited',
+        message:
+          'entity "c1" is cited by toolpath ["TP1"]; re-point or delete the toolpath first'
+      };
+    });
+
+    const applied = await deleteSelectedEntity();
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['geometry_delete']);
+    expect(workbenchState.statusMessage).toBe(
+      'Error: geometry_entity_cited: entity "c1" is cited by toolpath ["TP1"]; re-point or delete the toolpath first'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+    expect(workbenchState.document).toEqual(before);
+    expect(workbenchState.boardRevision).toBe(revision);
+    expect(workbenchView.entitySelection).toEqual({
+      layerId: 'l1',
+      entityId: 'c1'
+    });
+  });
+});
+
 // 145 T3 (S9): the two-click measurement state. The distance itself is `measureDistanceMm`'s
 // (`boardView.test.ts`); here the chrome keeps the anchor, the finished segment and the mode.
 describe('measure chrome (145 T3, S9)', () => {
@@ -1645,5 +1788,151 @@ describe('layer properties (145 T5, S15)', () => {
     expect(workbenchState.browserSources).toEqual(before);
     expect(workbenchState.document).toEqual(beforeDocument);
     expect(workbenchState.boardRevision).toBe(revision);
+  });
+});
+
+// --- 145 T6 (S16 + S17): the display settings the organisms read --------------------------------
+//
+// The grid steps, the snap distance, the workspace page and the units are one stored block the
+// host publishes through `get_settings`. The store keeps the effective values — absence is the
+// built-in default — so the HUD, the status bar and the canvas never guess them apart.
+
+describe('display settings in the store (145 T6)', () => {
+  let restore: (() => void) | null = null;
+
+  afterEach(() => {
+    restore?.();
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
+  });
+
+  it('starts on the built-in defaults', () => {
+    expect(workbenchState.displaySettings).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+    expect(DISPLAY_SETTINGS_DEFAULTS).toEqual({
+      gridX: 1,
+      gridY: 1,
+      snapMax: 0,
+      workspace: null,
+      units: 'mm',
+      unitsPrecision: 2,
+      language: 'en'
+    });
+  });
+
+  it('installs the effective settings the host answers with', async () => {
+    restore = installBridge(command => {
+      if (command === 'get_settings') {
+        return Promise.resolve({
+          theme: 'dark',
+          gridX: 0.5,
+          gridY: 2,
+          snapMax: 0.05,
+          workspace: 'A4',
+          units: 'in',
+          unitsPrecision: 3
+        });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings).toEqual({
+      gridX: 0.5,
+      gridY: 2,
+      snapMax: 0.05,
+      workspace: 'A4',
+      units: 'in',
+      unitsPrecision: 3,
+      // The payload names no language, so the effective value is the built-in English (S18).
+      language: 'en'
+    });
+  });
+
+  it('falls back to the defaults for a payload that names none of them', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+    restore = installBridge(command => {
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+  });
+
+  it('keeps whatever it had when the read fails, so a refusal is not a silent reset', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+    restore = installBridge(async () => {
+      throw new Error('state poisoned');
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(false);
+    expect(workbenchState.displaySettings).toEqual({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+  });
+
+  it('normalizes what it accepts: only the values the app declares survive', () => {
+    // An unknown unit is not an inch and an unknown page is not a sheet: both fall back to the
+    // built-ins instead of reaching the readouts. The precision is clamped into what `toFixed`
+    // accepts, and a malformed number never reaches the grid. An unknown language falls back to
+    // English without an error (145 T6, S18): an absent catalogue leaves the interface in English.
+    expect(
+      normalizeDisplaySettings({
+        gridX: -3,
+        gridY: Number.NaN,
+        snapMax: -1,
+        workspace: 'Letter',
+        units: 'cm',
+        unitsPrecision: 99,
+        language: 'xx'
+      })
+    ).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+  });
+
+  // 145 T6 (S18): the language is a stored preference like the units — the host publishes it, the
+  // store keeps the effective value, and absence resolves to English.
+  it('installs the stored language the host answers with', async () => {
+    restore = installBridge(command => {
+      if (command === 'get_settings') {
+        return Promise.resolve({ theme: 'dark', language: 'es' });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings.language).toBe('es');
+  });
+
+  it('resolves an absent language to English', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      language: 'es'
+    });
+    restore = installBridge(command => {
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings.language).toBe('en');
   });
 });

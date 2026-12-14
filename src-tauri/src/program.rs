@@ -426,7 +426,7 @@ mod tests {
       data_dir: Some(directory.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), std::sync::atomic::AtomicU8::new(crate::IMPORT_STAGE_IDLE))
   }
 
   /// A resolvable document: the isolation toolpath and a library tool with every measured feed.

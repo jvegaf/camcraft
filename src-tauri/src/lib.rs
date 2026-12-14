@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
 use cam_app::AppState;
 use cam_model::{Board, Document, OriginCorner};
@@ -124,7 +125,28 @@ fn default_settings_version() -> u32 {
   SETTINGS_VERSION
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+/// The built-in display settings (145 T6, S16 + S17): absence in the file is these values, and the
+/// settings answers carry them so a reader — the settings dialog, the viewport organisms — never
+/// guesses what absence means.
+const DEFAULT_GRID_MM: f64 = 1.0;
+const DEFAULT_SNAP_MAX_MM: f64 = 0.0;
+const DEFAULT_UNITS: &str = "mm";
+const DEFAULT_UNITS_PRECISION: u32 = 2;
+/// The interface language the copy answers in by default (145 T6, S18).
+const DEFAULT_LANGUAGE: &str = "en";
+
+/// The display units `update_settings` may write (145 T6, S17). Anything else is refused with its
+/// own code before anything is repaired or written.
+const DISPLAY_UNITS: [&str; 2] = ["mm", "in"];
+
+/// The interface languages the frontend declares a catalogue for (145 T6, S18). Anything else is
+/// refused on write with its own code, like the units; a value already in the file that this list
+/// no longer names resolves to English on read — an absent catalogue is not an error.
+const LANGUAGES: [&str; 2] = ["en", "es"];
+
+// `Eq` is gone with the display settings: the grid and snap distances are millimetre floats, and
+// nothing keys or sets on settings — every comparison is field-wise.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
   pub theme: String,
@@ -151,6 +173,43 @@ pub struct SettingsDto {
   /// partial write carries none.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub autosave: Option<bool>,
+  /// Spacing of the minor grid lines along X, in millimetres (145 T6, S16).
+  ///
+  /// Optional on the way in like `autosave`: the theme surfaces send only `theme`, so a partial
+  /// write must be distinguishable from "not sent". Absence is the built-in `DEFAULT_GRID_MM`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub grid_x: Option<f64>,
+  /// Spacing of the minor grid lines along Y, in millimetres (145 T6, S16). Same option rules.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub grid_y: Option<f64>,
+  /// Distance within which a board point snaps to the grid, in millimetres (145 T6, S16).
+  ///
+  /// `0` — the built-in `DEFAULT_SNAP_MAX_MM` — never snaps.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub snap_max: Option<f64>,
+  /// The workspace page the view lays under the board (145 T6, S16).
+  ///
+  /// Double option (review R1-001/R3-001): "Off" is a value — a present key (even `null`) clears.
+  #[serde(default, deserialize_with = "deserialize_workspace_presence")]
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub workspace: Option<Option<String>>,
+  /// The unit the length readouts name (145 T6, S17).
+  ///
+  /// Validated on write against `DISPLAY_UNITS` with its own refusal code; the board payload keeps
+  /// publishing millimetres whatever this says.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub units: Option<String>,
+  /// Decimals of the unit readouts (145 T6, S17).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub units_precision: Option<u32>,
+  /// The interface language of the copy (145 T6, S18).
+  ///
+  /// Optional on the way in like every other display setting: the theme surfaces send only
+  /// `theme`, and a partial write must be distinguishable from "not sent". Absence resolves to
+  /// `DEFAULT_LANGUAGE`; an unknown value answers English on read — a missing catalogue is not an
+  /// error, the interface stays in English and the app keeps working.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub language: Option<String>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -163,6 +222,13 @@ impl Default for SettingsDto {
       post_processor_path: None,
       window: None,
       autosave: None,
+      grid_x: None,
+      grid_y: None,
+      snap_max: None,
+      workspace: None,
+      units: None,
+      units_precision: None,
+      language: None,
       version: SETTINGS_VERSION,
     }
   }
@@ -170,6 +236,81 @@ impl Default for SettingsDto {
 
 fn settings_file(data_dir: &Path) -> PathBuf {
   data_dir.join("settings.json")
+}
+
+/// A present key (even `null`) means the caller spoke; a missing key is "not sent" (R1-001).
+fn deserialize_workspace_presence<'de, D: serde::Deserializer<'de>>(
+  deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+  Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
+/// Fill every absent display setting with its built-in value (145 T6, S16 + S17).
+///
+/// The answers `get_settings` and `update_settings` give carry the effective values, so a reader
+/// never has to guess what absence means; an unset page answers as off, never as "unset".
+fn resolve_display_defaults(settings: &mut SettingsDto) {
+  if settings.grid_x.is_none() {
+    settings.grid_x = Some(DEFAULT_GRID_MM);
+  }
+  if settings.grid_y.is_none() {
+    settings.grid_y = Some(DEFAULT_GRID_MM);
+  }
+  if settings.snap_max.is_none() {
+    settings.snap_max = Some(DEFAULT_SNAP_MAX_MM);
+  }
+  if settings.units.is_none() {
+    settings.units = Some(DEFAULT_UNITS.to_string());
+  }
+  if settings.units_precision.is_none() {
+    settings.units_precision = Some(DEFAULT_UNITS_PRECISION);
+  }
+  if settings.language.is_none() || !LANGUAGES.contains(&settings.language.as_deref().unwrap_or("")) {
+    settings.language = Some(DEFAULT_LANGUAGE.to_string());
+  }
+  if settings.workspace.is_none() {
+    settings.workspace = Some(None);
+  }
+}
+
+/// Refuse an update whose unit is not one the app declares (145 T6, S17).
+///
+/// A bad value is the caller's mistake, not a value to store beside the good ones: the refusal
+/// comes before anything is repaired or written, so the stored settings and the file stay exactly
+/// as they were.
+fn validate_units(units: Option<&str>) -> Result<(), CommandErrorDto> {
+  if let Some(units) = units {
+    if !DISPLAY_UNITS.contains(&units) {
+      return Err(CommandErrorDto::new(
+        "settings_units_invalid",
+        format!(
+          "units must be one of {} (mm or in), got {:?}",
+          DISPLAY_UNITS.join(", "),
+          units
+        ),
+      ));
+    }
+  }
+  Ok(())
+}
+
+/// Refuse an update whose language is not one the app declares (145 T6, S18). Same refusal rules
+/// as the units: the caller's mistake never reaches the file. An unknown value already stored in
+/// the file is a read-time fallback to English, not a refusal.
+fn validate_language(language: Option<&str>) -> Result<(), CommandErrorDto> {
+  if let Some(language) = language {
+    if !LANGUAGES.contains(&language) {
+      return Err(CommandErrorDto::new(
+        "settings_language_invalid",
+        format!(
+          "language must be one of {} (en or es), got {:?}",
+          LANGUAGES.join(", "),
+          language
+        ),
+      ));
+    }
+  }
+  Ok(())
 }
 
 /// What reading the settings file produced.
@@ -278,7 +419,11 @@ struct RuntimeState {
   settings: SettingsDto,
 }
 
-struct AppRuntime(Mutex<RuntimeState>);
+/// The one runtime the commands share. The second field is the polled import stage
+/// ([`ImportStage`]): it lives beside the lock instead of inside it because the progress read must
+/// answer without taking the mutex the import itself uses (145 T7, S19) — a stage write or read
+/// never holds the lock, and while the lock is held by anyone the stage is still observable.
+struct AppRuntime(Mutex<RuntimeState>, AtomicU8);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -424,11 +569,13 @@ fn board_geometry_impl(document: &Document) -> board_geometry::BoardGeometryDto 
 fn board_geometry(
   runtime: State<'_, AppRuntime>,
 ) -> Result<board_geometry::BoardGeometryDto, CommandErrorDto> {
-  let state = runtime
-    .0
-    .lock()
-    .map_err(|_| CommandErrorDto::state_poisoned())?;
-  Ok(board_geometry_impl(state.app.document()))
+  catch_command_panics(|| {
+    let state = runtime
+      .0
+      .lock()
+      .map_err(|_| CommandErrorDto::state_poisoned())?;
+    Ok(board_geometry_impl(state.app.document()))
+  })
 }
 
 /// One toolpath of the open document, as the CAM browser lists it and the operation inspector shows
@@ -1291,23 +1438,41 @@ fn open_board_sources_impl(
       .map_err(|_| CommandErrorDto::state_poisoned())?;
     may_replace_document(&state, confirmed)?;
   }
+  // 145 T7 (S19): the import is long, so its stage is published beside the lock and the parse
+  // runs with the lock released — `document_status` and the polled `import_progress` both answer
+  // while the folder is being read. A stage write is a lock-free store (see `AppRuntime`).
+  runtime.set_import_stage(Some(ImportStage::Reading));
   let target = PathBuf::from(&path);
   // One file is one artefact and is counted as one: `import_artifact` already refuses a file that
   // yields no geometry, so reaching the counts below means the file became a layer.
-  let (document, imported_count, unrecognized_count, warning_count) = if target.is_file() {
-    let import = cam_import::import_artifact(&target, &cam_import::ImportOptions::default())
-      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-    (import.document, 1, 0, import.warnings.len())
+  let parsed = if target.is_file() {
+    cam_import::import_artifact(&target, &cam_import::ImportOptions::default())
+      .map(|import| (import.document, 1, 0, import.warnings.len()))
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))
   } else {
-    let import = cam_import::import_folder(&target, &cam_import::ImportOptions::default())
-      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-    (
-      import.document,
-      import.imported.len(),
-      import.unrecognized.len(),
-      import.warnings.len(),
-    )
+    cam_import::import_folder(&target, &cam_import::ImportOptions::default())
+      .map(|import| {
+        (
+          import.document,
+          import.imported.len(),
+          import.unrecognized.len(),
+          import.warnings.len(),
+        )
+      })
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))
   };
+  let (document, imported_count, unrecognized_count, warning_count) = match parsed {
+    Ok(parsed) => parsed,
+    // A failed import ends its progress exactly like a successful one: the bar must never stay
+    // on a stage of an import that is over.
+    Err(error) => {
+      runtime.set_import_stage(None);
+      return Err(error);
+    }
+  };
+  // The stage advances while the command is still pending: `applying` is published before the
+  // lock is taken for the swap, so a poller can observe it while the import parks on the lock.
+  runtime.set_import_stage(Some(ImportStage::Applying));
   let mut state = runtime
     .0
     .lock()
@@ -1326,6 +1491,10 @@ fn open_board_sources_impl(
     state.app.replace_document_undoable(merged);
     // path is kept: the import landed in the already-open project
   }
+
+  // The import is over: the progress ends cleanly, so the bar never stays on a stage and a later
+  // `document_status` is unaffected (145 T7, S19).
+  runtime.set_import_stage(None);
 
   Ok(BoardSourcesDto {
     schema: "cam-board-sources@1".into(),
@@ -1436,11 +1605,17 @@ fn get_settings_impl(runtime: &AppRuntime) -> Result<SettingsDto, CommandErrorDt
           ),
         ));
       }
-      SettingsLoad::Loaded(settings) => return Ok(settings),
+      SettingsLoad::Loaded(mut settings) => {
+        // The answer carries the effective values: absence in the file is the built-in default.
+        resolve_display_defaults(&mut settings);
+        return Ok(settings);
+      }
       SettingsLoad::Defaults | SettingsLoad::Unreadable => {}
     }
   }
-  Ok(state.settings.clone())
+  let mut settings = state.settings.clone();
+  resolve_display_defaults(&mut settings);
+  Ok(settings)
 }
 
 fn update_settings_impl(
@@ -1452,6 +1627,10 @@ fn update_settings_impl(
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
   let mut next = settings;
+  // A unit or a language the app does not declare is refused before anything is repaired or
+  // written: the stored settings and the file stay exactly as they were (145 T6, S17 + S18).
+  validate_units(next.units.as_deref())?;
+  validate_language(next.language.as_deref())?;
   // The theme surfaces (`SettingsDialog`, the ribbon toggle) send only `theme`, so an update that
   // carries no post path keeps the stored one; otherwise changing the theme would forget the
   // post-processor `Export G-code` remembered.
@@ -1468,6 +1647,31 @@ fn update_settings_impl(
   if next.autosave.is_none() {
     next.autosave = state.settings.autosave;
   }
+  // The display settings travel the same companionship (145 T6, S16 + S17): a write that does not
+  // name one keeps the stored one, and a first write materializes the built-in defaults, so the
+  // file ends up self-describing for them too.
+  if next.grid_x.is_none() {
+    next.grid_x = state.settings.grid_x;
+  }
+  if next.grid_y.is_none() {
+    next.grid_y = state.settings.grid_y;
+  }
+  if next.snap_max.is_none() {
+    next.snap_max = state.settings.snap_max;
+  }
+  if next.workspace.is_none() {
+    next.workspace = state.settings.workspace.clone();
+  }
+  if next.units.is_none() {
+    next.units = state.settings.units.clone();
+  }
+  if next.units_precision.is_none() {
+    next.units_precision = state.settings.units_precision;
+  }
+  if next.language.is_none() {
+    next.language = state.settings.language.clone();
+  }
+  resolve_display_defaults(&mut next);
   // Every written file is self-describing, whatever the caller claimed to be writing.
   next.version = SETTINGS_VERSION;
   state.settings = next;
@@ -1479,7 +1683,7 @@ fn update_settings_impl(
 
 #[tauri::command]
 fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
-  document_status_impl(&runtime)
+  catch_command_panics(|| document_status_impl(&runtime))
 }
 
 #[tauri::command]
@@ -1491,7 +1695,7 @@ fn new_document(
   // is simply not a confirmation, so a dirty document still gets the `document_unsaved` refusal —
   // the same "absent is absence" convention as the settings fields. `open_document` and
   // `open_board_sources` take the argument the same way.
-  new_document_impl(&runtime, confirmed.unwrap_or(false))
+  catch_command_panics(|| new_document_impl(&runtime, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1501,7 +1705,7 @@ fn open_document(
   confirmed: Option<bool>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
   // Optional on the wire, as `new_document`'s is.
-  open_document_impl(&runtime, path, confirmed.unwrap_or(false))
+  catch_command_panics(|| open_document_impl(&runtime, path, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1511,7 +1715,7 @@ fn open_board_sources(
   confirmed: Option<bool>,
 ) -> Result<BoardSourcesDto, CommandErrorDto> {
   // Optional on the wire, as `new_document`'s is.
-  open_board_sources_impl(&runtime, path, confirmed.unwrap_or(false))
+  catch_command_panics(|| open_board_sources_impl(&runtime, path, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1519,24 +1723,24 @@ fn save_document(
   runtime: State<'_, AppRuntime>,
   path: Option<String>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
-  save_document_impl(&runtime, path)
+  catch_command_panics(|| save_document_impl(&runtime, path))
 }
 
 /// The autosave tick the page offers on a timer (145 T5, S14); the command's own rules decide
 /// whether anything is written.
 #[tauri::command]
 fn autosave_document(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
-  autosave_document_impl(&runtime)
+  catch_command_panics(|| autosave_document_impl(&runtime))
 }
 
 #[tauri::command]
 fn list_recents(runtime: State<'_, AppRuntime>) -> Result<Vec<RecentProjectDto>, CommandErrorDto> {
-  list_recents_impl(&runtime)
+  catch_command_panics(|| list_recents_impl(&runtime))
 }
 
 #[tauri::command]
 fn get_settings(runtime: State<'_, AppRuntime>) -> Result<SettingsDto, CommandErrorDto> {
-  get_settings_impl(&runtime)
+  catch_command_panics(|| get_settings_impl(&runtime))
 }
 
 #[tauri::command]
@@ -1544,17 +1748,17 @@ fn update_settings(
   runtime: State<'_, AppRuntime>,
   settings: SettingsDto,
 ) -> Result<SettingsDto, CommandErrorDto> {
-  update_settings_impl(&runtime, settings)
+  catch_command_panics(|| update_settings_impl(&runtime, settings))
 }
 
 #[tauri::command]
 fn cam_context(runtime: State<'_, AppRuntime>) -> Result<CamContextDto, CommandErrorDto> {
-  cam_context_impl(&runtime)
+  catch_command_panics(|| cam_context_impl(&runtime))
 }
 
 #[tauri::command]
 fn cam_operations(runtime: State<'_, AppRuntime>) -> Result<CamOperationsDto, CommandErrorDto> {
-  cam_operations_impl(&runtime)
+  catch_command_panics(|| cam_operations_impl(&runtime))
 }
 
 /// Author a toolpath over a selection, refusing one the selection cannot carry.
@@ -1567,7 +1771,7 @@ fn toolpath_add(
   runtime: State<'_, AppRuntime>,
   request: AddToolpathRequestDto,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_add_impl(&runtime, request)
+  catch_command_panics(|| toolpath_add_impl(&runtime, request))
 }
 
 /// Re-point one toolpath at a different selection, refusing one its current operation cannot cut.
@@ -1580,7 +1784,7 @@ fn toolpath_set_selection(
   runtime: State<'_, AppRuntime>,
   request: SetToolpathSelectionRequestDto,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_selection_impl(&runtime, request)
+  catch_command_panics(|| toolpath_set_selection_impl(&runtime, request))
 }
 
 /// Replace one toolpath's operation, refusing one its own selection cannot carry.
@@ -1590,7 +1794,7 @@ fn toolpath_set_operation(
   toolpath_id: String,
   operation: cam_model::Operation,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_operation_impl(&runtime, toolpath_id, operation)
+  catch_command_panics(|| toolpath_set_operation_impl(&runtime, toolpath_id, operation))
 }
 
 /// Rename one toolpath; a blank name is refused rather than stored.
@@ -1600,7 +1804,7 @@ fn toolpath_set_name(
   toolpath_id: String,
   name: String,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_name_impl(&runtime, toolpath_id, name)
+  catch_command_panics(|| toolpath_set_name_impl(&runtime, toolpath_id, name))
 }
 
 /// Rebind one toolpath to another tool number, leaving its geometry and operation alone.
@@ -1611,7 +1815,7 @@ fn toolpath_set_tool(
   tool_id: Option<String>,
   tool_number: u32,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number)
+  catch_command_panics(|| toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number))
 }
 
 /// Remove one toolpath, leaving its geometry and every other toolpath alone.
@@ -1620,7 +1824,7 @@ fn toolpath_delete(
   runtime: State<'_, AppRuntime>,
   toolpath_id: String,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_delete_impl(&runtime, toolpath_id)
+  catch_command_panics(|| toolpath_delete_impl(&runtime, toolpath_id))
 }
 
 /// Move a selection by an explicit delta, as one undo step.
@@ -1629,7 +1833,7 @@ fn geometry_move(
   runtime: State<'_, AppRuntime>,
   request: GeometryMoveRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_move_impl(&runtime, request)
+  catch_command_panics(|| geometry_move_impl(&runtime, request))
 }
 
 /// Delete a selection, refusing an entity a toolpath cites.
@@ -1638,7 +1842,7 @@ fn geometry_delete(
   runtime: State<'_, AppRuntime>,
   request: GeometryDeleteRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_delete_impl(&runtime, request)
+  catch_command_panics(|| geometry_delete_impl(&runtime, request))
 }
 
 /// Combine closed contours with the kernel's boolean union.
@@ -1647,7 +1851,7 @@ fn geometry_combine(
   runtime: State<'_, AppRuntime>,
   request: GeometryCombineRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_combine_impl(&runtime, request)
+  catch_command_panics(|| geometry_combine_impl(&runtime, request))
 }
 
 /// Subtract one closed contour from another with the kernel's boolean difference.
@@ -1656,7 +1860,7 @@ fn geometry_subtract(
   runtime: State<'_, AppRuntime>,
   request: GeometrySubtractRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_subtract_impl(&runtime, request)
+  catch_command_panics(|| geometry_subtract_impl(&runtime, request))
 }
 
 /// Join a selection into one contour, replacing the first and removing the rest.
@@ -1665,7 +1869,7 @@ fn geometry_join(
   runtime: State<'_, AppRuntime>,
   request: GeometryJoinRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_join_impl(&runtime, request)
+  catch_command_panics(|| geometry_join_impl(&runtime, request))
 }
 
 /// Trim one entity with another, replacing the target with the pieces that survive.
@@ -1674,7 +1878,7 @@ fn geometry_trim(
   runtime: State<'_, AppRuntime>,
   request: GeometryTrimRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_trim_impl(&runtime, request)
+  catch_command_panics(|| geometry_trim_impl(&runtime, request))
 }
 
 /// Hide or show one source layer as one undoable document step.
@@ -1687,7 +1891,7 @@ fn layer_set_visible(
   layer_id: String,
   visible: bool,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_visible_impl(&runtime, layer_id, visible)
+  catch_command_panics(|| layer_set_visible_impl(&runtime, layer_id, visible))
 }
 
 /// Rename one layer as one undoable document step (145 T4, S13).
@@ -1702,7 +1906,7 @@ fn layer_rename(
   layer_id: String,
   name: String,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_rename_impl(&runtime, layer_id, name)
+  catch_command_panics(|| layer_rename_impl(&runtime, layer_id, name))
 }
 
 /// Change one layer's role as one undoable document step (145 T5, S15).
@@ -1716,7 +1920,7 @@ fn layer_set_role(
   layer_id: String,
   role: cam_model::LayerRole,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_role_impl(&runtime, layer_id, role)
+  catch_command_panics(|| layer_set_role_impl(&runtime, layer_id, role))
 }
 
 /// Change one layer's side as one undoable document step (145 T5, S15).
@@ -1726,7 +1930,7 @@ fn layer_set_side(
   layer_id: String,
   side: cam_model::Side,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_side_impl(&runtime, layer_id, side)
+  catch_command_panics(|| layer_set_side_impl(&runtime, layer_id, side))
 }
 
 /// Change one layer's display color as one undoable document step (145 T5, S15).
@@ -1739,12 +1943,12 @@ fn layer_set_color(
   layer_id: String,
   color: String,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_color_impl(&runtime, layer_id, color)
+  catch_command_panics(|| layer_set_color_impl(&runtime, layer_id, color))
 }
 
 #[tauri::command]
 fn cam_output(runtime: State<'_, AppRuntime>) -> Result<CamOutputDto, CommandErrorDto> {
-  cam_output_impl(&runtime)
+  catch_command_panics(|| cam_output_impl(&runtime))
 }
 
 /// Emit the open document as one G-code program and answer with its text.
@@ -1756,7 +1960,7 @@ fn cam_program(
   runtime: State<'_, AppRuntime>,
   request: program::ProgramRequest,
 ) -> Result<program::ProgramDto, CommandErrorDto> {
-  program::program_impl(&runtime, request)
+  catch_command_panics(|| program::program_impl(&runtime, request))
 }
 
 /// Emit the open document and write the program to the path the host's save dialog returned.
@@ -1765,7 +1969,7 @@ fn cam_program_write(
   runtime: State<'_, AppRuntime>,
   request: program::ProgramWriteRequest,
 ) -> Result<program::ProgramFileDto, CommandErrorDto> {
-  program::program_write_impl(&runtime, request)
+  catch_command_panics(|| program::program_write_impl(&runtime, request))
 }
 
 /// The file the application's tool library lives in, inside its own data directory.
@@ -2088,7 +2292,7 @@ fn tool_detail_impl(
 
 #[tauri::command]
 fn tool_library_tree(runtime: State<'_, AppRuntime>) -> Result<ToolTreeDto, CommandErrorDto> {
-  tool_tree_impl(&runtime)
+  catch_command_panics(|| tool_tree_impl(&runtime))
 }
 
 #[tauri::command]
@@ -2096,7 +2300,7 @@ fn tool_detail(
   runtime: State<'_, AppRuntime>,
   id: String,
 ) -> Result<Option<ToolDetailDto>, CommandErrorDto> {
-  tool_detail_impl(&runtime, &id)
+  catch_command_panics(|| tool_detail_impl(&runtime, &id))
 }
 
 /// A tool kind option the frontend can render in the Type selector (S4/S2).
@@ -2120,8 +2324,10 @@ fn tool_kinds_impl() -> Vec<ToolKindDto> {
 }
 
 #[tauri::command]
-fn tool_kinds() -> Vec<ToolKindDto> {
-  tool_kinds_impl()
+fn tool_kinds() -> Result<Vec<ToolKindDto>, CommandErrorDto> {
+  // 145 T9 (S21): the same panic boundary as every other command, so the answer type gains the
+  // refusal arm; on success the list crosses exactly as it did before.
+  catch_command_panics(|| Ok(tool_kinds_impl()))
 }
 
 /// The file the application's tool library lives in, for a command that means to write it.
@@ -2442,7 +2648,7 @@ fn tool_library_save(
   runtime: State<'_, AppRuntime>,
   request: ToolSaveRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_save_impl(&runtime, request)
+  catch_command_panics(|| tool_library_save_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2450,7 +2656,7 @@ fn tool_library_create(
   runtime: State<'_, AppRuntime>,
   request: ToolCreateRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_create_impl(&runtime, request)
+  catch_command_panics(|| tool_library_create_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2458,7 +2664,7 @@ fn tool_library_duplicate(
   runtime: State<'_, AppRuntime>,
   request: ToolDuplicateRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_duplicate_impl(&runtime, request)
+  catch_command_panics(|| tool_library_duplicate_impl(&runtime, request))
 }
 
 /// How an imported tool-library file is applied (S6).
@@ -2661,7 +2867,7 @@ fn tool_library_import(
   runtime: State<'_, AppRuntime>,
   request: ToolImportRequest,
 ) -> Result<ToolLibraryImportDto, CommandErrorDto> {
-  tool_import_impl(&runtime, request)
+  catch_command_panics(|| tool_import_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2669,7 +2875,7 @@ fn tool_library_export(
   runtime: State<'_, AppRuntime>,
   request: ToolExportRequest,
 ) -> Result<ToolLibraryExportDto, CommandErrorDto> {
-  tool_export_impl(&runtime, request)
+  catch_command_panics(|| tool_export_impl(&runtime, request))
 }
 
 /// Read and validate a tool-library file and return its tool count and fingerprint, without
@@ -2693,7 +2899,112 @@ fn tool_import_peek_impl(
 fn tool_library_import_peek(
   request: ToolImportRequest,
 ) -> Result<ToolLibraryImportPeekDto, CommandErrorDto> {
-  tool_import_peek_impl(&request)
+  catch_command_panics(|| tool_import_peek_impl(&request))
+}
+
+/// The one panic log file, under the data directory the app already keeps `recents.json`,
+/// `settings.json` and `tools.sqlite` in (145 T9, S21).
+fn log_file(data_dir: &Path) -> PathBuf {
+  data_dir.join("camcraft.log")
+}
+
+/// The log file the panic hook and the command refusals share, resolved once at startup.
+///
+/// It lives outside `RuntimeState` on purpose: a command that panicked may have died holding the
+/// runtime lock, so the refusal reporting it cannot depend on that lock being readable to know
+/// which file to name. The hook reads the same value, so both always name one file.
+static PANIC_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// The panic payload's own text: the message a `panic!` carried, or a sentence saying the payload
+/// was not text, so an entry is never empty and a refusal never says nothing.
+fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
+  if let Some(text) = payload.downcast_ref::<&str>() {
+    (*text).to_owned()
+  } else if let Some(text) = payload.downcast_ref::<String>() {
+    text.clone()
+  } else {
+    "a panic payload that is not text".to_owned()
+  }
+}
+
+/// One log entry: a timestamp, the thread, where the panic happened and its message, one line.
+fn format_panic_entry(info: &std::panic::PanicHookInfo<'_>) -> String {
+  let location = info
+    .location()
+    .map(|location| format!("{}:{}:{}", location.file(), location.line(), location.column()))
+    .unwrap_or_else(|| "unknown location".to_owned());
+  let thread = std::thread::current()
+    .name()
+    .unwrap_or("<unnamed>")
+    .to_owned();
+  let seconds = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|elapsed| elapsed.as_secs())
+    .unwrap_or(0);
+  format!(
+    "[ts {seconds}] panic in thread '{thread}' at {location}: {}\n",
+    panic_payload_text(info.payload())
+  )
+}
+
+/// Append one entry to the log file, creating the data directory and the file if they are not
+/// there yet. The caller decides what a write failure means; nothing here panics or aborts.
+fn append_log_line(path: &Path, line: &str) -> std::io::Result<()> {
+  if let Some(parent) = path.parent() {
+    fs::create_dir_all(parent)?;
+  }
+  let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+  std::io::Write::write_all(&mut file, line.as_bytes())
+}
+
+/// Install, once at startup, the process-wide panic hook that appends every panic to the log file
+/// under the data dir (145 T9, S21).
+///
+/// The hook chains the hook that was installed before it, so the shell's own panic reporting stays
+/// exactly as it was and the file gains the entry on top. A data dir the host does not provide is
+/// silence: the hook is still installed and logs nothing, because a panic inside the panic logger
+/// would be a second failure nobody can read. Write failures are silence for the same reason.
+fn install_panic_hook(data_dir: Option<&Path>) {
+  if let Some(dir) = data_dir {
+    let _ = PANIC_LOG_PATH.set(log_file(dir));
+  }
+  let previous = std::panic::take_hook();
+  std::panic::set_hook(Box::new(move |info| {
+    previous(info);
+    if let Some(path) = PANIC_LOG_PATH.get() {
+      let entry = format_panic_entry(info);
+      let _ = append_log_line(path, &entry);
+    }
+  }));
+}
+
+/// Run one command body, so a panic inside it reaches the window as a structured refusal instead
+/// of dying inside the invoke task (145 T9, S21).
+///
+/// The panic hook has already put the entry in the log file by the time this runs — it fires when
+/// the panic starts, whether it is caught or not — so the refusal only has to name that file. The
+/// message carries the panic's own text and the log path, and the page reports both with the
+/// refusal display it already has. Without a data dir the refusal still answers with the panic's
+/// text and says nothing was logged.
+fn catch_command_panics<T>(
+  body: impl FnOnce() -> Result<T, CommandErrorDto>,
+) -> Result<T, CommandErrorDto> {
+  match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+    Ok(answer) => answer,
+    Err(payload) => {
+      let mut message =
+        format!("the command panicked: {}", panic_payload_text(payload.as_ref()));
+      match PANIC_LOG_PATH.get() {
+        Some(path) => {
+          message.push_str(&format!(". The panic was logged to {}", path.display()));
+        }
+        None => {
+          message.push_str(". No data directory is known, so the panic was not logged");
+        }
+      }
+      Err(CommandErrorDto::new("command_panicked", message))
+    }
+  }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2708,9 +3019,16 @@ pub fn run() {
   };
 
   tauri::Builder::default()
-    .manage(AppRuntime(Mutex::new(initial)))
+    .manage(AppRuntime(
+      Mutex::new(initial),
+      AtomicU8::new(IMPORT_STAGE_IDLE)
+    ))
     .setup(|app| {
       let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
+      // 145 T9 (S21): the panic hook is installed once, the moment the data dir is known, so a
+      // panic anywhere in the process — inside a command or not — leaves its entry in the one
+      // log file the command refusals name.
+      install_panic_hook(data_dir.as_deref());
       if let Some(dir) = data_dir.clone() {
         let recents = read_recents(&dir);
         let settings = load_accepted_settings(&dir);
@@ -2808,7 +3126,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     autosave_document,
     layer_set_role,
     layer_set_side,
-    layer_set_color
+    layer_set_color,
+    import_progress
   ]
 }
 
@@ -2823,13 +3142,15 @@ fn window_set_fullscreen<R: tauri::Runtime>(
   window: tauri::WebviewWindow<R>,
   fullscreen: bool,
 ) -> Result<bool, CommandErrorDto> {
-  window.set_fullscreen(fullscreen).map_err(|error| {
-    CommandErrorDto::new(
-      "window_fullscreen_failed",
-      format!("the window did not change fullscreen: {error}"),
-    )
-  })?;
-  Ok(fullscreen)
+  catch_command_panics(|| {
+    window.set_fullscreen(fullscreen).map_err(|error| {
+      CommandErrorDto::new(
+        "window_fullscreen_failed",
+        format!("the window did not change fullscreen: {error}"),
+      )
+    })?;
+    Ok(fullscreen)
+  })
 }
 
 /// Put the window back where the last session closed it (145 T4, S11).
@@ -2931,10 +3252,96 @@ fn persist_window_geometry<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) 
   }
 }
 
+/// Answer the import progress the page polls while its import promise is pending (145 T7, S19).
+#[tauri::command]
+fn import_progress(runtime: State<'_, AppRuntime>) -> Result<ImportProgressDto, CommandErrorDto> {
+  catch_command_panics(|| import_progress_impl(&runtime))
+}
+
+// 145 T7 (S19): the import's progress is polled, not emitted.
+
+/// The idle code of the polled import stage: no import is running.
+/// `pub(crate)`: `program.rs`'s test helper constructs the whole `AppRuntime`, so it has to name
+/// the same initializer every other construction site uses.
+pub(crate) const IMPORT_STAGE_IDLE: u8 = 0;
+
+/// One stage of a board-sources import, published while the import command is still running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImportStage {
+  /// The folder or artefact is being read and parsed, with the runtime lock released.
+  Reading,
+  /// The parsed board is being applied to the open one, under the runtime lock.
+  Applying,
+}
+
+impl ImportStage {
+  fn code(self) -> u8 {
+    match self {
+      Self::Reading => 1,
+      Self::Applying => 2,
+    }
+  }
+
+  fn from_code(code: u8) -> Option<Self> {
+    match code {
+      1 => Some(Self::Reading),
+      2 => Some(Self::Applying),
+      _ => None,
+    }
+  }
+
+  fn name(self) -> &'static str {
+    match self {
+      Self::Reading => "reading",
+      Self::Applying => "applying",
+    }
+  }
+}
+
+impl AppRuntime {
+  /// The running import's stage, or `None` between imports.
+  ///
+  /// Read and written without the runtime lock: the progress must answer while the import holds
+  /// or waits for that lock, and a stage write must never hold it. The orderings only have to
+  /// publish one byte a page renders; `SeqCst` is the conservative choice for a single flag.
+  fn import_stage(&self) -> Option<ImportStage> {
+    ImportStage::from_code(self.1.load(Ordering::SeqCst))
+  }
+
+  fn set_import_stage(&self, stage: Option<ImportStage>) {
+    self
+      .1
+      .store(stage.map_or(IMPORT_STAGE_IDLE, ImportStage::code), Ordering::SeqCst);
+  }
+}
+
+/// The polled progress of a board-sources import (145 T7, S19).
+///
+/// Not emitted: the page reads it while its import promise is pending, so there is no event
+/// channel, no listener and no new dependency — one command, one byte behind it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgressDto {
+  pub schema: String,
+  pub active: bool,
+  pub stage: Option<&'static str>,
+}
+
+fn import_progress_impl(runtime: &AppRuntime) -> Result<ImportProgressDto, CommandErrorDto> {
+  let stage = runtime.import_stage();
+  Ok(ImportProgressDto {
+    schema: "cam-import-progress@1".into(),
+    active: stage.is_some(),
+    stage: stage.map(ImportStage::name),
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
   use std::fs;
+  use std::sync::Arc;
+  use std::time::{Duration, Instant};
 
   fn temp_path(name: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
@@ -2961,7 +3368,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   #[test]
@@ -3139,7 +3546,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     assert_eq!(dto.schema, "cam-context@2");
@@ -3236,7 +3643,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     assert_eq!(dto.schema, "cam-context@2");
@@ -3333,7 +3740,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     let layers = serde_json::to_value(&dto.layers).expect("layers json");
@@ -3394,7 +3801,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     let layers = serde_json::to_value(&dto.layers).expect("layers json");
@@ -3516,7 +3923,7 @@ mod tests {
             "color": "#bebec8",
             "bounds": { "minX": 0.5, "minY": 1.5, "maxX": 1.5, "maxY": 2.5 },
             "contours": [],
-            "drills": [{ "x": 1.0, "y": 2.0, "diameter": 1.0 }],
+            "drills": [{ "id": "h1", "x": 1.0, "y": 2.0, "diameter": 1.0 }],
             "slots": []
           }
         ]
@@ -3565,7 +3972,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let context = cam_context_impl(&rt).expect("cam context");
     let dto = super::board_geometry_impl(&doc);
 
@@ -3798,7 +4205,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_operations_impl(&rt).expect("cam operations");
     assert_eq!(dto.schema, "cam-operations@2");
@@ -4002,7 +4409,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let dto = cam_output_impl(&rt).expect("cam output");
     assert_eq!(dto.post_processor.as_deref(), Some("grbl.h"));
     assert_eq!(dto.export, CamStepStateDto::NotAvailableInBuild);
@@ -4884,7 +5291,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     save_document_impl(&rt, Some(path.to_string_lossy().into_owned())).expect("save");
     let recents = list_recents_impl(&rt).expect("recents");
@@ -4898,7 +5305,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     open_document_impl(&rt2, path.to_string_lossy().into_owned(), true).expect("open");
     let recents2 = list_recents_impl(&rt2).expect("recents");
     assert_eq!(recents2.len(), 1);
@@ -4927,7 +5334,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let got = get_settings_impl(&rt).expect("get");
     assert_eq!(got.theme, "dark");
@@ -4950,7 +5357,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: load_accepted_settings(&dir),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let got2 = get_settings_impl(&rt2).expect("get2");
     assert_eq!(got2.theme, "light");
 
@@ -4981,7 +5388,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: load_accepted_settings(dir),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   #[test]
@@ -5096,6 +5503,278 @@ mod tests {
       Some(false),
       "an explicit false is a real choice, not absence"
     );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S16 + S17): the display settings — the grid the viewport draws and snaps to, the
+  // workspace page it can lay under the board, and the units its readouts use. Absence is the
+  // built-in default, `get_settings` answers the effective values so a reader never guesses them,
+  // and a theme-only write keeps the stored ones like every other partial write.
+  #[test]
+  fn settings_declare_grid_snap_workspace_and_units_with_effective_defaults() {
+    let dir = settings_dir("display-defaults");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.grid_x, Some(1.0), "the built-in grid is 1 mm");
+    assert_eq!(got.grid_y, Some(1.0), "the built-in grid is 1 mm");
+    assert_eq!(got.snap_max, Some(0.0), "the built-in snap distance is off");
+    assert!(matches!(got.workspace, Some(None)), "no page is laid by default");
+    assert_eq!(got.units.as_deref(), Some("mm"));
+    assert_eq!(got.units_precision, Some(2));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn display_settings_round_trip_and_a_theme_only_write_keeps_them() {
+    let dir = settings_dir("display-round-trip");
+    let rt = runtime_with_settings(&dir);
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        grid_x: Some(0.5),
+        grid_y: Some(2.0),
+        snap_max: Some(0.05),
+        workspace: Some(Some("A4".to_string())),
+        units: Some("in".to_string()),
+        units_precision: Some(3),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(echoed.grid_x, Some(0.5), "the write echoes what it stored");
+    assert_eq!(echoed.units.as_deref(), Some("in"));
+
+    // A fresh window reads the file back, which is the only place the value survives a restart.
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.grid_x, Some(0.5));
+    assert_eq!(got.grid_y, Some(2.0));
+    assert_eq!(got.snap_max, Some(0.05));
+    assert!(matches!(got.workspace, Some(Some(ref w)) if w == "A4"));
+    assert_eq!(got.units.as_deref(), Some("in"));
+    assert_eq!(got.units_precision, Some(3));
+
+    // The theme surfaces send only the theme: the display settings survive it like the rest.
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme-only write");
+    assert_eq!(echoed.grid_x, Some(0.5));
+    assert_eq!(echoed.units.as_deref(), Some("in"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S18): the interface language is a settings field. Absence resolves to "en" — the
+  // built-in — and an unknown value is a display preference like the units: it is refused with its
+  // own code instead of being stored beside the good ones, and the frontend falls back to English
+  // without an error whatever the stored file says.
+  #[test]
+  fn settings_declare_a_language_with_the_built_in_default() {
+    let dir = settings_dir("language-defaults");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.language.as_deref(), Some("en"), "the built-in language is English");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn language_round_trips_and_a_theme_only_write_keeps_it() {
+    let dir = settings_dir("language-round-trip");
+    let rt = runtime_with_settings(&dir);
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("es".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(echoed.language.as_deref(), Some("es"), "the write echoes what it stored");
+
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.language.as_deref(), Some("es"));
+
+    // The theme surfaces send only the theme: the language survives it like the rest.
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme-only write");
+    assert_eq!(echoed.language.as_deref(), Some("es"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_update_with_an_unknown_language_is_refused_and_writes_nothing() {
+    let dir = settings_dir("language-refusal");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("es".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+
+    let refusal = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("fr".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect_err("an unknown language is refused");
+    assert_eq!(refusal.code, "settings_language_invalid");
+    assert!(refusal.message.contains("fr"));
+
+    let after = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert_eq!(after, before, "a refused write leaves the file exactly as it was");
+    let got = get_settings_impl(&runtime_with_settings(&dir)).expect("get");
+    assert_eq!(got.language.as_deref(), Some("es"), "the stored language is untouched");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_settings_file_with_an_unknown_language_leaves_the_app_on_english() {
+    // The criterion's own guard: an unknown language is not a refusal at the boundary of the file —
+    // it is a preference the app does not declare, so the read resolves to English and the app
+    // keeps working; the frontend catalogue does the same fallback.
+    let dir = settings_dir("language-unknown-file");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","language":"xx"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.language.as_deref(), Some("en"), "an unknown language answers English");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S16, review R1-001/R3-001): "Off" is a value, not an absence; null clears, omission keeps.
+  #[test]
+  fn an_explicit_null_workspace_clears_the_stored_page() {
+    let dir = settings_dir("workspace-clear");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","workspace":"A4"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    let payload: SettingsDto =
+      serde_json::from_str(r#"{"theme":"dark","workspace":null}"#).expect("payload");
+    let echoed = update_settings_impl(&rt, payload).expect("update");
+    assert!(matches!(echoed.workspace, Some(None)), "the answer says cleared");
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert!(!text.contains("A4"), "the file still carries the page: {text}");
+    let got = get_settings_impl(&runtime_with_settings(&dir)).expect("get");
+    assert!(matches!(got.workspace, Some(None)), "the read agrees");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_workspace_the_payload_omits_keeps_the_stored_page() {
+    let dir = settings_dir("workspace-keep");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","workspace":"A4"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    let payload: SettingsDto =
+      serde_json::from_str(r#"{"theme":"light"}"#).expect("payload");
+    let echoed = update_settings_impl(&rt, payload).expect("update");
+    assert!(matches!(echoed.workspace, Some(Some(ref w)) if w == "A4"));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_update_with_an_unknown_unit_is_refused_and_writes_nothing() {
+    let dir = settings_dir("units-refusal");
+    let rt = runtime_with_settings(&dir);
+
+    // Seed a stored value so the refusal can prove it survived untouched.
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        grid_x: Some(0.5),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+
+    let refusal = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        units: Some("cm".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect_err("an unknown unit is refused");
+    assert_eq!(refusal.code, "settings_units_invalid");
+    assert!(
+      refusal.message.contains("cm"),
+      "the refusal names the value: {}",
+      refusal.message
+    );
+
+    let after = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert_eq!(
+      after,
+      before,
+      "a refused write leaves the file exactly as it was"
+    );
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.grid_x, Some(0.5), "the stored settings are untouched");
+    assert_eq!(got.units.as_deref(), Some("mm"), "no unit was written");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S17): the units setting is a display preference for the readouts. The board payload
+  // keeps publishing millimetres — the document coordinates never change with a display unit.
+  #[test]
+  fn board_geometry_keeps_publishing_millimetres_whatever_the_units_setting_says() {
+    let dir = settings_dir("units-payload");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        units: Some("in".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(
+      rt.0.lock().expect("state").settings.units.as_deref(),
+      Some("in")
+    );
+
+    let dto = super::board_geometry_impl(&Document::new(Board::default_board()));
+    assert_eq!(dto.units, "mm");
+    let json = serde_json::to_value(&dto).expect("json");
+    assert_eq!(json["units"], "mm");
 
     let _ = fs::remove_dir_all(&dir);
   }
@@ -5594,7 +6273,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   /// One stored tool with the fields every command reads; each test sets what it needs on top.
@@ -8525,7 +9204,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   /// A real post-processor on disk, the file the host's dialog would have returned.
@@ -9882,5 +10561,263 @@ mod tests {
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&dir2);
+  }
+
+  // 145 T7 (S19): the import publishes a polled progress instead of blocking the readers. The
+  // stage is carried beside the runtime lock (see `AppRuntime`), so a progress read answers
+  // without taking the lock and can never be delayed by the import itself.
+  #[test]
+  fn import_progress_answers_inactive_when_no_import_is_running() {
+    let rt = runtime();
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert_eq!(progress.schema, "cam-import-progress@1");
+    assert!(!progress.active);
+    assert_eq!(progress.stage, None);
+  }
+
+  // The barrier refuses before anything is parsed, so a refused import never reports progress:
+  // the bar must not say "importing" about an import that never started.
+  #[test]
+  fn import_progress_never_starts_when_the_discard_barrier_refuses() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(fixture.is_file(), "gerber fixture missing");
+
+    let rt = dirty_runtime();
+    let refusal = open_board_sources_impl(&rt, fixture.to_string_lossy().into_owned(), false)
+      .expect_err("the discard is not confirmed");
+    assert_eq!(refusal.code, "document_unsaved");
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert!(!progress.active, "a refused import never reports progress");
+    assert_eq!(progress.stage, None);
+  }
+
+  // A failed import ends the progress the same way a successful one does: inactive. A later
+  // `document_status` must be unaffected — the document is exactly as it was.
+  #[test]
+  fn import_progress_is_cleared_after_a_failed_import() {
+    let missing = std::env::temp_dir().join(format!(
+      "camcraft-import-progress-missing-{}",
+      std::process::id()
+    ));
+
+    let rt = runtime();
+    let refusal = open_board_sources_impl(&rt, missing.to_string_lossy().into_owned(), true)
+      .expect_err("a missing folder cannot be imported");
+    assert_eq!(refusal.code, "board_sources_import_failed");
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert!(!progress.active, "a failed import must not leave progress active");
+    assert_eq!(progress.stage, None);
+    let status = document_status_impl(&rt).expect("status");
+    assert_eq!(status.layer_count, 0, "the failed import wrote nothing");
+  }
+
+  // The command the page polls is served over the same registration every other command uses.
+  #[test]
+  fn import_progress_answers_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let progress = invoke(&webview, "import_progress", serde_json::json!({}))
+      .expect("the command the shell polls must be registered");
+    assert_eq!(progress["active"], serde_json::Value::Bool(false));
+    assert_eq!(progress["stage"], serde_json::Value::Null);
+  }
+
+  // The criterion's own import, `fixtures/corpus/kicad-2l-simple`, must not block the readers
+  // while it runs: `document_status` answers before the import command finishes, and the polled
+  // stage advances from `reading` to `applying` within that same import.
+  //
+  // What makes this a handshake and not a timing test: the stage is read beside the runtime lock,
+  // so the observations below never collide with the worker's own lock use, and the runtime lock
+  // itself is the gate — once this thread holds it, the import cannot finish, so what it
+  // publishes while parked is observed as a fact, not as a race winner. The one measured margin
+  // is between this thread seeing the `reading` stage and holding the lock: the corpus takes
+  // seconds to parse in this profile (the pristine-import test prints it) and the handshake takes
+  // microseconds.
+  #[test]
+  fn document_status_answers_while_the_import_is_running_and_the_stage_advances() {
+    let dir =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      dir.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      dir.display()
+    );
+
+    let rt = Arc::new(runtime());
+    let worker = {
+      let rt = Arc::clone(&rt);
+      std::thread::spawn(move || {
+        open_board_sources_impl(&rt, dir.to_string_lossy().into_owned(), true)
+      })
+    };
+
+    // Handshake: the import has started reading.
+    let reading_deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+      if rt.import_stage() == Some(ImportStage::Reading) {
+        break;
+      }
+      assert!(
+        Instant::now() < reading_deadline,
+        "timed out waiting for the import to reach the reading stage"
+      );
+      std::thread::sleep(Duration::from_millis(1));
+    }
+
+    // While the import command is still running, `document_status` answers — with the document
+    // the import has not replaced yet.
+    let status = document_status_impl(&rt).expect("document_status must answer during the import");
+    assert_eq!(status.layer_count, 0, "the import has not been applied yet");
+
+    // The proof that the answer above landed before the import finished: with the runtime lock
+    // held, the import cannot finish, and its stage is still `reading` — set before the parse,
+    // cleared only after the apply.
+    let state = rt.0.lock().expect("runtime lock");
+    assert_eq!(
+      rt.import_stage(),
+      Some(ImportStage::Reading),
+      "document_status answered while the import was still running"
+    );
+
+    // The stage advances while the import is parked at the apply gate: with the lock held, the
+    // worker can only finish the parse and publish `applying`, never complete the import.
+    let applying_deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+      if rt.import_stage() == Some(ImportStage::Applying) {
+        break;
+      }
+      assert!(
+        Instant::now() < applying_deadline,
+        "timed out waiting for the import to reach the applying stage"
+      );
+      std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+      state.app.document().layers.len(),
+      0,
+      "the apply has not run while the stage says applying"
+    );
+    drop(state);
+
+    let result = worker.join().expect("the import thread did not panic");
+    let dto = result.expect("the corpus import succeeds");
+    assert_eq!(dto.imported_count, 8);
+    assert_eq!(dto.document.layer_count, 8);
+
+    // The progress ends cleanly: a later read is inactive and `document_status` is unaffected.
+    let progress = import_progress_impl(&rt).expect("progress after the import");
+    assert!(!progress.active);
+    assert_eq!(progress.stage, None);
+    let status = document_status_impl(&rt).expect("status after the import");
+    assert_eq!(status.layer_count, 8);
+  }
+
+  /// `tool_kinds` gained the panic boundary like every other command (145 T9, S21), which made
+  /// its answer type a `Result`: over the boundary a success still crosses as the bare list the
+  /// Type selector reads, not an envelope, and the slugs are unchanged.
+  #[test]
+  fn tool_kinds_still_answers_the_bare_list_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let answer = invoke(&webview, "tool_kinds", serde_json::json!({})).expect("the list");
+    let kinds = answer
+      .as_array()
+      .expect("the answer is the bare list, not a refusal envelope");
+    let slugs: Vec<&str> = kinds
+      .iter()
+      .map(|kind| kind["slug"].as_str().expect("a slug"))
+      .collect();
+    assert_eq!(
+      slugs,
+      vec![
+        "flat-end-mill",
+        "ball-nose",
+        "corner-radius",
+        "v-bit",
+        "engraving",
+        "drill",
+        "isolation-mill"
+      ]
+    );
+  }
+
+  /// 145 T9 (S21) — the test-only command the panic test drives: a body that panics on purpose,
+  /// wrapped by the same [`catch_command_panics`] every shipped command body runs inside, so the
+  /// test exercises the real refusal path without a deliberate panic in production code.
+  #[tauri::command]
+  fn panic_probe() -> Result<(), CommandErrorDto> {
+    catch_command_panics(|| -> Result<(), CommandErrorDto> {
+      panic!("forced panic for the test");
+    })
+  }
+
+  /// An app that registers the panic probe, so the test drives it the way the shell drives a
+  /// command: the same mock-runtime IPC harness the registered-command tests use.
+  fn app_with_panic_probe(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(tauri::generate_handler![panic_probe])
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  /// Puts the hook that was installed before the test back, even when an assertion fails: the
+  /// panic hook is process-wide, and the harness's own hook has to keep reporting the panics of
+  /// every other test after this one is done.
+  struct RestoreHook(Option<Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send>>);
+
+  impl Drop for RestoreHook {
+    fn drop(&mut self) {
+      if let Some(previous) = self.0.take() {
+        std::panic::set_hook(previous);
+      }
+    }
+  }
+
+  /// 145 T9 (S21): a provoked panic in a command leaves an entry with its message in the log file
+  /// under the data dir, and the refusal the window receives carries the panic's text and the
+  /// path of that same file.
+  #[test]
+  fn a_panicking_command_leaves_a_log_entry_and_answers_a_refusal_naming_it() {
+    let dir = archive_dir("panic-log");
+    let restore = RestoreHook(Some(std::panic::take_hook()));
+    install_panic_hook(Some(dir.as_path()));
+    let log_path = log_file(&dir);
+    assert_eq!(
+      PANIC_LOG_PATH.get(),
+      Some(&log_path),
+      "the hook and the refusal name the one log file"
+    );
+
+    let app = app_with_panic_probe(runtime());
+    let webview = mock_webview(&app);
+    let refusal = invoke(&webview, "panic_probe", serde_json::json!({}))
+      .expect_err("a provoked panic is a refusal, not a crashed invoke");
+    assert_eq!(refusal["code"], serde_json::json!("command_panicked"));
+    let message = refusal["message"].as_str().expect("the refusal says why");
+    assert!(
+      message.contains("forced panic for the test"),
+      "the refusal names the panic: {message}"
+    );
+    assert!(
+      message.contains(log_path.to_string_lossy().as_ref()),
+      "the refusal names the log file: {message}"
+    );
+
+    let log = fs::read_to_string(&log_path).expect("the panic left a log entry");
+    assert!(
+      log.contains("forced panic for the test"),
+      "the entry carries the message: {log}"
+    );
+
+    drop(restore);
+    let _ = fs::remove_dir_all(&dir);
   }
 }

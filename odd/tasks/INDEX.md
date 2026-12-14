@@ -142,3 +142,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 142 | [debt-policy-gate](142-debt-policy-gate.md)                                         | delivered (T1 y T2; gate verde)                                               | 2026-12-13 | `c4f98bc`     |
 | 143 | [retire-egui-shell](143-retire-egui-shell.md)                                       | delivered (T1 y T2; `DEBT-003` pagada)                                        | 2026-12-13 | `d7568dc`     |
 | 144 | [pay-gate-debts](144-pay-gate-debts.md)                                             | delivered (T1 y T2; `DEBT-001` y `DEBT-002` pagadas)                          | 2026-12-13 | `5af0e39`     |
+| 145 | [tramo2-superficie-visor](145-tramo2-superficie-visor.md)                             | delivered (T1-T9; O7-O15; 5 reviews nativas aprobadas)                       | 2026-12-13 | `30e1cf0`     |

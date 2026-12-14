@@ -367,8 +367,8 @@ los ajustes escriben preferencias (`src/lib/components/organisms/SettingsDialog.
 
 **Los comandos IPC registrados son más que los invocables.** `invoke_handler()` registra 35 comandos
 (`src-tauri/src/lib.rs:2311-2348`). De ellos, seis de geometría (`geometry_move`, `geometry_delete`,
-`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2343-2348`) y
-`cam_program` (`src-tauri/src/lib.rs:2351`) **no tienen una sola invocación en `src/`**: existen, están
+`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:1850-1885`) y
+`cam_program` (`src-tauri/src/lib.rs:1959`) **no tienen una sola invocación en `src/`**: existen, están
 probados y la ventana no los llama. La capacidad está en el motor y la superficie no la publica.
 
 **La otra shell.** `cam-ui` (la shell egui anterior) ya no existe en el workspace: sus acciones se
@@ -477,7 +477,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:56`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
 | — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:277` | ausente | descartar | §6 |
 | — | Tools Database | `Options` | `Tool library` → panel → `tools.sqlite`: `src/lib/components/organisms/RibbonToolbar.svelte:339`, `src-tauri/crates/cam-store/src/tools.rs:378` | paridad | imprescindible | C-GEO-29 |
-| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:911-912`) | ausente | deseable | C-DOC-34 |
+| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:1296-1297`) | ausente | deseable | C-DOC-34 |
 
 ### 5.4 `View`
 

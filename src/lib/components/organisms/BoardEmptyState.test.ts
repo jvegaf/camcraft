@@ -1,6 +1,10 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  DISPLAY_SETTINGS_DEFAULTS,
+  setDisplaySettings
+} from '../workbench/workbench.svelte';
 import BoardEmptyState from './BoardEmptyState.svelte';
 
 // Empty viewport state (131 T1, S8 + S12): with no document open the viewport declares absence and
@@ -46,5 +50,20 @@ describe('board empty state', () => {
     await user.click(await screen.findByText(recent.name));
 
     expect(onopenrecent).toHaveBeenCalledWith(recent.path);
+  });
+
+  // 145 T6 (S18): the criterion's own test — the stored language preference reaches the empty
+  // state through the store, so changing it to "es" is compared on the empty-state title.
+  it('answers the Spanish empty-state title when the stored language is "es"', () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, language: 'es' });
+    try {
+      render(BoardEmptyState, {});
+
+      expect(
+        screen.getByRole('heading', { name: 'No hay ninguna placa abierta' })
+      ).toBeTruthy();
+    } finally {
+      setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
+    }
   });
 });

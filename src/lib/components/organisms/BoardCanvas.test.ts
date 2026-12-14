@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyCamContext,
   bumpBoardRevision,
+  DISPLAY_SETTINGS_DEFAULTS,
   type DocumentStatus,
   selectBrowserObject,
+  setDisplaySettings,
   setDocument,
   workbenchState
 } from '../workbench/workbench.svelte';
@@ -117,6 +119,8 @@ class FakeContext {
   stroke(path?: unknown) {
     this.strokes.push(path);
   }
+  // 145 T6 (S16): the workspace sheet is stroked as a rectangle, not as a path.
+  strokeRect() {}
   fill(path?: unknown) {
     this.fills.push(path);
   }
@@ -153,9 +157,11 @@ function layer(overrides: Record<string, unknown> = {}) {
     visible: true,
     color: '#e04c4c',
     bounds: { minX: 0, minY: 0, maxX: 100, maxY: 50 },
-    contours: [{ points: [0, 0, 100, 0, 100, 50, 0, 50], closed: true }],
-    drills: [{ x: 5, y: 5, diameter: 1 }],
-    slots: [{ x1: 1, y1: 1, x2: 4, y2: 1, width: 0.5 }],
+    contours: [
+      { points: [0, 0, 100, 0, 100, 50, 0, 50], closed: true, id: 'c1' }
+    ],
+    drills: [{ x: 5, y: 5, diameter: 1, id: 'h1' }],
+    slots: [{ x1: 1, y1: 1, x2: 4, y2: 1, width: 0.5, id: 's1' }],
     ...overrides
   };
 }
@@ -194,6 +200,9 @@ beforeEach(() => {
     toJSON: () => ({})
   } as DOMRect);
   setDocument(documentStatus);
+  // 145 T6 (S16/S17): the canvas draws the configured grid and the workspace page, so every test
+  // starts from the built-in display settings, never from another test's leftover.
+  setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
   // 145 T3: the canvas click and the keyboard own the browser selection and the measure chrome, so
   // every test starts from an unselected, non-measuring panel.
   workbenchState.browserSources = [];
@@ -202,6 +211,9 @@ beforeEach(() => {
   workbenchView.measureAnchor = null;
   workbenchView.measureSegment = null;
   workbenchView.layerSelection = [];
+  // 145 T8 (S20): the canvas click and the delete key own the entity selection, so every test
+  // starts from a selection no entity is named by.
+  workbenchView.entitySelection = null;
 });
 
 afterEach(() => {
@@ -231,6 +243,27 @@ function zoomOrThrow() {
 // the "no trace after Esc" check reads the same stroke the renderer pushes.
 const MEASURE_TRACE_COLOUR = '#ffd166';
 
+// The workspace sheet stroke (145 T6, S16): a distinct cool tone the grid and the origin axes do
+// not use, kept beside the measure colour so the assertions read the same stroke the renderer
+// pushes.
+const WORKSPACE_COLOUR = 'rgba(150,190,160,0.6)';
+
+// The entity highlight stroke (145 T8, S20): a distinct cool tone neither the grid, the measure
+// trace nor the workspace sheet use, so the selected entity never reads as chrome or as other
+// geometry.
+const SELECTION_COLOUR = 'rgba(124,199,255,0.95)';
+
+// The answer `geometry_delete` crosses the boundary with, as the page would install it.
+const deleteAnswer = {
+  schema: 'cam-geometry@1',
+  document: documentStatus,
+  historyDepth: 1,
+  canUndo: true,
+  canRedo: false,
+  createdEntities: [],
+  removedEntities: ['c1']
+};
+
 describe('BoardCanvas', () => {
   it('draws the visible layers from board_geometry with their own colour', async () => {
     invoke.mockResolvedValue(geometry());
@@ -254,8 +287,8 @@ describe('BoardCanvas', () => {
 
   it('starts a new subpath per drill so no line joins two drill circles', async () => {
     const drills = [
-      { x: 5, y: 5, diameter: 1 },
-      { x: 20, y: 10, diameter: 2 }
+      { x: 5, y: 5, diameter: 1, id: 'h1' },
+      { x: 20, y: 10, diameter: 2, id: 'h2' }
     ];
     invoke.mockResolvedValue(geometry([layer({ drills })]));
     await mountAndWaitForGeometry();
@@ -380,6 +413,7 @@ describe('BoardCanvas', () => {
   });
 
   // R3-002: a slower older response must never overwrite the geometry and fit of a newer one.
+  // (145 T6: the mount now also reads the display settings, so the calls are counted per command.)
   it('keeps the newest load when an older request resolves last', async () => {
     const olderBounds = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
     const newerBounds = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
@@ -391,6 +425,9 @@ describe('BoardCanvas', () => {
       ...geometry([layer({ color: '#222222', bounds: newerBounds })]),
       bounds: newerBounds
     };
+    const geometryCalls = () =>
+      invoke.mock.calls.filter(([command]) => command === 'board_geometry')
+        .length;
 
     let resolveOlder!: (value: unknown) => void;
     let resolveNewer!: (value: unknown) => void;
@@ -403,9 +440,9 @@ describe('BoardCanvas', () => {
       );
 
     render(BoardCanvas, {});
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(geometryCalls()).toBe(1));
     setDocument({ ...documentStatus, path: '/tmp/newer-board.cmc' });
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(geometryCalls()).toBe(2));
 
     resolveNewer(newer);
     await waitFor(() => expect(ctx.styles).toContain('#222222'));
@@ -518,6 +555,207 @@ describe('BoardCanvas', () => {
     });
 
     expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  // 145 T8 (S20): the click names the entity as well as its layer, so the delete key and the
+  // highlight have one entity to act on. The same known coordinate is the board point (50, 0).
+  it('selects the entity a contour click lands on, beside its layer row', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const onTheEdge = worldToScreen(view, 50, 0);
+    await fireEvent.pointerDown(canvas, {
+      clientX: onTheEdge.x,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: onTheEdge.x,
+      clientY: onTheEdge.y,
+      button: 0
+    });
+
+    expect(workbenchView.entitySelection).toEqual({
+      layerId: 'top',
+      entityId: 'c1'
+    });
+    expect(workbenchState.browserSelectedId).toBe('top');
+  });
+
+  // 145 T8 (S20): the hole inside the outline is empty space for the entity selection too.
+  it('clears the entity selection when a click lands on the gap inside an outline', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const inTheHole = worldToScreen(view, 50, 25);
+    await fireEvent.pointerDown(canvas, {
+      clientX: inTheHole.x,
+      clientY: inTheHole.y,
+      button: 0
+    });
+    await fireEvent.pointerUp(canvas, {
+      clientX: inTheHole.x,
+      clientY: inTheHole.y,
+      button: 0
+    });
+
+    expect(workbenchView.entitySelection).toBeNull();
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  // 145 T8 (S20): the canvas highlights the one entity the selection names — a second stroke the
+  // board did not draw before the selection existed, in a tone nothing else uses.
+  it('highlights the selected entity and nothing before a selection exists', async () => {
+    invoke.mockResolvedValue(geometry([layer({ drills: [], slots: [] })]));
+    await mountAndWaitForGeometry();
+    await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
+    expect(ctx.styles).not.toContain(SELECTION_COLOUR);
+    const pathsBefore = ctx.strokes.filter(
+      (path): path is FakePath2D => path instanceof FakePath2D
+    ).length;
+
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+    await tick();
+    await tick();
+
+    expect(ctx.styles).toContain(SELECTION_COLOUR);
+    // The selection's one redraw strokes the layer path again and the highlight over it, so the
+    // count grows by two — the highlight is the path the board did not draw before.
+    const pathsAfter = ctx.strokes.filter(
+      (path): path is FakePath2D => path instanceof FakePath2D
+    ).length;
+    expect(pathsAfter).toBe(pathsBefore + 2);
+  });
+
+  // 145 T8 (S20): `Delete` removes the selected entity through the registered command — the one
+  // delete path — and the command's answer (the document it wrote) clears the selection.
+  it('deletes the selected entity with the Delete key through geometry_delete', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'board_geometry') return Promise.resolve(geometry());
+      if (command === 'geometry_delete') return Promise.resolve(deleteAnswer);
+      if (command === 'cam_context') {
+        return Promise.resolve({ layers: [], toolpaths: [] });
+      }
+      return Promise.reject(new Error(`unexpected command ${command}`));
+    });
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+    const revision = workbenchState.boardRevision;
+
+    await fireEvent.keyDown(canvas, { key: 'Delete' });
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([cmd]) => cmd === 'geometry_delete').length
+      ).toBe(1)
+    );
+
+    const deleteCall = invoke.mock.calls.find(
+      ([cmd]) => cmd === 'geometry_delete'
+    );
+    expect(deleteCall?.[1]).toEqual({ request: { entityIds: ['c1'] } });
+    expect(workbenchView.entitySelection).toBeNull();
+    expect(workbenchState.boardRevision).toBe(revision + 1);
+  });
+
+  // 145 T8 (S20): `Backspace` reaches the same one command.
+  it('deletes the selected entity with Backspace too', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'board_geometry') return Promise.resolve(geometry());
+      if (command === 'geometry_delete') return Promise.resolve(deleteAnswer);
+      if (command === 'cam_context') {
+        return Promise.resolve({ layers: [], toolpaths: [] });
+      }
+      return Promise.reject(new Error(`unexpected command ${command}`));
+    });
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+
+    await fireEvent.keyDown(canvas, { key: 'Backspace' });
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([cmd]) => cmd === 'geometry_delete').length
+      ).toBe(1)
+    );
+  });
+
+  // 145 T8 (S20): an empty selection or an empty document answers without error and without
+  // touching the command.
+  it('invokes nothing when Delete is pressed with nothing selected', async () => {
+    invoke.mockResolvedValue(geometry());
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    await fireEvent.keyDown(canvas, { key: 'Delete' });
+    await fireEvent.keyDown(canvas, { key: 'Backspace' });
+    await tick();
+
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'geometry_delete')
+    ).toHaveLength(0);
+  });
+
+  // 145 T8 (S20): the guard keeps the delete key out of a field the operator is typing in.
+  it('does not delete while the operator types in a text field', async () => {
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+
+    await fireEvent.keyDown(input, { key: 'Backspace' });
+    await tick();
+
+    expect(
+      invoke.mock.calls.filter(([cmd]) => cmd === 'geometry_delete')
+    ).toHaveLength(0);
+    input.remove();
+  });
+
+  // 145 T8 (S20): a refusal is the command's own sentence — the entity and the toolpath it cites —
+  // and nothing moves: the selection, the document and the revision stay as they were.
+  it('shows the cited-entity refusal and leaves the selection and document alone', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'board_geometry') return Promise.resolve(geometry());
+      if (command === 'geometry_delete') {
+        return Promise.reject({
+          code: 'geometry_entity_cited',
+          message:
+            'entity "c1" is cited by toolpath ["TP1"]; re-point or delete the toolpath first'
+        });
+      }
+      return Promise.reject(new Error(`unexpected command ${command}`));
+    });
+    const { container } = await mountAndWaitForGeometry();
+    const canvas = container.querySelector('canvas') as HTMLCanvasElement;
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+    workbenchView.entitySelection = { layerId: 'top', entityId: 'c1' };
+    const revision = workbenchState.boardRevision;
+    const documentBefore = workbenchState.document;
+
+    await fireEvent.keyDown(canvas, { key: 'Delete' });
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+
+    expect(workbenchState.statusMessage).toContain(
+      'entity "c1" is cited by toolpath ["TP1"]; re-point or delete the toolpath first'
+    );
+    expect(workbenchView.entitySelection).toEqual({
+      layerId: 'top',
+      entityId: 'c1'
+    });
+    expect(workbenchState.document).toEqual(documentBefore);
+    expect(workbenchState.boardRevision).toBe(revision);
   });
 
   // A drag that pans is not a click: the pointer has to come back near where it went down.
@@ -698,5 +936,51 @@ describe('BoardCanvas', () => {
     await fireEvent.keyDown(canvas, { key: 'a', ctrlKey: true });
 
     expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // 145 T6 (S16): the configured `gridX` reaches the draw: with `gridX: 0.5` every vertical line
+  // sits on a multiple of 0.5 mm in board coordinates, not on the built-in 1 mm lattice.
+  it('draws the vertical grid lines at the configured gridX of 0.5 mm', async () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, gridX: 0.5 });
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const verticals = new Set<number>();
+    for (const op of ctx.lines) {
+      // A vertical grid line is a `moveTo` at the top edge (y = 0); horizontal sweeps move to
+      // (0, sy) instead.
+      if (op.type === 'moveTo' && op.y === 0) verticals.add(op.x);
+    }
+    expect(verticals.size).toBeGreaterThan(0);
+    for (const x of verticals) {
+      const worldX = (x - view.offsetX) / view.scale;
+      const steps = worldX / 0.5;
+      expect(
+        Math.abs(steps - Math.round(steps)),
+        `x ${x} is world ${worldX}`
+      ).toBeLessThan(1e-6);
+    }
+  });
+
+  // 145 T6 (S16): «con workspace: "A4" el lienzo dibuja el rectángulo de la página.» The sheet is
+  // drawn with its own stroke and an A4 label, so the page is findable next to the grid.
+  it('draws the A4 page rectangle when the workspace setting says so', async () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, workspace: 'A4' });
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+
+    await waitFor(() => expect(ctx.fillTexts).toContain('A4'));
+    expect(ctx.styles).toContain(WORKSPACE_COLOUR);
+  });
+
+  it('draws no page rectangle when the workspace setting is absent', async () => {
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+
+    await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
+    expect(ctx.fillTexts).not.toContain('A4');
+    expect(ctx.styles).not.toContain(WORKSPACE_COLOUR);
   });
 });

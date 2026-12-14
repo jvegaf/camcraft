@@ -1,6 +1,8 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
+import { catalogueFor } from '$lib/i18n';
 import { workbenchState } from '../workbench/workbench.svelte';
+import { formatBoardLength } from './boardView';
 
 // Organism (095 T3, S4): the status bar of
 // `design/camcraft-workbench-v2/02-floating-studio.html` `.status` — X/Y/Z in mono, the units block
@@ -37,22 +39,42 @@ const spacer = css({ flex: '1' });
 const sep = css({ w: '1px', h: '14px', bg: 'hairline' });
 
 // `design/system.md` «Mono» is 12/400; the artboard prints two decimals, so the cells are formatted
-// once here and the em dash keeps the cell width when there is no point.
+// once here and the em dash keeps the cell width when there is no point. The unit and precision are
+// the stored display settings (145 T6, S17), shared with the HUD through `boardView`'s formatter;
+// with the built-ins the strings are byte-identical with the old `toFixed(2)`.
+const displaySettings = $derived(workbenchState.displaySettings);
+
 function coordinate(value: number | undefined): string {
-  return value === undefined ? '—' : value.toFixed(2);
+  return value === undefined
+    ? '—'
+    : formatBoardLength(
+        value,
+        displaySettings.units,
+        displaySettings.unitsPrecision
+      );
 }
+
+let selectionDepthLabel = $derived(
+  workbenchState.selection
+    ? `${formatBoardLength(workbenchState.selection.avgDepthMm, displaySettings.units, displaySettings.unitsPrecision)} ${displaySettings.units}`
+    : ''
+);
+
+// 145 T6 (S18): the bar copy follows the stored interface language through the store, like the
+// units do; the catalogue falls back to English for anything it does not declare.
+const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
 </script>
 
-<footer class={statusBar} aria-label="Status bar">
+<footer class={statusBar} aria-label={copy.statusBarAriaLabel}>
   <span class={mono}>X {coordinate(workbenchState.pointer?.x)}</span>
   <span class={mono}>Y {coordinate(workbenchState.pointer?.y)}</span>
   <span class={mono}>Z {coordinate(workbenchState.pointer?.z)}</span>
   <span class={sep} aria-hidden="true"></span>
-  <span>mm · Grid 1 mm · GRBL</span>
+  <span>{copy.statusBarUnitsBlock(displaySettings.units, String(displaySettings.gridX))}</span>
   {#if workbenchState.selection}
     <span class={sep} aria-hidden="true"></span>
-    <span class={mono}>Tri {workbenchState.selection.index}</span>
-    <span class={mono}>{workbenchState.selection.avgDepthMm.toFixed(2)} mm</span>
+    <span class={mono}>{copy.statusBarTri(workbenchState.selection.index)}</span>
+    <span class={mono}>{selectionDepthLabel}</span>
   {/if}
   <span class={spacer}></span>
   <span
@@ -63,6 +85,6 @@ function coordinate(value: number | undefined): string {
         : info}>{workbenchState.statusMessage}</span
   >
   {#if workbenchState.statusKind !== 'error'}
-    <span class={ok}>● No errors</span>
+    <span class={ok}>{copy.statusBarNoErrors}</span>
   {/if}
 </footer>

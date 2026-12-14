@@ -106,7 +106,7 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    (`src-tauri/src/lib.rs:49-50`) y `settings.json` (`:121-122`) viven bajo `app_data_dir()/camcraft`
    (`:2249`) y `tools.sqlite` en el mismo directorio (`:1315`, `:1368`). Reinstalar una versión anterior
    no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
-   (`ToolLibrary::open`, `src-tauri/src/lib.rs:1729`), así que un downgrade sobre una biblioteca
+   (`ToolLibrary::open`, `src-tauri/src/lib.rs:2355`), así que un downgrade sobre una biblioteca
    existente la deja como está.
 
 4. **Los documentos sí pueden volverse ilegibles.** Un `.cmc` guardado por un build más nuevo lleva la

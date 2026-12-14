@@ -15,9 +15,10 @@ export type Bounds = {
   maxY: number;
 };
 
-export type Contour = { points: number[]; closed: boolean };
-export type Drill = { x: number; y: number; diameter: number };
+export type Contour = { id: string; points: number[]; closed: boolean };
+export type Drill = { id: string; x: number; y: number; diameter: number };
 export type Slot = {
+  id: string;
   x1: number;
   y1: number;
   x2: number;
@@ -358,14 +359,17 @@ function contourHits(
   return false;
 }
 
-function layerHits(
+/** The layer and the entity one board entity is addressed by (145 T8, S20). */
+export type EntitySelection = { layerId: string; entityId: string };
+
+function entityHitAt(
   layer: BoardLayer,
   x: number,
   y: number,
   tolerance: number
-): boolean {
+): string | null {
   for (const contour of layer.contours) {
-    if (contourHits(contour, x, y, tolerance)) return true;
+    if (contourHits(contour, x, y, tolerance)) return contour.id;
   }
   // A drill is its disc and a slot its thick body: both have an area to press, unlike a contour's
   // stroke. Degenerate primitives the renderer skips (a zero diameter, a zero width) hit nothing.
@@ -375,7 +379,7 @@ function layerHits(
       Math.hypot(x - drill.x, y - drill.y) <=
       drill.diameter / 2 + tolerance
     ) {
-      return true;
+      return drill.id;
     }
   }
   for (const slot of layer.slots) {
@@ -384,10 +388,36 @@ function layerHits(
       pointSegmentDistance(x, y, slot.x1, slot.y1, slot.x2, slot.y2) <=
       slot.width / 2 + tolerance
     ) {
-      return true;
+      return slot.id;
     }
   }
-  return false;
+  return null;
+}
+
+/**
+ * Which visible layer, and which of its entities, owns the primitive the board point presses
+ * (145 T8, S20).
+ *
+ * The hit rules are `pickLayerAt`'s: a contour is a stroke, not a filled region, a drill is its
+ * disc, a slot its body; layers are walked in reverse payload order because the canvas draws them
+ * in payload order, so the last match is the one on top; hidden layers own nothing; a negative or
+ * non-finite tolerance picks nothing. The entity is the payload's own id, the same id the delete
+ * command refuses and removes by. `pickLayerAt` reads its answer from this one hit test.
+ */
+export function pickEntityAt(
+  geometry: BoardGeometry,
+  xMm: number,
+  yMm: number,
+  toleranceMm: number = DEFAULT_PICK_TOLERANCE_MM
+): EntitySelection | null {
+  if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return null;
+  for (let i = geometry.layers.length - 1; i >= 0; i -= 1) {
+    const layer = geometry.layers[i];
+    if (!layer.visible) continue;
+    const entityId = entityHitAt(layer, xMm, yMm, toleranceMm);
+    if (entityId !== null) return { layerId: layer.id, entityId };
+  }
+  return null;
 }
 
 /**
@@ -405,11 +435,118 @@ export function pickLayerAt(
   yMm: number,
   toleranceMm: number = DEFAULT_PICK_TOLERANCE_MM
 ): string | null {
-  if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return null;
-  for (let i = geometry.layers.length - 1; i >= 0; i -= 1) {
-    const layer = geometry.layers[i];
-    if (!layer.visible) continue;
-    if (layerHits(layer, xMm, yMm, toleranceMm)) return layer.id;
-  }
-  return null;
+  return pickEntityAt(geometry, xMm, yMm, toleranceMm)?.layerId ?? null;
+}
+
+/**
+ * The entity selection the published payload still answers for (145 T8, S20).
+ *
+ * Layer ids are positional (`l1`, `l2`, …) and entity ids repeat across documents, so a selection
+ * carried over a refetch would name an entity the document no longer has — exactly the one a delete
+ * must never address. The payload is the definition of "the current document's entities", so the
+ * answer is self-healing at every read: a selection whose entity, or whose layer, is gone is none.
+ * No payload answers none too.
+ */
+export function pruneEntitySelection(
+  geometry: BoardGeometry | null,
+  selection: EntitySelection | null
+): EntitySelection | null {
+  if (!selection || !geometry) return null;
+  const layer = geometry.layers.find(item => item.id === selection.layerId);
+  if (!layer) return null;
+  const present =
+    layer.contours.some(entity => entity.id === selection.entityId) ||
+    layer.drills.some(entity => entity.id === selection.entityId) ||
+    layer.slots.some(entity => entity.id === selection.entityId);
+  return present ? selection : null;
+}
+
+// --- 145 T6 (S16 + S17): grid settings, snapping, the workspace page and length formatting ------
+//
+// The stored display settings reach the arithmetic here so the canvas keeps drawing exactly what
+// these functions return and computes no coordinate of its own.
+
+/** Millimetres in one inch: the conversion behind the `in` display units (S17). */
+export const MM_PER_INCH = 25.4;
+
+/** The display units the length readouts can name; the board itself stays in millimetres. */
+export type LengthUnits = 'mm' | 'in';
+
+/** The precision range the readouts accept: `toFixed` beyond six decimals is not a readout. */
+const MAX_LENGTH_DECIMALS = 6;
+
+/**
+ * Format a board length in the display units the settings name.
+ *
+ * Millimetres with two decimals is the built-in answer and is byte-identical with the `toFixed(2)`
+ * readouts it replaces. Inches divide by `MM_PER_INCH` first. The precision is clamped into what
+ * the readouts accept, so a stored value outside the range never throws mid-render.
+ */
+export function formatBoardLength(
+  mm: number,
+  units: LengthUnits,
+  precision: number
+): string {
+  const digits = clamp(Math.trunc(precision), 0, MAX_LENGTH_DECIMALS);
+  const value = units === 'in' ? mm / MM_PER_INCH : mm;
+  return value.toFixed(digits);
+}
+
+/**
+ * Snap a board point to the grid when it is close enough (S16).
+ *
+ * Each axis snaps independently to the nearest multiple of its own grid step when it is within
+ * `snapMaxMm` of it, so a click near a grid line lands on the line even when the other axis is far
+ * from one. A `snapMaxMm` of 0 — the built-in — never moves anything: only a point exactly on the
+ * grid is within distance 0, and its snap is the identity. A malformed step or distance snaps
+ * nothing rather than guessing.
+ */
+export function snapToGrid(
+  x: number,
+  y: number,
+  stepX: number,
+  stepY: number,
+  snapMaxMm: number
+): WorldPoint {
+  const snap = (value: number, step: number): number => {
+    if (
+      !Number.isFinite(value) ||
+      !Number.isFinite(step) ||
+      step <= 0 ||
+      !Number.isFinite(snapMaxMm) ||
+      snapMaxMm < 0
+    ) {
+      return value;
+    }
+    const nearest = Math.round(value / step) * step;
+    return Math.abs(value - nearest) <= snapMaxMm ? nearest : value;
+  };
+  return { x: snap(x, stepX), y: snap(y, stepY) };
+}
+
+/** The A4 sheet the workspace can lay, in millimetres: 210 × 297. */
+const A4_SHEET_MM = { width: 210, height: 297 };
+
+/**
+ * The workspace page rectangle the canvas draws (S16), in board millimetres, centred on the board
+ * origin. Only `A4` lays a sheet today; any other name — or no setting at all — is no page. The
+ * orientation follows the board: a board wider than it is tall lies on a landscape sheet, so the
+ * long 297 mm edge runs along X; a tall board, or no board to judge by, lies portrait.
+ */
+export function workspaceRectMm(
+  workspace: string | null,
+  bounds: Bounds | null
+): Bounds | null {
+  if (workspace !== 'A4') return null;
+  const boardWidth = bounds ? bounds.maxX - bounds.minX : 0;
+  const boardHeight = bounds ? bounds.maxY - bounds.minY : 0;
+  const landscape = boardWidth > boardHeight;
+  const pageWidth = landscape ? A4_SHEET_MM.height : A4_SHEET_MM.width;
+  const pageHeight = landscape ? A4_SHEET_MM.width : A4_SHEET_MM.height;
+  return {
+    minX: -pageWidth / 2,
+    minY: -pageHeight / 2,
+    maxX: pageWidth / 2,
+    maxY: pageHeight / 2
+  };
 }

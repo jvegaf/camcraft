@@ -348,7 +348,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-JOB-20 | Dwell tras el arranque del husillo (G4 P) | cncjob/data.md:122 | `crates/cam-post/src/lib.rs:192-213`, `crates/cam-app/src/generate.rs:358-363` | ausente | El dialecto no tiene bloque de dwell y el generador lo rechaza por nombre |
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
 | C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:632-674` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
-| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:237`) |
+| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:433`) |
 | C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | Ninguna superficie: la proyección y el reloj vivían en el shell retirado | ausente | Sin proyección ni reloj en la ventana; DIV-JOB-1 quedó resuelta al retirarse la tarjeta que los prometía (143). G-JOB-15 |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
 | C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | Ninguna superficie: el recorrido sólo se dibujaba en el shell retirado | ausente | Sólo existía en el shell egui, y sólo en 3D (143). G-DOC-11 lo cubre sólo en parte (§8.4 de `07`) |
@@ -435,7 +435,7 @@ dueño del comportamiento es `01` y `C-EXP-03` apunta a ese gap desde T11 (§7, 
 | G-DOC-12 | Un pánico en un comando deja su mensaje en el log del directorio de datos y la ventana muestra el texto con la ruta del log | — | S | none |
 | G-GEO-15 | La shell muestra por entidad seleccionada cerrado o hueco en mm, auto-intersecciones con coordenada y par de segmentos, y degenerados, iguales a `cam-cli check` | — | S | none |
 | G-JOB-15 | Un documento con un toolpath publica tiempo total y distancia de viaje y de corte; el tiempo coincide con `seconds_for` dentro de 1 ms | `src-tauri/src/lib.rs:911-912` | M | none |
-| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:1344` | S | none |
+| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:1968` | S | none |
 
 ### 5.3 El kernel sabe más de lo que el producto deja invocar
 
