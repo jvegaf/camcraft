@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use cam_app::AppState;
@@ -418,7 +419,11 @@ struct RuntimeState {
   settings: SettingsDto,
 }
 
-struct AppRuntime(Mutex<RuntimeState>);
+/// The one runtime the commands share. The second field is the polled import stage
+/// ([`ImportStage`]): it lives beside the lock instead of inside it because the progress read must
+/// answer without taking the mutex the import itself uses (145 T7, S19) — a stage write or read
+/// never holds the lock, and while the lock is held by anyone the stage is still observable.
+struct AppRuntime(Mutex<RuntimeState>, AtomicU8);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1431,23 +1436,41 @@ fn open_board_sources_impl(
       .map_err(|_| CommandErrorDto::state_poisoned())?;
     may_replace_document(&state, confirmed)?;
   }
+  // 145 T7 (S19): the import is long, so its stage is published beside the lock and the parse
+  // runs with the lock released — `document_status` and the polled `import_progress` both answer
+  // while the folder is being read. A stage write is a lock-free store (see `AppRuntime`).
+  runtime.set_import_stage(Some(ImportStage::Reading));
   let target = PathBuf::from(&path);
   // One file is one artefact and is counted as one: `import_artifact` already refuses a file that
   // yields no geometry, so reaching the counts below means the file became a layer.
-  let (document, imported_count, unrecognized_count, warning_count) = if target.is_file() {
-    let import = cam_import::import_artifact(&target, &cam_import::ImportOptions::default())
-      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-    (import.document, 1, 0, import.warnings.len())
+  let parsed = if target.is_file() {
+    cam_import::import_artifact(&target, &cam_import::ImportOptions::default())
+      .map(|import| (import.document, 1, 0, import.warnings.len()))
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))
   } else {
-    let import = cam_import::import_folder(&target, &cam_import::ImportOptions::default())
-      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))?;
-    (
-      import.document,
-      import.imported.len(),
-      import.unrecognized.len(),
-      import.warnings.len(),
-    )
+    cam_import::import_folder(&target, &cam_import::ImportOptions::default())
+      .map(|import| {
+        (
+          import.document,
+          import.imported.len(),
+          import.unrecognized.len(),
+          import.warnings.len(),
+        )
+      })
+      .map_err(|e| CommandErrorDto::new("board_sources_import_failed", e.to_string()))
   };
+  let (document, imported_count, unrecognized_count, warning_count) = match parsed {
+    Ok(parsed) => parsed,
+    // A failed import ends its progress exactly like a successful one: the bar must never stay
+    // on a stage of an import that is over.
+    Err(error) => {
+      runtime.set_import_stage(None);
+      return Err(error);
+    }
+  };
+  // The stage advances while the command is still pending: `applying` is published before the
+  // lock is taken for the swap, so a poller can observe it while the import parks on the lock.
+  runtime.set_import_stage(Some(ImportStage::Applying));
   let mut state = runtime
     .0
     .lock()
@@ -1466,6 +1489,10 @@ fn open_board_sources_impl(
     state.app.replace_document_undoable(merged);
     // path is kept: the import landed in the already-open project
   }
+
+  // The import is over: the progress ends cleanly, so the bar never stays on a stage and a later
+  // `document_status` is unaffected (145 T7, S19).
+  runtime.set_import_stage(None);
 
   Ok(BoardSourcesDto {
     schema: "cam-board-sources@1".into(),
@@ -2883,7 +2910,10 @@ pub fn run() {
   };
 
   tauri::Builder::default()
-    .manage(AppRuntime(Mutex::new(initial)))
+    .manage(AppRuntime(
+      Mutex::new(initial),
+      AtomicU8::new(IMPORT_STAGE_IDLE)
+    ))
     .setup(|app| {
       let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
       if let Some(dir) = data_dir.clone() {
@@ -2983,7 +3013,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     autosave_document,
     layer_set_role,
     layer_set_side,
-    layer_set_color
+    layer_set_color,
+    import_progress
   ]
 }
 
@@ -3106,10 +3137,96 @@ fn persist_window_geometry<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) 
   }
 }
 
+/// Answer the import progress the page polls while its import promise is pending (145 T7, S19).
+#[tauri::command]
+fn import_progress(runtime: State<'_, AppRuntime>) -> Result<ImportProgressDto, CommandErrorDto> {
+  import_progress_impl(&runtime)
+}
+
+// 145 T7 (S19): the import's progress is polled, not emitted.
+
+/// The idle code of the polled import stage: no import is running.
+/// `pub(crate)`: `program.rs`'s test helper constructs the whole `AppRuntime`, so it has to name
+/// the same initializer every other construction site uses.
+pub(crate) const IMPORT_STAGE_IDLE: u8 = 0;
+
+/// One stage of a board-sources import, published while the import command is still running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ImportStage {
+  /// The folder or artefact is being read and parsed, with the runtime lock released.
+  Reading,
+  /// The parsed board is being applied to the open one, under the runtime lock.
+  Applying,
+}
+
+impl ImportStage {
+  fn code(self) -> u8 {
+    match self {
+      Self::Reading => 1,
+      Self::Applying => 2,
+    }
+  }
+
+  fn from_code(code: u8) -> Option<Self> {
+    match code {
+      1 => Some(Self::Reading),
+      2 => Some(Self::Applying),
+      _ => None,
+    }
+  }
+
+  fn name(self) -> &'static str {
+    match self {
+      Self::Reading => "reading",
+      Self::Applying => "applying",
+    }
+  }
+}
+
+impl AppRuntime {
+  /// The running import's stage, or `None` between imports.
+  ///
+  /// Read and written without the runtime lock: the progress must answer while the import holds
+  /// or waits for that lock, and a stage write must never hold it. The orderings only have to
+  /// publish one byte a page renders; `SeqCst` is the conservative choice for a single flag.
+  fn import_stage(&self) -> Option<ImportStage> {
+    ImportStage::from_code(self.1.load(Ordering::SeqCst))
+  }
+
+  fn set_import_stage(&self, stage: Option<ImportStage>) {
+    self
+      .1
+      .store(stage.map_or(IMPORT_STAGE_IDLE, ImportStage::code), Ordering::SeqCst);
+  }
+}
+
+/// The polled progress of a board-sources import (145 T7, S19).
+///
+/// Not emitted: the page reads it while its import promise is pending, so there is no event
+/// channel, no listener and no new dependency — one command, one byte behind it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgressDto {
+  pub schema: String,
+  pub active: bool,
+  pub stage: Option<&'static str>,
+}
+
+fn import_progress_impl(runtime: &AppRuntime) -> Result<ImportProgressDto, CommandErrorDto> {
+  let stage = runtime.import_stage();
+  Ok(ImportProgressDto {
+    schema: "cam-import-progress@1".into(),
+    active: stage.is_some(),
+    stage: stage.map(ImportStage::name),
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
   use std::fs;
+  use std::sync::Arc;
+  use std::time::{Duration, Instant};
 
   fn temp_path(name: &str) -> PathBuf {
     let mut p = std::env::temp_dir();
@@ -3136,7 +3253,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   #[test]
@@ -3314,7 +3431,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     assert_eq!(dto.schema, "cam-context@2");
@@ -3411,7 +3528,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     assert_eq!(dto.schema, "cam-context@2");
@@ -3508,7 +3625,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     let layers = serde_json::to_value(&dto.layers).expect("layers json");
@@ -3569,7 +3686,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_context_impl(&rt).expect("cam context");
     let layers = serde_json::to_value(&dto.layers).expect("layers json");
@@ -3740,7 +3857,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let context = cam_context_impl(&rt).expect("cam context");
     let dto = super::board_geometry_impl(&doc);
 
@@ -3973,7 +4090,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let dto = cam_operations_impl(&rt).expect("cam operations");
     assert_eq!(dto.schema, "cam-operations@2");
@@ -4177,7 +4294,7 @@ mod tests {
       data_dir: None,
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let dto = cam_output_impl(&rt).expect("cam output");
     assert_eq!(dto.post_processor.as_deref(), Some("grbl.h"));
     assert_eq!(dto.export, CamStepStateDto::NotAvailableInBuild);
@@ -5059,7 +5176,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     save_document_impl(&rt, Some(path.to_string_lossy().into_owned())).expect("save");
     let recents = list_recents_impl(&rt).expect("recents");
@@ -5073,7 +5190,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     open_document_impl(&rt2, path.to_string_lossy().into_owned(), true).expect("open");
     let recents2 = list_recents_impl(&rt2).expect("recents");
     assert_eq!(recents2.len(), 1);
@@ -5102,7 +5219,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
 
     let got = get_settings_impl(&rt).expect("get");
     assert_eq!(got.theme, "dark");
@@ -5125,7 +5242,7 @@ mod tests {
       data_dir: Some(dir.clone()),
       recents: Vec::new(),
       settings: load_accepted_settings(&dir),
-    }));
+    }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let got2 = get_settings_impl(&rt2).expect("get2");
     assert_eq!(got2.theme, "light");
 
@@ -5156,7 +5273,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: load_accepted_settings(dir),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   #[test]
@@ -6041,7 +6158,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   /// One stored tool with the fields every command reads; each test sets what it needs on top.
@@ -8972,7 +9089,7 @@ mod tests {
       data_dir: Some(dir.to_path_buf()),
       recents: Vec::new(),
       settings: SettingsDto::default(),
-    }))
+    }), AtomicU8::new(IMPORT_STAGE_IDLE))
   }
 
   /// A real post-processor on disk, the file the host's dialog would have returned.
@@ -10329,5 +10446,159 @@ mod tests {
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&dir2);
+  }
+
+  // 145 T7 (S19): the import publishes a polled progress instead of blocking the readers. The
+  // stage is carried beside the runtime lock (see `AppRuntime`), so a progress read answers
+  // without taking the lock and can never be delayed by the import itself.
+  #[test]
+  fn import_progress_answers_inactive_when_no_import_is_running() {
+    let rt = runtime();
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert_eq!(progress.schema, "cam-import-progress@1");
+    assert!(!progress.active);
+    assert_eq!(progress.stage, None);
+  }
+
+  // The barrier refuses before anything is parsed, so a refused import never reports progress:
+  // the bar must not say "importing" about an import that never started.
+  #[test]
+  fn import_progress_never_starts_when_the_discard_barrier_refuses() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(fixture.is_file(), "gerber fixture missing");
+
+    let rt = dirty_runtime();
+    let refusal = open_board_sources_impl(&rt, fixture.to_string_lossy().into_owned(), false)
+      .expect_err("the discard is not confirmed");
+    assert_eq!(refusal.code, "document_unsaved");
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert!(!progress.active, "a refused import never reports progress");
+    assert_eq!(progress.stage, None);
+  }
+
+  // A failed import ends the progress the same way a successful one does: inactive. A later
+  // `document_status` must be unaffected — the document is exactly as it was.
+  #[test]
+  fn import_progress_is_cleared_after_a_failed_import() {
+    let missing = std::env::temp_dir().join(format!(
+      "camcraft-import-progress-missing-{}",
+      std::process::id()
+    ));
+
+    let rt = runtime();
+    let refusal = open_board_sources_impl(&rt, missing.to_string_lossy().into_owned(), true)
+      .expect_err("a missing folder cannot be imported");
+    assert_eq!(refusal.code, "board_sources_import_failed");
+
+    let progress = import_progress_impl(&rt).expect("progress");
+    assert!(!progress.active, "a failed import must not leave progress active");
+    assert_eq!(progress.stage, None);
+    let status = document_status_impl(&rt).expect("status");
+    assert_eq!(status.layer_count, 0, "the failed import wrote nothing");
+  }
+
+  // The command the page polls is served over the same registration every other command uses.
+  #[test]
+  fn import_progress_answers_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let progress = invoke(&webview, "import_progress", serde_json::json!({}))
+      .expect("the command the shell polls must be registered");
+    assert_eq!(progress["active"], serde_json::Value::Bool(false));
+    assert_eq!(progress["stage"], serde_json::Value::Null);
+  }
+
+  // The criterion's own import, `fixtures/corpus/kicad-2l-simple`, must not block the readers
+  // while it runs: `document_status` answers before the import command finishes, and the polled
+  // stage advances from `reading` to `applying` within that same import.
+  //
+  // What makes this a handshake and not a timing test: the stage is read beside the runtime lock,
+  // so the observations below never collide with the worker's own lock use, and the runtime lock
+  // itself is the gate — once this thread holds it, the import cannot finish, so what it
+  // publishes while parked is observed as a fact, not as a race winner. The one measured margin
+  // is between this thread seeing the `reading` stage and holding the lock: the corpus takes
+  // seconds to parse in this profile (the pristine-import test prints it) and the handshake takes
+  // microseconds.
+  #[test]
+  fn document_status_answers_while_the_import_is_running_and_the_stage_advances() {
+    let dir =
+      PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      dir.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      dir.display()
+    );
+
+    let rt = Arc::new(runtime());
+    let worker = {
+      let rt = Arc::clone(&rt);
+      std::thread::spawn(move || {
+        open_board_sources_impl(&rt, dir.to_string_lossy().into_owned(), true)
+      })
+    };
+
+    // Handshake: the import has started reading.
+    let reading_deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+      if rt.import_stage() == Some(ImportStage::Reading) {
+        break;
+      }
+      assert!(
+        Instant::now() < reading_deadline,
+        "timed out waiting for the import to reach the reading stage"
+      );
+      std::thread::sleep(Duration::from_millis(1));
+    }
+
+    // While the import command is still running, `document_status` answers — with the document
+    // the import has not replaced yet.
+    let status = document_status_impl(&rt).expect("document_status must answer during the import");
+    assert_eq!(status.layer_count, 0, "the import has not been applied yet");
+
+    // The proof that the answer above landed before the import finished: with the runtime lock
+    // held, the import cannot finish, and its stage is still `reading` — set before the parse,
+    // cleared only after the apply.
+    let state = rt.0.lock().expect("runtime lock");
+    assert_eq!(
+      rt.import_stage(),
+      Some(ImportStage::Reading),
+      "document_status answered while the import was still running"
+    );
+
+    // The stage advances while the import is parked at the apply gate: with the lock held, the
+    // worker can only finish the parse and publish `applying`, never complete the import.
+    let applying_deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+      if rt.import_stage() == Some(ImportStage::Applying) {
+        break;
+      }
+      assert!(
+        Instant::now() < applying_deadline,
+        "timed out waiting for the import to reach the applying stage"
+      );
+      std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+      state.app.document().layers.len(),
+      0,
+      "the apply has not run while the stage says applying"
+    );
+    drop(state);
+
+    let result = worker.join().expect("the import thread did not panic");
+    let dto = result.expect("the corpus import succeeds");
+    assert_eq!(dto.imported_count, 8);
+    assert_eq!(dto.document.layer_count, 8);
+
+    // The progress ends cleanly: a later read is inactive and `document_status` is unaffected.
+    let progress = import_progress_impl(&rt).expect("progress after the import");
+    assert!(!progress.active);
+    assert_eq!(progress.stage, None);
+    let status = document_status_impl(&rt).expect("status after the import");
+    assert_eq!(status.layer_count, 8);
   }
 }
