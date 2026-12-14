@@ -12,7 +12,9 @@ import {
   PICK_TOLERANCE_PX,
   panBy,
   parseJumpTarget,
+  pickEntityAt,
   pickLayerAt,
+  pruneEntitySelection,
   sameBounds,
   screenToWorld,
   snapToGrid,
@@ -237,7 +239,7 @@ describe('hasGeometry', () => {
     visible: true,
     color: '#e04c4c',
     bounds: null,
-    contours: [{ points: [0, 0, 10, 0, 10, 10], closed: true }],
+    contours: [{ points: [0, 0, 10, 0, 10, 10], closed: true, id: 'c1' }],
     drills: [],
     slots: []
   };
@@ -289,7 +291,9 @@ function layerFixture(overrides: Record<string, unknown> = {}) {
     visible: true,
     color: '#e04c4c',
     bounds: null,
-    contours: [{ points: [0, 0, 100, 0, 100, 50, 0, 50], closed: true }],
+    contours: [
+      { points: [0, 0, 100, 0, 100, 50, 0, 50], closed: true, id: 'c1' }
+    ],
     drills: [],
     slots: [],
     ...overrides
@@ -325,8 +329,8 @@ describe('pickLayerAt', () => {
         layerFixture({
           id: 'drill-layer',
           contours: [],
-          drills: [{ x: 20, y: 20, diameter: 2 }],
-          slots: [{ x1: 10, y1: 10, x2: 40, y2: 10, width: 1 }]
+          drills: [{ x: 20, y: 20, diameter: 2, id: 'h1' }],
+          slots: [{ x1: 10, y1: 10, x2: 40, y2: 10, width: 1, id: 's1' }]
         })
       ]
     };
@@ -367,7 +371,7 @@ describe('pickLayerAt', () => {
       ...geometry,
       layers: [
         layerFixture({
-          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: true }]
+          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: true, id: 'c1' }]
         })
       ]
     };
@@ -378,7 +382,7 @@ describe('pickLayerAt', () => {
       ...closed,
       layers: [
         layerFixture({
-          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: false }]
+          contours: [{ points: [0, 0, 100, 0, 0, 50], closed: false, id: 'c1' }]
         })
       ]
     };
@@ -391,6 +395,117 @@ describe('pickLayerAt', () => {
     expect(pickLayerAt(geometry, 50, 0.8, 1)).toBe('top');
     // A malformed tolerance picks nothing instead of picking everything.
     expect(pickLayerAt(geometry, 50, 0, -1)).toBeNull();
+  });
+});
+
+// 145 T8 (S20): one entity is addressable. `pickEntityAt` answers the layer AND the entity a click
+// presses, so the canvas can select one entity and the delete key can name it to `geometry_delete`.
+// It is board arithmetic like `pickLayerAt`, testable without a DOM, and `pickLayerAt` stays
+// published on top of it: one hit test, two answers.
+describe('pickEntityAt', () => {
+  const geometry = {
+    schema: 'cam-board-geometry@1',
+    units: 'mm',
+    bounds: { minX: 0, minY: 0, maxX: 100, maxY: 50 },
+    layers: [layerFixture()]
+  };
+
+  it('answers the layer and the entity id of the contour the point presses', () => {
+    expect(pickEntityAt(geometry, 50, 0)).toEqual({
+      layerId: 'top',
+      entityId: 'c1'
+    });
+  });
+
+  it('answers none over the gap inside an outline and outside every primitive', () => {
+    expect(pickEntityAt(geometry, 50, 25)).toBeNull();
+    expect(pickEntityAt(geometry, -5, -5)).toBeNull();
+  });
+
+  it('hits a drill inside its disc and a slot along its body, by their own ids', () => {
+    const g = {
+      ...geometry,
+      layers: [
+        layerFixture({
+          id: 'drill-layer',
+          contours: [],
+          drills: [{ x: 20, y: 20, diameter: 2, id: 'h1' }],
+          slots: [{ x1: 10, y1: 10, x2: 40, y2: 10, width: 1, id: 's1' }]
+        })
+      ]
+    };
+    expect(pickEntityAt(g, 20.5, 20)).toEqual({
+      layerId: 'drill-layer',
+      entityId: 'h1'
+    });
+    expect(pickEntityAt(g, 30, 10.4)).toEqual({
+      layerId: 'drill-layer',
+      entityId: 's1'
+    });
+  });
+
+  it('answers the last drawn visible layer, and a hidden layer owns nothing', () => {
+    const stacked = {
+      ...geometry,
+      layers: [layerFixture({ id: 'first' }), layerFixture({ id: 'second' })]
+    };
+    expect(pickEntityAt(stacked, 50, 0)).toEqual({
+      layerId: 'second',
+      entityId: 'c1'
+    });
+
+    const hidden = {
+      ...geometry,
+      layers: [layerFixture({ id: 'ghost', visible: false })]
+    };
+    expect(pickEntityAt(hidden, 50, 0)).toBeNull();
+  });
+
+  it('honours the tolerance the caller passes, like the layer pick', () => {
+    expect(pickEntityAt(geometry, 50, 0.8)).toBeNull();
+    expect(pickEntityAt(geometry, 50, 0.8, 1)).toEqual({
+      layerId: 'top',
+      entityId: 'c1'
+    });
+    expect(pickEntityAt(geometry, 50, 0, -1)).toBeNull();
+  });
+
+  it('answers the same layer `pickLayerAt` does, from one hit test', () => {
+    expect(pickLayerAt(geometry, 50, 0)).toBe('top');
+    expect(pickLayerAt(geometry, 50, 25)).toBeNull();
+  });
+});
+
+// 145 T8 (S20): the selection a delete addresses must never outlive its entity. Layer ids are
+// positional and entity ids repeat across documents, so a selection carried over a refetch would
+// name an entity the document no longer has; pruning against the published payload is the same
+// self-healing read `pruneLayerSelection` gives the browser rows.
+describe('pruneEntitySelection', () => {
+  const geometry = {
+    schema: 'cam-board-geometry@1',
+    units: 'mm',
+    bounds: { minX: 0, minY: 0, maxX: 100, maxY: 50 },
+    layers: [layerFixture()]
+  };
+  const selection = { layerId: 'top', entityId: 'c1' };
+
+  it('keeps a selection the payload still publishes', () => {
+    expect(pruneEntitySelection(geometry, selection)).toEqual(selection);
+  });
+
+  it('answers none once the payload no longer holds the entity', () => {
+    const afterDelete = {
+      ...geometry,
+      layers: [layerFixture({ contours: [], drills: [], slots: [] })]
+    };
+    expect(pruneEntitySelection(afterDelete, selection)).toBeNull();
+  });
+
+  it('answers none when the layer is gone, or there is no payload', () => {
+    expect(
+      pruneEntitySelection(geometry, { layerId: 'other', entityId: 'c1' })
+    ).toBeNull();
+    expect(pruneEntitySelection(null, selection)).toBeNull();
   });
 });
 

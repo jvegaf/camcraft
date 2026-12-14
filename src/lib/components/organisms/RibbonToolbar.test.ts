@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   setStatus,
@@ -641,6 +642,55 @@ describe('RibbonToolbar', () => {
       expect(withoutBoard.textContent).toContain('— no board is open.');
     });
 
+    // 145 T8 (S20): the visible affordance of the entity delete. It is dead until a canvas click
+    // has named an entity, and its press goes through the one registered command.
+    it('offers Delete selection, dead until an entity is selected, and deletes through the command', async () => {
+      const user = userEvent.setup();
+      invokeMock.mockImplementation((command: string) => {
+        if (command === 'geometry_delete') {
+          return Promise.resolve({
+            schema: 'cam-geometry@1',
+            document: null,
+            historyDepth: 1,
+            canUndo: true,
+            canRedo: false,
+            createdEntities: [],
+            removedEntities: ['c1']
+          });
+        }
+        if (command === 'cam_context') {
+          return Promise.resolve({ layers: [], toolpaths: [] });
+        }
+        return Promise.reject(new Error(`no bridge for ${command}`));
+      });
+      const first = render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      const command = screen.getByRole('button', { name: 'Delete selection' });
+      expect((command as HTMLButtonElement).disabled).toBe(true);
+
+      workbenchView.entitySelection = { layerId: 'l1', entityId: 'c1' };
+      await tick();
+      expect((command as HTMLButtonElement).disabled).toBe(false);
+
+      await user.click(command);
+      await waitFor(() =>
+        expect(
+          invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_delete')
+            .length
+        ).toBe(1)
+      );
+      expect(
+        invokeMock.mock.calls.find(([cmd]) => cmd === 'geometry_delete')?.[1]
+      ).toEqual({
+        request: { entityIds: ['c1'] }
+      });
+      expect(workbenchView.entitySelection).toBeNull();
+
+      first.unmount();
+      workbenchView.entitySelection = null;
+    });
+
     it('keeps the View commands reachable in the collapsed row', async () => {
       const user = userEvent.setup();
       setViewportZoom(8);
@@ -663,6 +713,7 @@ describe('RibbonToolbar', () => {
         'Zoom out',
         'Jump to location',
         'Measure',
+        'Delete selection',
         'Show all layers',
         'Hide all layers',
         'Toggle browser',

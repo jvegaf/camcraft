@@ -11,9 +11,11 @@ import {
 import {
   cancelMeasure,
   clearBrowserSelection,
+  deleteSelectedEntity,
+  pruneEntitySelectionInView,
   recordMeasurePoint,
   selectAllVisibleLayers,
-  selectBoardObjectAt,
+  selectEntityAt,
   workbenchView
 } from '$lib/components/workbench/workbenchView.svelte';
 import {
@@ -27,7 +29,7 @@ import {
   millimetresAt,
   PICK_TOLERANCE_PX,
   panBy,
-  pickLayerAt,
+  pickEntityAt,
   type ScreenPoint,
   sameBounds,
   screenToWorld,
@@ -69,6 +71,10 @@ let downPoint: ScreenPoint | null = null;
 // The measurement trace colour: drawn over the layers, dashed, in the same warm tone the origin
 // axes use, so a measure line never reads as board geometry.
 const MEASURE_COLOUR = '#ffd166';
+
+// 145 T8 (S20): the selected entity's highlight — a cool tone neither the grid, the measure trace
+// nor the workspace sheet use, so the one entity the operator picked never reads as other geometry.
+const SELECTION_COLOUR = 'rgba(124,199,255,0.95)';
 
 type SlotPath = { width: number; path: Path2D };
 type LayerPaths = {
@@ -283,7 +289,77 @@ function draw() {
     ctx.restore();
   }
 
+  drawEntityHighlight(ctx, transform);
   drawMeasureTrace(ctx, transform);
+}
+
+// 145 T8 (S20): the one entity the selection names, drawn over the layers in the selection tone.
+// The path is the entity's own primitive — a contour's polyline, a drill's circle, a slot's body —
+// so the highlight shows exactly what the delete key would remove, and a hidden or vanished
+// selection draws nothing.
+function buildEntityHighlight(
+  layer: BoardLayer,
+  entityId: string
+): { path: Path2D; slotWidth: number | null } | null {
+  for (const contour of layer.contours) {
+    if (contour.id !== entityId) continue;
+    const points = contour.points;
+    if (points.length < 4) return null;
+    const path = new Path2D();
+    path.moveTo(points[0], points[1]);
+    for (let i = 2; i + 1 < points.length; i += 2) {
+      path.lineTo(points[i], points[i + 1]);
+    }
+    if (contour.closed) path.closePath();
+    return { path, slotWidth: null };
+  }
+  for (const drill of layer.drills) {
+    if (drill.id !== entityId) continue;
+    if (!(drill.diameter > 0)) return null;
+    const path = new Path2D();
+    path.moveTo(drill.x + drill.diameter / 2, drill.y);
+    path.arc(drill.x, drill.y, drill.diameter / 2, 0, Math.PI * 2);
+    return { path, slotWidth: null };
+  }
+  for (const slot of layer.slots) {
+    if (slot.id !== entityId) continue;
+    if (!(slot.width > 0)) return null;
+    const path = new Path2D();
+    path.moveTo(slot.x1, slot.y1);
+    path.lineTo(slot.x2, slot.y2);
+    return { path, slotWidth: slot.width };
+  }
+  return null;
+}
+
+function drawEntityHighlight(
+  ctx: CanvasRenderingContext2D,
+  transform: ViewTransform
+) {
+  const selection = workbenchView.entitySelection;
+  if (!selection || !geometry) return;
+  const layer = geometry.layers.find(
+    candidate => candidate.id === selection.layerId
+  );
+  if (!layer?.visible) return;
+  const highlight = buildEntityHighlight(layer, selection.entityId);
+  if (!highlight) return;
+  ctx.save();
+  ctx.transform(
+    transform.scale,
+    0,
+    0,
+    -transform.scale,
+    transform.offsetX,
+    transform.offsetY
+  );
+  ctx.strokeStyle = SELECTION_COLOUR;
+  ctx.lineCap = 'round';
+  // A contour or a drill is stroked 3 screen pixels wide whatever the zoom; a slot already has a
+  // body width to recolour, and the round caps follow it.
+  ctx.lineWidth = highlight.slotWidth ?? 3 / transform.scale;
+  ctx.stroke(highlight.path);
+  ctx.restore();
 }
 
 // 145 T3 (S9): the measurement trace — a dashed segment from the first click to the second, plus a
@@ -479,6 +555,18 @@ $effect(() => {
   draw();
 });
 
+// 145 T8 (S20): the entity selection is canvas chrome. The redraw draws the highlight over the
+// layers, and the payload defines which entities still exist, so a selection whose entity is gone
+// — deleted, or left behind by a document change — prunes to none at the read, the same
+// self-healing rule the browser rows follow.
+$effect(() => {
+  const pruned = pruneEntitySelectionInView(geometry);
+  if (pruned !== workbenchView.entitySelection) {
+    workbenchView.entitySelection = pruned;
+  }
+  draw();
+});
+
 onMount(() => {
   resizeToViewport();
   registerBoardViewSurface(viewSurface);
@@ -579,10 +667,10 @@ function handleCanvasClick(point: ScreenPoint) {
     recordMeasurePoint(snapped.x, snapped.y);
     return;
   }
-  const layerId = geometry
-    ? pickLayerAt(geometry, world.x, world.y, PICK_TOLERANCE_PX / view.scale)
+  const picked = geometry
+    ? pickEntityAt(geometry, world.x, world.y, PICK_TOLERANCE_PX / view.scale)
     : null;
-  selectBoardObjectAt(layerId);
+  selectEntityAt(picked);
 }
 
 // 145 T3 (S9 + S10): the canvas keyboard. Text fields keep their own keys: a guard skips the key
@@ -623,6 +711,17 @@ function handleKeydown(event: KeyboardEvent) {
     // is not what the operator asked for here.
     event.preventDefault();
     selectAllVisibleLayers();
+    return;
+  }
+  // 145 S20: `Delete`/`Backspace` removes the one selected entity through the registered command.
+  // With nothing selected — or no document at all — the key does nothing without error, and a text
+  // field never reaches this branch (the guard above returned).
+  if (
+    (event.key === 'Delete' || event.key === 'Backspace') &&
+    workbenchView.entitySelection
+  ) {
+    event.preventDefault();
+    void deleteSelectedEntity();
   }
 }
 

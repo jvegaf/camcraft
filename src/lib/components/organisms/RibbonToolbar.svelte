@@ -6,12 +6,14 @@ import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import { setStatus, workbenchState } from '../workbench/workbench.svelte';
 import {
+  deleteSelectedEntity,
   setAllLayersVisible,
   toggleBrowserPanel,
   toggleFullscreen,
   toggleHud,
   toggleInspectorPanel,
-  toggleMeasure
+  toggleMeasure,
+  workbenchView
 } from '../workbench/workbenchView.svelte';
 import {
   fitBoardView,
@@ -97,6 +99,11 @@ let jumpText = $state('');
 // about the window, so they are always available — hiding the HUD or leaving fullscreen needs no
 // board.
 let hasLayers = $derived((workbenchState.document?.layerCount ?? 0) > 0);
+
+// 145 T8 (S20): the entity delete has a visible affordance beside its keyboard path, and it is
+// dead until a canvas click has named one entity — with nothing selected the key does nothing and
+// so does the command.
+let hasEntitySelection = $derived(workbenchView.entitySelection !== null);
 
 function handleJump() {
   jumpBoardView(jumpText);
@@ -348,6 +355,15 @@ async function handleTheme() {
       onclick={() => toggleMeasure()}
     />
   {/snippet}
+  <!-- 145 T8 (S20): the entity delete's visible affordance. It is a labelled command like the
+       ribbon's `Jump to location`, because the icon set has no delete glyph and `icons.ts` is not
+       this unit's surface; the keyboard path (`Delete`/`Backspace`) is the other way in, and both
+       run the one registered command through `deleteSelectedEntity`. -->
+  {#snippet editCommands(size: 'big' | 'mini')}
+    <Button size="sm" disabled={!hasEntitySelection} onclick={() => void deleteSelectedEntity()}>
+      Delete selection
+    </Button>
+  {/snippet}
   {#snippet bandTail()}
     <div class={spacer}></div>
     <div class={bandRight}>
@@ -381,6 +397,8 @@ async function handleTheme() {
           {@render jumpField()}
           <div class={miniSep} aria-hidden="true"></div>
           {@render measureCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render editCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render layerCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
@@ -497,6 +515,9 @@ async function handleTheme() {
         </RibbonGroup>
         <RibbonGroup label="Measure">
           {@render measureCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Edit">
+          {@render editCommands('big')}
         </RibbonGroup>
         <RibbonGroup label="Layers">
           {@render layerCommands('big')}

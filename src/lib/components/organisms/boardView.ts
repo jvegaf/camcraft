@@ -15,9 +15,10 @@ export type Bounds = {
   maxY: number;
 };
 
-export type Contour = { points: number[]; closed: boolean };
-export type Drill = { x: number; y: number; diameter: number };
+export type Contour = { id: string; points: number[]; closed: boolean };
+export type Drill = { id: string; x: number; y: number; diameter: number };
 export type Slot = {
+  id: string;
   x1: number;
   y1: number;
   x2: number;
@@ -358,14 +359,17 @@ function contourHits(
   return false;
 }
 
-function layerHits(
+/** The layer and the entity one board entity is addressed by (145 T8, S20). */
+export type EntitySelection = { layerId: string; entityId: string };
+
+function entityHitAt(
   layer: BoardLayer,
   x: number,
   y: number,
   tolerance: number
-): boolean {
+): string | null {
   for (const contour of layer.contours) {
-    if (contourHits(contour, x, y, tolerance)) return true;
+    if (contourHits(contour, x, y, tolerance)) return contour.id;
   }
   // A drill is its disc and a slot its thick body: both have an area to press, unlike a contour's
   // stroke. Degenerate primitives the renderer skips (a zero diameter, a zero width) hit nothing.
@@ -375,7 +379,7 @@ function layerHits(
       Math.hypot(x - drill.x, y - drill.y) <=
       drill.diameter / 2 + tolerance
     ) {
-      return true;
+      return drill.id;
     }
   }
   for (const slot of layer.slots) {
@@ -384,10 +388,36 @@ function layerHits(
       pointSegmentDistance(x, y, slot.x1, slot.y1, slot.x2, slot.y2) <=
       slot.width / 2 + tolerance
     ) {
-      return true;
+      return slot.id;
     }
   }
-  return false;
+  return null;
+}
+
+/**
+ * Which visible layer, and which of its entities, owns the primitive the board point presses
+ * (145 T8, S20).
+ *
+ * The hit rules are `pickLayerAt`'s: a contour is a stroke, not a filled region, a drill is its
+ * disc, a slot its body; layers are walked in reverse payload order because the canvas draws them
+ * in payload order, so the last match is the one on top; hidden layers own nothing; a negative or
+ * non-finite tolerance picks nothing. The entity is the payload's own id, the same id the delete
+ * command refuses and removes by. `pickLayerAt` reads its answer from this one hit test.
+ */
+export function pickEntityAt(
+  geometry: BoardGeometry,
+  xMm: number,
+  yMm: number,
+  toleranceMm: number = DEFAULT_PICK_TOLERANCE_MM
+): EntitySelection | null {
+  if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return null;
+  for (let i = geometry.layers.length - 1; i >= 0; i -= 1) {
+    const layer = geometry.layers[i];
+    if (!layer.visible) continue;
+    const entityId = entityHitAt(layer, xMm, yMm, toleranceMm);
+    if (entityId !== null) return { layerId: layer.id, entityId };
+  }
+  return null;
 }
 
 /**
@@ -405,13 +435,30 @@ export function pickLayerAt(
   yMm: number,
   toleranceMm: number = DEFAULT_PICK_TOLERANCE_MM
 ): string | null {
-  if (!Number.isFinite(toleranceMm) || toleranceMm < 0) return null;
-  for (let i = geometry.layers.length - 1; i >= 0; i -= 1) {
-    const layer = geometry.layers[i];
-    if (!layer.visible) continue;
-    if (layerHits(layer, xMm, yMm, toleranceMm)) return layer.id;
-  }
-  return null;
+  return pickEntityAt(geometry, xMm, yMm, toleranceMm)?.layerId ?? null;
+}
+
+/**
+ * The entity selection the published payload still answers for (145 T8, S20).
+ *
+ * Layer ids are positional (`l1`, `l2`, …) and entity ids repeat across documents, so a selection
+ * carried over a refetch would name an entity the document no longer has — exactly the one a delete
+ * must never address. The payload is the definition of "the current document's entities", so the
+ * answer is self-healing at every read: a selection whose entity, or whose layer, is gone is none.
+ * No payload answers none too.
+ */
+export function pruneEntitySelection(
+  geometry: BoardGeometry | null,
+  selection: EntitySelection | null
+): EntitySelection | null {
+  if (!selection || !geometry) return null;
+  const layer = geometry.layers.find(item => item.id === selection.layerId);
+  if (!layer) return null;
+  const present =
+    layer.contours.some(entity => entity.id === selection.entityId) ||
+    layer.drills.some(entity => entity.id === selection.entityId) ||
+    layer.slots.some(entity => entity.id === selection.entityId);
+  return present ? selection : null;
 }
 
 // --- 145 T6 (S16 + S17): grid settings, snapping, the workspace page and length formatting ------

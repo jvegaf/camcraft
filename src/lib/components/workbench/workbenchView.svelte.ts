@@ -1,7 +1,15 @@
-import { measureDistanceMm } from '../organisms/boardView';
 import {
+  type EntitySelection,
+  measureDistanceMm,
+  pruneEntitySelection
+} from '../organisms/boardView';
+import type { DocumentStatus } from './workbench.svelte';
+import {
+  bumpBoardRevision,
   normalizeCommandRefusal,
+  refreshCamContext,
   selectBrowserObject,
+  setDocument,
   setLayerVisible,
   setStatus,
   workbenchState
@@ -32,6 +40,8 @@ export type WorkbenchView = {
   measureSegment: MeasureSegment | null;
   /** 145 S10: the ids of the layers `Ctrl+A` selected in the browser panel. */
   layerSelection: string[];
+  /** 145 S20: the entity a canvas click named, or `null` for an empty-space click. */
+  entitySelection: EntitySelection | null;
 };
 
 export const workbenchView: WorkbenchView = $state({
@@ -45,7 +55,10 @@ export const workbenchView: WorkbenchView = $state({
   measureAnchor: null as { x: number; y: number } | null,
   measureSegment: null as MeasureSegment | null,
   // 145 T3 (S10): the layers `Ctrl+A` selected, as the browser panel highlights them.
-  layerSelection: [] as string[]
+  layerSelection: [] as string[],
+  // 145 T8 (S20): the entity a canvas click named, as the canvas highlights it and the delete
+  // command addresses it.
+  entitySelection: null as EntitySelection | null
 });
 
 /** 145 S5: `Toggle HUD`. It removes the cards and touches nothing else — no view, no document. */
@@ -198,6 +211,51 @@ export function selectAllVisibleLayers(): string[] {
 }
 
 /**
+ * 145 S20: the single entity a canvas click named, or `null` for the empty-space click that clears.
+ *
+ * The click names a layer too, so the browser keeps showing the row through the same channel it
+ * always has — `selectBoardObjectAt` — and a click that names no entity clears both channels at
+ * once, exactly as the layer-only selection did.
+ */
+export function selectEntityAt(selection: EntitySelection | null): void {
+  workbenchView.entitySelection = selection;
+  selectBoardObjectAt(selection ? selection.layerId : null);
+}
+
+/**
+ * 145 S20: delete the selected entity through the registered command, `geometry_delete`.
+ *
+ * One command, one undo step: the backend refuses in one piece an entity a toolpath cites, and the
+ * answer it returns is the document it wrote, so this installs that document, bumps the board
+ * revision so the canvas refetches a payload without the entity, lets the Browser re-read
+ * `cam_context`, and clears the selection. A refusal — the cited entity above all — is the
+ * command's own sentence on the status line, naming the toolpath, and nothing is written: the
+ * document, the revision and the selection stay exactly as they were.
+ *
+ * With nothing selected it invokes nothing and answers `false`, so an empty selection or an empty
+ * document is a no-op without error.
+ */
+export async function deleteSelectedEntity(): Promise<boolean> {
+  const selection = workbenchView.entitySelection;
+  if (!selection) return false;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const edit = await invoke<{ document: DocumentStatus }>('geometry_delete', {
+      request: { entityIds: [selection.entityId] }
+    });
+    setDocument(edit.document);
+    bumpBoardRevision();
+    await refreshCamContext();
+    workbenchView.entitySelection = null;
+    return true;
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+    return false;
+  }
+}
+
+/**
  * 145 S10: `Esc` with no measurement running, or the Browser's clear button. Both selection
  * channels are emptied; called with nothing selected it is a no-op without error.
  */
@@ -222,4 +280,18 @@ export function pruneLayerSelection(): string[] {
   return workbenchView.layerSelection.filter(id =>
     rows.some(row => row.id === id)
   );
+}
+
+/**
+ * The entity selection the payload the canvas is drawing still answers for (145 T8, S20).
+ *
+ * The pruning arithmetic is `pruneEntitySelection` (`boardView.ts`), pure and tested there; the
+ * canvas calls this with its own payload, so a selection whose entity is gone — deleted, or left
+ * behind by a document switch the identity cannot distinguish — self-heals at the read, the same
+ * rule `pruneLayerSelection` applies to the browser rows.
+ */
+export function pruneEntitySelectionInView(
+  geometry: Parameters<typeof pruneEntitySelection>[0]
+): EntitySelection | null {
+  return pruneEntitySelection(geometry, workbenchView.entitySelection);
 }

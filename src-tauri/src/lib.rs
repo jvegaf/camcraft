@@ -3808,7 +3808,7 @@ mod tests {
             "color": "#bebec8",
             "bounds": { "minX": 0.5, "minY": 1.5, "maxX": 1.5, "maxY": 2.5 },
             "contours": [],
-            "drills": [{ "x": 1.0, "y": 2.0, "diameter": 1.0 }],
+            "drills": [{ "id": "h1", "x": 1.0, "y": 2.0, "diameter": 1.0 }],
             "slots": []
           }
         ]

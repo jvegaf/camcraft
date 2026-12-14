@@ -34,26 +34,32 @@ pub struct BoundsDto {
 /// A contour flattened to a polyline: `x0, y0, x1, y1, …` in millimetres, document coordinates.
 ///
 /// A closed contour does not repeat its first point at the end; `closed` carries that fact instead.
+/// `id` is the model's own entity id, so a viewer can address one entity — the id a delete command
+/// refuses and removes by.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContourDto {
+  pub id: String,
   pub points: Vec<f64>,
   pub closed: bool,
 }
 
-/// A drilled hole at the document's own coordinates.
+/// A drilled hole at the document's own coordinates, carrying its entity id (see [`ContourDto`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DrillDto {
+  pub id: String,
   pub x: f64,
   pub y: f64,
   pub diameter: f64,
 }
 
-/// A routed slot: its two endpoints and its finished width.
+/// A routed slot: its two endpoints and its finished width, carrying its entity id (see
+/// [`ContourDto`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlotDto {
+  pub id: String,
   pub x1: f64,
   pub y1: f64,
   pub x2: f64,
@@ -119,7 +125,7 @@ fn layer_geometry(layer: &Layer) -> LayerGeometryDto {
   for entity in &layer.entities {
     match &entity.kind {
       EntityKind::Contour { contour } => {
-        let dto = flatten_contour(contour);
+        let dto = flatten_contour(&entity.id, contour);
         for point in dto.points.chunks(2) {
           if let [x, y] = point {
             bounds.include_point(*x, *y);
@@ -132,6 +138,7 @@ fn layer_geometry(layer: &Layer) -> LayerGeometryDto {
         bounds.include_point(center.x - half, center.y - half);
         bounds.include_point(center.x + half, center.y + half);
         drills.push(DrillDto {
+          id: entity.id.clone(),
           x: center.x,
           y: center.y,
           diameter: diameter.mm(),
@@ -148,6 +155,7 @@ fn layer_geometry(layer: &Layer) -> LayerGeometryDto {
         bounds.include_point(end.x - half, end.y - half);
         bounds.include_point(end.x + half, end.y + half);
         slots.push(SlotDto {
+          id: entity.id.clone(),
           x1: start.x,
           y1: start.y,
           x2: end.x,
@@ -172,11 +180,13 @@ fn layer_geometry(layer: &Layer) -> LayerGeometryDto {
   }
 }
 
-/// Flatten one contour, keeping straight segments exact and sampling arcs.
-fn flatten_contour(contour: &Contour) -> ContourDto {
+/// Flatten one contour, keeping straight segments exact and sampling arcs. The flattened shape is
+/// published under the entity's own id, so a viewer addresses the entity, not the polyline.
+fn flatten_contour(entity_id: &str, contour: &Contour) -> ContourDto {
   let mut points: Vec<f64> = Vec::new();
   let Some(first) = contour.vertices().first() else {
     return ContourDto {
+      id: entity_id.to_owned(),
       points,
       closed: contour.is_closed(),
     };
@@ -202,6 +212,7 @@ fn flatten_contour(contour: &Contour) -> ContourDto {
   }
 
   ContourDto {
+    id: entity_id.to_owned(),
     points,
     closed: contour.is_closed(),
   }
@@ -683,6 +694,52 @@ mod tests {
       Some(baseline_hidden),
       "its own bounds are unchanged"
     );
+  }
+
+  /// Holds S20's addressing half: the viewport has to name one entity to delete it, so every
+  /// published primitive carries the model's own entity id — the exact id `geometry_delete`
+  /// refuses and deletes by.
+  #[test]
+  fn every_published_primitive_carries_its_own_entity_id() {
+    let mut doc = Document::new(Board::default_board());
+    let rectangle = Contour::from_points(
+      &[
+        Point2::new(0.0, 0.0),
+        Point2::new(10.0, 0.0),
+        Point2::new(10.0, 10.0),
+        Point2::new(0.0, 10.0),
+      ],
+      true,
+    )
+    .expect("a valid rectangle");
+    let mut copper = layer("top", Vec::new());
+    copper.entities = vec![
+      contour_entity(rectangle),
+      Entity {
+        id: "h1".to_string(),
+        kind: EntityKind::Drill {
+          center: Point2::new(-5.0, -5.0),
+          diameter: Length::from_mm(2.0),
+        },
+        source: Provenance::default(),
+      },
+      Entity {
+        id: "s1".to_string(),
+        kind: EntityKind::Slot {
+          start: Point2::new(0.0, 20.0),
+          end: Point2::new(4.0, 20.0),
+          width: Length::from_mm(2.0),
+        },
+        source: Provenance::default(),
+      },
+    ];
+    doc.layers = vec![copper];
+
+    let dto = geometry_for(&doc);
+    let copper = &dto.layers[0];
+    assert_eq!(copper.contours[0].id, "c1");
+    assert_eq!(copper.drills[0].id, "h1");
+    assert_eq!(copper.slots[0].id, "s1");
   }
 
   /// Holds the slot-extent regression: a slot's bounds grow by half its width past both endpoints,
