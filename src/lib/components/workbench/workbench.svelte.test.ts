@@ -1674,7 +1674,8 @@ describe('display settings in the store (145 T6)', () => {
       snapMax: 0,
       workspace: null,
       units: 'mm',
-      unitsPrecision: 2
+      unitsPrecision: 2,
+      language: 'en'
     });
   });
 
@@ -1703,7 +1704,9 @@ describe('display settings in the store (145 T6)', () => {
       snapMax: 0.05,
       workspace: 'A4',
       units: 'in',
-      unitsPrecision: 3
+      unitsPrecision: 3,
+      // The payload names no language, so the effective value is the built-in English (S18).
+      language: 'en'
     });
   });
 
@@ -1747,7 +1750,8 @@ describe('display settings in the store (145 T6)', () => {
   it('normalizes what it accepts: only the values the app declares survive', () => {
     // An unknown unit is not an inch and an unknown page is not a sheet: both fall back to the
     // built-ins instead of reaching the readouts. The precision is clamped into what `toFixed`
-    // accepts, and a malformed number never reaches the grid.
+    // accepts, and a malformed number never reaches the grid. An unknown language falls back to
+    // English without an error (145 T6, S18): an absent catalogue leaves the interface in English.
     expect(
       normalizeDisplaySettings({
         gridX: -3,
@@ -1755,8 +1759,41 @@ describe('display settings in the store (145 T6)', () => {
         snapMax: -1,
         workspace: 'Letter',
         units: 'cm',
-        unitsPrecision: 99
+        unitsPrecision: 99,
+        language: 'xx'
       })
     ).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+  });
+
+  // 145 T6 (S18): the language is a stored preference like the units — the host publishes it, the
+  // store keeps the effective value, and absence resolves to English.
+  it('installs the stored language the host answers with', async () => {
+    restore = installBridge(command => {
+      if (command === 'get_settings') {
+        return Promise.resolve({ theme: 'dark', language: 'es' });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings.language).toBe('es');
+  });
+
+  it('resolves an absent language to English', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      language: 'es'
+    });
+    restore = installBridge(command => {
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings.language).toBe('en');
   });
 });

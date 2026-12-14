@@ -1,5 +1,6 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
+import { catalogueFor } from '$lib/i18n';
 import { workbenchState } from '../workbench/workbench.svelte';
 import { formatBoardLength } from './boardView';
 
@@ -58,17 +59,21 @@ let selectionDepthLabel = $derived(
     ? `${formatBoardLength(workbenchState.selection.avgDepthMm, displaySettings.units, displaySettings.unitsPrecision)} ${displaySettings.units}`
     : ''
 );
+
+// 145 T6 (S18): the bar copy follows the stored interface language through the store, like the
+// units do; the catalogue falls back to English for anything it does not declare.
+const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
 </script>
 
-<footer class={statusBar} aria-label="Status bar">
+<footer class={statusBar} aria-label={copy.statusBarAriaLabel}>
   <span class={mono}>X {coordinate(workbenchState.pointer?.x)}</span>
   <span class={mono}>Y {coordinate(workbenchState.pointer?.y)}</span>
   <span class={mono}>Z {coordinate(workbenchState.pointer?.z)}</span>
   <span class={sep} aria-hidden="true"></span>
-  <span>{displaySettings.units} · Grid {displaySettings.gridX} mm · GRBL</span>
+  <span>{copy.statusBarUnitsBlock(displaySettings.units, String(displaySettings.gridX))}</span>
   {#if workbenchState.selection}
     <span class={sep} aria-hidden="true"></span>
-    <span class={mono}>Tri {workbenchState.selection.index}</span>
+    <span class={mono}>{copy.statusBarTri(workbenchState.selection.index)}</span>
     <span class={mono}>{selectionDepthLabel}</span>
   {/if}
   <span class={spacer}></span>
@@ -80,6 +85,6 @@ let selectionDepthLabel = $derived(
         : info}>{workbenchState.statusMessage}</span
   >
   {#if workbenchState.statusKind !== 'error'}
-    <span class={ok}>● No errors</span>
+    <span class={ok}>{copy.statusBarNoErrors}</span>
   {/if}
 </footer>

@@ -52,7 +52,7 @@ import {
 // `Import…` and `Export…` are drawn by artboard 05 (S12) but have no command behind them: the CAM
 // library has no import/export in `invoke_handler` (107 S13). They render disabled — no invented
 // dialog, no invented behaviour — and become enabled only when a real command exists.
-type SettingControl = 'theme' | 'autosave' | 'number' | 'units' | 'workspace';
+type SettingControl = 'theme' | 'autosave' | 'number' | 'units' | 'workspace' | 'language';
 
 /** The draft field a numeric row edits; the draft keeps text until `Save changes` parses it. */
 type NumericField = 'gridX' | 'gridY' | 'snapMax' | 'unitsPrecision';
@@ -103,6 +103,23 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
                 label: 'Interface appearance',
                 hint: 'Pick the default Camcraft theme. It is stored when you apply the changes.',
                 control: 'theme'
+              }
+            ]
+          },
+          {
+            // 145 T6 (S18): the interface language is a stored `SettingsDto` field with a real
+            // contract behind it, so the page that owns display copy carries it. It is here and
+            // not on the View page because it is what the copy answers in everywhere, not how the
+            // 2D board view draws, snaps or reads out.
+            id: 'language',
+            caption: 'Language',
+            rows: [
+              {
+                id: 'language',
+                label: 'Interface language',
+                hint:
+                  'Language the interface copy answers in. An unavailable catalogue falls back to English. It applies when you press Save changes.',
+                control: 'language'
               }
             ]
           }
@@ -221,6 +238,12 @@ const THEME_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'system', label: 'System' }
 ];
 
+/** The languages the app declares a catalogue for; the labels are the UI copy. */
+const LANGUAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'en', label: 'English' },
+  { value: 'es', label: 'Español' }
+];
+
 const SETTINGS_PAGES = SETTINGS_GROUPS.flatMap(group => group.pages);
 const FIRST_PAGE = SETTINGS_PAGES[0];
 
@@ -240,6 +263,7 @@ type Settings = {
   workspace: 'A4' | null;
   units: 'mm' | 'in';
   unitsPrecision: string;
+  language: string;
 };
 
 // The built-in defaults mirror `DISPLAY_SETTINGS_DEFAULTS` (the store's, and through it the
@@ -253,7 +277,8 @@ const DEFAULTS: Settings = {
   snapMax: String(DISPLAY_SETTINGS_DEFAULTS.snapMax),
   workspace: DISPLAY_SETTINGS_DEFAULTS.workspace,
   units: DISPLAY_SETTINGS_DEFAULTS.units,
-  unitsPrecision: String(DISPLAY_SETTINGS_DEFAULTS.unitsPrecision)
+  unitsPrecision: String(DISPLAY_SETTINGS_DEFAULTS.unitsPrecision),
+  language: DISPLAY_SETTINGS_DEFAULTS.language
 };
 
 /** The draft shape of the display settings the host answers with. */
@@ -270,7 +295,8 @@ function draftOf(
     snapMax: String(display.snapMax),
     workspace: display.workspace,
     units: display.units,
-    unitsPrecision: String(display.unitsPrecision)
+    unitsPrecision: String(display.unitsPrecision),
+    language: display.language
   };
 }
 
@@ -297,7 +323,8 @@ const dirty = $derived(
     settings.snapMax !== stored.snapMax ||
     settings.workspace !== stored.workspace ||
     settings.units !== stored.units ||
-    settings.unitsPrecision !== stored.unitsPrecision
+    settings.unitsPrecision !== stored.unitsPrecision ||
+    settings.language !== stored.language
 );
 
 function rowMatches(row: SettingRow, needle: string): boolean {
@@ -373,7 +400,10 @@ async function saveSettings() {
       snapMax: parseNumberField(settings.snapMax, 'Snap distance'),
       workspace: settings.workspace,
       units: settings.units,
-      unitsPrecision: parseNumberField(settings.unitsPrecision, 'Unit decimals')
+      unitsPrecision: parseNumberField(settings.unitsPrecision, 'Unit decimals'),
+      // 145 T6 (S18): the language travels the same write as the rest of the managed set, so the
+      // file is never left half-written between the display fields and the copy language.
+      language: settings.language
     };
   } catch (e) {
     // A draft that does not parse writes nothing and keeps the dialog open with the reason.
@@ -412,6 +442,11 @@ function selectAutosave(autosave: boolean) {
 
 function selectUnits(units: 'mm' | 'in') {
   settings = { ...settings, units };
+  error = '';
+}
+
+function selectLanguage(language: string) {
+  settings = { ...settings, language };
   error = '';
 }
 
@@ -816,6 +851,20 @@ const noteText = css({
                           >
                             Inches
                           </button>
+                        </div>
+                      {:else if row.control === 'language'}
+                        <div class={seg} role="group" aria-label={row.label}>
+                          {#each LANGUAGE_OPTIONS as option (option.value)}
+                            <button
+                              type="button"
+                              class={segOption}
+                              aria-pressed={settings.language === option.value}
+                              aria-describedby={`${uid}-${row.id}-hint`}
+                              onclick={() => selectLanguage(option.value)}
+                            >
+                              {option.label}
+                            </button>
+                          {/each}
                         </div>
                       {:else if row.control === 'workspace'}
                         <div class={seg} role="group" aria-label={row.label}>

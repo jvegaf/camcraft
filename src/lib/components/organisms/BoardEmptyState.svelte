@@ -1,7 +1,11 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
 import { Button } from '$lib/components/atoms';
-import type { RecentProject } from '../workbench/workbench.svelte';
+import { catalogueFor } from '$lib/i18n';
+import {
+  type RecentProject,
+  workbenchState
+} from '../workbench/workbench.svelte';
 
 // Organism (131 T1, S8 + S12): the viewport's empty state. With no document open the viewport says
 // so and offers the two real ways to get one — the board folder (Gerber/Excellon) and a saved
@@ -97,25 +101,29 @@ const recentPath = css({
   mt: '2px'
 });
 const recentWhen = css({ ml: 'auto', fontSize: '11px', color: 'textOff' });
+
+// 145 T6 (S18): the copy follows the stored interface language through the store, like the units
+// do. An unknown language never reaches here — the store normalizes it — and the catalogue falls
+// back to English for anything it does not declare, so the surface never renders an empty string.
+const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
 </script>
 
 <div class={shell}>
   <div class={card}>
-    <p class={eyebrow}>Camera view</p>
-    <h2 class={heading}>No board is open</h2>
+    <p class={eyebrow}>{copy.emptyStateEyebrow}</p>
+    <h2 class={heading}>{copy.emptyStateTitle}</h2>
     <p class={lead}>
-      Open the folder that holds the Gerber and Excellon files to see its layers, or
-      open a saved Camcraft project.
+      {copy.emptyStateLead}
     </p>
     <div class={actions}>
       <Button variant="primary" onclick={() => onopenboardfolder?.()}>
-        Open board folder
+        {copy.emptyStateOpenBoardFolder}
       </Button>
-      <Button onclick={() => onopenproject?.()}>Open project (.cmc)</Button>
+      <Button onclick={() => onopenproject?.()}>{copy.emptyStateOpenProject}</Button>
     </div>
     {#if recents.length > 0}
-      <div class={recentHeading}>Recent projects</div>
-      <ul class={recentList} aria-label="Recent projects">
+      <div class={recentHeading}>{copy.emptyStateRecents}</div>
+      <ul class={recentList} aria-label={copy.emptyStateRecents}>
         {#each recents as recent (recent.path)}
           <li>
             <button

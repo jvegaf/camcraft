@@ -95,4 +95,26 @@ describe('ViewportHud', () => {
     );
     expect(screen.getByText('Distance 1.000 in')).toBeTruthy();
   });
+
+  // 145 T6 (S18): the HUD copy follows the stored language through the store, like the units do.
+  it('answers in Spanish when the stored language is "es"', () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, language: 'es' });
+    workbenchView.measureSegment = {
+      ax: 1,
+      ay: 1,
+      bx: 4,
+      by: 5,
+      distanceMm: 5
+    };
+    try {
+      render(ViewportHud, {});
+
+      const hud = screen.getByLabelText('Estado del visor');
+      expect(hud.textContent).toContain('Placa 2D');
+      expect(screen.getByText('Distancia 5.00 mm')).toBeTruthy();
+    } finally {
+      workbenchView.measureSegment = null;
+      setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
+    }
+  });
 });

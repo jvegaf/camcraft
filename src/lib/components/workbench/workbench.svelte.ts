@@ -101,6 +101,8 @@ export type DisplaySettings = {
   units: 'mm' | 'in';
   /** Decimals of the unit readouts (S17). */
   unitsPrecision: number;
+  /** The interface language of the copy (S18); an unknown value falls back to `"en"`. */
+  language: string;
 };
 
 export const DISPLAY_SETTINGS_DEFAULTS: DisplaySettings = {
@@ -109,7 +111,8 @@ export const DISPLAY_SETTINGS_DEFAULTS: DisplaySettings = {
   snapMax: 0,
   workspace: null,
   units: 'mm',
-  unitsPrecision: 2
+  unitsPrecision: 2,
+  language: 'en'
 };
 
 /** Provenance a source layer may carry (all fields optional; missing renders as absence). */
@@ -1013,7 +1016,11 @@ export function normalizeDisplaySettings(payload: unknown): DisplaySettings {
     unitsPrecision:
       precision !== null && precision >= 0 && precision <= 6
         ? precision
-        : DISPLAY_SETTINGS_DEFAULTS.unitsPrecision
+        : DISPLAY_SETTINGS_DEFAULTS.unitsPrecision,
+    // 145 T6 (S18): an unknown or absent language is English, and nothing throws — an absent
+    // catalogue leaves the interface in English. The catalogue lookup itself falls back too, so
+    // the guard here and the one in `i18n` are the same rule at two depths.
+    language: obj.language === 'es' ? 'es' : DISPLAY_SETTINGS_DEFAULTS.language
   };
 }
 

@@ -99,4 +99,18 @@ describe('StatusBar', () => {
     expect(screen.getByText('Error: no project open')).toBeTruthy();
     expect(screen.queryByText('● No errors')).toBeNull();
   });
+
+  // 145 T6 (S18): the bar copy follows the stored language through the store, like the units do.
+  it('answers in Spanish when the stored language is "es"', () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, language: 'es' });
+    try {
+      render(StatusBar, {});
+
+      expect(screen.getByLabelText('Barra de estado')).toBeTruthy();
+      expect(screen.getByText('mm · Rejilla 1 mm · GRBL')).toBeTruthy();
+      expect(screen.getByText('● Sin errores')).toBeTruthy();
+    } finally {
+      setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
+    }
+  });
 });

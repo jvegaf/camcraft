@@ -66,8 +66,9 @@ const THEME_LABEL: Record<string, string> = {
   system: 'System'
 };
 
-// 145 T6 (S16 + S17): the display settings the View page owns, on the wire and on the built-in
-// defaults the dialog falls back to when the stored file names none of them.
+// 145 T6 (S16 + S18): the display settings the View page owns and the language the Appearance page
+// owns, on the wire and on the built-in defaults the dialog falls back to when the stored file
+// names none of them.
 const FULL_DEFAULT_SETTINGS = {
   theme: 'dark',
   autosave: false,
@@ -76,7 +77,8 @@ const FULL_DEFAULT_SETTINGS = {
   snapMax: 0,
   workspace: null,
   units: 'mm',
-  unitsPrecision: 2
+  unitsPrecision: 2,
+  language: 'en'
 };
 
 /** The theme segmented control (artboard `.seg`, `aria-pressed` per option). */
@@ -560,6 +562,72 @@ describe('SettingsDialog', () => {
     expect(screen.queryByRole('dialog')).not.toBeNull();
   });
 
+  // --- Language (145 T6, S18) --------------------------------------------------------------------
+
+  /** The language segmented control on the Appearance page. */
+  function languageGroup(dialog: HTMLElement): HTMLElement {
+    return within(dialog).getByRole('group', { name: 'Interface language' });
+  }
+
+  it('offers the language selector on the Appearance page with the stored value', async () => {
+    bridge(async command => {
+      if (command === 'get_settings') {
+        return { theme: 'light', language: 'es' };
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    const group = languageGroup(dialog);
+    const labels = within(group)
+      .getAllByRole('button')
+      .map(button => button.textContent?.trim());
+    expect(labels).toEqual(['English', 'Español']);
+    await waitFor(() =>
+      expect(
+        within(group)
+          .getAllByRole('button')
+          .find(button => button.getAttribute('aria-pressed') === 'true')
+          ?.textContent?.trim()
+      ).toBe('Español')
+    );
+  });
+
+  it('starts the language on English when the stored file names none', async () => {
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    const group = languageGroup(dialog);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('English');
+  });
+
+  it('stores the chosen language through update_settings', async () => {
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(
+      within(languageGroup(dialog)).getByRole('button', { name: 'Español' })
+    );
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: { ...FULL_DEFAULT_SETTINGS, theme: 'light', language: 'es' }
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   // --- Dismissal --------------------------------------------------------------------------------
 
   it('closes on Escape without writing', async () => {
@@ -724,7 +792,9 @@ describe('SettingsDialog', () => {
           snapMax: 0.05,
           workspace: 'A4',
           units: 'in',
-          unitsPrecision: 3
+          unitsPrecision: 3,
+          // The stored file names no language, so the write carries the built-in English (S18).
+          language: 'en'
         }
       })
     );
@@ -737,7 +807,9 @@ describe('SettingsDialog', () => {
       snapMax: 0.05,
       workspace: 'A4',
       units: 'in',
-      unitsPrecision: 3
+      unitsPrecision: 3,
+      // The stored file names no language, so the effective value is the built-in English (S18).
+      language: 'en'
     });
   });
 

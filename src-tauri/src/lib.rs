@@ -131,10 +131,17 @@ const DEFAULT_GRID_MM: f64 = 1.0;
 const DEFAULT_SNAP_MAX_MM: f64 = 0.0;
 const DEFAULT_UNITS: &str = "mm";
 const DEFAULT_UNITS_PRECISION: u32 = 2;
+/// The interface language the copy answers in by default (145 T6, S18).
+const DEFAULT_LANGUAGE: &str = "en";
 
 /// The display units `update_settings` may write (145 T6, S17). Anything else is refused with its
 /// own code before anything is repaired or written.
 const DISPLAY_UNITS: [&str; 2] = ["mm", "in"];
+
+/// The interface languages the frontend declares a catalogue for (145 T6, S18). Anything else is
+/// refused on write with its own code, like the units; a value already in the file that this list
+/// no longer names resolves to English on read — an absent catalogue is not an error.
+const LANGUAGES: [&str; 2] = ["en", "es"];
 
 // `Eq` is gone with the display settings: the grid and snap distances are millimetre floats, and
 // nothing keys or sets on settings — every comparison is field-wise.
@@ -194,6 +201,14 @@ pub struct SettingsDto {
   /// Decimals of the unit readouts (145 T6, S17).
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub units_precision: Option<u32>,
+  /// The interface language of the copy (145 T6, S18).
+  ///
+  /// Optional on the way in like every other display setting: the theme surfaces send only
+  /// `theme`, and a partial write must be distinguishable from "not sent". Absence resolves to
+  /// `DEFAULT_LANGUAGE`; an unknown value answers English on read — a missing catalogue is not an
+  /// error, the interface stays in English and the app keeps working.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub language: Option<String>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -212,6 +227,7 @@ impl Default for SettingsDto {
       workspace: None,
       units: None,
       units_precision: None,
+      language: None,
       version: SETTINGS_VERSION,
     }
   }
@@ -248,6 +264,9 @@ fn resolve_display_defaults(settings: &mut SettingsDto) {
   if settings.units_precision.is_none() {
     settings.units_precision = Some(DEFAULT_UNITS_PRECISION);
   }
+  if settings.language.is_none() || !LANGUAGES.contains(&settings.language.as_deref().unwrap_or("")) {
+    settings.language = Some(DEFAULT_LANGUAGE.to_string());
+  }
   if settings.workspace.is_none() {
     settings.workspace = Some(None);
   }
@@ -267,6 +286,25 @@ fn validate_units(units: Option<&str>) -> Result<(), CommandErrorDto> {
           "units must be one of {} (mm or in), got {:?}",
           DISPLAY_UNITS.join(", "),
           units
+        ),
+      ));
+    }
+  }
+  Ok(())
+}
+
+/// Refuse an update whose language is not one the app declares (145 T6, S18). Same refusal rules
+/// as the units: the caller's mistake never reaches the file. An unknown value already stored in
+/// the file is a read-time fallback to English, not a refusal.
+fn validate_language(language: Option<&str>) -> Result<(), CommandErrorDto> {
+  if let Some(language) = language {
+    if !LANGUAGES.contains(&language) {
+      return Err(CommandErrorDto::new(
+        "settings_language_invalid",
+        format!(
+          "language must be one of {} (en or es), got {:?}",
+          LANGUAGES.join(", "),
+          language
         ),
       ));
     }
@@ -1560,9 +1598,10 @@ fn update_settings_impl(
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
   let mut next = settings;
-  // A unit the app does not declare is refused before anything is repaired or written: the stored
-  // settings and the file stay exactly as they were (145 T6, S17).
+  // A unit or a language the app does not declare is refused before anything is repaired or
+  // written: the stored settings and the file stay exactly as they were (145 T6, S17 + S18).
   validate_units(next.units.as_deref())?;
+  validate_language(next.language.as_deref())?;
   // The theme surfaces (`SettingsDialog`, the ribbon toggle) send only `theme`, so an update that
   // carries no post path keeps the stored one; otherwise changing the theme would forget the
   // post-processor `Export G-code` remembered.
@@ -1599,6 +1638,9 @@ fn update_settings_impl(
   }
   if next.units_precision.is_none() {
     next.units_precision = state.settings.units_precision;
+  }
+  if next.language.is_none() {
+    next.language = state.settings.language.clone();
   }
   resolve_display_defaults(&mut next);
   // Every written file is self-describing, whatever the caller claimed to be writing.
@@ -5296,6 +5338,106 @@ mod tests {
     .expect("theme-only write");
     assert_eq!(echoed.grid_x, Some(0.5));
     assert_eq!(echoed.units.as_deref(), Some("in"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S18): the interface language is a settings field. Absence resolves to "en" — the
+  // built-in — and an unknown value is a display preference like the units: it is refused with its
+  // own code instead of being stored beside the good ones, and the frontend falls back to English
+  // without an error whatever the stored file says.
+  #[test]
+  fn settings_declare_a_language_with_the_built_in_default() {
+    let dir = settings_dir("language-defaults");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.language.as_deref(), Some("en"), "the built-in language is English");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn language_round_trips_and_a_theme_only_write_keeps_it() {
+    let dir = settings_dir("language-round-trip");
+    let rt = runtime_with_settings(&dir);
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("es".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(echoed.language.as_deref(), Some("es"), "the write echoes what it stored");
+
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.language.as_deref(), Some("es"));
+
+    // The theme surfaces send only the theme: the language survives it like the rest.
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme-only write");
+    assert_eq!(echoed.language.as_deref(), Some("es"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_update_with_an_unknown_language_is_refused_and_writes_nothing() {
+    let dir = settings_dir("language-refusal");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("es".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+
+    let refusal = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        language: Some("fr".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect_err("an unknown language is refused");
+    assert_eq!(refusal.code, "settings_language_invalid");
+    assert!(refusal.message.contains("fr"));
+
+    let after = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert_eq!(after, before, "a refused write leaves the file exactly as it was");
+    let got = get_settings_impl(&runtime_with_settings(&dir)).expect("get");
+    assert_eq!(got.language.as_deref(), Some("es"), "the stored language is untouched");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_settings_file_with_an_unknown_language_leaves_the_app_on_english() {
+    // The criterion's own guard: an unknown language is not a refusal at the boundary of the file —
+    // it is a preference the app does not declare, so the read resolves to English and the app
+    // keeps working; the frontend catalogue does the same fallback.
+    let dir = settings_dir("language-unknown-file");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","language":"xx"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.language.as_deref(), Some("en"), "an unknown language answers English");
 
     let _ = fs::remove_dir_all(&dir);
   }
