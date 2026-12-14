@@ -1,0 +1,60 @@
+# 146 — Tramo 3: el programa emitido (O16–O21)
+
+Seis olas del roadmap de paridad (`docs/planning/flatcam-parity/07-roadmap-paridad.md` §3.4), 18 gaps
+`G-JOB-*`, declaradas 2.200–3.920 líneas en 13 slices. **Todas las olas llevan riesgo Task Size item
+3**: cambian la salida que un consumidor existente usa, así que cada una re-pina su golden con revisión
+del diff y **no corren dos a la vez** (§5).
+
+## Surfaces
+
+- `src-tauri/crates/cam-model/` — el documento y la operación (`safe_z`, `dwell`, `end_xy`/`end_z`, husillo, `pass_depth`, `extracut_length`, `Panelize`)
+- `src-tauri/crates/cam-move/` — el `MoveStream`: plunge, retracts, extracut, orden de paths, pasadas Z
+- `src-tauri/crates/cam-post/` — el emisor del programa (`G4`, `M3`/`M4`, `FOOTER`, `TOOLCHANGE`)
+- `src-tauri/crates/cam-app/` — generación de toolpaths (`generate.rs`) y el rechazo de slots/panelize
+- `src-tauri/crates/cam-ops/`, `cam-geom/`, `cam-store/`, `cam-units/` — lo que cada ola necesite (nodos de rest, punta en V de la biblioteca, `seconds_for`)
+- `src-tauri/src/` — `lib.rs` (registro IPC, `cam_program`, `cam_program_write`) y `board_geometry.rs`
+- `src/` — frontend: formularios de operación, visor, ajustes de programa
+- `fixtures/` — sólo lectura; los goldens se re-pinan cuando el diff se revisa
+- `docs/`, `odd/tasks/146-*.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
+
+- **S1 · `G-JOB-04`** — «Un `safe_z` de 2 mm en el documento produce `Z2.000` en todos los rápidos y retracts del programa emitido, y el valor por defecto sigue siendo 5,0 mm.» (`07:401-414`)
+- **S2 · `G-JOB-06`** — «Un `dwell` de 1 s emite una pausa `G4 P1` entre el arranque y el primer movimiento, y el recuento de bloques crece en uno.» (`07:401-414`)
+- **S3 · `G-JOB-07`** — «Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER`.» (`07:401-414`)
+- **S4 · `G-JOB-19`** — «Un husillo declarado CCW emite `M4 [S]` en la cabecera y CW emite `M3 [S]`; el resto del programa no cambia.» (`07:401-414`)
+- **S5 · `G-JOB-05`** — «Con plunging en rápido, el bloque del plunge emite `G0` y con avance `G1[F]`; el resto del programa es idéntico.» (`07:415-428`)
+- **S6 · `G-JOB-08`** — «Un `extracut_length` de 0,1 mm alarga el primer tramo cortante en 0,1 mm, el punto de cierre sigue existiendo y el recuento de moves no baja.» (`07:415-428`)
+- **S7 · `G-JOB-09`** — «Un tab mouse-bite con ⌀0,4 mm y paso 1,0 mm produce exactamente max(2, round(span/1,0)) taladros en el span y cada plunge lleva el diámetro pedido, no el 0,8 mm de hoy.» (`07:415-428`)
+- **S8 · `G-JOB-01`** — «Con dos contornos separados y el optimizador activo, el segundo rápido sale más corto que en orden documental, el recuento de moves no cambia y dos corridas dan el mismo `MoveStream`.» (`07:429-442`)
+- **S9 · `G-JOB-03`** — «Un documento con toolpaths T1, T2 y T1 emite un solo bloque `TOOLCHANGE` (el del paso de T1 a T2) y los dos toolpaths de T1 caen en un único bloque de herramienta.» (`07:429-442`)
+- **S10 · `G-JOB-02`** — «Aislar con `cut_depth` 0,6 mm y `pass_depth` 0,2 mm produce tres bajadas a -0,2/-0,4/-0,6 por contorno, en ese orden, y el triple de moves cortantes que una pasada.» (`07:443-460`)
+- **S11 · `G-JOB-12`** — «Con ángulo incluido y punta declarados en la biblioteca, el aislamiento de ancho objetivo 0,3 mm baja a la profundidad que da `vbit_isolation_depth_mm` y no al diámetro nominal.» (`07:443-460`)
+- **S12 · `G-JOB-20`** — «Con `direction: Conventional` cada contorno del relleno de NCC sale con el sentido inverso al de `Climb` y el resto de moves y de bloques del programa no cambia; hoy los dos valores producen el mismo `MoveStream`.» (`07:443-460`)
+- **S13 · `G-JOB-10`** — «Con `contour` activo el programa contiene, además del relleno, un contorno del límite despejado; con `connect` el número de retracts entre islas baja y ningún move cortante cambia.» (`07:443-460`)
+- **S14 · `G-JOB-11`** — «Un segundo pase de rest sobre la misma capa no repite ningún move que el primero ya cubrió y su `path_mm` es menor que el del primero.» (`07:461-476`)
+- **S15 · `G-JOB-17`** — «El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` para el mismo documento.» (`07:461-476`)
+- **S16 · `G-JOB-15`** — «Un documento con un toolpath publica un tiempo total y una distancia de viaje y de corte; el tiempo coincide con `seconds_for` del mismo `MoveStream` dentro de 1 ms.» (`07:461-476`)
+- **S17 · `G-JOB-13`** — «Un slot del documento produce o un taladro en su punto medio o una trayectoria de su longitud a la profundidad pedida, según el modo, sin rechazo.» (`07:477-495`)
+- **S18 · `G-JOB-14`** — «Un `Panelize` de 2x2 con separación 2 mm emite cuatro copias del contorno a las posiciones de la rejilla y el recuento de moves es exactamente el cuádruple.» (`07:477-495`)
+
+## Tasks
+
+- **T1 · O16, S1–S4** — Parametría del programa: `safe_z`, `dwell`, `end_xy`/`end_z`, sentido del husillo. Toca `cam-model`, `cam-move` y `cam-post`. **Riesgo item 3**. 2 slices. Route: writer. Commit: sí.
+- **T2 · O17, S5–S7** — Plunge en rápido, `extracut_length` y mouse-bite con números. **Riesgo item 3**. 2 slices. Route: writer. Commit: sí.
+- **T3 · O18, S8–S9** — Agrupar por herramienta y optimizar el orden de los paths. **Riesgo item 3**. 2 slices. Route: writer. Commit: sí.
+- **T4 · O19, S10–S13** — Pasadas Z, punta en V y los dos parámetros de NCC (`direction`, `contour`, `connect`). **Riesgo item 3**. 2 slices. Route: writer. Commit: sí.
+- **T5 · O20, S14–S16** — Rest machining, `cam_program` igual a su archivo y estadísticas de tiempo/distancia. **Riesgo item 3**; depende de T1 y T3. 3 slices. Route: writer. Commit: sí.
+- **T6 · O21, S17–S18** — Slots mecanizados y `Panelize` en rejilla. **Riesgo item 3**. 2 slices. Route: writer. Commit: sí.
+
+## Log
+
+- **L1** — «vamos con el tramo 3» (2026-12-14), tras publicar y mergear el Tramo 2 en `master` (`88d77a3`).
+  Autoriza ejecutar las olas O16–O21 del roadmap de paridad.
+- **L2** — Serialización, leída de §3.4 y §5 antes de escribir una línea: **todas las olas son riesgo
+  item 3** (cambian la salida que un consumidor existente usa), así que cada una re-pina su golden con
+  revisión del diff y **no corren dos a la vez**. Se recorren en el orden de §3.4 (O16→O21); O20 va
+  después de O16 y O18 para no re-pinar dos veces los mismos goldens. O34 va después del tramo.
+- **L3** — Rama `feat/146-tramo3-programa-emitido` abierta sobre `origin/master` (`88d77a3`).
