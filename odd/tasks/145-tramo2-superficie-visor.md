@@ -260,3 +260,18 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   decimales 7) se aceptan y persisten pero después `normalizeDisplaySettings` los mapea a default, así que
   el guardado aceptado y los efectivos pueden discrepar; y el refresh tras guardar es fire-and-forget —
   si `get_settings` falla, el diálogo cierra como si todo hubiera salido bien y el store queda viejo.
+
+- **L13 — Cierre de O12/T6b (`3c06729`), S18.** `language` como campo de ajustes opcional en el cable
+  (ausente = `"en"`), con caída a inglés al **leer** un valor desconocido y rechazo al **escribir** uno
+  inválido con `settings_language_invalid`, sin tocar el archivo — la misma forma que fijaron las
+  unidades. Catálogo mínimo con registros `en` y `es` y una única búsqueda, sin dependencias ni
+  framework: el registro `en` reproduce byte a byte los textos de hoy, por eso todas las expectativas ya
+  fijadas pasan sin tocarse. Las tres superficies que nombra el criterio leen su copia del catálogo y
+  nada más se tradujo en esta ola. `catalogueFor` responde el registro inglés ante cualquier valor que
+  su tabla no declare, así que un catálogo ausente degrada en vez de tirar. El selector vive en la página
+  `Appearance` del diálogo, junto a `Theme`. **Ningún comando IPC nuevo**: el idioma viaja por
+  `get_settings`/`update_settings`. Revisión nativa **aprobada** en una sola ronda
+  (`review-093093c04e73a048`), sin bloqueantes; queda un aviso: `catalogueFor` busca directo sobre un
+  objeto plano, así que un valor como `"constructor"` devolvería algo del prototipo en vez del inglés —
+  brecha de robustez en el borde, no en el camino normal. Suites: `cargo test -p camcraft` 181;
+  `pnpm vitest` 572 en 48 archivos; lint y check limpios.
