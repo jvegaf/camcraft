@@ -483,6 +483,19 @@ pub enum Command {
     /// New visibility.
     visible: bool,
   },
+  /// Rename one layer, leaving its geometry, role, side and id alone.
+  ///
+  /// A duplicate name is refused by the document validation — the model's `DuplicateLayerName`, which
+  /// compares effective (trimmed) names — so the rename either lands or leaves the document exactly as
+  /// it was. A name that is empty or only whitespace is refused before anything is assigned, the way
+  /// [`Command::SetToolpathName`] refuses one: a layer whose visible name would fall back to its `id`
+  /// after an explicit rename is a rename that lied about what it did.
+  SetLayerName {
+    /// Layer to rename.
+    layer_id: String,
+    /// The new display name.
+    name: String,
+  },
 }
 
 impl Command {
@@ -503,6 +516,7 @@ impl Command {
       Self::CombineEntities { .. } => "combine entities",
       Self::SubtractEntities { .. } => "subtract entities",
       Self::SetLayerVisible { .. } => "change layer visibility",
+      Self::SetLayerName { .. } => "rename layer",
       Self::TransformEntities { transform, .. } => match transform {
         Transform::Translate { .. } => "move entities",
         Transform::Rotate { .. } => "rotate entities",
@@ -816,6 +830,23 @@ impl Command {
         layer.visible = *visible;
         Ok(CommandOutcome::default())
       }
+      Self::SetLayerName { layer_id, name } => {
+        // The layer is resolved first, the way every other layer command resolves its target, so an id
+        // the document does not hold is refused by name rather than by a complaint about the name. The
+        // blank check comes before the assignment, so a refusal leaves the document exactly as it was;
+        // the duplicate check is the document validation, which runs on the candidate and refuses the
+        // whole step, history included.
+        let index = document
+          .layers
+          .iter()
+          .position(|layer| layer.id == *layer_id)
+          .ok_or_else(|| CommandError::UnknownLayer(layer_id.clone()))?;
+        if name.trim().is_empty() {
+          return Err(CommandError::EmptyLayerName);
+        }
+        document.layers[index].name = name.clone();
+        Ok(CommandOutcome::default())
+      }
     }
   }
 }
@@ -894,6 +925,13 @@ pub enum CommandError {
   /// document change for a name that never did.
   #[error("a toolpath's name must not be empty")]
   EmptyToolpathName,
+  /// The layer's new name was empty or only whitespace, so nothing readable would change.
+  ///
+  /// A blank name makes the layer fall back to its `id` (the model's own rule for pre-name documents),
+  /// a value the user did not choose: the user would press undo once and see the document change for a
+  /// name that never did.
+  #[error("a layer's name must not be empty")]
+  EmptyLayerName,
   /// A count parameter was below the minimum the shape needs.
   #[error("{kind} must be at least {minimum}, got {value}")]
   TooFew {
