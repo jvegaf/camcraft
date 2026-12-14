@@ -240,3 +240,23 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   barrerlo bajo la alfombra.
   Suites: `cargo test -p camcraft` 171; `cam-app` commands 88; `pnpm vitest` 531; lint y check limpios.
   Assess: riesgo `medium`, `reviewDue: false` (under budget).
+
+- **L12 — Cierre de O12/T6a (`85f2ccf`), S16–S17.** Ajustes con `gridX`, `gridY`, `snapMax`, `workspace`,
+  `units` y `unitsPrecision`, todos `Option<…>` para que un guardado sólo-tema no los resetee; ausencia
+  de campo resuelve a los defaults (rejilla 1 mm, sin snap, sin página, mm, 2 decimales) y **ambas
+  respuestas de ajustes llevan los valores efectivos**, así el diálogo y el store no adivinan. La rejilla
+  se dibuja por eje con `gridStep`; el snapping es `snapToGrid` puro (0.03 ajusta, 0.07 no; `snapMax: 0`
+  nunca mueve); `workspace: "A4"` dibuja la hoja orientada según el aspecto del tablero. Con
+  `units: "in"` y `unitsPrecision: 3` el HUD y la barra muestran pulgadas por un formateador compartido,
+  y **`board_geometry` sigue publicando milímetros**, fijado con un test de Rust. `units` fuera de
+  `mm`/`in` se rechaza con `settings_units_invalid` antes de reparar o escribir.
+  **Ronda de revisión nativa**: halló que `workspace: Option<String>` colapsa «omitido» y «null», así que
+  elegir «Off» no podía borrar un A4 guardado (el repair lo leía como «no lo mandé» y respondía éxito).
+  Se corrigió con doble opcional y deserializador de presencia: `Some(Some("A4"))` pone, `Some(None)`
+  borra, `None` conserva — con las dos caras probadas. Segunda ronda con validador dirigido:
+  **aprobada** (`review-2ea046acfd07ab0d`).
+  Suites: `cargo test -p camcraft` 177; `pnpm vitest` 560; lint y check limpios.
+  **Follow-ups no bloqueantes dichos por la revisión**: valores fuera del dominio documentado (rejilla 0,
+  decimales 7) se aceptan y persisten pero después `normalizeDisplaySettings` los mapea a default, así que
+  el guardado aceptado y los efectivos pueden discrepar; y el refresh tras guardar es fire-and-forget —
+  si `get_settings` falla, el diálogo cierra como si todo hubiera salido bien y el store queda viejo.
