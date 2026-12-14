@@ -615,6 +615,32 @@ describe('RibbonToolbar', () => {
       }
     });
 
+    // 145 T3 (S9): the `Measure` command enters and leaves the two-click mode, and like every
+    // command that acts on the canvas it is dead while no board is open.
+    it('toggles Measure and disables it when no board is open', async () => {
+      const user = userEvent.setup();
+      setViewportZoom(8);
+      const first = render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      const measure = screen.getByRole('button', { name: 'Measure' });
+      expect(measure.querySelector('svg')).not.toBeNull();
+
+      await user.click(measure);
+      expect(workbenchView.measuring).toBe(true);
+      await user.click(measure);
+      expect(workbenchView.measuring).toBe(false);
+      expect(workbenchView.measureSegment).toBeNull();
+
+      first.unmount();
+      setViewportZoom(null);
+      render(RibbonToolbar, {});
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      const withoutBoard = screen.getByRole('button', { name: 'Measure' });
+      expect((withoutBoard as HTMLButtonElement).disabled).toBe(true);
+      expect(withoutBoard.textContent).toContain('— no board is open.');
+    });
+
     it('keeps the View commands reachable in the collapsed row', async () => {
       const user = userEvent.setup();
       setViewportZoom(8);
@@ -636,6 +662,7 @@ describe('RibbonToolbar', () => {
         'Zoom in',
         'Zoom out',
         'Jump to location',
+        'Measure',
         'Show all layers',
         'Hide all layers',
         'Toggle browser',

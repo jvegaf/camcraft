@@ -3,6 +3,7 @@ import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   addToolpath,
   applyCamContext,
+  clearProject,
   closeToolLibrary,
   deleteToolpath,
   normalizeCamContext,
@@ -28,6 +29,16 @@ import {
   toolpathIdFor,
   workbenchState
 } from './workbench.svelte';
+import {
+  cancelMeasure,
+  clearBrowserSelection,
+  pruneLayerSelection,
+  recordMeasurePoint,
+  selectAllVisibleLayers,
+  selectBoardObjectAt,
+  toggleMeasure,
+  workbenchView
+} from './workbenchView.svelte';
 
 // Vitest runs with `passWithNoTests: false`, so this file is also the proof that the frontend gate has
 // something to run: an empty suite is a gate that says "green" without having looked at anything.
@@ -1194,5 +1205,149 @@ describe('layer visibility (132 T2)', () => {
     expect(workbenchState.browserSources).toEqual(before);
     expect(workbenchState.document).toEqual(beforeDocument);
     expect(workbenchState.boardRevision).toBe(revision);
+  });
+});
+
+// 145 T3 (S10): the multi-selection the browser panel highlights. The single selection stays in
+// `workbenchState.browserSelectedId`; the set of layers `Ctrl+A` picks is presentation state of the
+// same kind the O8 chrome lives in, and the two channels are mutually exclusive: one click on the
+// canvas or a row replaces the set, a select-all replaces the single one.
+describe('browser layer multi-selection (145 T3, S10)', () => {
+  beforeEach(() => {
+    workbenchView.layerSelection = [];
+    workbenchState.browserSelectedId = null;
+    applyCamContext({
+      layers: [
+        { id: 'l1', effectiveName: 'top.gtl', visible: true },
+        { id: 'l2', effectiveName: 'mid.gtl', visible: false },
+        { id: 'l3', effectiveName: 'bottom.gtl', visible: true }
+      ],
+      toolpaths: []
+    });
+  });
+
+  it('selects every visible layer and replaces a single selection with the set', () => {
+    selectBrowserObject('l1');
+
+    expect(selectAllVisibleLayers()).toEqual(['l1', 'l3']);
+    expect(workbenchView.layerSelection).toEqual(['l1', 'l3']);
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  it('answers an empty selection without error when the document is empty', () => {
+    workbenchState.browserSources = [];
+
+    expect(selectAllVisibleLayers()).toEqual([]);
+    expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  it('empties both selection channels and answers again with nothing to clear', () => {
+    workbenchView.layerSelection = ['l1', 'l3'];
+    selectBrowserObject('t1');
+
+    clearBrowserSelection();
+    expect(workbenchView.layerSelection).toEqual([]);
+    expect(workbenchState.browserSelectedId).toBeNull();
+
+    clearBrowserSelection();
+    expect(workbenchView.layerSelection).toEqual([]);
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  it('replaces a multi-selection with the single object a click named', () => {
+    workbenchView.layerSelection = ['l1', 'l3'];
+
+    selectBoardObjectAt('l2');
+    expect(workbenchView.layerSelection).toEqual([]);
+    expect(workbenchState.browserSelectedId).toBe('l2');
+
+    // The empty-space click clears through the same channel.
+    selectBoardObjectAt(null);
+    expect(workbenchState.browserSelectedId).toBeNull();
+  });
+
+  // Layer ids are positional (`l1`, `l2`, …), so they collide across documents: a set carried over
+  // an import, a clear or a switch must not claim rows the operator never picked in this document.
+  // The published rows are the definition of "the current document's layers".
+  it('prunes the selection to the ids the installed document still publishes', () => {
+    expect(selectAllVisibleLayers()).toEqual(['l1', 'l3']);
+
+    // A different document publishes `l1` only: `l3` belongs to the previous document.
+    applyCamContext({
+      layers: [{ id: 'l1', effectiveName: 'other.gtl', visible: true }],
+      toolpaths: []
+    });
+    expect(pruneLayerSelection()).toEqual(['l1']);
+  });
+
+  it('prunes to nothing when the project is cleared, without error', () => {
+    selectAllVisibleLayers();
+
+    clearProject();
+
+    expect(pruneLayerSelection()).toEqual([]);
+    // An empty document prunes to nothing every time it is asked, and answers again unchanged.
+    expect(pruneLayerSelection()).toEqual([]);
+  });
+});
+
+// 145 T3 (S9): the two-click measurement state. The distance itself is `measureDistanceMm`'s
+// (`boardView.test.ts`); here the chrome keeps the anchor, the finished segment and the mode.
+describe('measure chrome (145 T3, S9)', () => {
+  beforeEach(() => {
+    workbenchView.measuring = false;
+    workbenchView.measureAnchor = null;
+    workbenchView.measureSegment = null;
+  });
+
+  it('enters the mode on toggle and leaves nothing on exit', () => {
+    expect(toggleMeasure()).toBe(true);
+    expect(workbenchView.measuring).toBe(true);
+
+    recordMeasurePoint(1, 2);
+    expect(workbenchView.measureAnchor).toEqual({ x: 1, y: 2 });
+
+    expect(toggleMeasure()).toBe(false);
+    expect(workbenchView.measuring).toBe(false);
+    expect(workbenchView.measureAnchor).toBeNull();
+    expect(workbenchView.measureSegment).toBeNull();
+  });
+
+  it('publishes the segment with the distance in mm on the second click', () => {
+    toggleMeasure();
+
+    expect(recordMeasurePoint(1, 1)).toBeNull();
+    expect(workbenchView.measureAnchor).toEqual({ x: 1, y: 1 });
+
+    const segment = recordMeasurePoint(4, 5);
+    expect(segment).toEqual({
+      ax: 1,
+      ay: 1,
+      bx: 4,
+      by: 5,
+      distanceMm: 5
+    });
+    expect(workbenchView.measureAnchor).toBeNull();
+  });
+
+  it('starts a fresh measurement on the click after a finished segment', () => {
+    toggleMeasure();
+    recordMeasurePoint(1, 1);
+    recordMeasurePoint(4, 5);
+
+    expect(recordMeasurePoint(10, 10)).toBeNull();
+    expect(workbenchView.measureAnchor).toEqual({ x: 10, y: 10 });
+    expect(workbenchView.measureSegment).toBeNull();
+  });
+
+  it('leaves nothing behind when the measurement is cancelled', () => {
+    toggleMeasure();
+    recordMeasurePoint(1, 1);
+    recordMeasurePoint(4, 5);
+
+    cancelMeasure();
+    expect(workbenchView.measuring).toBe(false);
+    expect(workbenchView.measureAnchor).toBeNull();
+    expect(workbenchView.measureSegment).toBeNull();
   });
 });

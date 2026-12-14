@@ -6,11 +6,16 @@ import type {
   BrowserToolpathRow
 } from '../workbench/workbench.svelte';
 import {
-  selectBrowserObject,
   setBrowserTab,
   setLayerVisible,
   workbenchState
 } from '../workbench/workbench.svelte';
+import {
+  clearBrowserSelection,
+  pruneLayerSelection,
+  selectBoardObjectAt,
+  workbenchView
+} from '../workbench/workbenchView.svelte';
 
 // 129 T2b (L10): real Browser panel. Rows come from cam_context via Tauri; no row is invented.
 // Visual spec: design/object-browser/01-grouped-tree.html (never copied). Tokens: design/system.md.
@@ -210,12 +215,55 @@ const visToggle = css({
     outlineOffset: '-1px'
   }
 });
+// 145 T3 (S10): the clear button sits in the tab strip, quiet until there is something to clear.
+const clearBtn = css({
+  flex: 'none',
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  w: '24px',
+  h: '24px',
+  mr: '2px',
+  border: '1px solid transparent',
+  borderRadius: '4px',
+  background: 'transparent',
+  color: 'textDim',
+  cursor: 'pointer',
+  _hover: { color: 'text', background: 'raised' },
+  _disabled: {
+    opacity: '0.4',
+    cursor: 'default',
+    _hover: { background: 'transparent', color: 'textDim' }
+  },
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
 
 let sources = $derived(workbenchState.browserSources);
 let toolpaths = $derived(workbenchState.browserToolpaths);
 let selectedId = $derived(workbenchState.browserSelectedId);
+// 145 T3 (S10): the layer set `Ctrl+A` picked. A row is selected when the single selection — the
+// canvas click, the row click — named it, or when the set holds it. The provenance detail stays a
+// single-selection affordance: the set highlights rows, it opens no per-row form.
+// The set is read pruned: layer ids are positional (`l1`, `l2`, …) and collide across documents, so
+// only the ids the installed document still publishes can highlight a row.
+let layerSelection = $derived(pruneLayerSelection());
+let hasSelection = $derived(selectedId !== null || layerSelection.length > 0);
 let activeTab = $derived(workbenchState.browserTab);
 let load = $derived(workbenchState.browserLoad);
+
+// The stored selection heals at the panel that renders it: ids the current document no longer
+// publishes are dropped from the store too, so the panel and the store never disagree about what
+// is selected. Idempotent by construction — it writes only when something was dropped.
+$effect(() => {
+  const pruned = pruneLayerSelection();
+  if (pruned.length !== workbenchView.layerSelection.length) {
+    workbenchView.layerSelection = pruned;
+  }
+});
 
 type SourceGroup = {
   role: string | null;
@@ -361,6 +409,19 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
       <span>Toolpaths</span>
       <span class={`${tabCount} ${activeTab === 'toolpaths' ? tabCountActive : ''}`} aria-label={`${toolpaths.length} ${toolpaths.length === 1 ? 'toolpath' : 'toolpaths'}`} title={`${toolpaths.length} ${toolpaths.length === 1 ? 'toolpath' : 'toolpaths'}`}>{toolpaths.length}</span>
     </button>
+    <button
+      type="button"
+      class={clearBtn}
+      aria-label="Clear selection"
+      title="Clear selection"
+      disabled={!hasSelection}
+      onclick={clearBrowserSelection}
+    >
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+        <path d="M4 4l8 8" />
+        <path d="M12 4l-8 8" />
+      </svg>
+    </button>
   </div>
 
   <div class={body}>
@@ -387,7 +448,9 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                 <span class={groupCount} aria-label={`${group.items.length} ${group.items.length === 1 ? 'source' : 'sources'}`} title={`${group.items.length} ${group.items.length === 1 ? 'source' : 'sources'}`}>{group.items.length}</span>
               </div>
               {#each group.items as item (item.id)}
-                {@const selected = selectedId === item.id}
+                {@const selected =
+                  selectedId === item.id || layerSelection.includes(item.id)}
+                {@const singleSelected = selectedId === item.id}
                 {@const visibilityName = layerVisibilityName(item)}
                 {@const visibilityAction = layerVisibilityAction(item)}
                 <div role="listitem">
@@ -415,7 +478,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                       type="button"
                       aria-current={selected ? 'true' : undefined}
                       class={`${row} ${selected ? rowSelected : ''}`}
-                      onclick={() => selectBrowserObject(item.id)}
+                      onclick={() => selectBoardObjectAt(item.id)}
                     >
                       <span class={rowName}>{displayName(item.name, 'Unnamed source')}</span>
                       <span class={meta} title={entityTitle(item.entityCount)} aria-label={entityLabel(item.entityCount)}>
@@ -424,7 +487,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                       </span>
                     </button>
                   </div>
-                  {#if selected}
+                  {#if singleSelected}
                     <div class={detail} aria-label="Selected object details">
                       {#if hasProvenance(item)}
                         {#each provenanceEntries(item) as entry (entry.key)}
@@ -462,7 +525,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                 role="option"
                 aria-selected={selected}
                 class={`${row} ${selected ? rowSelected : ''}`}
-                onclick={() => selectBrowserObject(item.id)}
+                onclick={() => selectBoardObjectAt(item.id)}
               >
                 <span class={rowName}>{displayName(item.name, 'Unnamed toolpath')}</span>
                 {#if item.operation}

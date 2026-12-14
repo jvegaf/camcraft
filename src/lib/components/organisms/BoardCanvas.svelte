@@ -8,6 +8,14 @@ import {
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
 import {
+  cancelMeasure,
+  clearBrowserSelection,
+  recordMeasurePoint,
+  selectAllVisibleLayers,
+  selectBoardObjectAt,
+  workbenchView
+} from '$lib/components/workbench/workbenchView.svelte';
+import {
   type BoardGeometry,
   type BoardLayer,
   type Bounds,
@@ -16,7 +24,10 @@ import {
   gridStep,
   hasGeometry,
   millimetresAt,
+  PICK_TOLERANCE_PX,
   panBy,
+  pickLayerAt,
+  type ScreenPoint,
   sameBounds,
   screenToWorld,
   type ViewTransform,
@@ -46,6 +57,15 @@ let canvas = $state<HTMLCanvasElement>();
 
 let geometry = $state<BoardGeometry | null>(null);
 let errorText = $state('');
+
+// 145 T3 (S8 + S9): the click is a pointer that comes back near where it went down. `downPoint`
+// holds that start so a pan ending far away never runs the hit test or the measurement.
+const CLICK_SLOP_PX = 3;
+let downPoint: ScreenPoint | null = null;
+
+// The measurement trace colour: drawn over the layers, dashed, in the same warm tone the origin
+// axes use, so a measure line never reads as board geometry.
+const MEASURE_COLOUR = '#ffd166';
 
 type SlotPath = { width: number; path: Path2D };
 type LayerPaths = {
@@ -248,6 +268,41 @@ function draw() {
     }
     ctx.restore();
   }
+
+  drawMeasureTrace(ctx, transform);
+}
+
+// 145 T3 (S9): the measurement trace — a dashed segment from the first click to the second, plus a
+// mark at the point waiting for its partner. It is drawn from the measure chrome state, so `Esc`
+// and the `Measure` command erase it by clearing that state, never by a second erasing path here.
+function drawMeasureTrace(
+  ctx: CanvasRenderingContext2D,
+  transform: ViewTransform
+) {
+  const segment = workbenchView.measureSegment;
+  const tip = segment
+    ? { x: segment.bx, y: segment.by }
+    : workbenchView.measureAnchor;
+  if (!segment && !tip) return;
+  ctx.save();
+  ctx.strokeStyle = MEASURE_COLOUR;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  if (segment) {
+    const a = worldToScreen(transform, segment.ax, segment.ay);
+    const b = worldToScreen(transform, segment.bx, segment.by);
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+  }
+  if (tip) {
+    const mark = worldToScreen(transform, tip.x, tip.y);
+    ctx.moveTo(mark.x + 4, mark.y);
+    ctx.arc(mark.x, mark.y, 4, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 function fitToViewport(bounds: Bounds) {
@@ -359,6 +414,16 @@ $effect(() => {
   void loadGeometry();
 });
 
+// 145 T3 (S9): the measure trace is canvas chrome driven by the shared measure state, so a change
+// from anywhere — the ribbon's `Measure` command, an `Esc` that never touched the canvas — reaches
+// the renderer without a pointer event, and leaving the mode erases the trace it drew.
+$effect(() => {
+  void workbenchView.measuring;
+  void workbenchView.measureAnchor;
+  void workbenchView.measureSegment;
+  draw();
+});
+
 onMount(() => {
   resizeToViewport();
   registerBoardViewSurface(viewSurface);
@@ -376,6 +441,9 @@ onMount(() => {
     setPointerPosition(null);
     setViewportZoom(null);
     setBoardViewFrame(null);
+    // A measurement belongs to the canvas that drew it: closed with it, so no next board mounts
+    // with another document's trace still published.
+    cancelMeasure();
   };
 });
 
@@ -399,7 +467,8 @@ function publishPointer(event: PointerEvent | WheelEvent) {
 function handlePointerDown(event: PointerEvent) {
   if (!canvas || !view || event.button !== 0) return;
   dragging = true;
-  lastPointer = localPoint(event);
+  downPoint = localPoint(event);
+  lastPointer = { ...downPoint };
   canvas.setPointerCapture?.(event.pointerId);
 }
 
@@ -421,6 +490,81 @@ function handlePointerUp(event: PointerEvent) {
   if (!dragging) return;
   dragging = false;
   canvas?.releasePointerCapture?.(event.pointerId);
+  // A click is a release that lands within the grab slop of its press: everything else was a pan,
+  // and a pan never re-runs the hit test or records a measurement point.
+  const point = localPoint(event);
+  if (
+    downPoint &&
+    Math.hypot(point.x - downPoint.x, point.y - downPoint.y) <= CLICK_SLOP_PX
+  ) {
+    handleCanvasClick(point);
+  }
+  downPoint = null;
+}
+
+// 145 T3 (S8 + S9): what one click means. While the measure mode is on, the click is a measurement
+// point in board millimetres; otherwise the click runs the hit test and names the browser's
+// selection — or clears it, because the hole between contours is empty space.
+function handleCanvasClick(point: ScreenPoint) {
+  if (!view) return;
+  const world = millimetresAt(view, point.x, point.y);
+  if (workbenchView.measuring) {
+    recordMeasurePoint(world.x, world.y);
+    return;
+  }
+  const layerId = geometry
+    ? pickLayerAt(geometry, world.x, world.y, PICK_TOLERANCE_PX / view.scale)
+    : null;
+  selectBoardObjectAt(layerId);
+}
+
+// 145 T3 (S9 + S10): the canvas keyboard. Text fields keep their own keys: a guard skips the key
+// when it would land in an input, a textarea or a content-editable element.
+function isTextEntryTarget(event: KeyboardEvent): boolean {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.tagName === 'INPUT' ||
+    target.tagName === 'TEXTAREA' ||
+    target.tagName === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (isTextEntryTarget(event)) return;
+  if (event.key === 'Escape') {
+    // 145 S9 first: a running measurement is cancelled and leaves no trace. Otherwise 145 S10: the
+    // panel's selection — single and multi — is emptied.
+    if (
+      workbenchView.measuring ||
+      workbenchView.measureAnchor ||
+      workbenchView.measureSegment
+    ) {
+      cancelMeasure();
+    } else {
+      clearBrowserSelection();
+    }
+    return;
+  }
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    (event.key === 'a' || event.key === 'A')
+  ) {
+    // 145 S10: every visible layer into the browser's selection. The browser's own select-all text
+    // is not what the operator asked for here.
+    event.preventDefault();
+    selectAllVisibleLayers();
+  }
+}
+
+function handlePointerCancel(event: PointerEvent) {
+  // A cancelled pointer is not a click: it ended the drag and nothing else.
+  if (!dragging) return;
+  dragging = false;
+  downPoint = null;
+  canvas?.releasePointerCapture?.(event.pointerId);
 }
 
 function handlePointerLeave() {
@@ -439,14 +583,17 @@ function handleWheel(event: WheelEvent) {
 }
 </script>
 
+<svelte:window onkeydown={handleKeydown}></svelte:window>
+
 <div class={wrap}>
   <canvas
     bind:this={canvas}
     class={surface}
+    style:cursor={workbenchView.measuring ? 'crosshair' : undefined}
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
     onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
+    onpointercancel={handlePointerCancel}
     onpointerleave={handlePointerLeave}
     onwheel={handleWheel}
   ></canvas>

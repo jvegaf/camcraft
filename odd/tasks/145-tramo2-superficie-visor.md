@@ -113,3 +113,23 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   un comando nuevo, y `docs` estaba fuera de la superficie del writer.
   Nota de entrega: el tramo acumula 2.210 líneas en 3 commits, así que al publicar se entrega en PRs
   encadenados y no en un solo PR.
+
+- **L7 — Cierre de O9 (`mxlq9wqu-11-6uj6` + `mxlqt7sk-12-zpm6`).** Los tres criterios verdes con RED
+  observado en dos rondas (18 fallas y 13 fallas, capturadas verbatim). El hit-test vive como función pura
+  en `boardView.ts` (`pickLayerAt`: sólo el trazo del contorno, no el área que encierra; taladros como
+  discos, ranuras como cuerpo; orden de payload invertido para que gane la capa dibujada arriba; una capa
+  oculta no posee nada), así que S8 se prueba sin DOM. `BoardCanvas` convierte un soltar-donde-se-presionó
+  en clic (3 px de tolerancia, paneo excluido, `pointercancel` nunca es clic). S9 y S10 se apoyan en un
+  canal nuevo, `workbenchView.layerSelection`, y **no hubo IPC ni Rust**, como se esperaba.
+  **Defecto encontrado por el propio writer y cerrado dentro de la ola** (segunda ronda): `layerSelection`
+  sobrevivía al cambio de documento y, como los ids de capa son posicionales (`l1`, `l2`, …),
+  **colisionan entre documentos** — cargar otro tablero dejaba filas marcadas que nadie eligió. Se resolvió
+  **podando** la selección contra las filas que `cam_context` publica (función pura + `$effect`
+  idempotente), y no limpiando en el borde: el caso `path: null → null` de un documento sin guardar es
+  invisible para `documentIdentity`, y la poda lo cubre igual porque se auto-cura al leer.
+  `workbench.svelte.ts` quedó **sin tocar** en toda la ola, que es la prueba de que la decisión de O8
+  (módulo hermano) era la correcta. Suite 507 passed (47 files); `pnpm lint` 143 files; `pnpm check` 0
+  errores.
+  Trampa registrada para futuras olas: **un comentario `//` entre bloques `{#snippet}` en markup de Svelte
+  se compila como texto renderizado** — se probó con el compilador; va comentario HTML. El barrido de los
+  organismos no encontró otros.
