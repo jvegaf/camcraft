@@ -14,6 +14,7 @@ import {
   panelRow as panelRowRecipe
 } from 'styled-system/recipes';
 import { loadThemePreference, saveThemePreference } from '$lib/ds/theme';
+import { invoke } from '@tauri-apps/api/core';
 import { Button, Glyph, Icon, type IconName } from '../atoms';
 import { CommandSearch } from '../molecules';
 import { closeSettings, workbenchState } from '../workbench/workbench.svelte';
@@ -44,7 +45,7 @@ import { closeSettings, workbenchState } from '../workbench/workbench.svelte';
 // `Import…` and `Export…` are drawn by artboard 05 (S12) but have no command behind them: the CAM
 // library has no import/export in `invoke_handler` (107 S13). They render disabled — no invented
 // dialog, no invented behaviour — and become enabled only when a real command exists.
-type SettingControl = 'theme';
+type SettingControl = 'theme' | 'autosave';
 
 type SettingRow = {
   id: string;
@@ -94,6 +95,33 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
             ]
           }
         ]
+      },
+      {
+        // 145 T5 (S14): `SettingsDto` persists `autosave`, so the page has a real contract behind
+        // it. The command the timer offers (`autosave_document`) writes only when this flag is on,
+        // the document has unsaved changes and it names a file.
+        id: 'document',
+        label: 'Document',
+        icon: 'save',
+        title: 'Document',
+        description:
+          'How the open document is written to disk. Only the options the backend stores today are shown.',
+        size: DIALOG_SIZE_STANDARD,
+        sections: [
+          {
+            id: 'autosave',
+            caption: 'Autosave',
+            rows: [
+              {
+                id: 'autosave',
+                label: 'Autosave',
+                hint:
+                  'Periodically save the open document while it has unsaved changes. It applies when you press Save changes.',
+                control: 'autosave'
+              }
+            ]
+          }
+        ]
       }
     ]
   }
@@ -112,8 +140,8 @@ const FIRST_PAGE = SETTINGS_PAGES[0];
 // `stored` is what the backend last confirmed; `settings` is the draft `Save changes` writes.
 // Keeping them apart is what makes the "Unsaved changes" note honest and what lets `Close` leave the
 // stored preference untouched without a rollback to undo.
-type Settings = { theme: string };
-const DEFAULTS: Settings = { theme: 'dark' };
+type Settings = { theme: string; autosave: boolean };
+const DEFAULTS: Settings = { theme: 'dark', autosave: false };
 
 let stored = $state<Settings>({ ...DEFAULTS });
 let settings = $state<Settings>({ ...DEFAULTS });
@@ -130,7 +158,9 @@ const normalizedQuery = $derived(query.trim().toLowerCase());
 const activePage = $derived(
   SETTINGS_PAGES.find(page => page.id === activePageId) ?? FIRST_PAGE
 );
-const dirty = $derived(settings.theme !== stored.theme);
+const dirty = $derived(
+  settings.theme !== stored.theme || settings.autosave !== stored.autosave
+);
 
 function rowMatches(row: SettingRow, needle: string): boolean {
   return (
@@ -168,8 +198,14 @@ function formatError(e: unknown): string {
 async function loadSettings() {
   try {
     const theme = await loadThemePreference();
-    stored = { theme };
-    settings = { theme };
+    // The autosave flag lives in the same settings file (`SettingsDto.autosave`), so the stored
+    // value is read here and never invented: absence is off.
+    const storedSettings = await invoke<{ autosave?: boolean | null }>(
+      'get_settings'
+    );
+    const autosave = storedSettings.autosave === true;
+    stored = { theme, autosave };
+    settings = { theme, autosave };
   } catch (e) {
     // The draft keeps the documented default so the dialog still shows a real, selectable value.
     error = formatError(e);
@@ -179,9 +215,17 @@ async function loadSettings() {
 async function saveSettings() {
   error = '';
   try {
+    // 145 T5 (S14): the flag is written through `update_settings` first, carrying the theme the
+    // backend has stored right now so the file is never left half-written between the two commands;
+    // the theme write that follows is the one the theme mechanism owns (the same echo, rollback and
+    // serialization rules). A failed write keeps the dialog open with the error and stores nothing
+    // as "saved".
+    await invoke('update_settings', {
+      settings: { theme: stored.theme, autosave: settings.autosave }
+    });
     const theme = await saveThemePreference(settings.theme);
-    stored = { theme };
-    settings = { theme };
+    stored = { theme, autosave: settings.autosave };
+    settings = { theme, autosave: settings.autosave };
     closeSettings();
   } catch (e) {
     error = formatError(e);
@@ -196,6 +240,11 @@ function restoreDefaults() {
 
 function selectTheme(theme: string) {
   settings = { ...settings, theme };
+  error = '';
+}
+
+function selectAutosave(autosave: boolean) {
+  settings = { ...settings, autosave };
   error = '';
 }
 
@@ -515,6 +564,27 @@ const noteText = css({
                               {option.label}
                             </button>
                           {/each}
+                        </div>
+                      {:else if row.control === 'autosave'}
+                        <div class={seg} role="group" aria-label={row.label}>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={!settings.autosave}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectAutosave(false)}
+                          >
+                            Off
+                          </button>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={settings.autosave}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectAutosave(true)}
+                          >
+                            On
+                          </button>
                         </div>
                       {/if}
                     </div>

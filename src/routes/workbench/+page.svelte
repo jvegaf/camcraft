@@ -1,6 +1,6 @@
 <script lang="ts">
 import { invoke } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import { onMount } from 'svelte';
 import {
   BoardCanvas,
@@ -13,6 +13,7 @@ import {
 } from '$lib/components/organisms';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
+  AUTOSAVE_INTERVAL_MS,
   bumpBoardRevision,
   clearProject,
   normalizeCommandRefusal,
@@ -22,6 +23,7 @@ import {
   refreshDocumentStatus,
   refreshOperations,
   refreshRecents,
+  runAutosave,
   setDocument,
   setStatus,
   workbenchState
@@ -55,9 +57,147 @@ function boardSourcesSummary(result: BoardSourcesResult): string {
   return `Board sources opened: ${result.document.layerCount} layers from ${result.importedCount} files · ${result.unrecognizedCount} unrecognized · ${result.warningCount} warnings`;
 }
 
+// 145 T5 (S14): the discard barrier lives at the command boundary, not in a dialog. Every
+// document-replacing command is asked first with `confirmed: false`; only that command's structured
+// refusal (`document_unsaved`) leads to the operator question, and only an explicit yes re-invokes
+// the command with `confirmed: true`. A decline, a cancelled question or any other refusal leaves
+// the open document exactly as it was.
+async function askToDiscardUnsaved(): Promise<boolean> {
+  return ask(
+    'The open document has unsaved changes. Discard them and continue?',
+    {
+      title: 'Unsaved changes',
+      kind: 'warning'
+    }
+  );
+}
+
+// The confirmed board-sources path does not discard: the import merges into the open document and
+// the unsaved changes stay (review R3-003) — the question names that, not a discard.
+async function askBeforeImportAddsToDocument(): Promise<boolean> {
+  return ask(
+    'The import adds to the open document. Your unsaved changes stay. Continue?',
+    {
+      title: 'Unsaved changes',
+      kind: 'warning'
+    }
+  );
+}
+
+function isUnsavedDiscardRefusal(error: unknown): boolean {
+  return normalizeCommandRefusal(error).code === 'document_unsaved';
+}
+
+function reportRefusal(error: unknown): void {
+  const refusal = normalizeCommandRefusal(error);
+  setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+}
+
+/** Install the document a confirmed open answered with. */
+function installOpenedDocument(status: typeof workbenchState.document): void {
+  setDocument(status);
+  setStatus('Document opened', 'ok');
+  void refreshCamContext();
+  void refreshOperations();
+}
+
+/** Install the board sources a confirmed import answered with. */
+function installBoardSources(result: BoardSourcesResult): void {
+  setDocument(result.document);
+  // 131 T3 (S9): the import replaces the geometry the viewport shows, so the board view gets an
+  // explicit signal even when path and layer count look unchanged.
+  bumpBoardRevision();
+  setStatus(boardSourcesSummary(result), 'ok');
+  void refreshCamContext();
+  void refreshOperations();
+}
+
+/** Open one `.cmc` path through the discard barrier. */
+async function openDocumentAt(path: string): Promise<void> {
+  try {
+    const status = await invoke<typeof workbenchState.document>(
+      'open_document',
+      {
+        path,
+        confirmed: false
+      }
+    );
+    installOpenedDocument(status);
+  } catch (e) {
+    if (!isUnsavedDiscardRefusal(e)) {
+      reportRefusal(e);
+      return;
+    }
+    let confirmed = false;
+    try {
+      confirmed = await askToDiscardUnsaved();
+    } catch (dialogError) {
+      reportRefusal(dialogError);
+      return;
+    }
+    if (!confirmed) {
+      setStatus(
+        'Open cancelled: the document keeps its unsaved changes.',
+        'info'
+      );
+      return;
+    }
+    try {
+      const status = await invoke<typeof workbenchState.document>(
+        'open_document',
+        {
+          path,
+          confirmed: true
+        }
+      );
+      installOpenedDocument(status);
+    } catch (confirmedError) {
+      reportRefusal(confirmedError);
+    }
+  }
+}
+
+/** Import one fabrication folder or artefact through the discard barrier. */
+async function importBoardSourcesAt(path: string): Promise<void> {
+  try {
+    const result = await invoke<BoardSourcesResult>('open_board_sources', {
+      path,
+      confirmed: false
+    });
+    installBoardSources(result);
+  } catch (e) {
+    if (!isUnsavedDiscardRefusal(e)) {
+      reportRefusal(e);
+      return;
+    }
+    let confirmed = false;
+    try {
+      confirmed = await askBeforeImportAddsToDocument();
+    } catch (dialogError) {
+      reportRefusal(dialogError);
+      return;
+    }
+    if (!confirmed) {
+      setStatus(
+        'Import cancelled: the document keeps its unsaved changes.',
+        'info'
+      );
+      return;
+    }
+    try {
+      const result = await invoke<BoardSourcesResult>('open_board_sources', {
+        path,
+        confirmed: true
+      });
+      installBoardSources(result);
+    } catch (confirmedError) {
+      reportRefusal(confirmedError);
+    }
+  }
+}
+
 // 124 T4 (S6): the page root carries the geometry attribute and the page owns the collapsed state.
 let collapsed = $state(false);
-
 onMount(() => {
   void refreshDocumentStatus();
   void refreshCamContext();
@@ -67,6 +207,15 @@ onMount(() => {
   // The viewport's empty state offers the recents the store already reads; this is the only
   // `list_recents` call the screen makes.
   void refreshRecents();
+  // 145 T5 (S14): the autosave tick is the page's only timer. Whether a tick writes is the
+  // `autosave_document` command's decision (autosave on, unsaved changes, a file to write into);
+  // the page only offers ticks, and it stops offering the moment it unmounts, so nothing outlives
+  // the screen.
+  const autosaveTimer = setInterval(
+    () => void runAutosave(),
+    AUTOSAVE_INTERVAL_MS
+  );
+  return () => clearInterval(autosaveTimer);
 });
 
 async function handleOpen() {
@@ -76,14 +225,7 @@ async function handleOpen() {
       filters: [{ name: 'Camcraft document', extensions: ['cmc'] }]
     });
     if (!selected || Array.isArray(selected)) return;
-    const status = await invoke<typeof workbenchState.document>(
-      'open_document',
-      { path: selected }
-    );
-    setDocument(status);
-    setStatus('Document opened', 'ok');
-    void refreshCamContext();
-    void refreshOperations();
+    await openDocumentAt(selected);
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
@@ -97,36 +239,16 @@ async function handleOpenBoardSources() {
   try {
     const selected = await open({ directory: true, multiple: false });
     if (typeof selected !== 'string') return;
-    const result = await invoke<BoardSourcesResult>('open_board_sources', {
-      path: selected
-    });
-    setDocument(result.document);
-    // 131 T3 (S9): an import replaces the geometry the viewport shows, and the new document may keep
-    // the previous path (`null`) and layer count, so the board view gets an explicit signal.
-    bumpBoardRevision();
-    setStatus(boardSourcesSummary(result), 'ok');
-    void refreshCamContext();
-    void refreshOperations();
+    await importBoardSourcesAt(selected);
   } catch (e) {
     setStatus(`Error: ${String(e)}`, 'error');
   }
 }
 
-// 131 T1 (S8): the empty state's recents reopen a saved `.cmc` through the same command
-// `Open project` uses.
+// 131 T1 (S8): the empty state's recents reopen a saved `.cmc` through the same command and the
+// same discard barrier `Open project` uses.
 async function handleOpenRecent(path: string) {
-  try {
-    const status = await invoke<typeof workbenchState.document>(
-      'open_document',
-      { path }
-    );
-    setDocument(status);
-    setStatus('Document opened', 'ok');
-    void refreshCamContext();
-    void refreshOperations();
-  } catch (e) {
-    setStatus(`Error: ${String(e)}`, 'error');
-  }
+  await openDocumentAt(path);
 }
 
 async function handleSave() {

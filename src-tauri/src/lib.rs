@@ -142,6 +142,15 @@ pub struct SettingsDto {
   /// captured yet.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub window: Option<WindowGeometryDto>,
+  /// Whether the operator let the app write the open document to disk on a timer (145 T5, S14).
+  ///
+  /// The flag is `Option<bool>`, not `bool`, for the same reason the post path and the window are
+  /// options: the theme surfaces send `SettingsDto` with only `theme`, and on a plain defaulted
+  /// bool that payload is indistinguishable from an explicit "off" — a theme toggle would silently
+  /// stop a running autosave. Absent means off, and the update keeps the stored value when a
+  /// partial write carries none.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub autosave: Option<bool>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -153,6 +162,7 @@ impl Default for SettingsDto {
       theme: "dark".to_string(),
       post_processor_path: None,
       window: None,
+      autosave: None,
       version: SETTINGS_VERSION,
     }
   }
@@ -1078,13 +1088,40 @@ fn document_status_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, Comma
   Ok(snapshot(&state))
 }
 
+// The discard barrier (145 T5, S14): the three commands that replace the open document —
+// `new_document`, `open_document` and `open_board_sources` — refuse while it has unsaved changes
+// and the request did not explicitly confirm the discard. The barrier lives at the command
+// boundary, not in a dialog: the command refuses with its own code and writes nothing (document,
+// path, extras and history untouched), the page asks the operator, and only a request that carries
+// the confirmation proceeds, behaving exactly as it did before.
+
+/// The refusal every document-replacing command answers while the discard is not confirmed.
+fn document_unsaved_refusal() -> CommandErrorDto {
+  CommandErrorDto::new(
+    "document_unsaved",
+    "the open document has unsaved changes; the request did not confirm discarding them",
+  )
+}
+
+/// Whether a document-replacing command may proceed.
+fn may_replace_document(state: &RuntimeState, confirmed: bool) -> Result<(), CommandErrorDto> {
+  if state.app.is_dirty() && !confirmed {
+    return Err(document_unsaved_refusal());
+  }
+  Ok(())
+}
+
 // A new document declares no stock: it is the domain's default board, and the stock a real job uses
 // arrives with the document that is imported or opened.
-fn new_document_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, CommandErrorDto> {
+fn new_document_impl(
+  runtime: &AppRuntime,
+  confirmed: bool,
+) -> Result<DocumentStatusDto, CommandErrorDto> {
   let mut state = runtime
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
+  may_replace_document(&state, confirmed)?;
   let doc = Document::new(Board::default_board());
   state.app.replace_document(doc);
   // A new document is not made from a file, so it has neither a path nor that file's entries.
@@ -1096,7 +1133,17 @@ fn new_document_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, CommandE
 fn open_document_impl(
   runtime: &AppRuntime,
   path: String,
+  confirmed: bool,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
+  // The discard is confirmed against the open document before the file is even read: the refusal is
+  // about the state this command would replace, not about the file it would open.
+  {
+    let state = runtime
+      .0
+      .lock()
+      .map_err(|_| CommandErrorDto::state_poisoned())?;
+    may_replace_document(&state, confirmed)?;
+  }
   // `DocumentFile::load` and not `load_document`: the entries this build does not interpret are part
   // of the document rather than something to drop on the floor, so the runtime carries them and the
   // next save writes them back under their own names.
@@ -1144,7 +1191,17 @@ fn is_pristine_default_document(state: &RuntimeState) -> bool {
 fn open_board_sources_impl(
   runtime: &AppRuntime,
   path: String,
+  confirmed: bool,
 ) -> Result<BoardSourcesDto, CommandErrorDto> {
+  // The discard is confirmed before the import does its work: an unconfirmed request must not even
+  // parse the folder, let alone merge it into the open document.
+  {
+    let state = runtime
+      .0
+      .lock()
+      .map_err(|_| CommandErrorDto::state_poisoned())?;
+    may_replace_document(&state, confirmed)?;
+  }
   let target = PathBuf::from(&path);
   // One file is one artefact and is counted as one: `import_artifact` already refuses a file that
   // yields no geometry, so reaching the counts below means the file became a layer.
@@ -1197,6 +1254,33 @@ fn record_recent(state: &mut RuntimeState, path: &Path) {
   }
 }
 
+/// Write the open document into `target` through the store's atomic writer and record it.
+///
+/// The one save path every caller shares (145 T5, S14): `save_document` for an explicit save and
+/// `autosave_document` for the timer both write through here, so the autosave cannot grow a second
+/// writer with different rules. A refused save leaves both the file on disk and the entries in this
+/// state exactly as they were, and only a written file clears the dirty flag.
+fn save_into(
+  state: &mut RuntimeState,
+  target: PathBuf,
+) -> Result<DocumentStatusDto, CommandErrorDto> {
+  // `DocumentFile::save` and not `save_document`: the entries belong to the file the document was
+  // opened from, and a writer that does not carry them is a writer that drops them. The store
+  // validates the document before it writes and renames a sibling temporary into place, so a
+  // refused save leaves both the file on disk and the entries in this state exactly as they were.
+  let file = cam_store::document::DocumentFile {
+    document: state.app.document().clone(),
+    extras: state.extras.clone(),
+  };
+  file
+    .save(&target)
+    .map_err(|e| CommandErrorDto::new("document_save_failed", e.to_string()))?;
+  state.path = Some(target.clone());
+  state.app.mark_saved();
+  record_recent(state, &target);
+  Ok(snapshot(state))
+}
+
 fn save_document_impl(
   runtime: &AppRuntime,
   path: Option<String>,
@@ -1211,21 +1295,28 @@ fn save_document_impl(
     .ok_or_else(|| {
       CommandErrorDto::new("document_path_missing", "no document path; use save as")
     })?;
-  // `DocumentFile::save` and not `save_document`: the entries belong to the file the document was
-  // opened from, and a writer that does not carry them is a writer that drops them. The store
-  // validates the document before it writes and renames a sibling temporary into place, so a refused
-  // save leaves both the file on disk and the entries in this state exactly as they were.
-  let file = cam_store::document::DocumentFile {
-    document: state.app.document().clone(),
-    extras: state.extras.clone(),
+  save_into(&mut state, target)
+}
+
+/// The autosave tick (145 T5, S14): write the open document to disk when the operator let the app.
+///
+/// The command saves only when all three hold — autosave is on, the document has unsaved changes
+/// and it names a file — and answers the resulting document status, or the unchanged one when it
+/// did nothing, so the page can claim an autosave only from a dirty flag that actually went false.
+/// A failed write answers its own structured refusal and dirty stays true: nothing here claims
+/// "saved" when the write failed.
+fn autosave_document_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, CommandErrorDto> {
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  if state.settings.autosave != Some(true) || !state.app.is_dirty() {
+    return Ok(snapshot(&state));
+  }
+  let Some(target) = state.path.clone() else {
+    return Ok(snapshot(&state));
   };
-  file
-    .save(&target)
-    .map_err(|e| CommandErrorDto::new("document_save_failed", e.to_string()))?;
-  state.path = Some(target.clone());
-  state.app.mark_saved();
-  record_recent(&mut state, &target);
-  Ok(snapshot(&state))
+  save_into(&mut state, target)
 }
 
 fn list_recents_impl(runtime: &AppRuntime) -> Result<Vec<RecentProjectDto>, CommandErrorDto> {
@@ -1283,6 +1374,11 @@ fn update_settings_impl(
   if next.window.is_none() {
     next.window = state.settings.window.clone();
   }
+  // The same companionship for autosave (145 T5, S14): the theme surfaces send no flag, and
+  // dropping the stored one would silently turn a running autosave off.
+  if next.autosave.is_none() {
+    next.autosave = state.settings.autosave;
+  }
   // Every written file is self-describing, whatever the caller claimed to be writing.
   next.version = SETTINGS_VERSION;
   state.settings = next;
@@ -1298,24 +1394,35 @@ fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, 
 }
 
 #[tauri::command]
-fn new_document(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
-  new_document_impl(&runtime)
+fn new_document(
+  runtime: State<'_, AppRuntime>,
+  confirmed: Option<bool>,
+) -> Result<DocumentStatusDto, CommandErrorDto> {
+  // Optional on the wire (review R3-001/R4-001): a caller that omits it keeps working, and absence
+  // is simply not a confirmation, so a dirty document still gets the `document_unsaved` refusal —
+  // the same "absent is absence" convention as the settings fields. `open_document` and
+  // `open_board_sources` take the argument the same way.
+  new_document_impl(&runtime, confirmed.unwrap_or(false))
 }
 
 #[tauri::command]
 fn open_document(
   runtime: State<'_, AppRuntime>,
   path: String,
+  confirmed: Option<bool>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
-  open_document_impl(&runtime, path)
+  // Optional on the wire, as `new_document`'s is.
+  open_document_impl(&runtime, path, confirmed.unwrap_or(false))
 }
 
 #[tauri::command]
 fn open_board_sources(
   runtime: State<'_, AppRuntime>,
   path: String,
+  confirmed: Option<bool>,
 ) -> Result<BoardSourcesDto, CommandErrorDto> {
-  open_board_sources_impl(&runtime, path)
+  // Optional on the wire, as `new_document`'s is.
+  open_board_sources_impl(&runtime, path, confirmed.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -1324,6 +1431,13 @@ fn save_document(
   path: Option<String>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
   save_document_impl(&runtime, path)
+}
+
+/// The autosave tick the page offers on a timer (145 T5, S14); the command's own rules decide
+/// whether anything is written.
+#[tauri::command]
+fn autosave_document(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
+  autosave_document_impl(&runtime)
 }
 
 #[tauri::command]
@@ -2564,7 +2678,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_export,
     tool_kinds,
     window_set_fullscreen,
-    layer_rename
+    layer_rename,
+    autosave_document
   ]
 }
 
@@ -3767,13 +3882,241 @@ mod tests {
       state.path = Some(PathBuf::from("/tmp/old.cmc"));
     }
     // No request: the new document is the domain's default board, as the model defines it.
-    let dto = new_document_impl(&rt).expect("new document");
+    let dto = new_document_impl(&rt, true).expect("new document");
     let default_board = Board::default_board();
     assert_eq!(dto.board_width_mm, default_board.width.mm());
     assert_eq!(dto.board_height_mm, default_board.height.mm());
     assert_eq!(dto.board_thickness_mm, default_board.thickness.mm());
     assert_eq!(dto.path, None);
     assert!(!dto.dirty);
+  }
+
+  // 145 T5 (S14): the discard barrier lives at the command boundary. `new_document`,
+  // `open_document` and `open_board_sources` replace the open document, so each one first asks
+  // whether the request confirmed the discard: while the document is dirty and `confirmed` is
+  // false, the command refuses with its own code and writes nothing — document, path, extras and
+  // history stay exactly as they were. The page asks the operator; only an explicit confirmation
+  // reaches the command again, and then the command behaves exactly as it did before.
+
+  /// A runtime whose open document carries unsaved changes: the barrier's subject. The path is set
+  /// too, because the refusal must protect it along with everything else the document cycle owns.
+  fn dirty_runtime() -> AppRuntime {
+    let rt = runtime();
+    {
+      let mut state = rt.0.lock().expect("state");
+      state.path = Some(PathBuf::from("/tmp/open.cmc"));
+      // One undoable change is what an edit leaves behind: dirty, with the previous document in
+      // history. The replacement is a copy of what is open, so the content itself is unchanged and
+      // an assertion on it reads as "the barrier wrote nothing".
+      let previous = state.app.document().clone();
+      state.app.replace_document_undoable(previous);
+    }
+    rt
+  }
+
+  /// The observable state the barrier must leave untouched.
+  fn barrier_state(rt: &AppRuntime) -> (serde_json::Value, bool, Option<PathBuf>, usize) {
+    let state = rt.0.lock().expect("state");
+    (
+      state.app.document_json(),
+      state.app.is_dirty(),
+      state.path.clone(),
+      state.app.history_depth(),
+    )
+  }
+
+  #[test]
+  fn new_document_with_unsaved_changes_refuses_and_writes_nothing() {
+    let rt = dirty_runtime();
+    let before = barrier_state(&rt);
+
+    let refusal = new_document_impl(&rt, false).expect_err("the discard is not confirmed");
+    assert_eq!(refusal.code, "document_unsaved");
+
+    let after = barrier_state(&rt);
+    assert_eq!(after, before, "an unconfirmed new document changes nothing");
+  }
+
+  #[test]
+  fn a_confirmed_new_document_replaces_the_dirty_one() {
+    let rt = dirty_runtime();
+
+    let dto = new_document_impl(&rt, true).expect("the discard was confirmed");
+    assert!(!dto.dirty, "the replacement starts clean");
+    assert_eq!(dto.path, None);
+    let state = rt.0.lock().expect("state");
+    assert_eq!(state.app.history_depth(), 0, "a replacement clears the history");
+  }
+
+  #[test]
+  fn open_document_with_unsaved_changes_refuses_and_writes_nothing() {
+    let directory = archive_dir("open-refused");
+    let path = directory.join("other.cmc");
+    write_archive_with_entry(&path, "assets/other.png", b"other bytes");
+
+    let rt = dirty_runtime();
+    let before = barrier_state(&rt);
+
+    let refusal = open_document_impl(&rt, path.to_string_lossy().into_owned(), false)
+      .expect_err("the discard is not confirmed");
+    assert_eq!(refusal.code, "document_unsaved");
+
+    let after = barrier_state(&rt);
+    assert_eq!(after, before, "an unconfirmed open changes nothing");
+    let state = rt.0.lock().expect("state");
+    assert!(state.recents.is_empty(), "the refused file is not a recent");
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn a_confirmed_open_document_replaces_the_dirty_one() {
+    let directory = archive_dir("open-confirmed");
+    let path = directory.join("other.cmc");
+    write_archive_with_entry(&path, "assets/other.png", b"other bytes");
+
+    let rt = dirty_runtime();
+    let opened = open_document_impl(&rt, path.to_string_lossy().into_owned(), true)
+      .expect("the discard was confirmed");
+    assert_eq!(opened.path.as_deref(), path.to_str());
+    assert!(!opened.dirty);
+    let state = rt.0.lock().expect("state");
+    assert_eq!(
+      state.extras.get("assets/other.png").map(Vec::as_slice),
+      Some(b"other bytes".as_slice()),
+      "the confirmed open carries the entries like any other"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn open_board_sources_with_unsaved_changes_refuses_and_writes_nothing() {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+      .join("../fixtures/gerber/pour-with-clears.gbr");
+    assert!(fixture.is_file(), "gerber fixture missing");
+
+    let rt = dirty_runtime();
+    let before = barrier_state(&rt);
+
+    let refusal = open_board_sources_impl(&rt, fixture.to_string_lossy().into_owned(), false)
+      .expect_err("the discard is not confirmed");
+    assert_eq!(refusal.code, "document_unsaved");
+
+    let after = barrier_state(&rt);
+    assert_eq!(after, before, "an unconfirmed import changes nothing");
+  }
+
+  #[test]
+  fn the_discard_barrier_answers_over_ipc() {
+    let app = toolpath_app(dirty_runtime());
+    let webview = mock_webview(&app);
+
+    let refusal = invoke(&webview, "new_document", serde_json::json!({ "confirmed": false }))
+      .expect_err("a dirty document refuses an unconfirmed new document");
+    assert_eq!(refusal["code"], "document_unsaved");
+  }
+
+  // The confirmation argument is optional on the wire: a caller that omits it keeps working, and
+  // on a dirty document absence is simply not a confirmation — the barrier still answers.
+  #[test]
+  fn a_new_document_without_a_confirmation_argument_answers_or_refuses_over_ipc() {
+    let webview = mock_webview(&toolpath_app(runtime()));
+    let fresh = invoke(&webview, "new_document", serde_json::json!({}))
+      .expect("a caller that omits the confirmation still gets a new document");
+    assert_eq!(fresh["dirty"], false);
+    assert_eq!(fresh["path"], serde_json::Value::Null);
+
+    let webview = mock_webview(&toolpath_app(dirty_runtime()));
+    let refusal = invoke(&webview, "new_document", serde_json::json!({}))
+      .expect_err("absent is not a confirmation");
+    assert_eq!(refusal["code"], "document_unsaved");
+  }
+
+  // 145 T5 (S14): autosave is one command that reuses the one save path. It writes only when
+  // autosave is on, the document is dirty and it names a file; otherwise it answers the unchanged
+  // status, so the page can claim an autosave only from a dirty flag that actually went false.
+
+  #[test]
+  fn autosave_document_saves_a_dirty_pathed_document_when_the_flag_is_on() {
+    let directory = archive_dir("autosave");
+    let path = directory.join("project.cmc");
+    write_archive_with_entry(&path, "assets/logo.png", b"bytes");
+
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
+    {
+      let mut state = rt.0.lock().expect("state");
+      state.settings.autosave = Some(true);
+      let mut edited = state.app.document().clone();
+      edited.board.width = cam_units::Length::from_mm(321.0);
+      state.app.replace_document_undoable(edited);
+    }
+
+    let status = autosave_document_impl(&rt).expect("the tick saves");
+    assert!(!status.dirty, "a written tick clears the dirty flag");
+    assert_eq!(status.path.as_deref(), path.to_str());
+
+    let saved = cam_store::document::DocumentFile::load(&path).expect("the archive loads");
+    assert_eq!(saved.document.board.width, cam_units::Length::from_mm(321.0));
+    assert_eq!(
+      saved.extras.get("assets/logo.png").map(Vec::as_slice),
+      Some(b"bytes".as_slice()),
+      "the autosave goes through the same archive writer, entries included"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  #[test]
+  fn autosave_document_writes_nothing_without_the_flag_or_the_path_or_changes() {
+    let directory = archive_dir("autosave-off");
+    let path = directory.join("project.cmc");
+    write_archive_with_entry(&path, "assets/logo.png", b"bytes");
+
+    // (a) Autosave off: a dirty document with a path stays dirty and the file is untouched.
+    let rt = runtime();
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
+    {
+      let mut state = rt.0.lock().expect("state");
+      let previous = state.app.document().clone();
+      state.app.replace_document_undoable(previous);
+    }
+    let status = autosave_document_impl(&rt).expect("the tick answers anyway");
+    assert!(status.dirty, "no flag, no write");
+    {
+      let state = rt.0.lock().expect("state");
+      assert!(state.app.is_dirty());
+    }
+
+    // (b) Autosave on but the document is clean: still no write.
+    {
+      let mut state = rt.0.lock().expect("state");
+      state.settings.autosave = Some(true);
+      state.app.mark_saved();
+    }
+    let status = autosave_document_impl(&rt).expect("the tick answers anyway");
+    assert!(!status.dirty);
+
+    // (c) Autosave on, dirty, but no path: there is no file to write into, so nothing is written.
+    let bare = dirty_runtime();
+    {
+      let mut state = bare.0.lock().expect("state");
+      state.path = None;
+      state.settings.autosave = Some(true);
+    }
+    let status = autosave_document_impl(&bare).expect("the tick answers anyway");
+    assert!(status.dirty, "no path, no write");
+    assert!(status.path.is_none());
+
+    // The file the first two cases could have rewritten is exactly as the archive writer left it.
+    let saved = cam_store::document::DocumentFile::load(&path).expect("the archive loads");
+    assert_eq!(
+      saved.extras.get("assets/logo.png").map(Vec::as_slice),
+      Some(b"bytes".as_slice())
+    );
+
+    let _ = fs::remove_dir_all(&directory);
   }
 
   #[test]
@@ -3798,7 +4141,7 @@ mod tests {
 
     let reopened_rt = runtime();
     let opened =
-      open_document_impl(&reopened_rt, path.to_string_lossy().into_owned()).expect("open");
+      open_document_impl(&reopened_rt, path.to_string_lossy().into_owned(), true).expect("open");
     assert_eq!(opened.board_width_mm, 321.0);
     assert_eq!(opened.board_height_mm, 654.0);
     assert_eq!(opened.board_thickness_mm, 5.0);
@@ -3859,7 +4202,7 @@ mod tests {
 
     // The window's cycle: the open command, then the save command without a path of its own.
     let rt = runtime();
-    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
     save_document_impl(&rt, None).expect("save");
 
     let saved = cam_store::document::DocumentFile::load(&path).expect("the saved archive loads");
@@ -3891,7 +4234,7 @@ mod tests {
     write_archive_with_entry(&path, "assets/logo.png", &asset);
 
     let rt = runtime();
-    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
     let before_bytes = fs::read(&path).expect("the file as it was before the save");
 
     // The model refuses this document, and no command can produce one — that is the point — so the
@@ -3959,9 +4302,9 @@ mod tests {
     .expect("the plain archive is written");
 
     let rt = runtime();
-    open_document_impl(&rt, carrying.to_string_lossy().into_owned())
+    open_document_impl(&rt, carrying.to_string_lossy().into_owned(), true)
       .expect("open the carrying file");
-    open_document_impl(&rt, plain.to_string_lossy().into_owned()).expect("open the plain file");
+    open_document_impl(&rt, plain.to_string_lossy().into_owned(), true).expect("open the plain file");
 
     // Saving the document just opened under a new name must carry only that document's entries,
     // which are none.
@@ -3987,8 +4330,8 @@ mod tests {
     write_archive_with_entry(&path, "assets/logo.png", &asset);
 
     let rt = runtime();
-    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
-    let fresh = new_document_impl(&rt).expect("new document");
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
+    let fresh = new_document_impl(&rt, true).expect("new document");
     assert_eq!(fresh.path, None, "a new document has no path");
 
     let saved = directory.join("fresh.cmc");
@@ -4011,7 +4354,7 @@ mod tests {
     let app = toolpath_app(runtime());
     let webview = mock_webview(&app);
 
-    let fresh = invoke(&webview, "new_document", serde_json::json!({}))
+    let fresh = invoke(&webview, "new_document", serde_json::json!({ "confirmed": true }))
       .expect("new_document answers");
     assert_eq!(fresh["dirty"], false);
     assert_eq!(fresh["path"], serde_json::Value::Null);
@@ -4054,7 +4397,7 @@ mod tests {
     // `kicad-2l-simple` is the fixture the existing pristine-import test uses.
     let sources =
       PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
-    let imported = open_board_sources_impl(&rt, sources.to_string_lossy().into_owned())
+    let imported = open_board_sources_impl(&rt, sources.to_string_lossy().into_owned(), true)
       .expect("import board sources");
     assert_eq!(
       imported.document.path, None,
@@ -4083,7 +4426,7 @@ mod tests {
     write_archive_with_entry(&path, "assets/logo.png", &asset);
 
     let rt = runtime();
-    open_document_impl(&rt, path.to_string_lossy().into_owned()).expect("open");
+    open_document_impl(&rt, path.to_string_lossy().into_owned(), true).expect("open");
 
     // The model refuses this document, and no command can produce one — that is the point — so the
     // break is written into the state the commands read, as the refused-save test above does.
@@ -4149,7 +4492,7 @@ mod tests {
     let cmc_path = tmp.join("project.cmc");
     save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
 
-    let first = open_board_sources_impl(&rt, dir_top.to_string_lossy().into_owned())
+    let first = open_board_sources_impl(&rt, dir_top.to_string_lossy().into_owned(), true)
       .expect("first import");
     assert_eq!(first.imported_count, 1);
     assert_eq!(first.document.layer_count, 1);
@@ -4166,7 +4509,7 @@ mod tests {
     };
     assert!(before_entities > 0, "fixture must produce entities");
 
-    let second = open_board_sources_impl(&rt, dir_bottom.to_string_lossy().into_owned())
+    let second = open_board_sources_impl(&rt, dir_bottom.to_string_lossy().into_owned(), true)
       .expect("second import");
     assert_eq!(second.imported_count, 1);
     assert_eq!(
@@ -4224,7 +4567,7 @@ mod tests {
     // A saved .cmc means a document is already open.
     let cmc_path = tmp.join("project.cmc");
     save_document_impl(&rt, Some(cmc_path.to_string_lossy().into_owned())).expect("save project");
-    open_board_sources_impl(&rt, dir_good.to_string_lossy().into_owned()).expect("initial import");
+    open_board_sources_impl(&rt, dir_good.to_string_lossy().into_owned(), true).expect("initial import");
 
     let (before_layers, before_entities, before_dirty, before_path) = {
       let state = rt.0.lock().expect("lock");
@@ -4239,7 +4582,7 @@ mod tests {
     assert_eq!(before_layers, 1);
     assert_eq!(before_path, Some(cmc_path.clone()));
 
-    let err = open_board_sources_impl(&rt, dir_empty.to_string_lossy().into_owned())
+    let err = open_board_sources_impl(&rt, dir_empty.to_string_lossy().into_owned(), true)
       .expect_err("empty folder must fail");
     assert_eq!(err.code, "board_sources_import_failed");
 
@@ -4276,7 +4619,7 @@ mod tests {
     let rt = runtime();
 
     let started = std::time::Instant::now();
-    let dto = open_board_sources_impl(&rt, dir.to_string_lossy().into_owned())
+    let dto = open_board_sources_impl(&rt, dir.to_string_lossy().into_owned(), true)
       .expect("import board sources");
     eprintln!(
       "kicad-2l-simple imported through open_board_sources in {:.2} s (debug)",
@@ -4340,7 +4683,7 @@ mod tests {
     );
 
     let rt = runtime();
-    let dto = open_board_sources_impl(&rt, drill.to_string_lossy().into_owned())
+    let dto = open_board_sources_impl(&rt, drill.to_string_lossy().into_owned(), true)
       .expect("a loose drill file imports");
     assert_eq!(dto.schema, "cam-board-sources@1");
     assert_eq!(dto.imported_count, 1, "one file, one imported artefact");
@@ -4372,7 +4715,7 @@ mod tests {
     );
 
     let rt = runtime();
-    let dto = open_board_sources_impl(&rt, mask.to_string_lossy().into_owned())
+    let dto = open_board_sources_impl(&rt, mask.to_string_lossy().into_owned(), true)
       .expect("a loose Gerber imports");
     assert_eq!(dto.imported_count, 1);
     assert_eq!(dto.unrecognized_count, 0);
@@ -4422,7 +4765,7 @@ mod tests {
       recents: Vec::new(),
       settings: SettingsDto::default(),
     }));
-    open_document_impl(&rt2, path.to_string_lossy().into_owned()).expect("open");
+    open_document_impl(&rt2, path.to_string_lossy().into_owned(), true).expect("open");
     let recents2 = list_recents_impl(&rt2).expect("recents");
     assert_eq!(recents2.len(), 1);
     assert_eq!(recents2[0].name, "board");
@@ -4556,6 +4899,69 @@ mod tests {
     );
     let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
     assert!(stored["postProcessorPath"].is_null(), "{text}");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T5 (S14): autosave is one flag of `SettingsDto`. Absence is off, a write echoes the flag
+  // it stored, and — like the post path and the window geometry — a theme-only write (the surfaces
+  // in `src/lib/ds/theme.ts` send no flag) keeps the stored one instead of silently turning a
+  // running autosave off. An explicit `false` is a real choice and is written as one.
+  #[test]
+  fn settings_autosave_round_trips_and_a_theme_only_write_keeps_it() {
+    let dir = settings_dir("autosave");
+    let rt = runtime_with_settings(&dir);
+    assert_eq!(
+      get_settings_impl(&rt).expect("get").autosave,
+      None,
+      "absence is off"
+    );
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        autosave: Some(true),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(echoed.autosave, Some(true), "the write echoes the flag");
+
+    // A fresh window reads the file back, which is the only place the flag survives a restart.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&reopened).expect("get").autosave, Some(true));
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme-only write");
+    assert_eq!(
+      echoed.autosave,
+      Some(true),
+      "a partial write keeps a running autosave on"
+    );
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&reopened).expect("get").autosave, Some(true));
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        autosave: Some(false),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("explicit off");
+    assert_eq!(
+      echoed.autosave,
+      Some(false),
+      "an explicit false is a real choice, not absence"
+    );
 
     let _ = fs::remove_dir_all(&dir);
   }
@@ -8050,7 +8456,7 @@ mod tests {
     let before = program_text(&rt, &post);
 
     let reopened = program_runtime(&dir, Document::new(Board::default_board()));
-    open_document_impl(&reopened, document_path.to_string_lossy().into_owned())
+    open_document_impl(&reopened, document_path.to_string_lossy().into_owned(), true)
       .expect("the document loads");
     let after = program_text(&reopened, &post);
 

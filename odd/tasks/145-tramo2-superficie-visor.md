@@ -192,3 +192,33 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   `outer_size` y se restaura con `set_size`, que fija el tamaño **interno**, así que la ventana crece por
   las decoraciones en cada arranque (`lib.rs:146`, `:2600`); `restore_window_geometry` no tiene test
   (`lib.rs:2592`); y el caso «archivo previo sin etiqueta carga como versión 1» tampoco (`lib.rs:194`).
+
+- **L10 — Cierre de O11/T5a (`e1448e6`), S14.** La barrera de descarte vive en el **borde del comando**:
+  `new_document`, `open_document` y `open_board_sources` aceptan `confirmed: Option<bool>` (ausente = no
+  confirmado) y se niegan con `document_unsaved` **sin escribir nada** cuando el documento está sucio;
+  en los dos comandos de archivo la negativa ocurre antes de leer o importar. La página pregunta con el
+  diálogo del host y sólo un sí explícito reintenta con `confirmed: true`; un rechazo re-muestra el aviso
+  y no reintenta.
+  La pregunta es **veraz por comando**: `open_document`/`new_document` sustituyen y ofrecen descartar;
+  `open_board_sources` **fusiona**, así que su aviso dice que la importación se suma al documento abierto
+  y que los cambios sin guardar quedan. Un test prohíbe la palabra «Discard» en ese camino.
+  Autoguardado: `SettingsDto.autosave: Option<bool>` (ausente = apagado) más el comando
+  `autosave_document`, que guarda sólo si el flag está encendido, el documento sucio y hay ruta, reusando
+  el camino atómico existente. Un fallo contesta `document_save_failed` y deja `dirty` en true — nada
+  afirma «guardado». La página lo dispara cada 30 s mientras hay documento y limpia el intervalo al
+  desmontar; el diálogo de ajustes gana una página `Document` para encenderlo (sin ella el flag no sería
+  alcanzable). La propiedad de no-truncado ya se cumplía por `write_atomically` (temp + rename) y ahora
+  tiene su prueba en `cam-store`: se sabotea el temporal como directorio y se afirma que el archivo viejo
+  quedó idéntico byte a byte y se sigue cargando.
+  **Ronda de revisión nativa (1)**: encontró tres hallazgos — dos eran el mismo (`confirmed` obligatorio
+  sin nadie que lo pasara → Tauri rechazaba la llamada antes de que el comando corriera) y el tercero que
+  el aviso de importación ofrecía un descarte que el comando no hace. Se corrigió pasando el argumento a
+  opcional y volviendo veraz la pregunta; verificado que **no hay llamador de `new_document` en la UI**
+  (el `New` de la ribbon pide carpeta por decisión sellada), así que no se inventó botón. Segunda ronda
+  con validador dirigido: **aprobada** (`review-77c5f46f92d26de1`).
+  Suites: `cargo test -p camcraft` 160; `cam-store` 13 en `document.rs`; `pnpm vitest` 522; lint y check
+  limpios; `workbench.svelte.ts` ganó líneas y ninguna se borró.
+  **Follow-ups no bloqueantes que la revisión dejó dichos**: el timer dispara `runAutosave()` sin esperar
+  al anterior, así que una escritura trabada encola invocaciones que salen en ráfaga; y guardar
+  preferencias son ahora **dos** mutaciones (`update_settings` del autoguardado y luego el tema) sin
+  rollback: si la segunda falla, el autoguardado puede quedar activo aunque el diálogo reporte fallo.

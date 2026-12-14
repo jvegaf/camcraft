@@ -35,11 +35,16 @@ function bridge(handler: BridgeHandler) {
 }
 
 // `update_settings_impl` echoes what it stored; `get_settings` returns the stored file content.
+// The autosave flag (145 T5, S14) travels in the same payload: absence is off, `true` is on.
 const echoStored: BridgeHandler = async (command, args) => {
   if (command === 'get_settings') return { theme: 'light' };
   if (command === 'update_settings') {
-    const settings = (args as { settings?: { theme: string } }).settings;
-    return { theme: settings?.theme ?? 'dark' };
+    const settings = (
+      args as {
+        settings?: { theme?: string; autosave?: boolean };
+      }
+    ).settings;
+    return { theme: settings?.theme ?? 'dark', autosave: settings?.autosave };
   }
   throw new Error(`no bridge for ${command}`);
 };
@@ -178,9 +183,13 @@ describe('SettingsDialog', () => {
     });
     const pages = within(nav).getAllByRole('button');
 
-    // `SettingsDto` persists `theme`, so Appearance is the only preferences page. The tool
-    // library was extracted to its own window (041 T1, S1/S7) and must not appear here.
-    expect(pages.map(page => page.textContent?.trim())).toEqual(['Appearance']);
+    // `SettingsDto` persists `theme` and `autosave`, so the list holds the two pages that own
+    // them. The tool library was extracted to its own window (041 T1, S1/S7) and must not appear
+    // here.
+    expect(pages.map(page => page.textContent?.trim())).toEqual([
+      'Appearance',
+      'Document'
+    ]);
     expect(pages[0].getAttribute('aria-current')).toBe('page');
     expect(nav.textContent).toContain('General');
     expect(nav.textContent).not.toContain('CAM');
@@ -424,6 +433,117 @@ describe('SettingsDialog', () => {
       'update_settings',
       expect.anything()
     );
+  });
+
+  // --- Autosave (145 T5, S14) -------------------------------------------------------------------
+
+  it('offers the autosave toggle on a real Document page', async () => {
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Preferences pages' })
+      ).getByRole('button', { name: 'Document' })
+    );
+
+    const group = within(dialog).getByRole('group', { name: 'Autosave' });
+    const options = within(group)
+      .getAllByRole('button')
+      .map(button => button.textContent?.trim());
+    expect(options).toEqual(['Off', 'On']);
+    // Absence is off: a payload that never chose answers Off, never an invented On.
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('Off');
+  });
+
+  it('shows the stored autosave flag when the dialog opens', async () => {
+    bridge(async command => {
+      if (command === 'get_settings') {
+        return { theme: 'light', autosave: true };
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Preferences pages' })
+      ).getByRole('button', { name: 'Document' })
+    );
+
+    const group = within(dialog).getByRole('group', { name: 'Autosave' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('On');
+  });
+
+  it('stores the autosave flag through update_settings and keeps the stored theme', async () => {
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+    await waitFor(() => expect(selectedTheme()).toBe('Light'));
+
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Preferences pages' })
+      ).getByRole('button', { name: 'Document' })
+    );
+    const group = within(dialog).getByRole('group', { name: 'Autosave' });
+    await user.click(within(group).getByRole('button', { name: 'On' }));
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    // The autosave write carries the theme the backend has stored right now, so the file is never
+    // left half-written between the two commands; the theme write that follows is the one the
+    // theme mechanism owns.
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: { theme: 'light', autosave: true }
+      })
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: { theme: 'light' }
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('keeps the dialog open with the error when the autosave write fails', async () => {
+    bridge(async command => {
+      if (command === 'get_settings') return { theme: 'light' };
+      if (command === 'update_settings') throw 'the settings file is read-only';
+      throw new Error(`no bridge for ${command}`);
+    });
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Preferences pages' })
+      ).getByRole('button', { name: 'Document' })
+    );
+    const group = within(dialog).getByRole('group', { name: 'Autosave' });
+    await user.click(within(group).getByRole('button', { name: 'On' }));
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    expect(await screen.findByText(/read-only/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
   });
 
   // --- Dismissal --------------------------------------------------------------------------------

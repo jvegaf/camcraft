@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  AUTOSAVE_INTERVAL_MS,
   setDocument,
   setStatus,
   workbenchState
@@ -19,7 +20,11 @@ import WorkbenchPage from './+page.svelte';
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: vi.fn(),
+  save: vi.fn(),
+  ask: vi.fn()
+}));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 const documentStatus = {
@@ -145,9 +150,12 @@ describe('workbench page', () => {
     const [openButton] = screen.getAllByRole('button', { name: 'Open' });
     await user.click(openButton);
 
+    // 145 T5 (S14): the page never decides a discard by itself, so the first ask is always
+    // `confirmed: false` and the command owns the refusal.
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('open_document', {
-        path: '/tmp/otro.cmc'
+        path: '/tmp/otro.cmc',
+        confirmed: false
       })
     );
     await waitFor(() =>
@@ -177,7 +185,8 @@ describe('workbench page', () => {
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('open_board_sources', {
-        path: '/tmp/board-sources'
+        path: '/tmp/board-sources',
+        confirmed: false
       })
     );
     const status = within(screen.getByLabelText('Status bar'));
@@ -578,7 +587,8 @@ describe('workbench page', () => {
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('open_board_sources', {
-        path: '/tmp/board-sources'
+        path: '/tmp/board-sources',
+        confirmed: false
       })
     );
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'new_document')).toEqual(
@@ -653,7 +663,8 @@ describe('workbench page', () => {
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('open_board_sources', {
-        path: '/tmp/board-sources'
+        path: '/tmp/board-sources',
+        confirmed: false
       })
     );
   });
@@ -840,5 +851,216 @@ describe('workbench page', () => {
         invoke.mock.calls.filter(([cmd]) => cmd === 'board_geometry')
       ).toHaveLength(2)
     );
+  });
+
+  // 145 T5 (S14): the discard barrier lives at the command boundary. The page asks first with
+  // `confirmed: false`; only the command's structured refusal (`document_unsaved`) leads to the
+  // operator question, and only an explicit yes re-invokes with `confirmed: true`.
+  const unsavedRefusal = {
+    code: 'document_unsaved',
+    message:
+      'the open document has unsaved changes; the request did not confirm discarding them'
+  };
+
+  function bridgeWithUnsavedDocument(): void {
+    invoke.mockImplementation(
+      (command: string, args?: { confirmed?: boolean; path?: string }) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'cam_context':
+            return Promise.resolve(camContext);
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve(recents);
+          case 'open_document':
+            return args?.confirmed
+              ? Promise.resolve(documentStatus)
+              : Promise.reject(unsavedRefusal);
+          case 'open_board_sources':
+            return args?.confirmed
+              ? Promise.resolve({
+                  schema: 'cam-board-sources@1',
+                  document: { ...documentStatus, layerCount: 8 },
+                  importedCount: 8,
+                  unrecognizedCount: 0,
+                  warningCount: 0
+                })
+              : Promise.reject(unsavedRefusal);
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
+      }
+    );
+  }
+
+  it('asks the operator on the refusal and re-opens with an explicit confirmation', async () => {
+    bridgeWithUnsavedDocument();
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/otro.cmc');
+    vi.mocked(dialog.ask).mockResolvedValue(true);
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_document', {
+        path: '/tmp/otro.cmc',
+        confirmed: false
+      })
+    );
+    await waitFor(() => expect(dialog.ask).toHaveBeenCalled());
+    expect(vi.mocked(dialog.ask).mock.calls[0]?.[0]).toMatch(/unsaved changes/);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_document', {
+        path: '/tmp/otro.cmc',
+        confirmed: true
+      })
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText('Status bar')).getByText(/Document opened/)
+      ).toBeTruthy()
+    );
+  });
+
+  it('keeps the document when the operator declines the discard', async () => {
+    bridgeWithUnsavedDocument();
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/otro.cmc');
+    vi.mocked(dialog.ask).mockResolvedValue(false);
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+
+    await waitFor(() => expect(dialog.ask).toHaveBeenCalled());
+    // One ask, one unconfirmed attempt, and nothing else: a decline changed nothing.
+    const openCalls = invoke.mock.calls.filter(
+      ([command]) => command === 'open_document'
+    );
+    expect(openCalls).toHaveLength(1);
+    expect(openCalls[0][1]).toEqual({
+      path: '/tmp/otro.cmc',
+      confirmed: false
+    });
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/keeps its unsaved changes/)).toBeTruthy()
+    );
+    expect(workbenchState.statusKind).toBe('info');
+  });
+
+  it('does not re-invoke when the discard question itself fails', async () => {
+    bridgeWithUnsavedDocument();
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/otro.cmc');
+    vi.mocked(dialog.ask).mockRejectedValue(new Error('dialog failed'));
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+
+    await waitFor(() => expect(dialog.ask).toHaveBeenCalled());
+    const openCalls = invoke.mock.calls.filter(
+      ([command]) => command === 'open_document'
+    );
+    expect(openCalls).toHaveLength(1);
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/dialog failed/)).toBeTruthy());
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('asks before a board-sources import replaces a dirty document', async () => {
+    bridgeWithUnsavedDocument();
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    vi.mocked(dialog.ask).mockResolvedValue(true);
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources',
+        confirmed: false
+      })
+    );
+    await waitFor(() => expect(dialog.ask).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_board_sources', {
+        path: '/tmp/board-sources',
+        confirmed: true
+      })
+    );
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/8 layers from 8 files/)).toBeTruthy()
+    );
+  });
+
+  // The confirmed board-sources path merges into the open document; the question must say that,
+  // not offer a discard the command will not perform (review R3-003).
+  it('asks the board-sources question about the merge, not a discard', async () => {
+    bridgeWithUnsavedDocument();
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/board-sources');
+    vi.mocked(dialog.ask).mockResolvedValue(true);
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open board sources' })
+    );
+
+    await waitFor(() => expect(dialog.ask).toHaveBeenCalled());
+    const question = String(vi.mocked(dialog.ask).mock.calls[0]?.[0]);
+    expect(question).toMatch(/adds to the open document/);
+    expect(question).toMatch(/unsaved changes stay/i);
+    expect(question).not.toMatch(/Discard/);
+  });
+
+  // 145 T5 (S14): the autosave tick is the page's own timer: it offers the host one tick per
+  // interval while the page lives and stops offering when it unmounts. Whether the host writes is
+  // the command's decision, not the page's.
+  it('offers the host an autosave tick on a timer and stops it on unmount', async () => {
+    vi.useFakeTimers();
+    try {
+      invoke.mockImplementation((command: string) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'cam_context':
+            return Promise.resolve(camContext);
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve(recents);
+          case 'autosave_document':
+            return Promise.resolve(documentStatus);
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
+      });
+      const autosaveCalls = () =>
+        invoke.mock.calls.filter(([command]) => command === 'autosave_document')
+          .length;
+      const { unmount } = render(WorkbenchPage, {});
+
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_INTERVAL_MS);
+      const afterOneInterval = autosaveCalls();
+      expect(afterOneInterval).toBeGreaterThan(0);
+
+      unmount();
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_INTERVAL_MS * 3);
+      expect(autosaveCalls()).toBe(afterOneInterval);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

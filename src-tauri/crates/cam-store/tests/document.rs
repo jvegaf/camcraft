@@ -250,6 +250,46 @@ fn a_save_that_cannot_be_renamed_leaves_the_directory_exactly_as_it_found_it() {
   std::fs::remove_dir_all(&directory).ok();
 }
 
+/// A failed write must not truncate the file it was saving over (145 T5, S14).
+///
+/// The writer's own temporary sibling is sabotaged — a directory where the bytes should be written —
+/// so the write step fails before any rename happens, over a file that already holds a document.
+/// What this proves: the previous document's bytes survive a failed save byte for byte, and the file
+/// still loads. What it cannot simulate: the rename step failing over an existing file (on this
+/// platform a rename over a regular file does not fail), and a crash between the write and the
+/// rename — which is exactly the window the atomic rename exists to close.
+#[test]
+fn a_failed_save_over_an_existing_document_leaves_the_previous_bytes_intact() {
+  let path = scratch("failed-write-intact");
+  save_document(&path, &sample_document()).expect("the first save writes a document");
+  let previous_bytes = std::fs::read(&path).expect("the previous file is readable");
+
+  // The sibling temporary is the one path the writer writes into, so a directory there makes the
+  // write step fail while the target itself stays a regular file.
+  let temporary = path.with_file_name(format!(
+    ".{}.tmp",
+    path.file_name().expect("a named file").to_string_lossy()
+  ));
+  std::fs::create_dir(&temporary).expect("the sabotage is a directory");
+
+  let error = DocumentFile {
+    document: sample_document(),
+    extras: std::collections::BTreeMap::new(),
+  }
+  .save(&path)
+  .expect_err("the write step fails");
+
+  assert!(matches!(error, StoreError::Io { .. }), "{error:?}");
+  assert_eq!(
+    std::fs::read(&path).expect("the file is still readable"),
+    previous_bytes,
+    "a failed save must leave the previous file byte for byte"
+  );
+  let still_there = load_document(&path).expect("the previous document still loads");
+  assert_eq!(still_there, sample_document());
+  std::fs::remove_dir_all(path.parent().expect("parent")).ok();
+}
+
 #[test]
 fn a_truncated_archive_is_rejected_rather_than_half_read() {
   let path = scratch("truncated");
