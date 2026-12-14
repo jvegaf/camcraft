@@ -250,6 +250,89 @@ fn a_layer_can_be_hidden_and_shown_again() {
   assert!(app.document().layers[0].visible);
 }
 
+// 145 T5 (S15): a layer's role, side and color are writable properties. Each is one undoable step,
+// and a refusal — an unknown layer, or a color that is not `#RRGGBB` — writes nothing.
+#[test]
+fn a_layers_role_side_and_color_change_as_undoable_steps() {
+  let mut app = state_with_layer();
+  app
+    .execute(Command::SetLayerRole {
+      layer_id: "L1".to_owned(),
+      role: LayerRole::Drill,
+    })
+    .expect("role changed");
+  app
+    .execute(Command::SetLayerSide {
+      layer_id: "L1".to_owned(),
+      side: cam_model::Side::Bottom,
+    })
+    .expect("side changed");
+  app
+    .execute(Command::SetLayerColor {
+      layer_id: "L1".to_owned(),
+      color: "#12ab34".to_owned(),
+    })
+    .expect("color changed");
+  assert_eq!(app.document().layers[0].role, LayerRole::Drill);
+  assert_eq!(app.document().layers[0].side, cam_model::Side::Bottom);
+  assert_eq!(app.document().layers[0].color, "#12ab34");
+
+  // Each property is its own undoable step, so three undos restore the layer it started as.
+  for _ in 0..3 {
+    assert!(app.undo(), "each property change is an undoable step");
+  }
+  assert_eq!(app.document().layers[0].role, LayerRole::Outline);
+  assert_eq!(app.document().layers[0].side, cam_model::Side::Top);
+  assert_eq!(app.document().layers[0].color, "#000000");
+}
+
+#[test]
+fn a_command_targeting_a_missing_layer_for_role_or_side_is_refused() {
+  let mut app = state_with_layer();
+  let error = app
+    .execute(Command::SetLayerRole {
+      layer_id: "L-none".to_owned(),
+      role: LayerRole::Drill,
+    })
+    .expect_err("must refuse");
+  assert!(matches!(error, CommandError::UnknownLayer(_)), "{error:?}");
+  let error = app
+    .execute(Command::SetLayerSide {
+      layer_id: "L-none".to_owned(),
+      side: cam_model::Side::Bottom,
+    })
+    .expect_err("must refuse");
+  assert!(matches!(error, CommandError::UnknownLayer(_)), "{error:?}");
+  assert_eq!(app.document().layers[0].role, LayerRole::Outline);
+  assert_eq!(app.document().layers[0].side, cam_model::Side::Top);
+}
+
+#[test]
+fn a_color_that_is_not_rrggbb_is_refused_without_touching_the_document() {
+  let mut app = state_with_layer();
+  for color in ["", "red", "#abc", "#12345", "#1234567", "#12Gg34"] {
+    let error = assert_refused_atomically(
+      &mut app,
+      Command::SetLayerColor {
+        layer_id: "L1".to_owned(),
+        color: color.to_owned(),
+      },
+    );
+    assert!(
+      matches!(error, CommandError::InvalidLayerColor(_)),
+      "{error:?}"
+    );
+  }
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::SetLayerColor {
+      layer_id: "L-none".to_owned(),
+      color: "#12ab34".to_owned(),
+    },
+  );
+  assert!(matches!(error, CommandError::UnknownLayer(_)), "{error:?}");
+}
+
 #[test]
 fn a_command_targeting_a_missing_layer_or_entity_is_refused() {
   let mut app = state_with_layer();

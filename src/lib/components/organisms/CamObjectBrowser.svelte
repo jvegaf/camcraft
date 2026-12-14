@@ -7,6 +7,9 @@ import type {
 } from '../workbench/workbench.svelte';
 import {
   setBrowserTab,
+  setLayerColor,
+  setLayerRole,
+  setLayerSide,
   setLayerVisible,
   workbenchState
 } from '../workbench/workbench.svelte';
@@ -182,6 +185,26 @@ const detail = css({
 const detailLine = css({ display: 'flex', gap: '8px', lineHeight: '1.6' });
 const detailKey = css({ color: 'textOff', minW: '52px', flex: '0 0 auto' });
 const detailVal = css({ color: 'text', minW: '0' });
+// 145 T5 (S15): the form fields of the writable layer properties. They sit in the detail block's
+// own line rhythm, small enough to stay out of the rows' way.
+const field = css({
+  flex: '1',
+  minW: '0',
+  fontSize: '11px',
+  color: 'text',
+  background: 'panel',
+  border: '1px solid',
+  borderColor: 'hairline',
+  borderRadius: '4px',
+  px: '6px',
+  py: '3px',
+  cursor: 'pointer',
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
 const empty = css({
   px: '8px',
   py: '8px',
@@ -353,6 +376,33 @@ function layerVisibilityAction(item: BrowserSourceRow): string {
   return `${action} layer ${displayName(item.name, 'Unnamed source')}`;
 }
 
+// 145 T5 (S15): the layer form's writable properties. The role and side options are the model's
+// own serde vocabulary (`cam_model::LayerRole` / `cam_model::Side`, both snake_case), so the form
+// offers exactly the values `layer_set_role` / `layer_set_side` can apply and nothing else. The
+// color is the value cam_context published, written back through `layer_set_color`; a value that
+// is not `#RRGGBB` is that command's refusal, and the row keeps the published color.
+const LAYER_ROLES = [
+  'copper_top',
+  'copper_bottom',
+  'copper_inner1',
+  'copper_inner2',
+  'mask',
+  'silk',
+  'outline',
+  'drill',
+  'keepout'
+];
+const LAYER_SIDES = ['top', 'bottom', 'both'];
+
+/** The vocabulary plus the published value, so a row whose value is absent or unknown still shows it. */
+function propertyOptions(
+  vocabulary: string[],
+  current: string | null
+): string[] {
+  if (current !== null && vocabulary.includes(current)) return vocabulary;
+  return [current ?? '', ...vocabulary];
+}
+
 function toggleLayerVisibility(item: BrowserSourceRow) {
   void setLayerVisible(item.id, item.visible === false);
 }
@@ -441,7 +491,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
           <p class={empty} data-empty="sources">No source objects reported by cam_context.</p>
         {:else}
           <div role="list" aria-label="Source objects">
-            {#each sourceGroups as group (`${group.role ?? '__none__'}:${group.label}`)}
+            {#each sourceGroups as group (`${group.items[0].id}:${group.label}`)}
               <div class={groupHead}>
                 <span class={dot} style={dotStyle(group.role)} aria-hidden="true"></span>
                 <span class={groupName}>{group.label}</span>
@@ -488,7 +538,66 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                     </button>
                   </div>
                   {#if singleSelected}
-                    <div class={detail} aria-label="Selected object details">
+                    <!-- 145 T5 (S15): the single-selection detail block is the layer form. Its
+                         role, side, color and visible are read from cam_context, every writable
+                         field sends its own command, and the rows after a write are the re-read
+                         cam_context rows. Provenance stays below as read-only context. -->
+                    <form
+                      class={detail}
+                      aria-label="Selected object details"
+                      data-layer-form={item.id}
+                      onsubmit={(event) => event.preventDefault()}
+                    >
+                      <div class={detailLine}>
+                        <span class={detailKey}>Role</span>
+                        <select
+                          class={field}
+                          aria-label="Role"
+                          value={item.role ?? ''}
+                          onchange={(event) =>
+                            void setLayerRole(item.id, event.currentTarget.value)}
+                        >
+                          {#each propertyOptions(LAYER_ROLES, item.role) as option (option)}
+                            <option value={option}>{option === '' ? '—' : roleLabel(option)}</option>
+                          {/each}
+                        </select>
+                      </div>
+                      <div class={detailLine}>
+                        <span class={detailKey}>Side</span>
+                        <select
+                          class={field}
+                          aria-label="Side"
+                          value={item.side ?? ''}
+                          onchange={(event) =>
+                            void setLayerSide(item.id, event.currentTarget.value)}
+                        >
+                          {#each propertyOptions(LAYER_SIDES, item.side) as option (option)}
+                            <option value={option}>{option === '' ? '—' : roleLabel(option)}</option>
+                          {/each}
+                        </select>
+                      </div>
+                      <div class={detailLine}>
+                        <span class={detailKey}>Color</span>
+                        <input
+                          class={field}
+                          type="text"
+                          aria-label="Color"
+                          spellcheck="false"
+                          value={item.color ?? ''}
+                          onchange={(event) =>
+                            void setLayerColor(item.id, event.currentTarget.value.trim())}
+                        />
+                      </div>
+                      <div class={detailLine}>
+                        <span class={detailKey}>Visible</span>
+                        <input
+                          type="checkbox"
+                          aria-label="Visible"
+                          checked={item.visible !== false}
+                          onchange={(event) =>
+                            void setLayerVisible(item.id, event.currentTarget.checked)}
+                        />
+                      </div>
                       {#if hasProvenance(item)}
                         {#each provenanceEntries(item) as entry (entry.key)}
                           <div class={detailLine}><span class={detailKey}>{entry.key}</span><span class={detailVal}>{entry.value}</span></div>
@@ -498,7 +607,7 @@ function panelId(tab: 'sources' | 'toolpaths'): string {
                         <div class={detailLine}><span class={detailKey}>Format</span><span class={detailVal}>—</span></div>
                         <div class={detailLine}><span class={detailKey}>Date</span><span class={detailVal}>—</span></div>
                       {/if}
-                    </div>
+                    </form>
                   {/if}
                 </div>
               {/each}

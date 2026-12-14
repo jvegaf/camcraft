@@ -332,6 +332,10 @@ pub struct CamContextLayerDto {
   pub effective_name: String,
   pub role: cam_model::LayerRole,
   pub side: cam_model::Side,
+  /// Display color exactly as the model stores it (`#RRGGBB`). Published, never re-derived: the
+  /// layer form reads its fields from `cam_context`, so what the browser shows must be what the
+  /// document holds (145 T5, S15).
+  pub color: String,
   pub visible: bool,
   /// Number of geometry entities the layer carries.
   pub entity_count: usize,
@@ -385,6 +389,7 @@ fn cam_context_impl(runtime: &AppRuntime) -> Result<CamContextDto, CommandErrorD
         effective_name: layer.effective_name().to_owned(),
         role: layer.role,
         side: layer.side,
+        color: layer.color.clone(),
         visible: layer.visible,
         entity_count: layer.entities.len(),
         authorable_operations: cam_app::authoring::authorable_operations_for_layer(layer),
@@ -892,6 +897,90 @@ fn layer_rename_impl(
     cam_app::Command::SetLayerName { layer_id, name },
     Vec::new(),
     layer_rename_error,
+  )
+}
+
+/// Why a layer-role command was refused, as a page receives it.
+///
+/// The role crosses as the model's own enum, so the variant cannot hold a value the document
+/// rejects; this command's one refusal is the layer, with the same code the other layer commands
+/// give an unknown layer. Every other refusal keeps the geometry mapping.
+fn layer_role_error(error: cam_app::CommandError) -> CommandErrorDto {
+  match &error {
+    cam_app::CommandError::UnknownLayer(_) => {
+      CommandErrorDto::new("layer_unknown", error.to_string())
+    }
+    _ => geometry_error(error),
+  }
+}
+
+fn layer_set_role_impl(
+  runtime: &AppRuntime,
+  layer_id: String,
+  role: cam_model::LayerRole,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(
+    runtime,
+    cam_app::Command::SetLayerRole { layer_id, role },
+    Vec::new(),
+    layer_role_error,
+  )
+}
+
+/// Why a layer-side command was refused, as a page receives it.
+///
+/// The side crosses as the model's own enum, so the variant cannot hold a value the document
+/// rejects; this command's one refusal is the layer, with the same code the other layer commands
+/// give an unknown layer. Every other refusal keeps the geometry mapping.
+fn layer_side_error(error: cam_app::CommandError) -> CommandErrorDto {
+  match &error {
+    cam_app::CommandError::UnknownLayer(_) => {
+      CommandErrorDto::new("layer_unknown", error.to_string())
+    }
+    _ => geometry_error(error),
+  }
+}
+
+fn layer_set_side_impl(
+  runtime: &AppRuntime,
+  layer_id: String,
+  side: cam_model::Side,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(
+    runtime,
+    cam_app::Command::SetLayerSide { layer_id, side },
+    Vec::new(),
+    layer_side_error,
+  )
+}
+
+/// Why a layer-color command was refused, as a page receives it.
+///
+/// This command's own refusals get their own codes — the unknown layer, and a color that is not
+/// `#RRGGBB` (the command's own sentence crosses as the message) — and every other refusal keeps
+/// the geometry mapping the rest of the geometry commands publish.
+fn layer_color_error(error: cam_app::CommandError) -> CommandErrorDto {
+  match &error {
+    cam_app::CommandError::UnknownLayer(_) => {
+      CommandErrorDto::new("layer_unknown", error.to_string())
+    }
+    cam_app::CommandError::InvalidLayerColor(_) => {
+      CommandErrorDto::new("layer_color_invalid", error.to_string())
+    }
+    _ => geometry_error(error),
+  }
+}
+
+fn layer_set_color_impl(
+  runtime: &AppRuntime,
+  layer_id: String,
+  color: String,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl_with(
+    runtime,
+    cam_app::Command::SetLayerColor { layer_id, color },
+    Vec::new(),
+    layer_color_error,
   )
 }
 
@@ -1614,6 +1703,43 @@ fn layer_rename(
   name: String,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   layer_rename_impl(&runtime, layer_id, name)
+}
+
+/// Change one layer's role as one undoable document step (145 T5, S15).
+///
+/// The role crosses as the model's own enum, so the layer form offers exactly the values the
+/// command can apply. The answer is the same edit payload the other layer commands publish, so the
+/// browser reads the new role from the re-read `cam_context`.
+#[tauri::command]
+fn layer_set_role(
+  runtime: State<'_, AppRuntime>,
+  layer_id: String,
+  role: cam_model::LayerRole,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  layer_set_role_impl(&runtime, layer_id, role)
+}
+
+/// Change one layer's side as one undoable document step (145 T5, S15).
+#[tauri::command]
+fn layer_set_side(
+  runtime: State<'_, AppRuntime>,
+  layer_id: String,
+  side: cam_model::Side,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  layer_set_side_impl(&runtime, layer_id, side)
+}
+
+/// Change one layer's display color as one undoable document step (145 T5, S15).
+///
+/// A color that is not `#RRGGBB` is refused before anything is written — no history step, no dirty
+/// flag — and one undo restores the previous color.
+#[tauri::command]
+fn layer_set_color(
+  runtime: State<'_, AppRuntime>,
+  layer_id: String,
+  color: String,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  layer_set_color_impl(&runtime, layer_id, color)
 }
 
 #[tauri::command]
@@ -2679,7 +2805,10 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_kinds,
     window_set_fullscreen,
     layer_rename,
-    autosave_document
+    autosave_document,
+    layer_set_role,
+    layer_set_side,
+    layer_set_color
   ]
 }
 
@@ -3041,6 +3170,7 @@ mod tests {
             "effectiveName": "top-copper",
             "role": "copper_top",
             "side": "top",
+            "color": "#dc5a5a",
             "visible": true,
             "entityCount": 0,
             "authorableOperations": [],
@@ -3051,6 +3181,7 @@ mod tests {
             "effectiveName": "drill",
             "role": "drill",
             "side": "top",
+            "color": "#dc5a5a",
             "visible": true,
             "entityCount": 0,
             "authorableOperations": [],
@@ -3122,6 +3253,7 @@ mod tests {
           "effectiveName": "Top Copper",
           "role": "copper_top",
           "side": "bottom",
+          "color": "#dc5a5a",
           "visible": false,
           "entityCount": 1,
           "authorableOperations": ["drilling"],
@@ -3137,6 +3269,7 @@ mod tests {
           "effectiveName": "legacy-drill",
           "role": "drill",
           "side": "top",
+          "color": "#dc5a5a",
           "visible": true,
           "entityCount": 0,
           "authorableOperations": [],
@@ -3273,6 +3406,7 @@ mod tests {
           "effectiveName": "Board outline",
           "role": "outline",
           "side": "top",
+          "color": "#dc5a5a",
           "visible": true,
           "entityCount": 0,
           "authorableOperations": [],
@@ -9061,6 +9195,289 @@ mod tests {
     )
     .expect_err("an unknown layer is refused");
     assert_eq!(refusal["code"], "layer_unknown");
+  }
+
+  // 145 T5 (S15): the three layer-property commands are registered and answer over IPC, the
+  // re-read `cam_context` carries the value written, and each command's refusal keeps its own code.
+  #[test]
+  fn layer_set_role_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let changed = invoke(
+      &webview,
+      "layer_set_role",
+      serde_json::json!({ "layerId": "top", "role": "drill" }),
+    )
+    .expect("layer_set_role answers");
+    assert_eq!(changed["schema"], "cam-geometry@1");
+    assert_eq!(changed["historyDepth"], 1);
+    assert_eq!(changed["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["role"], "drill");
+
+    let refusal = invoke(
+      &webview,
+      "layer_set_role",
+      serde_json::json!({ "layerId": "missing", "role": "drill" }),
+    )
+    .expect_err("an unknown layer is refused");
+    assert_eq!(refusal["code"], "layer_unknown");
+  }
+
+  #[test]
+  fn layer_set_side_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let changed = invoke(
+      &webview,
+      "layer_set_side",
+      serde_json::json!({ "layerId": "top", "side": "bottom" }),
+    )
+    .expect("layer_set_side answers");
+    assert_eq!(changed["schema"], "cam-geometry@1");
+    assert_eq!(changed["historyDepth"], 1);
+    assert_eq!(changed["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["side"], "bottom");
+
+    let refusal = invoke(
+      &webview,
+      "layer_set_side",
+      serde_json::json!({ "layerId": "missing", "side": "bottom" }),
+    )
+    .expect_err("an unknown layer is refused");
+    assert_eq!(refusal["code"], "layer_unknown");
+  }
+
+  #[test]
+  fn layer_set_color_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    // The refusal check runs on the pristine document, so a clean status after it is proof the
+    // refusal wrote nothing.
+    let refusal = invoke(
+      &webview,
+      "layer_set_color",
+      serde_json::json!({ "layerId": "top", "color": "red" }),
+    )
+    .expect_err("a color that is not #RRGGBB is refused");
+    assert_eq!(refusal["code"], "layer_color_invalid");
+
+    let status = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    assert!(!status["dirty"].as_bool().expect("dirty"), "a refusal must not dirty the document");
+
+    let changed = invoke(
+      &webview,
+      "layer_set_color",
+      serde_json::json!({ "layerId": "top", "color": "#12ab34" }),
+    )
+    .expect("layer_set_color answers");
+    assert_eq!(changed["schema"], "cam-geometry@1");
+    assert_eq!(changed["historyDepth"], 1);
+    assert_eq!(changed["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["color"], "#12ab34");
+  }
+
+  // 145 T5 (S15): the layer form reads every property from `cam_context`, so the per-layer DTO
+  // publishes the color the model stores — never a derived value and never a default.
+  #[test]
+  fn cam_context_publishes_each_layer_color_from_the_model() {
+    let rt = runtime_with(geometry_document());
+
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.layers[0].color, "#dc5a5a");
+  }
+
+  // 145 T5 (S15): a layer's role, side and color are writable properties. Each is one undoable
+  // document step served by its own command, and each refusal — an unknown layer, or a color that
+  // is not `#RRGGBB` — writes nothing: no history step, no dirty change.
+  #[test]
+  fn layer_set_role_changes_the_role_as_one_undoable_step() {
+    let rt = runtime_with(geometry_document());
+
+    let changed = layer_set_role_impl(&rt, "top".to_owned(), cam_model::LayerRole::Drill)
+      .expect("change the layer role");
+    assert_eq!(changed.schema, "cam-geometry@1");
+    assert_eq!(changed.history_depth, 1);
+    assert!(changed.can_undo);
+    assert!(!changed.can_redo);
+    assert!(changed.created_entities.is_empty());
+    assert!(changed.removed_entities.is_empty());
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.layers[0].role, cam_model::LayerRole::Drill);
+
+    let mut state = rt.0.lock().expect("runtime state");
+    assert!(state.app.undo(), "the role change is an undoable step");
+    assert_eq!(
+      state.app.document().layers[0].role,
+      cam_model::LayerRole::CopperTop
+    );
+  }
+
+  #[test]
+  fn layer_set_role_refuses_an_unknown_layer_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_set_role_impl(&rt, "missing".to_owned(), cam_model::LayerRole::Drill)
+      .expect_err("an unknown layer is refused");
+
+    assert_eq!(refusal.code, "layer_unknown");
+    assert_eq!(refusal.message, "layer \"missing\" does not exist");
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_set_side_changes_the_side_as_one_undoable_step() {
+    let rt = runtime_with(geometry_document());
+
+    let changed = layer_set_side_impl(&rt, "top".to_owned(), cam_model::Side::Bottom)
+      .expect("change the layer side");
+    assert_eq!(changed.schema, "cam-geometry@1");
+    assert_eq!(changed.history_depth, 1);
+    assert!(changed.can_undo);
+    assert!(!changed.can_redo);
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.layers[0].side, cam_model::Side::Bottom);
+
+    let mut state = rt.0.lock().expect("runtime state");
+    assert!(state.app.undo(), "the side change is an undoable step");
+    assert_eq!(state.app.document().layers[0].side, cam_model::Side::Top);
+  }
+
+  #[test]
+  fn layer_set_side_refuses_an_unknown_layer_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_set_side_impl(&rt, "missing".to_owned(), cam_model::Side::Bottom)
+      .expect_err("an unknown layer is refused");
+
+    assert_eq!(refusal.code, "layer_unknown");
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_set_color_changes_the_color_as_one_undoable_step() {
+    let rt = runtime_with(geometry_document());
+
+    let changed = layer_set_color_impl(&rt, "top".to_owned(), "#12ab34".to_owned())
+      .expect("change the layer color");
+    assert_eq!(changed.schema, "cam-geometry@1");
+    assert_eq!(changed.history_depth, 1);
+    assert!(changed.can_undo);
+    assert!(!changed.can_redo);
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.layers[0].color, "#12ab34");
+
+    let mut state = rt.0.lock().expect("runtime state");
+    assert!(state.app.undo(), "the color change is an undoable step");
+    assert_eq!(state.app.document().layers[0].color, "#dc5a5a");
+  }
+
+  #[test]
+  fn layer_set_color_refuses_a_color_that_is_not_rrggbb_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    for color in ["", "red", "#abc", "#12345", "#1234567", "#12Gg34"] {
+      let refusal = layer_set_color_impl(&rt, "top".to_owned(), color.to_owned())
+        .expect_err("a color that is not #RRGGBB is refused");
+      assert_eq!(refusal.code, "layer_color_invalid", "color {color:?}");
+      assert_eq!(
+        refusal.message,
+        format!("a layer's color must be #RRGGBB, got {color:?}"),
+        "color {color:?}"
+      );
+    }
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
+  }
+
+  #[test]
+  fn layer_set_color_refuses_an_unknown_layer_without_touching_the_document() {
+    let rt = runtime_with(geometry_document());
+    let (before, depth) = {
+      let state = rt.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+      )
+    };
+
+    let refusal = layer_set_color_impl(&rt, "missing".to_owned(), "#12ab34".to_owned())
+      .expect_err("an unknown layer is refused");
+
+    assert_eq!(refusal.code, "layer_unknown");
+    let state = rt.0.lock().expect("runtime state");
+    assert_eq!(
+      serde_json::to_string(state.app.document()).expect("the document serialises"),
+      before,
+      "a refusal must not touch the document"
+    );
+    assert_eq!(
+      state.app.history_depth(),
+      depth,
+      "a refusal must not grow the undo history"
+    );
   }
 
   fn write_import_file(dir: &Path, name: &str, tools: &[cam_store::tools::StoredTool]) -> PathBuf {

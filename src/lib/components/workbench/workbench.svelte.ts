@@ -96,6 +96,11 @@ export type CamContextLayer = {
   effectiveName?: string | null;
   role?: string | null;
   side?: string | null;
+  /**
+   * Display color exactly as the model stores it (`#RRGGBB`). The layer form reads it from
+   * `cam_context` (145 T5, S15); absent on a payload that cannot say.
+   */
+  color?: string | null;
   visible?: boolean | null;
   entityCount?: number | null;
   /**
@@ -125,6 +130,8 @@ export type BrowserSourceRow = {
   name: string | null;
   role: string | null;
   side: string | null;
+  /** Display color as `cam_context` published it (`#RRGGBB`); optional so an older payload row still typechecks. */
+  color?: string | null;
   visible: boolean | null;
   entityCount: number | null;
   /**
@@ -403,6 +410,7 @@ function normalizeSourceLayer(value: unknown): BrowserSourceRow | null {
     name: asString(obj.effectiveName),
     role: asString(obj.role),
     side: asString(obj.side),
+    color: asString(obj.color),
     visible: asBool(obj.visible),
     entityCount: asNumber(obj.entityCount),
     authorableOperations: asStringList(obj.authorableOperations),
@@ -870,4 +878,60 @@ export async function runAutosave(): Promise<boolean> {
     setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
     return false;
   }
+}
+
+// --- 145 T5 (S15): the layer form's writable properties -----------------------------------------
+//
+// A layer carries four writable properties and each answers to its own command: `layer_set_visible`
+// (already above), `layer_set_role`, `layer_set_side` and `layer_set_color`. Every one of them
+// answers the same `cam-geometry@1` payload the visibility command answers, so the Browser's rows
+// after a write are the re-read `cam_context` rows — never a locally patched row — and a refusal
+// writes nothing: the row keeps its displayed state and the board is not refetched.
+
+/**
+ * One layer-property mutation: send the command, install the document it answered with, and let
+ * the Browser re-read `cam_context` for its rows.
+ *
+ * The board revision is bumped with the document status because a hidden layer still counts
+ * towards the board bounds (`setLayerVisible` above shows the same pattern). A refusal answers
+ * `false` and the refusal sentence is the command's own, kept for the panels that show it.
+ */
+async function invokeLayerEdit(
+  command: string,
+  args: Record<string, unknown>
+): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const edit = await invoke<GeometryEdit>(command, args);
+    setDocument(edit.document);
+    bumpBoardRevision();
+    await refreshCamContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `layer_set_role` `{ layerId, role }`: the model's own serde tag, never a free-text guess. */
+export async function setLayerRole(
+  layerId: string,
+  role: string
+): Promise<boolean> {
+  return invokeLayerEdit('layer_set_role', { layerId, role });
+}
+
+/** `layer_set_side` `{ layerId, side }`: the model's own serde tag, never a free-text guess. */
+export async function setLayerSide(
+  layerId: string,
+  side: string
+): Promise<boolean> {
+  return invokeLayerEdit('layer_set_side', { layerId, side });
+}
+
+/** `layer_set_color` `{ layerId, color }`: a value that is not `#RRGGBB` is the command's refusal. */
+export async function setLayerColor(
+  layerId: string,
+  color: string
+): Promise<boolean> {
+  return invokeLayerEdit('layer_set_color', { layerId, color });
 }

@@ -222,3 +222,21 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   al anterior, así que una escritura trabada encola invocaciones que salen en ráfaga; y guardar
   preferencias son ahora **dos** mutaciones (`update_settings` del autoguardado y luego el tema) sin
   rollback: si la segunda falla, el autoguardado puede quedar activo aunque el diálogo reporte fallo.
+
+- **L11 — Cierre de O11/T5b (`8d54f78`), S15.** `cam_context` publica `color` leído del campo del
+  modelo, sin derivar ni inventar. Tres comandos nuevos sobre el molde exacto de `layer_set_visible` y
+  `layer_rename` — `layer_set_role`, `layer_set_side`, `layer_set_color` —, cada uno con su mapeo de
+  error (`layer_color_invalid` para un color que no es `#RRGGBB`; `layer_unknown` reusado), un rechazo
+  que no escribe ni deja paso de historial, y un paso de historial al acertar. El bloque de detalles de
+  una fila de capa se vuelve formulario con `role`, `side`, `color` y `visible`, y las filas vuelven de
+  re-leer `cam_context`, nunca de parchear la fila local. Nombre, conteo de entidades y procedencia
+  quedan de sólo lectura.
+  Arreglo real que el comando nuevo destapó: la `each` de grupos de fuentes estaba keyed por `role` y
+  tiraba `each_key_duplicate` apenas una edición de rol dejaba dos grupos del mismo rol no adyacentes.
+  `workbench.svelte.ts` recibió tres adiciones mínimas in-place (dos campos de tipo y una línea de
+  normalización) porque el color tiene que llegar a la fila; el resto se agregó al final. Ojo: el writer
+  tocó también `src-tauri/crates/cam-app/tests/commands.rs`, que no estaba en la superficie declarada —
+  son los tests de los comandos nuevos, en el mismo crate, y es lo que corresponde; lo anoto para no
+  barrerlo bajo la alfombra.
+  Suites: `cargo test -p camcraft` 171; `cam-app` commands 88; `pnpm vitest` 531; lint y check limpios.
+  Assess: riesgo `medium`, `reviewDue: false` (under budget).
