@@ -326,3 +326,15 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   el rechazo afirma que el pánico quedó registrado aunque el hook haya descartado un fallo de escritura
   — con disco lleno o directorio sin permiso, el diagnóstico miente.
   Suites: `cargo test -p camcraft` 189; `pnpm vitest` 598 en 48 archivos; lint y check limpios.
+
+- **L17 — Cierre documental del Tramo 2.** `b92562b`: 81 citas de símbolo re-ancladas en 21 archivos de
+  docs (las líneas de `lib.rs` crecieron por las nueve olas), y `docs/api/tauri-ipc.md` documenta lo que
+  el tramo agregó — ventana e importación, capas y autoguardado, `confirmed` con su rechazo
+  `document_unsaved`, los campos nuevos de `SettingsDto` con sus códigos, `color` en `cam_context`, el
+  `id` de entidad en las primitivas y la lista de handlers con su recuento. Cuatro referencias desnudas
+  falsas en `document-workspace/data.md` se pagaron en la misma unidad, junto con la frase que decía que
+  el DTO llevaba dos campos. `mxnst7ms-i-8zvu`: **`DEBT-006`** (clase 3) registra que el gate de citas
+  saltea 528 referencias — 243 desnudas sin ancla y 284 ambiguas —, la forma de deuda clase 1 que este
+  cierre pagó dos veces a mano. Verificación: citas strict 0 misses, docs 257 archivos, deuda 6 filas,
+  registros 137 tareas. Suites al cerrar: `cargo test -p camcraft` 189; `pnpm vitest` 598 en 48 archivos;
+  lint y check limpios. **Tramo 2 completo en código, documentación y deuda registrada; sin publicar.**
