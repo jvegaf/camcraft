@@ -158,7 +158,7 @@ de 0,002 mm (`cam-import/src/folder.rs:897`), una ranura de longitud cero se imp
 (`cam-import/src/folder.rs:788-801`), y una feature que nombra una herramienta indefinida rechaza la capa
 entera con su razón (`cam-import/src/folder.rs:825-831`). Los rechazos de carpeta son dos y nombrados:
 `ImportError::Io` y `NothingImported` (`cam-import/src/folder.rs:304`); el host los publica como
-`board_sources_import_failed` (`src-tauri/src/lib.rs:1014-1040`).
+`board_sources_import_failed` (`src-tauri/src/lib.rs:1427-1506`).
 
 ### 3.2 Números medidos sobre el corpus
 
