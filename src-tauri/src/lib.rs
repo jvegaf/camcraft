@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
 
 use cam_app::AppState;
 use cam_model::{Board, Document, OriginCorner};
@@ -569,11 +569,13 @@ fn board_geometry_impl(document: &Document) -> board_geometry::BoardGeometryDto 
 fn board_geometry(
   runtime: State<'_, AppRuntime>,
 ) -> Result<board_geometry::BoardGeometryDto, CommandErrorDto> {
-  let state = runtime
-    .0
-    .lock()
-    .map_err(|_| CommandErrorDto::state_poisoned())?;
-  Ok(board_geometry_impl(state.app.document()))
+  catch_command_panics(|| {
+    let state = runtime
+      .0
+      .lock()
+      .map_err(|_| CommandErrorDto::state_poisoned())?;
+    Ok(board_geometry_impl(state.app.document()))
+  })
 }
 
 /// One toolpath of the open document, as the CAM browser lists it and the operation inspector shows
@@ -1681,7 +1683,7 @@ fn update_settings_impl(
 
 #[tauri::command]
 fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
-  document_status_impl(&runtime)
+  catch_command_panics(|| document_status_impl(&runtime))
 }
 
 #[tauri::command]
@@ -1693,7 +1695,7 @@ fn new_document(
   // is simply not a confirmation, so a dirty document still gets the `document_unsaved` refusal —
   // the same "absent is absence" convention as the settings fields. `open_document` and
   // `open_board_sources` take the argument the same way.
-  new_document_impl(&runtime, confirmed.unwrap_or(false))
+  catch_command_panics(|| new_document_impl(&runtime, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1703,7 +1705,7 @@ fn open_document(
   confirmed: Option<bool>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
   // Optional on the wire, as `new_document`'s is.
-  open_document_impl(&runtime, path, confirmed.unwrap_or(false))
+  catch_command_panics(|| open_document_impl(&runtime, path, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1713,7 +1715,7 @@ fn open_board_sources(
   confirmed: Option<bool>,
 ) -> Result<BoardSourcesDto, CommandErrorDto> {
   // Optional on the wire, as `new_document`'s is.
-  open_board_sources_impl(&runtime, path, confirmed.unwrap_or(false))
+  catch_command_panics(|| open_board_sources_impl(&runtime, path, confirmed.unwrap_or(false)))
 }
 
 #[tauri::command]
@@ -1721,24 +1723,24 @@ fn save_document(
   runtime: State<'_, AppRuntime>,
   path: Option<String>,
 ) -> Result<DocumentStatusDto, CommandErrorDto> {
-  save_document_impl(&runtime, path)
+  catch_command_panics(|| save_document_impl(&runtime, path))
 }
 
 /// The autosave tick the page offers on a timer (145 T5, S14); the command's own rules decide
 /// whether anything is written.
 #[tauri::command]
 fn autosave_document(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
-  autosave_document_impl(&runtime)
+  catch_command_panics(|| autosave_document_impl(&runtime))
 }
 
 #[tauri::command]
 fn list_recents(runtime: State<'_, AppRuntime>) -> Result<Vec<RecentProjectDto>, CommandErrorDto> {
-  list_recents_impl(&runtime)
+  catch_command_panics(|| list_recents_impl(&runtime))
 }
 
 #[tauri::command]
 fn get_settings(runtime: State<'_, AppRuntime>) -> Result<SettingsDto, CommandErrorDto> {
-  get_settings_impl(&runtime)
+  catch_command_panics(|| get_settings_impl(&runtime))
 }
 
 #[tauri::command]
@@ -1746,17 +1748,17 @@ fn update_settings(
   runtime: State<'_, AppRuntime>,
   settings: SettingsDto,
 ) -> Result<SettingsDto, CommandErrorDto> {
-  update_settings_impl(&runtime, settings)
+  catch_command_panics(|| update_settings_impl(&runtime, settings))
 }
 
 #[tauri::command]
 fn cam_context(runtime: State<'_, AppRuntime>) -> Result<CamContextDto, CommandErrorDto> {
-  cam_context_impl(&runtime)
+  catch_command_panics(|| cam_context_impl(&runtime))
 }
 
 #[tauri::command]
 fn cam_operations(runtime: State<'_, AppRuntime>) -> Result<CamOperationsDto, CommandErrorDto> {
-  cam_operations_impl(&runtime)
+  catch_command_panics(|| cam_operations_impl(&runtime))
 }
 
 /// Author a toolpath over a selection, refusing one the selection cannot carry.
@@ -1769,7 +1771,7 @@ fn toolpath_add(
   runtime: State<'_, AppRuntime>,
   request: AddToolpathRequestDto,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_add_impl(&runtime, request)
+  catch_command_panics(|| toolpath_add_impl(&runtime, request))
 }
 
 /// Re-point one toolpath at a different selection, refusing one its current operation cannot cut.
@@ -1782,7 +1784,7 @@ fn toolpath_set_selection(
   runtime: State<'_, AppRuntime>,
   request: SetToolpathSelectionRequestDto,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_selection_impl(&runtime, request)
+  catch_command_panics(|| toolpath_set_selection_impl(&runtime, request))
 }
 
 /// Replace one toolpath's operation, refusing one its own selection cannot carry.
@@ -1792,7 +1794,7 @@ fn toolpath_set_operation(
   toolpath_id: String,
   operation: cam_model::Operation,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_operation_impl(&runtime, toolpath_id, operation)
+  catch_command_panics(|| toolpath_set_operation_impl(&runtime, toolpath_id, operation))
 }
 
 /// Rename one toolpath; a blank name is refused rather than stored.
@@ -1802,7 +1804,7 @@ fn toolpath_set_name(
   toolpath_id: String,
   name: String,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_name_impl(&runtime, toolpath_id, name)
+  catch_command_panics(|| toolpath_set_name_impl(&runtime, toolpath_id, name))
 }
 
 /// Rebind one toolpath to another tool number, leaving its geometry and operation alone.
@@ -1813,7 +1815,7 @@ fn toolpath_set_tool(
   tool_id: Option<String>,
   tool_number: u32,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number)
+  catch_command_panics(|| toolpath_set_tool_impl(&runtime, toolpath_id, tool_id, tool_number))
 }
 
 /// Remove one toolpath, leaving its geometry and every other toolpath alone.
@@ -1822,7 +1824,7 @@ fn toolpath_delete(
   runtime: State<'_, AppRuntime>,
   toolpath_id: String,
 ) -> Result<CamOperationsDto, CommandErrorDto> {
-  toolpath_delete_impl(&runtime, toolpath_id)
+  catch_command_panics(|| toolpath_delete_impl(&runtime, toolpath_id))
 }
 
 /// Move a selection by an explicit delta, as one undo step.
@@ -1831,7 +1833,7 @@ fn geometry_move(
   runtime: State<'_, AppRuntime>,
   request: GeometryMoveRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_move_impl(&runtime, request)
+  catch_command_panics(|| geometry_move_impl(&runtime, request))
 }
 
 /// Delete a selection, refusing an entity a toolpath cites.
@@ -1840,7 +1842,7 @@ fn geometry_delete(
   runtime: State<'_, AppRuntime>,
   request: GeometryDeleteRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_delete_impl(&runtime, request)
+  catch_command_panics(|| geometry_delete_impl(&runtime, request))
 }
 
 /// Combine closed contours with the kernel's boolean union.
@@ -1849,7 +1851,7 @@ fn geometry_combine(
   runtime: State<'_, AppRuntime>,
   request: GeometryCombineRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_combine_impl(&runtime, request)
+  catch_command_panics(|| geometry_combine_impl(&runtime, request))
 }
 
 /// Subtract one closed contour from another with the kernel's boolean difference.
@@ -1858,7 +1860,7 @@ fn geometry_subtract(
   runtime: State<'_, AppRuntime>,
   request: GeometrySubtractRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_subtract_impl(&runtime, request)
+  catch_command_panics(|| geometry_subtract_impl(&runtime, request))
 }
 
 /// Join a selection into one contour, replacing the first and removing the rest.
@@ -1867,7 +1869,7 @@ fn geometry_join(
   runtime: State<'_, AppRuntime>,
   request: GeometryJoinRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_join_impl(&runtime, request)
+  catch_command_panics(|| geometry_join_impl(&runtime, request))
 }
 
 /// Trim one entity with another, replacing the target with the pieces that survive.
@@ -1876,7 +1878,7 @@ fn geometry_trim(
   runtime: State<'_, AppRuntime>,
   request: GeometryTrimRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  geometry_trim_impl(&runtime, request)
+  catch_command_panics(|| geometry_trim_impl(&runtime, request))
 }
 
 /// Hide or show one source layer as one undoable document step.
@@ -1889,7 +1891,7 @@ fn layer_set_visible(
   layer_id: String,
   visible: bool,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_visible_impl(&runtime, layer_id, visible)
+  catch_command_panics(|| layer_set_visible_impl(&runtime, layer_id, visible))
 }
 
 /// Rename one layer as one undoable document step (145 T4, S13).
@@ -1904,7 +1906,7 @@ fn layer_rename(
   layer_id: String,
   name: String,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_rename_impl(&runtime, layer_id, name)
+  catch_command_panics(|| layer_rename_impl(&runtime, layer_id, name))
 }
 
 /// Change one layer's role as one undoable document step (145 T5, S15).
@@ -1918,7 +1920,7 @@ fn layer_set_role(
   layer_id: String,
   role: cam_model::LayerRole,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_role_impl(&runtime, layer_id, role)
+  catch_command_panics(|| layer_set_role_impl(&runtime, layer_id, role))
 }
 
 /// Change one layer's side as one undoable document step (145 T5, S15).
@@ -1928,7 +1930,7 @@ fn layer_set_side(
   layer_id: String,
   side: cam_model::Side,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_side_impl(&runtime, layer_id, side)
+  catch_command_panics(|| layer_set_side_impl(&runtime, layer_id, side))
 }
 
 /// Change one layer's display color as one undoable document step (145 T5, S15).
@@ -1941,12 +1943,12 @@ fn layer_set_color(
   layer_id: String,
   color: String,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
-  layer_set_color_impl(&runtime, layer_id, color)
+  catch_command_panics(|| layer_set_color_impl(&runtime, layer_id, color))
 }
 
 #[tauri::command]
 fn cam_output(runtime: State<'_, AppRuntime>) -> Result<CamOutputDto, CommandErrorDto> {
-  cam_output_impl(&runtime)
+  catch_command_panics(|| cam_output_impl(&runtime))
 }
 
 /// Emit the open document as one G-code program and answer with its text.
@@ -1958,7 +1960,7 @@ fn cam_program(
   runtime: State<'_, AppRuntime>,
   request: program::ProgramRequest,
 ) -> Result<program::ProgramDto, CommandErrorDto> {
-  program::program_impl(&runtime, request)
+  catch_command_panics(|| program::program_impl(&runtime, request))
 }
 
 /// Emit the open document and write the program to the path the host's save dialog returned.
@@ -1967,7 +1969,7 @@ fn cam_program_write(
   runtime: State<'_, AppRuntime>,
   request: program::ProgramWriteRequest,
 ) -> Result<program::ProgramFileDto, CommandErrorDto> {
-  program::program_write_impl(&runtime, request)
+  catch_command_panics(|| program::program_write_impl(&runtime, request))
 }
 
 /// The file the application's tool library lives in, inside its own data directory.
@@ -2290,7 +2292,7 @@ fn tool_detail_impl(
 
 #[tauri::command]
 fn tool_library_tree(runtime: State<'_, AppRuntime>) -> Result<ToolTreeDto, CommandErrorDto> {
-  tool_tree_impl(&runtime)
+  catch_command_panics(|| tool_tree_impl(&runtime))
 }
 
 #[tauri::command]
@@ -2298,7 +2300,7 @@ fn tool_detail(
   runtime: State<'_, AppRuntime>,
   id: String,
 ) -> Result<Option<ToolDetailDto>, CommandErrorDto> {
-  tool_detail_impl(&runtime, &id)
+  catch_command_panics(|| tool_detail_impl(&runtime, &id))
 }
 
 /// A tool kind option the frontend can render in the Type selector (S4/S2).
@@ -2322,8 +2324,10 @@ fn tool_kinds_impl() -> Vec<ToolKindDto> {
 }
 
 #[tauri::command]
-fn tool_kinds() -> Vec<ToolKindDto> {
-  tool_kinds_impl()
+fn tool_kinds() -> Result<Vec<ToolKindDto>, CommandErrorDto> {
+  // 145 T9 (S21): the same panic boundary as every other command, so the answer type gains the
+  // refusal arm; on success the list crosses exactly as it did before.
+  catch_command_panics(|| Ok(tool_kinds_impl()))
 }
 
 /// The file the application's tool library lives in, for a command that means to write it.
@@ -2644,7 +2648,7 @@ fn tool_library_save(
   runtime: State<'_, AppRuntime>,
   request: ToolSaveRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_save_impl(&runtime, request)
+  catch_command_panics(|| tool_library_save_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2652,7 +2656,7 @@ fn tool_library_create(
   runtime: State<'_, AppRuntime>,
   request: ToolCreateRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_create_impl(&runtime, request)
+  catch_command_panics(|| tool_library_create_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2660,7 +2664,7 @@ fn tool_library_duplicate(
   runtime: State<'_, AppRuntime>,
   request: ToolDuplicateRequest,
 ) -> Result<ToolDetailDto, CommandErrorDto> {
-  tool_library_duplicate_impl(&runtime, request)
+  catch_command_panics(|| tool_library_duplicate_impl(&runtime, request))
 }
 
 /// How an imported tool-library file is applied (S6).
@@ -2863,7 +2867,7 @@ fn tool_library_import(
   runtime: State<'_, AppRuntime>,
   request: ToolImportRequest,
 ) -> Result<ToolLibraryImportDto, CommandErrorDto> {
-  tool_import_impl(&runtime, request)
+  catch_command_panics(|| tool_import_impl(&runtime, request))
 }
 
 #[tauri::command]
@@ -2871,7 +2875,7 @@ fn tool_library_export(
   runtime: State<'_, AppRuntime>,
   request: ToolExportRequest,
 ) -> Result<ToolLibraryExportDto, CommandErrorDto> {
-  tool_export_impl(&runtime, request)
+  catch_command_panics(|| tool_export_impl(&runtime, request))
 }
 
 /// Read and validate a tool-library file and return its tool count and fingerprint, without
@@ -2895,7 +2899,112 @@ fn tool_import_peek_impl(
 fn tool_library_import_peek(
   request: ToolImportRequest,
 ) -> Result<ToolLibraryImportPeekDto, CommandErrorDto> {
-  tool_import_peek_impl(&request)
+  catch_command_panics(|| tool_import_peek_impl(&request))
+}
+
+/// The one panic log file, under the data directory the app already keeps `recents.json`,
+/// `settings.json` and `tools.sqlite` in (145 T9, S21).
+fn log_file(data_dir: &Path) -> PathBuf {
+  data_dir.join("camcraft.log")
+}
+
+/// The log file the panic hook and the command refusals share, resolved once at startup.
+///
+/// It lives outside `RuntimeState` on purpose: a command that panicked may have died holding the
+/// runtime lock, so the refusal reporting it cannot depend on that lock being readable to know
+/// which file to name. The hook reads the same value, so both always name one file.
+static PANIC_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// The panic payload's own text: the message a `panic!` carried, or a sentence saying the payload
+/// was not text, so an entry is never empty and a refusal never says nothing.
+fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
+  if let Some(text) = payload.downcast_ref::<&str>() {
+    (*text).to_owned()
+  } else if let Some(text) = payload.downcast_ref::<String>() {
+    text.clone()
+  } else {
+    "a panic payload that is not text".to_owned()
+  }
+}
+
+/// One log entry: a timestamp, the thread, where the panic happened and its message, one line.
+fn format_panic_entry(info: &std::panic::PanicHookInfo<'_>) -> String {
+  let location = info
+    .location()
+    .map(|location| format!("{}:{}:{}", location.file(), location.line(), location.column()))
+    .unwrap_or_else(|| "unknown location".to_owned());
+  let thread = std::thread::current()
+    .name()
+    .unwrap_or("<unnamed>")
+    .to_owned();
+  let seconds = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|elapsed| elapsed.as_secs())
+    .unwrap_or(0);
+  format!(
+    "[ts {seconds}] panic in thread '{thread}' at {location}: {}\n",
+    panic_payload_text(info.payload())
+  )
+}
+
+/// Append one entry to the log file, creating the data directory and the file if they are not
+/// there yet. The caller decides what a write failure means; nothing here panics or aborts.
+fn append_log_line(path: &Path, line: &str) -> std::io::Result<()> {
+  if let Some(parent) = path.parent() {
+    fs::create_dir_all(parent)?;
+  }
+  let mut file = fs::OpenOptions::new().create(true).append(true).open(path)?;
+  std::io::Write::write_all(&mut file, line.as_bytes())
+}
+
+/// Install, once at startup, the process-wide panic hook that appends every panic to the log file
+/// under the data dir (145 T9, S21).
+///
+/// The hook chains the hook that was installed before it, so the shell's own panic reporting stays
+/// exactly as it was and the file gains the entry on top. A data dir the host does not provide is
+/// silence: the hook is still installed and logs nothing, because a panic inside the panic logger
+/// would be a second failure nobody can read. Write failures are silence for the same reason.
+fn install_panic_hook(data_dir: Option<&Path>) {
+  if let Some(dir) = data_dir {
+    let _ = PANIC_LOG_PATH.set(log_file(dir));
+  }
+  let previous = std::panic::take_hook();
+  std::panic::set_hook(Box::new(move |info| {
+    previous(info);
+    if let Some(path) = PANIC_LOG_PATH.get() {
+      let entry = format_panic_entry(info);
+      let _ = append_log_line(path, &entry);
+    }
+  }));
+}
+
+/// Run one command body, so a panic inside it reaches the window as a structured refusal instead
+/// of dying inside the invoke task (145 T9, S21).
+///
+/// The panic hook has already put the entry in the log file by the time this runs — it fires when
+/// the panic starts, whether it is caught or not — so the refusal only has to name that file. The
+/// message carries the panic's own text and the log path, and the page reports both with the
+/// refusal display it already has. Without a data dir the refusal still answers with the panic's
+/// text and says nothing was logged.
+fn catch_command_panics<T>(
+  body: impl FnOnce() -> Result<T, CommandErrorDto>,
+) -> Result<T, CommandErrorDto> {
+  match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
+    Ok(answer) => answer,
+    Err(payload) => {
+      let mut message =
+        format!("the command panicked: {}", panic_payload_text(payload.as_ref()));
+      match PANIC_LOG_PATH.get() {
+        Some(path) => {
+          message.push_str(&format!(". The panic was logged to {}", path.display()));
+        }
+        None => {
+          message.push_str(". No data directory is known, so the panic was not logged");
+        }
+      }
+      Err(CommandErrorDto::new("command_panicked", message))
+    }
+  }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2916,6 +3025,10 @@ pub fn run() {
     ))
     .setup(|app| {
       let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
+      // 145 T9 (S21): the panic hook is installed once, the moment the data dir is known, so a
+      // panic anywhere in the process — inside a command or not — leaves its entry in the one
+      // log file the command refusals name.
+      install_panic_hook(data_dir.as_deref());
       if let Some(dir) = data_dir.clone() {
         let recents = read_recents(&dir);
         let settings = load_accepted_settings(&dir);
@@ -3029,13 +3142,15 @@ fn window_set_fullscreen<R: tauri::Runtime>(
   window: tauri::WebviewWindow<R>,
   fullscreen: bool,
 ) -> Result<bool, CommandErrorDto> {
-  window.set_fullscreen(fullscreen).map_err(|error| {
-    CommandErrorDto::new(
-      "window_fullscreen_failed",
-      format!("the window did not change fullscreen: {error}"),
-    )
-  })?;
-  Ok(fullscreen)
+  catch_command_panics(|| {
+    window.set_fullscreen(fullscreen).map_err(|error| {
+      CommandErrorDto::new(
+        "window_fullscreen_failed",
+        format!("the window did not change fullscreen: {error}"),
+      )
+    })?;
+    Ok(fullscreen)
+  })
 }
 
 /// Put the window back where the last session closed it (145 T4, S11).
@@ -3140,7 +3255,7 @@ fn persist_window_geometry<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) 
 /// Answer the import progress the page polls while its import promise is pending (145 T7, S19).
 #[tauri::command]
 fn import_progress(runtime: State<'_, AppRuntime>) -> Result<ImportProgressDto, CommandErrorDto> {
-  import_progress_impl(&runtime)
+  catch_command_panics(|| import_progress_impl(&runtime))
 }
 
 // 145 T7 (S19): the import's progress is polled, not emitted.
@@ -10600,5 +10715,109 @@ mod tests {
     assert_eq!(progress.stage, None);
     let status = document_status_impl(&rt).expect("status after the import");
     assert_eq!(status.layer_count, 8);
+  }
+
+  /// `tool_kinds` gained the panic boundary like every other command (145 T9, S21), which made
+  /// its answer type a `Result`: over the boundary a success still crosses as the bare list the
+  /// Type selector reads, not an envelope, and the slugs are unchanged.
+  #[test]
+  fn tool_kinds_still_answers_the_bare_list_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let answer = invoke(&webview, "tool_kinds", serde_json::json!({})).expect("the list");
+    let kinds = answer
+      .as_array()
+      .expect("the answer is the bare list, not a refusal envelope");
+    let slugs: Vec<&str> = kinds
+      .iter()
+      .map(|kind| kind["slug"].as_str().expect("a slug"))
+      .collect();
+    assert_eq!(
+      slugs,
+      vec![
+        "flat-end-mill",
+        "ball-nose",
+        "corner-radius",
+        "v-bit",
+        "engraving",
+        "drill",
+        "isolation-mill"
+      ]
+    );
+  }
+
+  /// 145 T9 (S21) — the test-only command the panic test drives: a body that panics on purpose,
+  /// wrapped by the same [`catch_command_panics`] every shipped command body runs inside, so the
+  /// test exercises the real refusal path without a deliberate panic in production code.
+  #[tauri::command]
+  fn panic_probe() -> Result<(), CommandErrorDto> {
+    catch_command_panics(|| -> Result<(), CommandErrorDto> {
+      panic!("forced panic for the test");
+    })
+  }
+
+  /// An app that registers the panic probe, so the test drives it the way the shell drives a
+  /// command: the same mock-runtime IPC harness the registered-command tests use.
+  fn app_with_panic_probe(
+    runtime: AppRuntime,
+  ) -> tauri::App<tauri::test::MockRuntime> {
+    tauri::test::mock_builder()
+      .manage(runtime)
+      .invoke_handler(tauri::generate_handler![panic_probe])
+      .build(tauri::test::mock_context(tauri::test::noop_assets()))
+      .expect("the mock app builds")
+  }
+
+  /// Puts the hook that was installed before the test back, even when an assertion fails: the
+  /// panic hook is process-wide, and the harness's own hook has to keep reporting the panics of
+  /// every other test after this one is done.
+  struct RestoreHook(Option<Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send>>);
+
+  impl Drop for RestoreHook {
+    fn drop(&mut self) {
+      if let Some(previous) = self.0.take() {
+        std::panic::set_hook(previous);
+      }
+    }
+  }
+
+  /// 145 T9 (S21): a provoked panic in a command leaves an entry with its message in the log file
+  /// under the data dir, and the refusal the window receives carries the panic's text and the
+  /// path of that same file.
+  #[test]
+  fn a_panicking_command_leaves_a_log_entry_and_answers_a_refusal_naming_it() {
+    let dir = archive_dir("panic-log");
+    let restore = RestoreHook(Some(std::panic::take_hook()));
+    install_panic_hook(Some(dir.as_path()));
+    let log_path = log_file(&dir);
+    assert_eq!(
+      PANIC_LOG_PATH.get(),
+      Some(&log_path),
+      "the hook and the refusal name the one log file"
+    );
+
+    let app = app_with_panic_probe(runtime());
+    let webview = mock_webview(&app);
+    let refusal = invoke(&webview, "panic_probe", serde_json::json!({}))
+      .expect_err("a provoked panic is a refusal, not a crashed invoke");
+    assert_eq!(refusal["code"], serde_json::json!("command_panicked"));
+    let message = refusal["message"].as_str().expect("the refusal says why");
+    assert!(
+      message.contains("forced panic for the test"),
+      "the refusal names the panic: {message}"
+    );
+    assert!(
+      message.contains(log_path.to_string_lossy().as_ref()),
+      "the refusal names the log file: {message}"
+    );
+
+    let log = fs::read_to_string(&log_path).expect("the panic left a log entry");
+    assert!(
+      log.contains("forced panic for the test"),
+      "the entry carries the message: {log}"
+    );
+
+    drop(restore);
+    let _ = fs::remove_dir_all(&dir);
   }
 }

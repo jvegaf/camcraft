@@ -675,6 +675,43 @@ describe('workbench page', () => {
     );
   });
 
+  // 145 T9 (S21): a panicking command crosses as its own structured refusal whose message already
+  // carries the panic's text and the log path; the bar shows both, nothing rewritten. The host
+  // owns the panic itself — this pins only how the window reports what it received.
+  it('reports a panicking command with its panic text and log path', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    const refusal = {
+      code: 'command_panicked',
+      message:
+        'the command panicked: forced panic for the test. The panic was logged to /tmp/camcraft-data/camcraft.log'
+    };
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      if (command === 'update_settings') return Promise.resolve(args);
+      if (command === 'cam_program_write') return Promise.reject(refusal);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() =>
+      expect(status.getByText(/command_panicked/)).toBeTruthy()
+    );
+    expect(status.getByText(/forced panic for the test/)).toBeTruthy();
+    expect(status.getByText(/camcraft\.log/)).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
   // 129 T6: the dialogs are host code and can fail. Both pickers live inside the handler's `try`, so
   // a rejection lands on the page's error status with the dialog's own message — no command is
   // invoked, and nothing claims a program was written.
