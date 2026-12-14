@@ -1,10 +1,22 @@
 <script lang="ts">
 import { css } from 'styled-system/css';
 import { saveThemePreference, toggleTheme } from '$lib/ds/theme';
-import { Icon, IconButton } from '../atoms';
+import { Button, Icon, IconButton } from '../atoms';
 import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import { setStatus, workbenchState } from '../workbench/workbench.svelte';
+import {
+  setAllLayersVisible,
+  toggleBrowserPanel,
+  toggleFullscreen,
+  toggleHud,
+  toggleInspectorPanel
+} from '../workbench/workbenchView.svelte';
+import {
+  fitBoardView,
+  jumpBoardView,
+  zoomBoardView
+} from './boardViewCommands';
 
 // Organism (124 T3 + T4 + T5, S1 + S2 + S3 + S5 + S6 + S7): the ribbon toolbar of
 // `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band,
@@ -53,12 +65,46 @@ let {
   ontogglecollapse
 }: Props = $props();
 
-const tabs = [{ id: 'home', label: 'Home' }];
+// 145 T1 (S1 + S2 + S3): the `View` tab enters with the three view commands `Zoom fit`, `Zoom in`,
+// `Zoom out` and the `Jump to location` field. The view transform itself belongs to `BoardCanvas`,
+// so the commands go through `boardViewCommands` and this file only decides the band and reports
+// the refusal of a command that has no board to act on.
+//
+// The tab strip is data, not a fixed set of buttons: `Home` and `View` have commands behind them.
+// `Board` is still structure in the artboard, and rendering an empty tab would be the affordance lie
+// S7 forbids, so it enters when its commands do.
+const tabs = [
+  { id: 'home', label: 'Home' },
+  { id: 'view', label: 'View' }
+];
 let active = $state('home');
 
-// A tab press is a real selection of the local active tab, idempotent while only `Home` exists.
+// A tab press is a real selection of the local active tab, idempotent while the tab has a band.
 function selectTab(id: string) {
   active = id;
+}
+
+// The view commands act on the mounted canvas: with no board open there is nothing to fit or zoom,
+// and a disabled command says why instead of moving a view that is not there. The published zoom is
+// the canvas's own claim that it is drawing a board (`ViewportHud` reads the same value).
+const NO_BOARD_REASON = '— no board is open.';
+let hasBoardView = $derived(workbenchState.viewportZoom !== null);
+let jumpText = $state('');
+
+// 145 T2 (S4): the bulk visibility commands act on the document's own layers, so they need a
+// document with layers rather than a mounted view. 145 T2 (S5, S6, S7): the chrome toggles are
+// about the window, so they are always available — hiding the HUD or leaving fullscreen needs no
+// board.
+let hasLayers = $derived((workbenchState.document?.layerCount ?? 0) > 0);
+
+function handleJump() {
+  jumpBoardView(jumpText);
+}
+
+function handleJumpKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  handleJump();
 }
 
 const ribbon = css({
@@ -165,6 +211,30 @@ const collapseButton = css({
 });
 const collapseGlyph = css({ transform: 'rotate(-90deg)' });
 const expandGlyph = css({ transform: 'rotate(90deg)' });
+const jumpForm = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  px: '4px'
+});
+const jumpInput = css({
+  w: '108px',
+  h: '26px',
+  px: '8px',
+  borderRadius: 'panel',
+  border: '1px solid',
+  borderColor: 'border',
+  bg: 'canvas',
+  color: 'textHi',
+  fontFamily: 'mono',
+  fontSize: '12px',
+  _placeholder: { color: 'textOff' },
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
 
 async function handleTheme() {
   // Apply first so the bar answers the click immediately, then store the preference: the dialog
@@ -179,6 +249,107 @@ async function handleTheme() {
 </script>
 
 <header class={ribbon}>
+  {#snippet zoomCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="zoom-fit"
+      label="Zoom fit"
+      {size}
+      disabled={!hasBoardView}
+      reason={hasBoardView ? undefined : NO_BOARD_REASON}
+      onclick={() => fitBoardView()}
+    />
+    <RibbonCommand
+      icon="zoom-in"
+      label="Zoom in"
+      {size}
+      disabled={!hasBoardView}
+      reason={hasBoardView ? undefined : NO_BOARD_REASON}
+      onclick={() => zoomBoardView('in')}
+    />
+    <RibbonCommand
+      icon="zoom-out"
+      label="Zoom out"
+      {size}
+      disabled={!hasBoardView}
+      reason={hasBoardView ? undefined : NO_BOARD_REASON}
+      onclick={() => zoomBoardView('out')}
+    />
+  {/snippet}
+  {#snippet layerCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="layers-all"
+      label="Show all layers"
+      {size}
+      disabled={!hasLayers}
+      reason={hasLayers ? undefined : NO_BOARD_REASON}
+      onclick={() => setAllLayersVisible(true)}
+    />
+    <RibbonCommand
+      icon="layers-none"
+      label="Hide all layers"
+      {size}
+      disabled={!hasLayers}
+      reason={hasLayers ? undefined : NO_BOARD_REASON}
+      onclick={() => setAllLayersVisible(false)}
+    />
+  {/snippet}
+  {#snippet panelCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="panel"
+      label="Toggle browser"
+      {size}
+      onclick={toggleBrowserPanel}
+    />
+    <RibbonCommand
+      icon="panel-right"
+      label="Toggle inspector"
+      {size}
+      onclick={toggleInspectorPanel}
+    />
+  {/snippet}
+  {#snippet displayCommands(size: 'big' | 'mini')}
+    <RibbonCommand
+      icon="hud"
+      label="Toggle HUD"
+      {size}
+      onclick={toggleHud}
+    />
+    <RibbonCommand
+      icon="fullscreen"
+      label="Toggle fullscreen"
+      {size}
+      onclick={() => toggleFullscreen()}
+    />
+  {/snippet}
+  {#snippet jumpField()}
+    <div class={jumpForm}>
+      <input
+        class={jumpInput}
+        type="text"
+        aria-label="Jump to location (x, y)"
+        placeholder="(30, 40)"
+        bind:value={jumpText}
+        onkeydown={handleJumpKeydown}
+      />
+      <Button size="sm" onclick={handleJump}>Jump to location</Button>
+    </div>
+  {/snippet}
+  {#snippet bandTail()}
+    <div class={spacer}></div>
+    <div class={bandRight}>
+      {#if ontogglecollapse}
+        <button
+          type="button"
+          class={collapseButton}
+          aria-label="Collapse ribbon"
+          aria-expanded={!collapsed}
+          onclick={ontogglecollapse}
+        >
+          <Icon name="arrow-right" size="sm" class={collapseGlyph} />
+        </button>
+      {/if}
+    </div>
+  {/snippet}
   {#if collapsed}
     <div class={collapsedRow}>
       <button class={mark} aria-label="Home" onclick={onBack}>C</button>
@@ -189,74 +360,88 @@ async function handleTheme() {
         <span class={muted}>▾</span>
       </button>
       <RibbonTabs {tabs} active={active} onselect={selectTab} />
-      <div class={miniRow} role="group" aria-label="Home commands, collapsed">
-        <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
-        <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
-        <RibbonCommand icon="save" label="Save" size="mini" onclick={onSave} />
-        {#if onSaveAs}
+      {#if active === 'view'}
+        <div class={miniRow} role="group" aria-label="View commands, collapsed">
+          {@render zoomCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render jumpField()}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render layerCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render panelCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render displayCommands('mini')}
+        </div>
+      {:else}
+        <div class={miniRow} role="group" aria-label="Home commands, collapsed">
+          <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
+          <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
+          <RibbonCommand icon="save" label="Save" size="mini" onclick={onSave} />
+          {#if onSaveAs}
+            <RibbonCommand
+              icon="save-as"
+              label="Save as"
+              size="mini"
+              onclick={onSaveAs}
+            />
+          {/if}
+          <div class={miniSep} aria-hidden="true"></div>
+          {#if onImport}
+            <RibbonCommand
+              icon="import"
+              label="Open board sources"
+              size="mini"
+              onclick={onImport}
+            />
+          {/if}
           <RibbonCommand
-            icon="save-as"
-            label="Save as"
+            icon="layers"
+            label="Layers"
             size="mini"
-            onclick={onSaveAs}
+            disabled
+            reason="— not available yet: the layer tree is not wired."
           />
-        {/if}
-        <div class={miniSep} aria-hidden="true"></div>
-        {#if onImport}
           <RibbonCommand
-            icon="import"
-            label="Open board sources"
+            icon="origin"
+            label="Origin"
             size="mini"
-            onclick={onImport}
+            disabled
+            reason="— not available yet: the setup origin is not wired."
           />
-        {/if}
-        <RibbonCommand
-          icon="layers"
-          label="Layers"
-          size="mini"
-          disabled
-          reason="— not available yet: the layer tree is not wired."
-        />
-        <RibbonCommand
-          icon="origin"
-          label="Origin"
-          size="mini"
-          disabled
-          reason="— not available yet: the setup origin is not wired."
-        />
-        <div class={miniSep} aria-hidden="true"></div>
-        <RibbonCommand
-          icon="arrow-right"
-          label="Generate plan"
-          size="mini"
-          tone="cut"
-          disabled
-          reason="— not available yet: the backend does not expose plan generation."
-        />
-        {#if onExportGcode}
+          <div class={miniSep} aria-hidden="true"></div>
           <RibbonCommand
-            icon="export-file"
-            label="Export G-code"
+            icon="arrow-right"
+            label="Generate plan"
             size="mini"
-            onclick={onExportGcode}
+            tone="cut"
+            disabled
+            reason="— not available yet: the backend does not expose plan generation."
           />
-        {/if}
-        <div class={miniSep} aria-hidden="true"></div>
-        {#if onToolLibrary}
+          {#if onExportGcode}
+            <RibbonCommand
+              icon="export-file"
+              label="Export G-code"
+              size="mini"
+              onclick={onExportGcode}
+            />
+          {/if}
+          <div class={miniSep} aria-hidden="true"></div>
+          {#if onToolLibrary}
+            <RibbonCommand
+              icon="tool-library"
+              label="Tool library"
+              size="mini"
+              onclick={onToolLibrary}
+            />
+          {/if}
           <RibbonCommand
-            icon="tool-library"
-            label="Tool library"
+            icon="settings"
+            label="Settings"
             size="mini"
-            onclick={onToolLibrary}
+            onclick={onSettings}
           />
-        {/if}
-        <RibbonCommand
-          icon="settings"
-          label="Settings"
-          size="mini"
-          onclick={onSettings}
-        />
-      </div>
+        </div>
+      {/if}
       <div class={spacer}></div>
       <CommandSearch />
       <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
@@ -286,80 +471,88 @@ async function handleTheme() {
       <CommandSearch />
       <IconButton ariaLabel="Theme" icon="theme" onclick={handleTheme} />
     </div>
-    <div class={band} role="tabpanel" aria-label="Home commands">
-      <RibbonGroup label="File">
-        <RibbonCommand icon="plus" label="New" onclick={onNew} />
-        <RibbonCommand icon="folder" label="Open" onclick={onOpen} />
-        <RibbonCommand icon="save" label="Save" onclick={onSave} />
-        {#if onSaveAs}
-          <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
-        {/if}
-      </RibbonGroup>
-      <RibbonGroup label="Board">
-        {#if onImport}
-          <RibbonCommand
-            icon="import"
-            label="Open board sources"
-            onclick={onImport}
-          />
-        {/if}
-        <RibbonCommand
-          icon="layers"
-          label="Layers"
-          disabled
-          reason="— not available yet: the layer tree is not wired."
-        />
-        <RibbonCommand
-          icon="origin"
-          label="Origin"
-          disabled
-          reason="— not available yet: the setup origin is not wired."
-        />
-      </RibbonGroup>
-      <RibbonGroup label="Job">
-        <RibbonCommand
-          icon="arrow-right"
-          label="Generate plan"
-          tone="cut"
-          disabled
-          reason="— not available yet: the backend does not expose plan generation."
-        />
-        {#if onExportGcode}
-          <RibbonCommand
-            icon="export-file"
-            label="Export G-code"
-            onclick={onExportGcode}
-          />
-        {/if}
-      </RibbonGroup>
-      <RibbonGroup label="App">
-        {#if onToolLibrary}
-          <RibbonCommand
-            icon="tool-library"
-            label="Tool library"
-            onclick={onToolLibrary}
-          />
-        {/if}
-        <RibbonCommand
-          icon="settings"
-          label="Settings"
-          onclick={onSettings}
-        />
-      </RibbonGroup>
-      <div class={spacer}></div>
-      <div class={bandRight}>
-        {#if ontogglecollapse}
-          <button
-            type="button"
-            class={collapseButton}
-            aria-label="Collapse ribbon"
-            aria-expanded={!collapsed}
-            onclick={ontogglecollapse}
-          >
-            <Icon name="arrow-right" size="sm" class={collapseGlyph} />
-          </button>
-        {/if}
+    {#if active === 'view'}
+      <div class={band} role="tabpanel" aria-label="View commands">
+        <RibbonGroup label="Zoom">
+          {@render zoomCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Jump">
+          {@render jumpField()}
+        </RibbonGroup>
+        <RibbonGroup label="Layers">
+          {@render layerCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Panels">
+          {@render panelCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Display">
+          {@render displayCommands('big')}
+        </RibbonGroup>
+        {@render bandTail()}
       </div>
-    </div>
+    {:else}
+      <div class={band} role="tabpanel" aria-label="Home commands">
+        <RibbonGroup label="File">
+          <RibbonCommand icon="plus" label="New" onclick={onNew} />
+          <RibbonCommand icon="folder" label="Open" onclick={onOpen} />
+          <RibbonCommand icon="save" label="Save" onclick={onSave} />
+          {#if onSaveAs}
+            <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
+          {/if}
+        </RibbonGroup>
+        <RibbonGroup label="Board">
+          {#if onImport}
+            <RibbonCommand
+              icon="import"
+              label="Open board sources"
+              onclick={onImport}
+            />
+          {/if}
+          <RibbonCommand
+            icon="layers"
+            label="Layers"
+            disabled
+            reason="— not available yet: the layer tree is not wired."
+          />
+          <RibbonCommand
+            icon="origin"
+            label="Origin"
+            disabled
+            reason="— not available yet: the setup origin is not wired."
+          />
+        </RibbonGroup>
+        <RibbonGroup label="Job">
+          <RibbonCommand
+            icon="arrow-right"
+            label="Generate plan"
+            tone="cut"
+            disabled
+            reason="— not available yet: the backend does not expose plan generation."
+          />
+          {#if onExportGcode}
+            <RibbonCommand
+              icon="export-file"
+              label="Export G-code"
+              onclick={onExportGcode}
+            />
+          {/if}
+        </RibbonGroup>
+        <RibbonGroup label="App">
+          {#if onToolLibrary}
+            <RibbonCommand
+              icon="tool-library"
+              label="Tool library"
+              onclick={onToolLibrary}
+            />
+          {/if}
+          <RibbonCommand
+            icon="settings"
+            label="Settings"
+            onclick={onSettings}
+          />
+        </RibbonGroup>
+        {@render bandTail()}
+      </div>
+    {/if}
   {/if}
 </header>

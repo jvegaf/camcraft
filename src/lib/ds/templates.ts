@@ -86,7 +86,22 @@ export const workbenchTemplateRecipe = defineSlotRecipe({
     browser: { display: 'contents' },
     inspector: { display: 'contents' },
     statusBar: { display: 'contents' }
-  }
+  },
+  // 145 T2 (S6): hiding a panel gives the canvas the width the panel had, and hiding both leaves no
+  // reserved column behind. The card of each panel is 320px (Browser) and 324px (Inspector) wide
+  // with a 16px outer and a 16px inner gap, so a shown panel insets the canvas by that whole column
+  // and a hidden one hands the gutter back. The numbers mirror the placement the two panel
+  // components declare (`CamObjectBrowser.svelte`, `OperationInspector.svelte`): this recipe is the
+  // one place that turns "which panels are showing" into the canvas region's edges.
+  variants: {
+    panels: {
+      both: { viewport: { left: '352px', right: '356px' } },
+      browser: { viewport: { left: '352px', right: '34px' } },
+      inspector: { viewport: { left: '34px', right: '356px' } },
+      none: { viewport: { left: '34px', right: '34px' } }
+    }
+  },
+  defaultVariants: { panels: 'both' }
 });
 
 export const templateSlotRecipes = {

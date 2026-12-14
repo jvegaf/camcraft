@@ -1,0 +1,115 @@
+# 145 — Tramo 2: la superficie del visor (O7–O15)
+
+Nueve olas del roadmap de paridad (`docs/planning/flatcam-parity/07-roadmap-paridad.md` §3.3), 21 gaps
+`G-UI-*`/`G-DOC-*`, declaradas 2.270–4.290 líneas en 15 slices. S6 puso el confort del visor al principio
+de la superficie de trabajo: es barato, se usa a diario y no depende de nada. El tramo entero es **un solo
+carril** (ventana: la ribbon `RibbonToolbar.svelte` y el registro IPC `src-tauri/src/lib.rs`), y §5.2 lo
+serializa: las olas se cierran una por una, en el orden de §3, que es el orden en que se cierran las
+dependencias — O11 y O12 esperan a O10, y O14 espera a O9 y O10.
+
+## Surfaces
+
+- `src/` — frontend Svelte: página del workbench, ribbon, paneles browser/inspector, HUD, vista del tablero
+- `src-tauri/src/lib.rs` — registro IPC: ajustes, comandos, ciclo de vida del documento
+- `src-tauri/crates/cam-app/` — comandos de la app y sus tests
+- `src-tauri/crates/cam-model/src/` — modelo del documento y ajustes (sólo O10/O12, si hace falta)
+- `fixtures/corpus/` — sólo lectura, para la prueba de importación de O13
+- `docs/features/`, `docs/planning/flatcam-parity/`, `odd/tasks/145-*.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
+
+- **S1 · `G-UI-12`** — «Encuadrar con el tablero en 100×80 deja sus bordes dentro del lienzo con 24 px de margen y la misma escala en ambos ejes.» (`07:277-279`)
+- **S2 · `G-UI-13`** — «Cada pulsación multiplica la escala por 1,5 y el encuadre se mantiene; veinte pulsaciones no cruzan el límite de 0,05–500 px/mm.» (`07:277-279`)
+- **S3 · `G-UI-07`** — «Teclear (30, 40) deja ese punto en el centro del lienzo con el zoom intacto y un valor no numérico se rechaza sin mover la vista.» (`07:277-279`)
+- **S4 · `G-UI-11`** — «Con tres capas, «mostrar todas» deja `visible: true` en las tres y el lienzo dibuja tres contornos; «ocultar todas» deja el lienzo con la rejilla y ningún contorno.» (`07:292-295`)
+- **S5 · `G-UI-16`** — «Ocultar el HUD lo retira y el lienzo conserva su encuadre; mostrarlo lo devuelve con las mismas coordenadas que antes.» (`07:292-295`)
+- **S6 · `G-UI-15`** — «Ocultar el browser deja el lienzo con el ancho liberado y el botón vuelve a mostrarlo; ocultar los dos paneles no deja ninguna zona muerta sobre el dibujo.» (`07:292-295`)
+- **S7 · `G-UI-14`** — «El comando entra y sale de pantalla completa y la ribbon y el lienzo siguen ocupando el alto disponible; el estado no se escribe en el documento.» (`07:292-295`)
+- **S8 · `G-DOC-05`** — «Un clic sobre un contorno selecciona su capa y su entidad, la fila correspondiente del browser queda seleccionada y un clic en vacío limpia la selección; un test de `boardView` sobre una coordenada conocida devuelve el id esperado y otro sobre el hueco devuelve ninguno.» (`07:308-310`)
+- **S9 · `G-UI-19`** — «Dos clics sobre el lienzo dan la distancia en mm con la misma cifra que el HUD para las mismas coordenadas, y `Esc` cancela sin dejar trazo.» (`07:308-310`)
+- **S10 · `G-UI-08`** — «`Ctrl+A` selecciona todas las capas visibles y `Esc` o el botón de vaciar deja el panel sin selección; con el documento vacío ambas responden sin error.» (`07:308-310`)
+- **S11 · `G-DOC-01`** — «Cerrar la ventana y relanzar la app restaura tamaño, posición y tema; el archivo de preferencias lleva una etiqueta de versión y una desconocida se rechaza con código propio en vez de ignorarse. Test: un `settings.json` con `version: 99` hace que `get_settings` responda el código de versión y la UI arranca con los valores por defecto.» (`07:325-327`)
+- **S12 · `G-DOC-03`** — «Un comando de la ventana instala un documento sin capas ni toolpaths con un stock de dimensiones positivas; después, `document_status` da `dirty: false`, `path: null`, `layerCount: 0` y `board_geometry` da `layers: []` con `bounds: null`.» (`07:325-327`)
+- **S13 · `G-DOC-06`** — «Un comando de renombrado cambia `Layer.name` como paso de historial; `cam_context` devuelve el `effectiveName` nuevo, renombrar a un nombre repetido devuelve `DuplicateLayerName` y no escribe nada, y un deshacer restaura el nombre anterior.» (`07:325-327`)
+- **S14 · `G-DOC-04`** — «Con `dirty: true`, `open_document`, `open_board_sources` y el nuevo documento vacío no sustituyen el documento sin una respuesta explícita; con autoguardado activo, un documento con ruta se escribe en disco sin intervención y un fallo de escritura no trunca el archivo previo.» (`07:339-340`)
+- **S15 · `G-DOC-07`** — «Seleccionar una capa en el browser abre un formulario con al menos `role`, `side`, `color` y `visible` leídos de `cam_context`, y cada campo escribible tiene su comando con su test de rechazo.» (`07:339-340`)
+- **S16 · `G-DOC-08`** — «Los ajustes declaran `gridX`, `gridY`, `snapMax` y `workspace`; con `gridX: 0.5` la rejilla menor mide 0,5 mm en un test de `gridStep` y con `snapMax: 0.05` un punto a 0,03 mm de la rejilla se ajusta mientras uno a 0,07 mm no; con `workspace: "A4"` el lienzo dibuja el rectángulo de la página.» (`07:353-355`)
+- **S17 · `G-DOC-09`** — «Con `units: "in"` y `unitsPrecision: 3`, el HUD y la barra de estado muestran pulgadas con tres decimales mientras `board_geometry` sigue publicando milímetros; `get_settings` devuelve el valor escrito y un valor fuera de `mm`/`in` se rechaza con código propio.» (`07:353-355`)
+- **S18 · `G-DOC-13`** — «Con `language: "es"` los textos del estado vacío, el HUD y la barra de estado salen en español, y un catálogo ausente deja la interfaz en inglés sin error; el test cambia la preferencia y compara el título del estado vacío.» (`07:353-355`)
+- **S19 · `G-DOC-02`** — «Importar `fixtures/corpus/kicad-2l-simple` desde la ventana no bloquea el hilo de UI: durante la importación, `document_status` responde antes de que el comando de importación termine y la barra de estado muestra un progreso que cambia al menos una vez.» (`07:367`)
+- **S20 · `G-UI-03`** — «Seleccionar una entidad y borrarla la quita del documento y del lienzo, es un paso de deshacer, y una entidad citada por un toolpath se rechaza nombrándolo.» (`07:378`)
+- **S21 · `G-DOC-12`** — «Un pánico provocado en un comando deja una entrada con el mensaje en el archivo de log bajo el directorio de datos, y la ventana muestra el texto del error con la ruta del log; ambos se comprueban en un test que provoca el pánico y lee el archivo.» (`07:390`)
+
+## Tasks
+
+- **T1 · O7, S1–S3** — Encuadrar, zoom con paso y salto a coordenada. `G-UI-12`, `G-UI-13`, `G-UI-07`.
+  No depende de nada; `fitToBounds` ya existe en la vista 2D. 1 slice. Route: writer. Commit: sí.
+- **T2 · O8, S4–S7** — Visibilidad global, paneles, HUD y pantalla completa. `G-UI-11`, `G-UI-16`,
+  `G-UI-15`, `G-UI-14`. No depende de nada, pero comparte ribbon e IPC con T3/T9. 2 slices.
+  Route: writer. Commit: sí.
+- **T3 · O9, S8–S10** — El lienzo resuelve hover y selección, medición y seleccionar todo. `G-DOC-05`,
+  `G-UI-19`, `G-UI-08`. `G-UI-19` declara `C-DOC-26 (picking)`, que es el mismo trabajo que `G-DOC-05`;
+  la dependencia es real aunque `G-UI-08` no la declare. 2 slices. Route: writer. Commit: sí.
+- **T4 · O10, S11–S13** — Ciclo del documento y capas con identidad. `G-DOC-01`, `G-DOC-03`, `G-DOC-06`.
+  **Riesgo item 1** (`G-DOC-01`: datos de preferencias que no se pueden rehacer). Raíz de la cadena
+  `G-DOC-01 → G-DOC-08, G-DOC-09, G-DOC-13`. 1 slice. Route: writer. Commit: sí.
+- **T5 · O11, S14–S15** — Autoguardado, aviso antes de descartar y propiedades de capa. `G-DOC-04`,
+  `G-DOC-07`. **Riesgo item 1** (`G-DOC-04`: escribir en disco sin truncar el previo). Depende de T4.
+  2 slices. Route: writer. Commit: sí.
+- **T6 · O12, S16–S18** — Rejilla, snapping, unidades e idioma. `G-DOC-08`, `G-DOC-09`, `G-DOC-13`.
+  Depende de T4 entera; comparte el archivo de preferencias con T4. 3 slices. Route: writer. Commit: sí.
+- **T7 · O13, S19** — Trabajo largo con progreso y sin bloquear. `G-DOC-02` (tamaño L). No depende de
+  nada técnico; conviene después de O3–O6 (ya cerradas) para que el corpus que se importa sea el que
+  entra entero. 2 slices. Route: writer. Commit: sí.
+- **T8 · O14, S20** — Borrar lo que se cargó no es autoría. `G-UI-03`. Depende de T3 (`G-DOC-05`, la
+  selección) y T4 (`G-DOC-06`, la tabla de comandos de capa); toca la tabla de comandos y la ribbon.
+  1 slice. Route: writer. Commit: sí.
+- **T9 · O15, S21** — Fallo visible y reportable. `G-DOC-12`. No depende de nada; desbloquea O33.
+  1 slice. Route: writer. Commit: sí.
+
+## Log
+
+- **L1** — «arranca el tramo 2» (2026-12-13), después de cerrar y publicar las fichas 142, 143 y 144
+  (política de deuda, retiro del egui y pago de `DEBT-001`/`DEBT-002`). Autoriza ejecutar las olas O7–O15
+  del roadmap de paridad.
+- **L2** — Orden y serialización, leído de §5 del roadmap antes de escribir una línea: las nueve olas son
+  el mismo carril (ventana) y §5.2 las serializa — la ribbon de una sola pestaña
+  (`src/lib/components/organisms/RibbonToolbar.svelte:56`) y la página del workbench son la misma
+  superficie, y O8/O9/O14 añaden comandos al mismo registro IPC (`src-tauri/src/lib.rs:2311`), «el par de
+  archivos con más conflictos del plan». Por eso el tramo se recorre en el orden de §3 (O7→O15), que es el
+  orden en que se cierran las dependencias, y no se lanzan olas en paralelo aunque seis de ellas no tengan
+  dependencia lógica: compartan superficie física.
+- **L3** — Las dos olas con riesgo Task Size item 1 son T4 (`G-DOC-01`, el archivo de preferencias con su
+  etiqueta de versión) y T5 (`G-DOC-04`, autoguardado que escribe en disco). Ambas tocan datos del usuario
+  que no se pueden rehacer, así que llevan su propia revisión y su commit aislado.
+- **L4** — Puerta A ya resuelta (ficha 143): la ventana del producto es el host Tauri y no hay otra
+  superficie, así que los criterios de O7, O8, O9, O14 se leen como están y tienen un solo referente.
+- **L5 — Cierre de O7 (`b0773a9`).** Los tres criterios verdes con RED observado (7 fallas) antes de que
+  existiera la superficie de comandos. **No hizo falta IPC**: `fitToBounds` y `zoomAt` ya estaban en el
+  núcleo geométrico, pero el transform vivía como local de `BoardCanvas.svelte` y nada lo comandaba. Se
+  agregaron `ZOOM_STEP = 1.5`, `centreOn` y `parseJumpTarget` puros; un registro de comandos que el lienzo
+  publica al montar (`boardViewCommands.ts`); un marco de vista publicado para que encuadre/zoom/salto sean
+  estado observable y no internals del lienzo; y una pestaña `View` aditiva en la ribbon (`Zoom fit`,
+  `Zoom in`, `Zoom out`, `Jump to location`) con Home intacta. Suite completa 459 passed. Dos cosas quedan
+  dichas para la revisión: la pestaña `View` es UI nueva que el artboard (`1 pestaña · 4 grupos`) no
+  dibuja, y la ribbon colapsada ahora muestra la fila mini de la pestaña activa (Home por defecto, así que
+  el pin de paridad sigue en verde).
+
+- **L6 — Cierre de O8 (`af573e5`).** Los cuatro criterios verdes con RED observado (7 fallas) antes de la
+  superficie. Hallazgo que ahorra trabajo: **S4 no necesitó IPC nuevo** — `layer_set_visible`
+  (`src-tauri/src/lib.rs:1317`) ya existía y «mostrar todas» se resuelve como dos comandos de lote que
+  llaman al existente por cada capa que no está ya en el estado pedido. Lo único que sí hizo falta en el
+  host fue `window_set_fullscreen` (`:2373`), registrado como **última** entrada de `invoke_handler`
+  (`:2362`) para no mover ninguna línea citada por encima. El estado de chrome (HUD, browser, inspector,
+  pantalla completa) vive en un módulo hermano, `workbenchView.svelte.ts`, y no en `WorkbenchState`:
+  agregar campos ahí movería `workbench.svelte.ts:535-552`, citado por `docs/features/document-workspace/*`
+  — la misma restricción que O7 ya había encontrado en el registro IPC. El «ancho liberado» de S6 es real
+  porque `WorkbenchTemplate.svelte` deriva la combinación de paneles y `src/lib/ds/templates.ts` gana una
+  variante `panels`, en vez de dejar una zona muerta. Suite completa 471 passed (47 files); `cargo test -p
+  camcraft` 129 passed. Assess: riesgo `medium`, `reviewDue: false` (under budget). Queda dicha una deuda
+  de clase 2: `docs/api/tauri-ipc.md` y los rangos del handler list en el roadmap quedaron desfasados por
+  un comando nuevo, y `docs` estaba fuera de la superficie del writer.
+  Nota de entrega: el tramo acumula 2.210 líneas en 3 commits, así que al publicar se entrega en PRs
+  encadenados y no en un solo PR.

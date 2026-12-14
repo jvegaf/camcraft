@@ -1,8 +1,9 @@
 import { render } from '@testing-library/svelte';
 import { workbenchTemplate } from 'styled-system/recipes';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { camcraftPreset } from '../../ds/camcraft.preset';
+import { workbenchView } from '../workbench/workbenchView.svelte';
 import WorkbenchTemplate from './WorkbenchTemplate.svelte';
 
 // Template contract (095 T2, S1 + S4): the frame of
@@ -160,5 +161,88 @@ describe('WorkbenchTemplate', () => {
       bottom: '34px',
       left: '34px'
     });
+  });
+
+  // 145 T2 (S6): «Ocultar el browser deja el lienzo con el ancho liberado … ocultar los dos paneles
+  // no deja ninguna zona muerta sobre el dibujo.» A shown panel reserves the column its card
+  // occupies (16px outer gap + the card + 16px inner gap) and a hidden one hands it back, so the
+  // four combinations are four pairs of edges and the last one is the frame's own gutter.
+  it('resolves the viewport insets of each panel combination to the columns it reserves', () => {
+    const recipe = (
+      camcraftPreset as unknown as {
+        theme: {
+          extend: {
+            slotRecipes: {
+              workbenchTemplate: {
+                variants: {
+                  panels: Record<string, { viewport: Record<string, string> }>;
+                };
+                defaultVariants: Record<string, string>;
+              };
+            };
+          };
+        };
+      }
+    ).theme.extend.slotRecipes.workbenchTemplate;
+
+    expect(recipe.variants.panels).toEqual({
+      both: { viewport: { left: '352px', right: '356px' } },
+      browser: { viewport: { left: '352px', right: '34px' } },
+      inspector: { viewport: { left: '34px', right: '356px' } },
+      none: { viewport: { left: '34px', right: '34px' } }
+    });
+    // The workbench opens with both panels, which is the combination the base layout already drew.
+    expect(recipe.defaultVariants).toEqual({ panels: 'both' });
+  });
+
+  it('wears the panel class of the combination the page is showing', () => {
+    const combinations = [
+      { browserVisible: true, inspectorVisible: true, panels: 'both' },
+      { browserVisible: true, inspectorVisible: false, panels: 'browser' },
+      { browserVisible: false, inspectorVisible: true, panels: 'inspector' },
+      { browserVisible: false, inspectorVisible: false, panels: 'none' }
+    ] as const;
+
+    for (const { panels, ...visible } of combinations) {
+      workbenchView.browserVisible = visible.browserVisible;
+      workbenchView.inspectorVisible = visible.inspectorVisible;
+      const { container, unmount } = render(WorkbenchTemplate, {});
+      const viewport = container.querySelector(
+        '[data-slot="viewport"]'
+      ) as HTMLElement;
+      expect(viewport.getAttribute('class'), panels).toContain(
+        workbenchTemplate({ panels }).viewport
+      );
+      unmount();
+    }
+  });
+
+  // 145 T2 (S5 + S6): a hidden region renders nothing inside its slot; the frame and the slot keep
+  // their place, so the layout never depends on whether the operator has the HUD or a panel on.
+  it('renders nothing inside a region the operator hid', () => {
+    workbenchView.hudVisible = false;
+    workbenchView.browserVisible = false;
+    const { container } = render(WorkbenchTemplate, {
+      viewportHud: snippet(regions.viewportHud),
+      browser: snippet(regions.browser),
+      inspector: snippet(regions.inspector)
+    });
+
+    expect(
+      container.querySelector('[data-slot="viewportHud"]')?.textContent
+    ).toBe('');
+    expect(container.querySelector('[data-slot="browser"]')?.textContent).toBe(
+      ''
+    );
+    expect(
+      container.querySelector('[data-slot="inspector"]')?.textContent
+    ).toBe(regions.inspector);
+    expect(container.querySelectorAll('[data-slot]')).toHaveLength(6);
+  });
+
+  afterEach(() => {
+    workbenchView.hudVisible = true;
+    workbenchView.browserVisible = true;
+    workbenchView.inspectorVisible = true;
   });
 });

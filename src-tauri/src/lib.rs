@@ -2358,8 +2358,29 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_import,
     tool_library_import_peek,
     tool_library_export,
-    tool_kinds
+    tool_kinds,
+    window_set_fullscreen
   ]
+}
+
+/// Enter or leave fullscreen (145 T2, S7).
+///
+/// The state belongs to the window, never to the document: this command takes no `AppRuntime`, so it
+/// has no path to a document write, a history step or a preference file, and it answers the state it
+/// applied so the ribbon mirrors the window instead of its own guess. A window manager that refuses
+/// the change crosses the boundary as a refusal the status line reports.
+#[tauri::command]
+fn window_set_fullscreen<R: tauri::Runtime>(
+  window: tauri::WebviewWindow<R>,
+  fullscreen: bool,
+) -> Result<bool, CommandErrorDto> {
+  window.set_fullscreen(fullscreen).map_err(|error| {
+    CommandErrorDto::new(
+      "window_fullscreen_failed",
+      format!("the window did not change fullscreen: {error}"),
+    )
+  })?;
+  Ok(fullscreen)
 }
 
 #[cfg(test)]
@@ -7643,6 +7664,52 @@ mod tests {
       state.app.history_depth(),
       depth,
       "a refusal must not grow the undo history"
+    );
+  }
+
+  // 145 T2 (S7): the window command is served by the same registration the app ships, answers the
+  // state it applied, and leaves the document exactly as it found it. The mock runtime reports no
+  // window state of its own, so what this pins is the command's contract: the answered value and the
+  // absence of any document write, not a query back from the window manager.
+  #[test]
+  fn window_set_fullscreen_is_registered_and_leaves_the_document_alone() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+    let status_before = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    let context_before = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+
+    assert_eq!(
+      invoke(
+        &webview,
+        "window_set_fullscreen",
+        serde_json::json!({ "fullscreen": true }),
+      )
+      .expect("window_set_fullscreen answers"),
+      serde_json::json!(true)
+    );
+    assert_eq!(
+      invoke(
+        &webview,
+        "window_set_fullscreen",
+        serde_json::json!({ "fullscreen": false }),
+      )
+      .expect("window_set_fullscreen answers"),
+      serde_json::json!(false)
+    );
+
+    assert_eq!(
+      invoke(&webview, "document_status", serde_json::json!({}))
+        .expect("document_status answers"),
+      status_before,
+      "fullscreen is window state: the document status must not move"
+    );
+    assert_eq!(
+      invoke(&webview, "cam_context", serde_json::json!({}))
+        .expect("cam_context answers"),
+      context_before,
+      "fullscreen is window state: no layer may change"
     );
   }
 

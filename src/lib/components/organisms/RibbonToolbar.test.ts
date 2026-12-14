@@ -1,7 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setStatus, workbenchState } from '../workbench/workbench.svelte';
+import {
+  setStatus,
+  setViewportZoom,
+  workbenchState
+} from '../workbench/workbench.svelte';
+import { workbenchView } from '../workbench/workbenchView.svelte';
+import { registerBoardViewSurface } from './boardViewCommands';
 import RibbonToolbar from './RibbonToolbar.svelte';
 
 // Organism contract (124 T3 + T4, S1 + S2 + S3 + S5 + S6 + S7). Reference:
@@ -74,17 +80,16 @@ describe('RibbonToolbar', () => {
     expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
   });
 
-  it('renders exactly the populated Home tab and marks it selected', () => {
+  it('renders the populated Home and View tabs and marks Home selected', () => {
     render(RibbonToolbar, {});
 
     const tablist = screen.getByRole('tablist');
     const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(1);
-    expect(tabs[0].textContent).toBe('Home');
+    expect(tabs.map(tab => tab.textContent)).toEqual(['Home', 'View']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-    // Board and View are structure in the artboard, not commands the app can back yet (L3).
+    expect(tabs[1].getAttribute('aria-selected')).toBe('false');
+    // `Board` is structure in the artboard, not commands the app can back yet (L3).
     expect(screen.queryByRole('tab', { name: 'Board' })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'View' })).toBeNull();
   });
 
   it('renders the band groups by their accessible labels', () => {
@@ -507,5 +512,141 @@ describe('RibbonToolbar', () => {
     expect(
       within(row).getByRole('button', { name: 'Origin' }).textContent
     ).toContain('— not available yet: the setup origin is not wired.');
+  });
+
+  // 145 T1 (S1 + S2 + S3): the `View` tab is where the three view commands live. The transform
+  // belongs to `BoardCanvas`, so the band's presses are pinned against the command surface the
+  // canvas registers; `boardViewCommands.test.ts` drives that surface through the real canvas.
+  describe('View tab', () => {
+    function surface() {
+      return {
+        fitToBoard: vi.fn(() => true),
+        zoomByStep: vi.fn(() => true),
+        centreOnPoint: vi.fn(() => true)
+      };
+    }
+
+    afterEach(() => {
+      registerBoardViewSurface(null);
+      setViewportZoom(null);
+    });
+
+    it('renders the layer, panel and display groups of the band', async () => {
+      const user = userEvent.setup();
+      render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const labels = (group: string) =>
+        within(screen.getByRole('group', { name: group }))
+          .getAllByRole('button')
+          .map(button => button.getAttribute('aria-label'));
+
+      expect(labels('Layers')).toEqual(['Show all layers', 'Hide all layers']);
+      expect(labels('Panels')).toEqual(['Toggle browser', 'Toggle inspector']);
+      expect(labels('Display')).toEqual(['Toggle HUD', 'Toggle fullscreen']);
+
+      // 145 T2 (S5 + S6): the chrome commands flip the presentation state the page renders, and
+      // the bulk visibility commands need a document, so they are disabled with their reason here.
+      workbenchView.hudVisible = true;
+      workbenchView.browserVisible = true;
+      workbenchView.inspectorVisible = true;
+      await user.click(screen.getByRole('button', { name: 'Toggle HUD' }));
+      await user.click(screen.getByRole('button', { name: 'Toggle browser' }));
+      await user.click(
+        screen.getByRole('button', { name: 'Toggle inspector' })
+      );
+      expect(workbenchView.hudVisible).toBe(false);
+      expect(workbenchView.browserVisible).toBe(false);
+      expect(workbenchView.inspectorVisible).toBe(false);
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Show all layers'
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+    });
+
+    it('renders the View commands and reports each press to the canvas', async () => {
+      const user = userEvent.setup();
+      const commands = surface();
+      registerBoardViewSurface(commands);
+      setViewportZoom(8);
+      render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const zoom = screen.getByRole('group', { name: 'Zoom' });
+      expect(
+        within(zoom)
+          .getAllByRole('button')
+          .map(button => button.getAttribute('aria-label'))
+      ).toEqual(['Zoom fit', 'Zoom in', 'Zoom out']);
+
+      await user.click(screen.getByRole('button', { name: 'Zoom fit' }));
+      expect(commands.fitToBoard).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+      expect(commands.zoomByStep).toHaveBeenLastCalledWith('in');
+      await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+      expect(commands.zoomByStep).toHaveBeenLastCalledWith('out');
+
+      await user.type(
+        screen.getByRole('textbox', { name: 'Jump to location (x, y)' }),
+        '(30, 40)'
+      );
+      await user.click(
+        screen.getByRole('button', { name: 'Jump to location' })
+      );
+      expect(commands.centreOnPoint).toHaveBeenCalledWith(30, 40);
+    });
+
+    it('disables the zoom commands with their reason when no board is open', async () => {
+      const user = userEvent.setup();
+      setViewportZoom(null);
+      render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      for (const label of ['Zoom fit', 'Zoom in', 'Zoom out']) {
+        const command = screen.getByRole('button', { name: label });
+        expect((command as HTMLButtonElement).disabled, label).toBe(true);
+        expect(command.textContent, label).toContain('— no board is open.');
+      }
+    });
+
+    it('keeps the View commands reachable in the collapsed row', async () => {
+      const user = userEvent.setup();
+      setViewportZoom(8);
+      render(RibbonToolbar, { collapsed: true, ontogglecollapse: vi.fn() });
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const row = screen.getByRole('group', {
+        name: 'View commands, collapsed'
+      });
+      expect(
+        within(row)
+          .getAllByRole('button')
+          .map(
+            button => button.getAttribute('aria-label') ?? button.textContent
+          )
+      ).toEqual([
+        'Zoom fit',
+        'Zoom in',
+        'Zoom out',
+        'Jump to location',
+        'Show all layers',
+        'Hide all layers',
+        'Toggle browser',
+        'Toggle inspector',
+        'Toggle HUD',
+        'Toggle fullscreen'
+      ]);
+      // The Home commands belong to the Home tab: collapsing does not merge the two bands.
+      expect(
+        screen.queryByRole('group', { name: 'Home commands, collapsed' })
+      ).toBeNull();
+    });
   });
 });

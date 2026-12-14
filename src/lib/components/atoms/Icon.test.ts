@@ -117,16 +117,25 @@ describe('Icon', () => {
         'arrow-right',
         'export-file',
         'folder',
+        'fullscreen',
+        'hud',
         'import',
         'layers',
+        'layers-all',
+        'layers-none',
         'origin',
+        'panel',
+        'panel-right',
         'plus',
         'save',
         'save-as',
         'search',
         'settings',
         'theme',
-        'tool-library'
+        'tool-library',
+        'zoom-fit',
+        'zoom-in',
+        'zoom-out'
       ].sort()
     );
     for (const name of names) {
