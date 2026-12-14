@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  DISPLAY_SETTINGS_DEFAULTS,
+  setDisplaySettings,
   setDocument,
   setPointerPosition,
   setSelection,
@@ -23,6 +25,7 @@ describe('StatusBar', () => {
     setSelection(null);
     setStatus('Ready', 'ok');
     setDocument(null);
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
   });
 
   it('shows em dashes instead of inventing coordinates when the pointer is off the canvas', () => {
@@ -67,6 +70,26 @@ describe('StatusBar', () => {
 
     expect(screen.queryByText(/^Tri /)).toBeNull();
     expect(screen.queryByText(/mm$/)).toBeNull();
+  });
+
+  // 145 T6 (S17): the bar reads the stored units and precision like the HUD does, so both show the
+  // same figure for the same board point. The units block names the coordinate unit; the grid
+  // setting stays in millimetres because `gridX`/`gridY` are stored in mm.
+  it('reads out inches with three decimals when the stored units say so', () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      unitsPrecision: 3
+    });
+    setPointerPosition({ x: 42.8, y: 31.2, z: 2 });
+    setSelection({ kind: 'triangle', index: 3, avgDepthMm: 0.4 });
+    render(StatusBar, {});
+
+    expect(screen.getByText('X 1.685')).toBeTruthy();
+    expect(screen.getByText('Y 1.228')).toBeTruthy();
+    expect(screen.getByText('Z 0.079')).toBeTruthy();
+    expect(screen.getByText('in · Grid 1 mm · GRBL')).toBeTruthy();
+    expect(screen.getByText('0.016 in')).toBeTruthy();
   });
 
   it('keeps the status message and drops the health claim when the app reports an error', () => {

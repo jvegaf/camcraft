@@ -6,12 +6,15 @@ import {
   applyCamContext,
   clearProject,
   closeToolLibrary,
+  DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
   normalizeCamContext,
   normalizeCommandRefusal,
+  normalizeDisplaySettings,
   normalizeOperationsPayload,
   openToolLibrary,
   refreshCamContext,
+  refreshDisplaySettings,
   refreshOperations,
   renameToolpath,
   retoolToolpath,
@@ -20,6 +23,7 @@ import {
   selectBrowserObject,
   selectOperation,
   setBrowserTab,
+  setDisplaySettings,
   setDocument,
   setLayerColor,
   setLayerRole,
@@ -1645,5 +1649,114 @@ describe('layer properties (145 T5, S15)', () => {
     expect(workbenchState.browserSources).toEqual(before);
     expect(workbenchState.document).toEqual(beforeDocument);
     expect(workbenchState.boardRevision).toBe(revision);
+  });
+});
+
+// --- 145 T6 (S16 + S17): the display settings the organisms read --------------------------------
+//
+// The grid steps, the snap distance, the workspace page and the units are one stored block the
+// host publishes through `get_settings`. The store keeps the effective values — absence is the
+// built-in default — so the HUD, the status bar and the canvas never guess them apart.
+
+describe('display settings in the store (145 T6)', () => {
+  let restore: (() => void) | null = null;
+
+  afterEach(() => {
+    restore?.();
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
+  });
+
+  it('starts on the built-in defaults', () => {
+    expect(workbenchState.displaySettings).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+    expect(DISPLAY_SETTINGS_DEFAULTS).toEqual({
+      gridX: 1,
+      gridY: 1,
+      snapMax: 0,
+      workspace: null,
+      units: 'mm',
+      unitsPrecision: 2
+    });
+  });
+
+  it('installs the effective settings the host answers with', async () => {
+    restore = installBridge(command => {
+      if (command === 'get_settings') {
+        return Promise.resolve({
+          theme: 'dark',
+          gridX: 0.5,
+          gridY: 2,
+          snapMax: 0.05,
+          workspace: 'A4',
+          units: 'in',
+          unitsPrecision: 3
+        });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings).toEqual({
+      gridX: 0.5,
+      gridY: 2,
+      snapMax: 0.05,
+      workspace: 'A4',
+      units: 'in',
+      unitsPrecision: 3
+    });
+  });
+
+  it('falls back to the defaults for a payload that names none of them', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+    restore = installBridge(command => {
+      if (command === 'get_settings') return Promise.resolve({ theme: 'dark' });
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(true);
+    expect(workbenchState.displaySettings).toEqual(DISPLAY_SETTINGS_DEFAULTS);
+  });
+
+  it('keeps whatever it had when the read fails, so a refusal is not a silent reset', async () => {
+    setDisplaySettings({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+    restore = installBridge(async () => {
+      throw new Error('state poisoned');
+    });
+
+    const read = await refreshDisplaySettings();
+
+    expect(read).toBe(false);
+    expect(workbenchState.displaySettings).toEqual({
+      ...DISPLAY_SETTINGS_DEFAULTS,
+      units: 'in',
+      gridX: 0.5
+    });
+  });
+
+  it('normalizes what it accepts: only the values the app declares survive', () => {
+    // An unknown unit is not an inch and an unknown page is not a sheet: both fall back to the
+    // built-ins instead of reaching the readouts. The precision is clamped into what `toFixed`
+    // accepts, and a malformed number never reaches the grid.
+    expect(
+      normalizeDisplaySettings({
+        gridX: -3,
+        gridY: Number.NaN,
+        snapMax: -1,
+        workspace: 'Letter',
+        units: 'cm',
+        unitsPrecision: 99
+      })
+    ).toEqual(DISPLAY_SETTINGS_DEFAULTS);
   });
 });

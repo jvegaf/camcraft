@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { css } from 'styled-system/css';
 import { onMount } from 'svelte';
 import {
+  refreshDisplaySettings,
   setPointerPosition,
   setViewportZoom,
   workbenchState
@@ -30,7 +31,9 @@ import {
   type ScreenPoint,
   sameBounds,
   screenToWorld,
+  snapToGrid,
   type ViewTransform,
+  workspaceRectMm,
   worldToScreen,
   ZOOM_STEP,
   zoomAt
@@ -166,7 +169,12 @@ function drawGrid(
   width: number,
   height: number
 ) {
-  const step = gridStep(transform.scale);
+  // 145 T6 (S16): the grid is the stored one. `gridStep` is called once per axis with that axis's
+  // own step and its decade, so a 0.5 mm `gridX` under a 1 mm `gridY` draws both correctly. The
+  // built-ins (1 and 10) are the same call the old fixed grid made.
+  const display = workbenchState.displaySettings;
+  const xStep = gridStep(transform.scale, display.gridX, display.gridX * 10);
+  const yStep = gridStep(transform.scale, display.gridY, display.gridY * 10);
   const topLeft = screenToWorld(transform, 0, 0);
   const bottomRight = screenToWorld(transform, width, height);
   const minX = Math.min(topLeft.x, bottomRight.x);
@@ -174,27 +182,32 @@ function drawGrid(
   const minY = Math.min(topLeft.y, bottomRight.y);
   const maxY = Math.max(topLeft.y, bottomRight.y);
 
-  const lines = (stepMm: number, color: string) => {
+  const sweep = (stepMm: number, axis: 'x' | 'y', color: string) => {
     // A `for` loop that advances by zero or NaN spins forever: a malformed step never draws.
     if (!Number.isFinite(stepMm) || stepMm <= 0) return;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = Math.ceil(minX / stepMm) * stepMm; x <= maxX; x += stepMm) {
-      const sx = worldToScreen(transform, x, 0).x;
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx, height);
-    }
-    for (let y = Math.ceil(minY / stepMm) * stepMm; y <= maxY; y += stepMm) {
-      const sy = worldToScreen(transform, 0, y).y;
-      ctx.moveTo(0, sy);
-      ctx.lineTo(width, sy);
+    if (axis === 'x') {
+      for (let x = Math.ceil(minX / stepMm) * stepMm; x <= maxX; x += stepMm) {
+        const sx = worldToScreen(transform, x, 0).x;
+        ctx.moveTo(sx, 0);
+        ctx.lineTo(sx, height);
+      }
+    } else {
+      for (let y = Math.ceil(minY / stepMm) * stepMm; y <= maxY; y += stepMm) {
+        const sy = worldToScreen(transform, 0, y).y;
+        ctx.moveTo(0, sy);
+        ctx.lineTo(width, sy);
+      }
     }
     ctx.stroke();
   };
 
-  if (step.minor !== null) lines(step.minor, 'rgba(120,140,170,0.14)');
-  lines(step.major, 'rgba(120,140,170,0.3)');
+  if (xStep.minor !== null) sweep(xStep.minor, 'x', 'rgba(120,140,170,0.14)');
+  sweep(xStep.major, 'x', 'rgba(120,140,170,0.3)');
+  if (yStep.minor !== null) sweep(yStep.minor, 'y', 'rgba(120,140,170,0.14)');
+  sweep(yStep.major, 'y', 'rgba(120,140,170,0.3)');
 
   // Origin axes drawn distinctly from the grid, so the board origin is findable at any zoom.
   const origin = worldToScreen(transform, 0, 0);
@@ -235,6 +248,7 @@ function draw() {
   const transform = view;
   if (!transform) return;
   drawGrid(ctx, transform, viewportWidth, viewportHeight);
+  drawWorkspace(ctx, transform);
 
   for (const paths of layerPaths) {
     if (!paths.layer.visible) continue;
@@ -303,6 +317,40 @@ function drawMeasureTrace(
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.restore();
+}
+
+// 145 T6 (S16): the workspace sheet the operator asked the view to lay under the board. The tone
+// is one neither the grid nor the origin axes use, so the page never reads as board geometry, and
+// the rectangle is the one `workspaceRectMm` computed — centred on the origin, oriented after the
+// board, labelled so the sheet is findable at any zoom.
+const WORKSPACE_COLOUR = 'rgba(150,190,160,0.6)';
+
+function drawWorkspace(
+  ctx: CanvasRenderingContext2D,
+  transform: ViewTransform
+) {
+  const rect = workspaceRectMm(
+    workbenchState.displaySettings.workspace,
+    geometry?.bounds ?? null
+  );
+  if (!rect) return;
+  const topLeft = worldToScreen(transform, rect.minX, rect.maxY);
+  const bottomRight = worldToScreen(transform, rect.maxX, rect.minY);
+  ctx.strokeStyle = WORKSPACE_COLOUR;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(
+    topLeft.x,
+    topLeft.y,
+    bottomRight.x - topLeft.x,
+    bottomRight.y - topLeft.y
+  );
+  ctx.fillStyle = WORKSPACE_COLOUR;
+  ctx.font = '11px monospace';
+  ctx.fillText(
+    'A4',
+    clampTo(topLeft.x + 6, 8, viewportWidth - 16),
+    clampTo(topLeft.y + 14, 14, viewportHeight - 8)
+  );
 }
 
 function fitToViewport(bounds: Bounds) {
@@ -424,9 +472,19 @@ $effect(() => {
   draw();
 });
 
+// 145 T6 (S16 + S17): the grid, the snap distance and the workspace page are stored settings; a
+// change from anywhere (the load at mount, the settings dialog's save) redraws with them.
+$effect(() => {
+  void workbenchState.displaySettings;
+  draw();
+});
+
 onMount(() => {
   resizeToViewport();
   registerBoardViewSurface(viewSurface);
+  // 145 T6 (S16 + S17): the stored grid, snap, workspace and units are read once at mount, so the
+  // view draws with them without the dialog being opened first. A failed read keeps the defaults.
+  void refreshDisplaySettings();
   const element = canvas;
   // jsdom has no `ResizeObserver`; a browser always does. The canvas is sized just above, so only
   // live resizes are lost when the observer is unavailable, never the first fit.
@@ -509,7 +567,16 @@ function handleCanvasClick(point: ScreenPoint) {
   if (!view) return;
   const world = millimetresAt(view, point.x, point.y);
   if (workbenchView.measuring) {
-    recordMeasurePoint(world.x, world.y);
+    // 145 T6 (S16): the measurement point snaps to the grid when the stored snap distance says so
+    // (0 by default: never). The pick below keeps the raw point — the cursor hit what it hit.
+    const snapped = snapToGrid(
+      world.x,
+      world.y,
+      workbenchState.displaySettings.gridX,
+      workbenchState.displaySettings.gridY,
+      workbenchState.displaySettings.snapMax
+    );
+    recordMeasurePoint(snapped.x, snapped.y);
     return;
   }
   const layerId = geometry

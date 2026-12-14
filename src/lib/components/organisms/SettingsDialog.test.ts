@@ -66,6 +66,19 @@ const THEME_LABEL: Record<string, string> = {
   system: 'System'
 };
 
+// 145 T6 (S16 + S17): the display settings the View page owns, on the wire and on the built-in
+// defaults the dialog falls back to when the stored file names none of them.
+const FULL_DEFAULT_SETTINGS = {
+  theme: 'dark',
+  autosave: false,
+  gridX: 1,
+  gridY: 1,
+  snapMax: 0,
+  workspace: null,
+  units: 'mm',
+  unitsPrecision: 2
+};
+
 /** The theme segmented control (artboard `.seg`, `aria-pressed` per option). */
 function themeGroup(): HTMLElement {
   return screen.getByRole('group', { name: 'Interface appearance' });
@@ -183,12 +196,13 @@ describe('SettingsDialog', () => {
     });
     const pages = within(nav).getAllByRole('button');
 
-    // `SettingsDto` persists `theme` and `autosave`, so the list holds the two pages that own
-    // them. The tool library was extracted to its own window (041 T1, S1/S7) and must not appear
-    // here.
+    // `SettingsDto` persists `theme`, `autosave` and the display settings (145 T6), so the list
+    // holds the three pages that own them. The tool library was extracted to its own window
+    // (041 T1, S1/S7) and must not appear here.
     expect(pages.map(page => page.textContent?.trim())).toEqual([
       'Appearance',
-      'Document'
+      'Document',
+      'View'
     ]);
     expect(pages[0].getAttribute('aria-current')).toBe('page');
     expect(nav.textContent).toContain('General');
@@ -511,7 +525,7 @@ describe('SettingsDialog', () => {
     // theme mechanism owns.
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('update_settings', {
-        settings: { theme: 'light', autosave: true }
+        settings: { ...FULL_DEFAULT_SETTINGS, theme: 'light', autosave: true }
       })
     );
     await waitFor(() =>
@@ -581,6 +595,184 @@ describe('SettingsDialog', () => {
     await user.click(backdrop);
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      'update_settings',
+      expect.anything()
+    );
+  });
+
+  // --- View page (145 T6, S16 + S17) ------------------------------------------------------------
+
+  /** Open the dialog and switch to the View page. */
+  async function openViewPage() {
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+    await user.click(
+      within(
+        screen.getByRole('navigation', { name: 'Preferences pages' })
+      ).getByRole('button', { name: 'View' })
+    );
+    return { user, dialog };
+  }
+
+  it('shows the grid, snap, workspace and unit settings with the stored values', async () => {
+    bridge(async command => {
+      if (command === 'get_settings') {
+        return {
+          theme: 'light',
+          gridX: 0.5,
+          gridY: 2,
+          snapMax: 0.05,
+          workspace: 'A4',
+          units: 'in',
+          unitsPrecision: 3
+        };
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const { dialog } = await openViewPage();
+
+    expect(dialog.textContent).toContain('Grid X step (mm)');
+    expect(dialog.textContent).toContain('Grid Y step (mm)');
+    expect(dialog.textContent).toContain('Snap distance (mm)');
+    expect(dialog.textContent).toContain('Workspace page');
+    expect(dialog.textContent).toContain('Coordinate units');
+    expect(dialog.textContent).toContain('Unit decimals');
+
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    expect(gridX.value).toBe('0.5');
+    const units = within(dialog).getByRole('group', {
+      name: 'Coordinate units'
+    });
+    expect(
+      within(units)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('Inches');
+    const workspace = within(dialog).getByRole('group', {
+      name: 'Workspace page'
+    });
+    expect(
+      within(workspace)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('A4');
+  });
+
+  it('starts the View page on the built-in defaults when the stored file names none', async () => {
+    const { dialog } = await openViewPage();
+
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    expect(gridX.value).toBe('1');
+    const units = within(dialog).getByRole('group', {
+      name: 'Coordinate units'
+    });
+    expect(
+      within(units)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('Millimetres');
+    const workspace = within(dialog).getByRole('group', {
+      name: 'Workspace page'
+    });
+    expect(
+      within(workspace)
+        .getAllByRole('button')
+        .find(button => button.getAttribute('aria-pressed') === 'true')
+        ?.textContent?.trim()
+    ).toBe('Off');
+  });
+
+  it('writes the grid, snap, workspace and units through update_settings and installs them', async () => {
+    bridge(async (command, args) => {
+      if (command === 'get_settings') {
+        return {
+          theme: 'light',
+          gridX: 0.5,
+          gridY: 2,
+          snapMax: 0.05,
+          workspace: 'A4',
+          units: 'in',
+          unitsPrecision: 3
+        };
+      }
+      if (command === 'update_settings') {
+        return (args as { settings?: unknown })?.settings;
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const { user, dialog } = await openViewPage();
+
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          theme: 'light',
+          autosave: false,
+          gridX: 0.5,
+          gridY: 2,
+          snapMax: 0.05,
+          workspace: 'A4',
+          units: 'in',
+          unitsPrecision: 3
+        }
+      })
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The stored readouts are installed in the store: the HUD and the status bar read them without
+    // opening the dialog again.
+    expect(workbenchState.displaySettings).toEqual({
+      gridX: 0.5,
+      gridY: 2,
+      snapMax: 0.05,
+      workspace: 'A4',
+      units: 'in',
+      unitsPrecision: 3
+    });
+  });
+
+  it('edits a grid step and saves the parsed number', async () => {
+    const { user, dialog } = await openViewPage();
+
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    await user.clear(gridX);
+    await user.type(gridX, '0.25');
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: { ...FULL_DEFAULT_SETTINGS, theme: 'light', gridX: 0.25 }
+      })
+    );
+  });
+
+  it('keeps the dialog open with an error and writes nothing when a number is not a number', async () => {
+    const { user, dialog } = await openViewPage();
+
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    // A number field yields an empty value for text the browser rejects: blank is not zero.
+    await user.clear(gridX);
+    await user.type(gridX, 'wide');
+    await user.click(footerButton(dialog, 'Save changes'));
+
+    expect(
+      await screen.findByText('Grid X step must be a number.')
+    ).toBeTruthy();
+    expect(screen.queryByRole('dialog')).not.toBeNull();
     expect(invokeMock).not.toHaveBeenCalledWith(
       'update_settings',
       expect.anything()

@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyCamContext,
   bumpBoardRevision,
+  DISPLAY_SETTINGS_DEFAULTS,
   type DocumentStatus,
   selectBrowserObject,
+  setDisplaySettings,
   setDocument,
   workbenchState
 } from '../workbench/workbench.svelte';
@@ -117,6 +119,8 @@ class FakeContext {
   stroke(path?: unknown) {
     this.strokes.push(path);
   }
+  // 145 T6 (S16): the workspace sheet is stroked as a rectangle, not as a path.
+  strokeRect() {}
   fill(path?: unknown) {
     this.fills.push(path);
   }
@@ -194,6 +198,9 @@ beforeEach(() => {
     toJSON: () => ({})
   } as DOMRect);
   setDocument(documentStatus);
+  // 145 T6 (S16/S17): the canvas draws the configured grid and the workspace page, so every test
+  // starts from the built-in display settings, never from another test's leftover.
+  setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS });
   // 145 T3: the canvas click and the keyboard own the browser selection and the measure chrome, so
   // every test starts from an unselected, non-measuring panel.
   workbenchState.browserSources = [];
@@ -230,6 +237,11 @@ function zoomOrThrow() {
 // The measurement trace colour BoardCanvas draws the segment and the anchor mark with, kept here so
 // the "no trace after Esc" check reads the same stroke the renderer pushes.
 const MEASURE_TRACE_COLOUR = '#ffd166';
+
+// The workspace sheet stroke (145 T6, S16): a distinct cool tone the grid and the origin axes do
+// not use, kept beside the measure colour so the assertions read the same stroke the renderer
+// pushes.
+const WORKSPACE_COLOUR = 'rgba(150,190,160,0.6)';
 
 describe('BoardCanvas', () => {
   it('draws the visible layers from board_geometry with their own colour', async () => {
@@ -380,6 +392,7 @@ describe('BoardCanvas', () => {
   });
 
   // R3-002: a slower older response must never overwrite the geometry and fit of a newer one.
+  // (145 T6: the mount now also reads the display settings, so the calls are counted per command.)
   it('keeps the newest load when an older request resolves last', async () => {
     const olderBounds = { minX: 0, minY: 0, maxX: 10, maxY: 10 };
     const newerBounds = { minX: 0, minY: 0, maxX: 200, maxY: 100 };
@@ -391,6 +404,9 @@ describe('BoardCanvas', () => {
       ...geometry([layer({ color: '#222222', bounds: newerBounds })]),
       bounds: newerBounds
     };
+    const geometryCalls = () =>
+      invoke.mock.calls.filter(([command]) => command === 'board_geometry')
+        .length;
 
     let resolveOlder!: (value: unknown) => void;
     let resolveNewer!: (value: unknown) => void;
@@ -403,9 +419,9 @@ describe('BoardCanvas', () => {
       );
 
     render(BoardCanvas, {});
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(geometryCalls()).toBe(1));
     setDocument({ ...documentStatus, path: '/tmp/newer-board.cmc' });
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(geometryCalls()).toBe(2));
 
     resolveNewer(newer);
     await waitFor(() => expect(ctx.styles).toContain('#222222'));
@@ -698,5 +714,51 @@ describe('BoardCanvas', () => {
     await fireEvent.keyDown(canvas, { key: 'a', ctrlKey: true });
 
     expect(workbenchView.layerSelection).toEqual([]);
+  });
+
+  // 145 T6 (S16): the configured `gridX` reaches the draw: with `gridX: 0.5` every vertical line
+  // sits on a multiple of 0.5 mm in board coordinates, not on the built-in 1 mm lattice.
+  it('draws the vertical grid lines at the configured gridX of 0.5 mm', async () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, gridX: 0.5 });
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+    await waitFor(() => expect(workbenchState.viewportZoom).not.toBeNull());
+
+    const view = fitToBounds(geometry().bounds, 800, 600);
+    const verticals = new Set<number>();
+    for (const op of ctx.lines) {
+      // A vertical grid line is a `moveTo` at the top edge (y = 0); horizontal sweeps move to
+      // (0, sy) instead.
+      if (op.type === 'moveTo' && op.y === 0) verticals.add(op.x);
+    }
+    expect(verticals.size).toBeGreaterThan(0);
+    for (const x of verticals) {
+      const worldX = (x - view.offsetX) / view.scale;
+      const steps = worldX / 0.5;
+      expect(
+        Math.abs(steps - Math.round(steps)),
+        `x ${x} is world ${worldX}`
+      ).toBeLessThan(1e-6);
+    }
+  });
+
+  // 145 T6 (S16): «con workspace: "A4" el lienzo dibuja el rectángulo de la página.» The sheet is
+  // drawn with its own stroke and an A4 label, so the page is findable next to the grid.
+  it('draws the A4 page rectangle when the workspace setting says so', async () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, workspace: 'A4' });
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+
+    await waitFor(() => expect(ctx.fillTexts).toContain('A4'));
+    expect(ctx.styles).toContain(WORKSPACE_COLOUR);
+  });
+
+  it('draws no page rectangle when the workspace setting is absent', async () => {
+    invoke.mockResolvedValue(geometry());
+    await mountAndWaitForGeometry();
+
+    await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
+    expect(ctx.fillTexts).not.toContain('A4');
+    expect(ctx.styles).not.toContain(WORKSPACE_COLOUR);
   });
 });

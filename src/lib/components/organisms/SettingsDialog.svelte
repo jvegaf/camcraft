@@ -17,7 +17,14 @@ import { loadThemePreference, saveThemePreference } from '$lib/ds/theme';
 import { invoke } from '@tauri-apps/api/core';
 import { Button, Glyph, Icon, type IconName } from '../atoms';
 import { CommandSearch } from '../molecules';
-import { closeSettings, workbenchState } from '../workbench/workbench.svelte';
+import {
+  closeSettings,
+  DISPLAY_SETTINGS_DEFAULTS,
+  type DisplaySettings,
+  normalizeDisplaySettings,
+  refreshDisplaySettings,
+  workbenchState
+} from '../workbench/workbench.svelte';
 
 // Preferences dialog of `design/camcraft-workbench-v2/04-settings.html`: titlebar with a real search,
 // a page list on the left, two-column setting rows on the right and the five-action footer of
@@ -45,13 +52,18 @@ import { closeSettings, workbenchState } from '../workbench/workbench.svelte';
 // `Import…` and `Export…` are drawn by artboard 05 (S12) but have no command behind them: the CAM
 // library has no import/export in `invoke_handler` (107 S13). They render disabled — no invented
 // dialog, no invented behaviour — and become enabled only when a real command exists.
-type SettingControl = 'theme' | 'autosave';
+type SettingControl = 'theme' | 'autosave' | 'number' | 'units' | 'workspace';
+
+/** The draft field a numeric row edits; the draft keeps text until `Save changes` parses it. */
+type NumericField = 'gridX' | 'gridY' | 'snapMax' | 'unitsPrecision';
 
 type SettingRow = {
   id: string;
   label: string;
   hint: string;
   control: SettingControl;
+  /** The numeric draft field the row edits; only `number` rows carry one. */
+  field?: NumericField;
 };
 
 type SettingsSection = { id: string; caption: string; rows: SettingRow[] };
@@ -122,6 +134,81 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
             ]
           }
         ]
+      },
+      {
+        // 145 T6 (S16 + S17): the viewport's grid, snap, workspace page and readout units are
+        // stored settings (`SettingsDto.gridX`…), so the page has a real contract behind it. The
+        // board payload stays in millimetres: only the readouts change unit.
+        id: 'view',
+        label: 'View',
+        icon: 'origin',
+        title: 'View',
+        description:
+          'How the 2D board view draws, snaps and reads out. Only the options the backend stores today are shown.',
+        size: DIALOG_SIZE_STANDARD,
+        sections: [
+          {
+            id: 'grid',
+            caption: 'Grid',
+            rows: [
+              {
+                id: 'grid-x',
+                label: 'Grid X step (mm)',
+                hint: 'Spacing of the minor grid lines along X, in millimetres.',
+                control: 'number',
+                field: 'gridX'
+              },
+              {
+                id: 'grid-y',
+                label: 'Grid Y step (mm)',
+                hint: 'Spacing of the minor grid lines along Y, in millimetres.',
+                control: 'number',
+                field: 'gridY'
+              },
+              {
+                id: 'snap-max',
+                label: 'Snap distance (mm)',
+                hint:
+                  'A click within this distance of a grid line snaps to it. 0 never snaps.',
+                control: 'number',
+                field: 'snapMax'
+              }
+            ]
+          },
+          {
+            id: 'units',
+            caption: 'Units',
+            rows: [
+              {
+                id: 'units',
+                label: 'Coordinate units',
+                hint:
+                  'Unit the HUD and the status bar read out. The board stays in millimetres.',
+                control: 'units'
+              },
+              {
+                id: 'units-precision',
+                label: 'Unit decimals',
+                hint: 'Decimals of the unit readouts, from 0 to 6.',
+                control: 'number',
+                field: 'unitsPrecision'
+              }
+            ]
+          },
+          {
+            id: 'workspace',
+            caption: 'Workspace',
+            rows: [
+              {
+                id: 'workspace',
+                label: 'Workspace page',
+                hint:
+                  'Draw an A4 sheet (210 × 297 mm) centred on the board origin, oriented after the board.',
+                control: 'workspace'
+              }
+            ]
+          }
+        ]
       }
     ]
   }
@@ -140,8 +227,52 @@ const FIRST_PAGE = SETTINGS_PAGES[0];
 // `stored` is what the backend last confirmed; `settings` is the draft `Save changes` writes.
 // Keeping them apart is what makes the "Unsaved changes" note honest and what lets `Close` leave the
 // stored preference untouched without a rollback to undo.
-type Settings = { theme: string; autosave: boolean };
-const DEFAULTS: Settings = { theme: 'dark', autosave: false };
+//
+// The display settings (145 T6, S16 + S17) are draft text until the save parses them, so a half
+// typed number is never written; the workspace and unit drafts are the exact values the app
+// declares.
+type Settings = {
+  theme: string;
+  autosave: boolean;
+  gridX: string;
+  gridY: string;
+  snapMax: string;
+  workspace: 'A4' | null;
+  units: 'mm' | 'in';
+  unitsPrecision: string;
+};
+
+// The built-in defaults mirror `DISPLAY_SETTINGS_DEFAULTS` (the store's, and through it the
+// backend's `SettingsDto` defaults) plus the dialog-only fields, so a failed read still shows a
+// real, selectable value instead of blank fields.
+const DEFAULTS: Settings = {
+  theme: 'dark',
+  autosave: false,
+  gridX: String(DISPLAY_SETTINGS_DEFAULTS.gridX),
+  gridY: String(DISPLAY_SETTINGS_DEFAULTS.gridY),
+  snapMax: String(DISPLAY_SETTINGS_DEFAULTS.snapMax),
+  workspace: DISPLAY_SETTINGS_DEFAULTS.workspace,
+  units: DISPLAY_SETTINGS_DEFAULTS.units,
+  unitsPrecision: String(DISPLAY_SETTINGS_DEFAULTS.unitsPrecision)
+};
+
+/** The draft shape of the display settings the host answers with. */
+function draftOf(
+  theme: string,
+  autosave: boolean,
+  display: DisplaySettings
+): Settings {
+  return {
+    theme,
+    autosave,
+    gridX: String(display.gridX),
+    gridY: String(display.gridY),
+    snapMax: String(display.snapMax),
+    workspace: display.workspace,
+    units: display.units,
+    unitsPrecision: String(display.unitsPrecision)
+  };
+}
 
 let stored = $state<Settings>({ ...DEFAULTS });
 let settings = $state<Settings>({ ...DEFAULTS });
@@ -159,7 +290,14 @@ const activePage = $derived(
   SETTINGS_PAGES.find(page => page.id === activePageId) ?? FIRST_PAGE
 );
 const dirty = $derived(
-  settings.theme !== stored.theme || settings.autosave !== stored.autosave
+  settings.theme !== stored.theme ||
+    settings.autosave !== stored.autosave ||
+    settings.gridX !== stored.gridX ||
+    settings.gridY !== stored.gridY ||
+    settings.snapMax !== stored.snapMax ||
+    settings.workspace !== stored.workspace ||
+    settings.units !== stored.units ||
+    settings.unitsPrecision !== stored.unitsPrecision
 );
 
 function rowMatches(row: SettingRow, needle: string): boolean {
@@ -198,34 +336,58 @@ function formatError(e: unknown): string {
 async function loadSettings() {
   try {
     const theme = await loadThemePreference();
-    // The autosave flag lives in the same settings file (`SettingsDto.autosave`), so the stored
-    // value is read here and never invented: absence is off.
-    const storedSettings = await invoke<{ autosave?: boolean | null }>(
-      'get_settings'
-    );
+    // The display settings live in the same settings file (`SettingsDto.gridX`…), so the stored
+    // values are read here and never invented: the answer carries the effective values.
+    const storedSettings = await invoke<Record<string, unknown>>('get_settings');
     const autosave = storedSettings.autosave === true;
-    stored = { theme, autosave };
-    settings = { theme, autosave };
+    const display = normalizeDisplaySettings(storedSettings);
+    stored = draftOf(theme, autosave, display);
+    settings = draftOf(theme, autosave, display);
   } catch (e) {
     // The draft keeps the documented default so the dialog still shows a real, selectable value.
     error = formatError(e);
   }
 }
 
+/** One numeric draft field: blank or non-numeric text is the dialog's refusal, never a zero. */
+function parseNumberField(raw: string, label: string): number {
+  const value = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(value)) {
+    throw new Error(`${label} must be a number.`);
+  }
+  return value;
+}
+
 async function saveSettings() {
   error = '';
+  let payload: Record<string, unknown>;
   try {
-    // 145 T5 (S14): the flag is written through `update_settings` first, carrying the theme the
-    // backend has stored right now so the file is never left half-written between the two commands;
-    // the theme write that follows is the one the theme mechanism owns (the same echo, rollback and
-    // serialization rules). A failed write keeps the dialog open with the error and stores nothing
-    // as "saved".
-    await invoke('update_settings', {
-      settings: { theme: stored.theme, autosave: settings.autosave }
-    });
+    // 145 T6 (S16 + S17): the whole managed set is written through `update_settings` first,
+    // carrying the theme the backend has stored right now so the file is never left half-written
+    // between the two commands; the theme write that follows is the one the theme mechanism owns.
+    payload = {
+      theme: stored.theme,
+      autosave: settings.autosave,
+      gridX: parseNumberField(settings.gridX, 'Grid X step'),
+      gridY: parseNumberField(settings.gridY, 'Grid Y step'),
+      snapMax: parseNumberField(settings.snapMax, 'Snap distance'),
+      workspace: settings.workspace,
+      units: settings.units,
+      unitsPrecision: parseNumberField(settings.unitsPrecision, 'Unit decimals')
+    };
+  } catch (e) {
+    // A draft that does not parse writes nothing and keeps the dialog open with the reason.
+    error = e instanceof Error ? e.message : String(e);
+    return;
+  }
+  try {
+    await invoke('update_settings', { settings: payload });
     const theme = await saveThemePreference(settings.theme);
-    stored = { theme, autosave: settings.autosave };
-    settings = { theme, autosave: settings.autosave };
+    stored = { ...settings, theme };
+    settings = { ...settings, theme };
+    // The readouts and the canvas read the store: install what was just stored, so the HUD, the
+    // status bar and the board view follow the save without being reopened.
+    void refreshDisplaySettings();
     closeSettings();
   } catch (e) {
     error = formatError(e);
@@ -245,6 +407,21 @@ function selectTheme(theme: string) {
 
 function selectAutosave(autosave: boolean) {
   settings = { ...settings, autosave };
+  error = '';
+}
+
+function selectUnits(units: 'mm' | 'in') {
+  settings = { ...settings, units };
+  error = '';
+}
+
+function selectWorkspace(workspace: 'A4' | null) {
+  settings = { ...settings, workspace };
+  error = '';
+}
+
+function setNumberField(field: NumericField, value: string) {
+  settings = { ...settings, [field]: value };
   error = '';
 }
 
@@ -420,6 +597,25 @@ const segOption = css({
   },
   '&[aria-pressed="true"]': { bg: 'selSoft', color: 'sel' }
 });
+// 145 T6 (S16 + S17): the numeric rows draw their own field from tokens, as the segmented control
+// above does — the shared recipes do not cover a number input either.
+const numberInput = css({
+  h: '30px',
+  px: '10px',
+  w: '120px',
+  bg: 'app',
+  border: '1px solid',
+  borderColor: 'border',
+  borderRadius: 'panel',
+  color: 'text',
+  textStyle: 'small',
+  fontFamily: 'mono',
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
 const emptyState = css({
   display: 'grid',
   justifyItems: 'start',
@@ -584,6 +780,62 @@ const noteText = css({
                             onclick={() => selectAutosave(true)}
                           >
                             On
+                          </button>
+                        </div>
+                      {:else if row.control === 'number' && row.field}
+                        <!-- 145 T6 (S16 + S17): a numeric setting is typed, not toggled; the draft
+                             keeps text and `Save changes` parses it, so a half typed number is
+                             never written. -->
+                        <input
+                          class={numberInput}
+                          type="number"
+                          step="any"
+                          value={settings[row.field]}
+                          aria-label={row.label}
+                          aria-describedby={`${uid}-${row.id}-hint`}
+                          oninput={event =>
+                            setNumberField(row.field!, event.currentTarget.value)}
+                        />
+                      {:else if row.control === 'units'}
+                        <div class={seg} role="group" aria-label={row.label}>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={settings.units === 'mm'}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectUnits('mm')}
+                          >
+                            Millimetres
+                          </button>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={settings.units === 'in'}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectUnits('in')}
+                          >
+                            Inches
+                          </button>
+                        </div>
+                      {:else if row.control === 'workspace'}
+                        <div class={seg} role="group" aria-label={row.label}>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={settings.workspace === null}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectWorkspace(null)}
+                          >
+                            Off
+                          </button>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={settings.workspace === 'A4'}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectWorkspace('A4')}
+                          >
+                            A4
                           </button>
                         </div>
                       {/if}

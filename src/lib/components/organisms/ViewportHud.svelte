@@ -2,6 +2,7 @@
 import { css } from 'styled-system/css';
 import { workbenchState } from '../workbench/workbench.svelte';
 import { workbenchView } from '../workbench/workbenchView.svelte';
+import { formatBoardLength } from './boardView';
 
 // Organism (131 T3, S4 + S9): the viewport HUD of
 // `design/camcraft-workbench-v2/02-floating-studio.html` `.hud`. The label card names what the app
@@ -32,13 +33,16 @@ const card = css({
   '& b': { color: 'text', fontWeight: '500' }
 });
 
-function millimetres(value: number): string {
-  return value.toFixed(2);
-}
+// 145 T6 (S17): the readout unit is the stored one. The formatter lives in `boardView` so the HUD
+// and the status bar read the same figure for the same board value; with the built-in `mm` and
+// two decimals the strings are byte-identical with the old `toFixed(2)` readout.
+const displaySettings = $derived(workbenchState.displaySettings);
+const units = $derived(displaySettings.units);
+const digits = $derived(displaySettings.unitsPrecision);
 
 let cursorLabel = $derived(
   workbenchState.pointer
-    ? `X ${millimetres(workbenchState.pointer.x)} · Y ${millimetres(workbenchState.pointer.y)} mm`
+    ? `X ${formatBoardLength(workbenchState.pointer.x, units, digits)} · Y ${formatBoardLength(workbenchState.pointer.y, units, digits)} ${units}`
     : 'Cursor —'
 );
 let zoomLabel = $derived(
@@ -50,7 +54,7 @@ let zoomLabel = $derived(
 // so the distance is read where the coordinates are. Absent while no measurement is on screen.
 let distanceLabel = $derived(
   workbenchView.measureSegment
-    ? `Distance ${workbenchView.measureSegment.distanceMm.toFixed(2)} mm`
+    ? `Distance ${formatBoardLength(workbenchView.measureSegment.distanceMm, units, digits)} ${units}`
     : null
 );
 </script>

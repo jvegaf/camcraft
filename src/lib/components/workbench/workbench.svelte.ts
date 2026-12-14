@@ -79,6 +79,39 @@ export type RecentProject = {
   lastOpened: string;
 };
 
+/**
+ * The display settings the organisms read (145 T6, S16 + S17): the grid the canvas draws and snaps
+ * to, the workspace page it lays, and the units and precision its length readouts use.
+ *
+ * These are the effective values: absence in the stored file is the built-in default, and the
+ * defaults here mirror `SettingsDto`'s (`src-tauri/src/lib.rs`), which is what a payload that
+ * names none of them resolves to. The type lives beside the store because every organism — the
+ * HUD, the status bar and the canvas — reads one shared copy, never its own guess.
+ */
+export type DisplaySettings = {
+  /** Spacing of the minor grid lines along X, in millimetres (S16). */
+  gridX: number;
+  /** Spacing of the minor grid lines along Y, in millimetres (S16). */
+  gridY: number;
+  /** Distance within which a board point snaps to the grid; 0 never snaps (S16). */
+  snapMax: number;
+  /** The page rectangle to draw, or `null` for none. Only `A4` is declared today. */
+  workspace: 'A4' | null;
+  /** The unit the length readouts name (S17); the board itself stays in millimetres. */
+  units: 'mm' | 'in';
+  /** Decimals of the unit readouts (S17). */
+  unitsPrecision: number;
+};
+
+export const DISPLAY_SETTINGS_DEFAULTS: DisplaySettings = {
+  gridX: 1,
+  gridY: 1,
+  snapMax: 0,
+  workspace: null,
+  units: 'mm',
+  unitsPrecision: 2
+};
+
 /** Provenance a source layer may carry (all fields optional; missing renders as absence). */
 export type CamContextProvenance = {
   file?: string | null;
@@ -166,6 +199,11 @@ export type WorkbenchState = {
    */
   viewportZoom: number | null;
   /**
+   * The display settings the HUD, the status bar and the canvas read (145 T6, S16 + S17), kept
+   * effective: absence in the stored file already resolved to `DISPLAY_SETTINGS_DEFAULTS`.
+   */
+  displaySettings: DisplaySettings;
+  /**
    * Bumped by the page after a fresh import (131 T3). Importing a folder replaces the document but
    * may keep the same path (`null`) and layer count, so a revision is the only signal that the
    * geometry is a new board the viewport has to read again.
@@ -200,6 +238,7 @@ export const workbenchState: WorkbenchState = $state({
   selection: null,
   pointer: null,
   viewportZoom: null,
+  displaySettings: { ...DISPLAY_SETTINGS_DEFAULTS },
   boardRevision: 0,
   statusMessage: 'Ready',
   statusKind: 'ok',
@@ -934,4 +973,64 @@ export async function setLayerColor(
   color: string
 ): Promise<boolean> {
   return invokeLayerEdit('layer_set_color', { layerId, color });
+}
+
+// --- 145 T6 (S16 + S17): the display settings the organisms read --------------------------------
+//
+// The grid steps, the snap distance, the workspace page and the units are one stored block the
+// host publishes through `get_settings`. The store keeps the effective values — absence in the
+// stored file already resolved to the built-in defaults — so the HUD, the status bar and the
+// canvas never guess them apart and never each read the file on their own.
+
+/** Install the display settings the store publishes; used by the loader and the tests. */
+export function setDisplaySettings(displaySettings: DisplaySettings) {
+  workbenchState.displaySettings = displaySettings;
+}
+
+/**
+ * Resolve a `get_settings` payload into the effective display settings: only the values the app
+ * declares survive, everything else falls back to the built-in default it mirrors. A malformed
+ * number never reaches the grid, an unknown unit is not an inch, an unknown page is not a sheet,
+ * and the precision stays inside the range the readouts accept.
+ */
+export function normalizeDisplaySettings(payload: unknown): DisplaySettings {
+  const obj = asObject(payload) ?? {};
+  const gridX = asNumber(obj.gridX);
+  const gridY = asNumber(obj.gridY);
+  const snapMax = asNumber(obj.snapMax);
+  const precision = asNumber(obj.unitsPrecision);
+  return {
+    gridX:
+      gridX !== null && gridX > 0 ? gridX : DISPLAY_SETTINGS_DEFAULTS.gridX,
+    gridY:
+      gridY !== null && gridY > 0 ? gridY : DISPLAY_SETTINGS_DEFAULTS.gridY,
+    snapMax:
+      snapMax !== null && snapMax >= 0
+        ? snapMax
+        : DISPLAY_SETTINGS_DEFAULTS.snapMax,
+    workspace: obj.workspace === 'A4' ? 'A4' : null,
+    units: obj.units === 'in' ? 'in' : DISPLAY_SETTINGS_DEFAULTS.units,
+    unitsPrecision:
+      precision !== null && precision >= 0 && precision <= 6
+        ? precision
+        : DISPLAY_SETTINGS_DEFAULTS.unitsPrecision
+  };
+}
+
+/**
+ * Read the display settings the host stores into the workbench store.
+ *
+ * A failed read keeps whatever the store had: a refusal is never a silent reset to the defaults.
+ * The canvas offers this on mount, so the stored grid and units are in place before the operator
+ * opens the dialog again.
+ */
+export async function refreshDisplaySettings(): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<unknown>('get_settings');
+    setDisplaySettings(normalizeDisplaySettings(payload));
+    return true;
+  } catch {
+    return false;
+  }
 }

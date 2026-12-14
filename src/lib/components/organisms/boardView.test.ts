@@ -3,6 +3,7 @@ import {
   centreOn,
   FIT_PADDING_PX,
   fitToBounds,
+  formatBoardLength,
   gridStep,
   hasGeometry,
   MAX_SCALE,
@@ -14,7 +15,9 @@ import {
   pickLayerAt,
   sameBounds,
   screenToWorld,
+  snapToGrid,
   type ViewTransform,
+  workspaceRectMm,
   worldToScreen,
   zoomAt
 } from './boardView';
@@ -406,5 +409,110 @@ describe('measureDistanceMm', () => {
     expect(measureDistanceMm(0, 0, 3, 4)).toBe(5);
     expect(measureDistanceMm(1, 1, 1, 1)).toBe(0);
     expect(measureDistanceMm(4, 5, 1, 1)).toBe(5);
+  });
+});
+
+// 145 T6 (S16): the settings declare `gridX`/`gridY` in millimetres, and the grid step honours the
+// configured minor instead of the built-in one. `BoardCanvas` calls it once per axis, passing the
+// step of that axis and its decade, so the configured grid reaches both sweeps of the draw.
+describe('gridStep with a configured minor step', () => {
+  it('draws a 0.5 mm minor grid when `gridX` is 0.5', () => {
+    expect(gridStep(10, 0.5, 5)).toEqual({ minor: 0.5, major: 5 });
+    // A 0.5 mm minor is 4 px apart exactly at 8 px/mm: the threshold still draws.
+    expect(gridStep(8, 0.5, 5).minor).toBe(0.5);
+    expect(gridStep(7.9, 0.5, 5).minor).toBeNull();
+  });
+
+  it('keeps the built-in 1 mm grid when the caller passes none', () => {
+    expect(gridStep(10, 1, 10)).toEqual(gridStep(10));
+  });
+
+  it('climbs the configured decade when the configured minor is too dense', () => {
+    // 0.5 mm at 0.5 px/mm is 0.25 px: the minor is skipped and its own decade (5 mm) is drawn.
+    expect(gridStep(0.5, 0.5, 5)).toEqual({ minor: null, major: 50 });
+  });
+});
+
+// 145 T6 (S16): snapping is board arithmetic like the rest of this module, so the canvas can turn
+// a click into a board point and snap it without a DOM. Each axis snaps independently to the
+// nearest multiple of its own grid step when it is within `snapMaxMm`; a point exactly on the grid
+// is its own snap, so `snapMax` 0 never moves anything.
+describe('snapToGrid', () => {
+  it('snaps a point 0.03 mm from the grid with snapMax 0.05', () => {
+    expect(snapToGrid(1.03, 5.03, 1, 1, 0.05)).toEqual({ x: 1, y: 5 });
+  });
+
+  it('leaves a point 0.07 mm from the grid alone with snapMax 0.05', () => {
+    expect(snapToGrid(1.07, 5.07, 1, 1, 0.05)).toEqual({ x: 1.07, y: 5.07 });
+  });
+
+  it('never moves anything with the built-in snapMax of 0', () => {
+    expect(snapToGrid(1.03, 5.07, 1, 1, 0)).toEqual({ x: 1.03, y: 5.07 });
+    // Exactly on the grid: the snap is the identity even at snapMax 0.
+    expect(snapToGrid(1, 5, 1, 1, 0)).toEqual({ x: 1, y: 5 });
+  });
+
+  it('snaps each axis to its own grid step, independently', () => {
+    // X is 0.03 mm from a 0.5 mm line; Y is 0.4 mm from a 1 mm line, beyond snapMax.
+    expect(snapToGrid(1.03, 5.4, 0.5, 1, 0.05)).toEqual({ x: 1, y: 5.4 });
+  });
+
+  it('snaps to the nearest multiple, including below zero', () => {
+    expect(snapToGrid(-0.97, -4.96, 1, 1, 0.05)).toEqual({ x: -1, y: -5 });
+  });
+});
+
+// 145 T6 (S17): the length readouts of the HUD and the status bar are formatted here, once, so the
+// two organisms read the same figure for the same board value. Millimetres with two decimals are
+// the built-in answer and stay byte-identical with the old `toFixed(2)`.
+describe('formatBoardLength', () => {
+  it('formats millimetres with two decimals by default, byte-identical to the old readout', () => {
+    expect(formatBoardLength(12.345, 'mm', 2)).toBe('12.35');
+    expect(formatBoardLength(-5.6, 'mm', 2)).toBe('-5.60');
+    expect(formatBoardLength(0.4, 'mm', 2)).toBe('0.40');
+  });
+
+  it('formats inches with three decimals when the settings say so', () => {
+    // 25.4 mm per inch.
+    expect(formatBoardLength(25.4, 'in', 3)).toBe('1.000');
+    expect(formatBoardLength(12.345, 'in', 3)).toBe('0.486');
+    expect(formatBoardLength(-5.6, 'in', 3)).toBe('-0.220');
+  });
+
+  it('clamps the precision into what `toFixed` accepts', () => {
+    // `toFixed` throws a RangeError for fractions outside 0..100; the readouts keep working.
+    expect(formatBoardLength(1, 'mm', -1)).toBe('1');
+    expect(formatBoardLength(1, 'mm', 99)).toBe('1.000000');
+  });
+});
+
+// 145 T6 (S16): the workspace page is board geometry like everything else, so its rectangle is
+// computed here and the canvas only draws it. The sheet is centred on the board origin, and the
+// orientation follows the board: a board wider than it is tall lies on a landscape sheet.
+describe('workspaceRectMm', () => {
+  it('answers nothing unless the workspace is A4', () => {
+    expect(workspaceRectMm(null, BOUNDS)).toBeNull();
+    expect(workspaceRectMm('Letter', BOUNDS)).toBeNull();
+  });
+
+  it('lays a landscape A4 sheet for a board wider than it is tall', () => {
+    // BOUNDS is 100×50: wider than tall, so the 297 mm edge lies along X.
+    expect(workspaceRectMm('A4', BOUNDS)).toEqual({
+      minX: -148.5,
+      minY: -105,
+      maxX: 148.5,
+      maxY: 105
+    });
+  });
+
+  it('lays a portrait A4 sheet for a tall board or no board at all', () => {
+    const tall = { minX: 0, minY: 0, maxX: 50, maxY: 100 };
+    expect(workspaceRectMm('A4', tall)).toEqual({
+      minX: -105,
+      minY: -148.5,
+      maxX: 105,
+      maxY: 148.5
+    });
+    expect(workspaceRectMm('A4', null)).toEqual(workspaceRectMm('A4', tall));
   });
 });

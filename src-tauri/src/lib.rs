@@ -124,7 +124,21 @@ fn default_settings_version() -> u32 {
   SETTINGS_VERSION
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+/// The built-in display settings (145 T6, S16 + S17): absence in the file is these values, and the
+/// settings answers carry them so a reader — the settings dialog, the viewport organisms — never
+/// guesses what absence means.
+const DEFAULT_GRID_MM: f64 = 1.0;
+const DEFAULT_SNAP_MAX_MM: f64 = 0.0;
+const DEFAULT_UNITS: &str = "mm";
+const DEFAULT_UNITS_PRECISION: u32 = 2;
+
+/// The display units `update_settings` may write (145 T6, S17). Anything else is refused with its
+/// own code before anything is repaired or written.
+const DISPLAY_UNITS: [&str; 2] = ["mm", "in"];
+
+// `Eq` is gone with the display settings: the grid and snap distances are millimetre floats, and
+// nothing keys or sets on settings — every comparison is field-wise.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsDto {
   pub theme: String,
@@ -151,6 +165,35 @@ pub struct SettingsDto {
   /// partial write carries none.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub autosave: Option<bool>,
+  /// Spacing of the minor grid lines along X, in millimetres (145 T6, S16).
+  ///
+  /// Optional on the way in like `autosave`: the theme surfaces send only `theme`, so a partial
+  /// write must be distinguishable from "not sent". Absence is the built-in `DEFAULT_GRID_MM`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub grid_x: Option<f64>,
+  /// Spacing of the minor grid lines along Y, in millimetres (145 T6, S16). Same option rules.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub grid_y: Option<f64>,
+  /// Distance within which a board point snaps to the grid, in millimetres (145 T6, S16).
+  ///
+  /// `0` — the built-in `DEFAULT_SNAP_MAX_MM` — never snaps.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub snap_max: Option<f64>,
+  /// The workspace page the view lays under the board (145 T6, S16).
+  ///
+  /// Double option (review R1-001/R3-001): "Off" is a value — a present key (even `null`) clears.
+  #[serde(default, deserialize_with = "deserialize_workspace_presence")]
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub workspace: Option<Option<String>>,
+  /// The unit the length readouts name (145 T6, S17).
+  ///
+  /// Validated on write against `DISPLAY_UNITS` with its own refusal code; the board payload keeps
+  /// publishing millimetres whatever this says.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub units: Option<String>,
+  /// Decimals of the unit readouts (145 T6, S17).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub units_precision: Option<u32>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -163,6 +206,12 @@ impl Default for SettingsDto {
       post_processor_path: None,
       window: None,
       autosave: None,
+      grid_x: None,
+      grid_y: None,
+      snap_max: None,
+      workspace: None,
+      units: None,
+      units_precision: None,
       version: SETTINGS_VERSION,
     }
   }
@@ -170,6 +219,59 @@ impl Default for SettingsDto {
 
 fn settings_file(data_dir: &Path) -> PathBuf {
   data_dir.join("settings.json")
+}
+
+/// A present key (even `null`) means the caller spoke; a missing key is "not sent" (R1-001).
+fn deserialize_workspace_presence<'de, D: serde::Deserializer<'de>>(
+  deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+  Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
+/// Fill every absent display setting with its built-in value (145 T6, S16 + S17).
+///
+/// The answers `get_settings` and `update_settings` give carry the effective values, so a reader
+/// never has to guess what absence means; an unset page answers as off, never as "unset".
+fn resolve_display_defaults(settings: &mut SettingsDto) {
+  if settings.grid_x.is_none() {
+    settings.grid_x = Some(DEFAULT_GRID_MM);
+  }
+  if settings.grid_y.is_none() {
+    settings.grid_y = Some(DEFAULT_GRID_MM);
+  }
+  if settings.snap_max.is_none() {
+    settings.snap_max = Some(DEFAULT_SNAP_MAX_MM);
+  }
+  if settings.units.is_none() {
+    settings.units = Some(DEFAULT_UNITS.to_string());
+  }
+  if settings.units_precision.is_none() {
+    settings.units_precision = Some(DEFAULT_UNITS_PRECISION);
+  }
+  if settings.workspace.is_none() {
+    settings.workspace = Some(None);
+  }
+}
+
+/// Refuse an update whose unit is not one the app declares (145 T6, S17).
+///
+/// A bad value is the caller's mistake, not a value to store beside the good ones: the refusal
+/// comes before anything is repaired or written, so the stored settings and the file stay exactly
+/// as they were.
+fn validate_units(units: Option<&str>) -> Result<(), CommandErrorDto> {
+  if let Some(units) = units {
+    if !DISPLAY_UNITS.contains(&units) {
+      return Err(CommandErrorDto::new(
+        "settings_units_invalid",
+        format!(
+          "units must be one of {} (mm or in), got {:?}",
+          DISPLAY_UNITS.join(", "),
+          units
+        ),
+      ));
+    }
+  }
+  Ok(())
 }
 
 /// What reading the settings file produced.
@@ -1436,11 +1538,17 @@ fn get_settings_impl(runtime: &AppRuntime) -> Result<SettingsDto, CommandErrorDt
           ),
         ));
       }
-      SettingsLoad::Loaded(settings) => return Ok(settings),
+      SettingsLoad::Loaded(mut settings) => {
+        // The answer carries the effective values: absence in the file is the built-in default.
+        resolve_display_defaults(&mut settings);
+        return Ok(settings);
+      }
       SettingsLoad::Defaults | SettingsLoad::Unreadable => {}
     }
   }
-  Ok(state.settings.clone())
+  let mut settings = state.settings.clone();
+  resolve_display_defaults(&mut settings);
+  Ok(settings)
 }
 
 fn update_settings_impl(
@@ -1452,6 +1560,9 @@ fn update_settings_impl(
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
   let mut next = settings;
+  // A unit the app does not declare is refused before anything is repaired or written: the stored
+  // settings and the file stay exactly as they were (145 T6, S17).
+  validate_units(next.units.as_deref())?;
   // The theme surfaces (`SettingsDialog`, the ribbon toggle) send only `theme`, so an update that
   // carries no post path keeps the stored one; otherwise changing the theme would forget the
   // post-processor `Export G-code` remembered.
@@ -1468,6 +1579,28 @@ fn update_settings_impl(
   if next.autosave.is_none() {
     next.autosave = state.settings.autosave;
   }
+  // The display settings travel the same companionship (145 T6, S16 + S17): a write that does not
+  // name one keeps the stored one, and a first write materializes the built-in defaults, so the
+  // file ends up self-describing for them too.
+  if next.grid_x.is_none() {
+    next.grid_x = state.settings.grid_x;
+  }
+  if next.grid_y.is_none() {
+    next.grid_y = state.settings.grid_y;
+  }
+  if next.snap_max.is_none() {
+    next.snap_max = state.settings.snap_max;
+  }
+  if next.workspace.is_none() {
+    next.workspace = state.settings.workspace.clone();
+  }
+  if next.units.is_none() {
+    next.units = state.settings.units.clone();
+  }
+  if next.units_precision.is_none() {
+    next.units_precision = state.settings.units_precision;
+  }
+  resolve_display_defaults(&mut next);
   // Every written file is self-describing, whatever the caller claimed to be writing.
   next.version = SETTINGS_VERSION;
   state.settings = next;
@@ -5096,6 +5229,178 @@ mod tests {
       Some(false),
       "an explicit false is a real choice, not absence"
     );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S16 + S17): the display settings — the grid the viewport draws and snaps to, the
+  // workspace page it can lay under the board, and the units its readouts use. Absence is the
+  // built-in default, `get_settings` answers the effective values so a reader never guesses them,
+  // and a theme-only write keeps the stored ones like every other partial write.
+  #[test]
+  fn settings_declare_grid_snap_workspace_and_units_with_effective_defaults() {
+    let dir = settings_dir("display-defaults");
+    let rt = runtime_with_settings(&dir);
+
+    let got = get_settings_impl(&rt).expect("get");
+    assert_eq!(got.grid_x, Some(1.0), "the built-in grid is 1 mm");
+    assert_eq!(got.grid_y, Some(1.0), "the built-in grid is 1 mm");
+    assert_eq!(got.snap_max, Some(0.0), "the built-in snap distance is off");
+    assert!(matches!(got.workspace, Some(None)), "no page is laid by default");
+    assert_eq!(got.units.as_deref(), Some("mm"));
+    assert_eq!(got.units_precision, Some(2));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn display_settings_round_trip_and_a_theme_only_write_keeps_them() {
+    let dir = settings_dir("display-round-trip");
+    let rt = runtime_with_settings(&dir);
+
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        grid_x: Some(0.5),
+        grid_y: Some(2.0),
+        snap_max: Some(0.05),
+        workspace: Some(Some("A4".to_string())),
+        units: Some("in".to_string()),
+        units_precision: Some(3),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(echoed.grid_x, Some(0.5), "the write echoes what it stored");
+    assert_eq!(echoed.units.as_deref(), Some("in"));
+
+    // A fresh window reads the file back, which is the only place the value survives a restart.
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.grid_x, Some(0.5));
+    assert_eq!(got.grid_y, Some(2.0));
+    assert_eq!(got.snap_max, Some(0.05));
+    assert!(matches!(got.workspace, Some(Some(ref w)) if w == "A4"));
+    assert_eq!(got.units.as_deref(), Some("in"));
+    assert_eq!(got.units_precision, Some(3));
+
+    // The theme surfaces send only the theme: the display settings survive it like the rest.
+    let echoed = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme-only write");
+    assert_eq!(echoed.grid_x, Some(0.5));
+    assert_eq!(echoed.units.as_deref(), Some("in"));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S16, review R1-001/R3-001): "Off" is a value, not an absence; null clears, omission keeps.
+  #[test]
+  fn an_explicit_null_workspace_clears_the_stored_page() {
+    let dir = settings_dir("workspace-clear");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","workspace":"A4"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    let payload: SettingsDto =
+      serde_json::from_str(r#"{"theme":"dark","workspace":null}"#).expect("payload");
+    let echoed = update_settings_impl(&rt, payload).expect("update");
+    assert!(matches!(echoed.workspace, Some(None)), "the answer says cleared");
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert!(!text.contains("A4"), "the file still carries the page: {text}");
+    let got = get_settings_impl(&runtime_with_settings(&dir)).expect("get");
+    assert!(matches!(got.workspace, Some(None)), "the read agrees");
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_workspace_the_payload_omits_keeps_the_stored_page() {
+    let dir = settings_dir("workspace-keep");
+    fs::write(settings_file(&dir), r#"{"theme":"dark","workspace":"A4"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    let payload: SettingsDto =
+      serde_json::from_str(r#"{"theme":"light"}"#).expect("payload");
+    let echoed = update_settings_impl(&rt, payload).expect("update");
+    assert!(matches!(echoed.workspace, Some(Some(ref w)) if w == "A4"));
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_update_with_an_unknown_unit_is_refused_and_writes_nothing() {
+    let dir = settings_dir("units-refusal");
+    let rt = runtime_with_settings(&dir);
+
+    // Seed a stored value so the refusal can prove it survived untouched.
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        grid_x: Some(0.5),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+
+    let refusal = update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        units: Some("cm".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect_err("an unknown unit is refused");
+    assert_eq!(refusal.code, "settings_units_invalid");
+    assert!(
+      refusal.message.contains("cm"),
+      "the refusal names the value: {}",
+      refusal.message
+    );
+
+    let after = fs::read_to_string(settings_file(&dir)).expect("read");
+    assert_eq!(
+      after,
+      before,
+      "a refused write leaves the file exactly as it was"
+    );
+    let reopened = runtime_with_settings(&dir);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.grid_x, Some(0.5), "the stored settings are untouched");
+    assert_eq!(got.units.as_deref(), Some("mm"), "no unit was written");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 145 T6 (S17): the units setting is a display preference for the readouts. The board payload
+  // keeps publishing millimetres — the document coordinates never change with a display unit.
+  #[test]
+  fn board_geometry_keeps_publishing_millimetres_whatever_the_units_setting_says() {
+    let dir = settings_dir("units-payload");
+    let rt = runtime_with_settings(&dir);
+
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        units: Some("in".to_string()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+    assert_eq!(
+      rt.0.lock().expect("state").settings.units.as_deref(),
+      Some("in")
+    );
+
+    let dto = super::board_geometry_impl(&Document::new(Board::default_board()));
+    assert_eq!(dto.units, "mm");
+    let json = serde_json::to_value(&dto).expect("json");
+    assert_eq!(json["units"], "mm");
 
     let _ = fs::remove_dir_all(&dir);
   }
