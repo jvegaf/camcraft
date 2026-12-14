@@ -309,3 +309,20 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   taladro (gana `id`, aditivo); el de documento vacío no se movió porque su payload no tiene capas.
   Assess: riesgo `medium`, `reviewDue: false` (under budget). Suites: `cargo test -p camcraft` 187;
   `pnpm vitest` 597 en 48 archivos.
+
+- **L16 — Cierre de O15 (`30e1cf0`), S21. TRAMO 2 COMPLETO: O7–O15.** Un hook de pánico instalado una vez
+  al arrancar escribe una línea por pánico en `<data_dir>/camcraft.log` (el mismo `data_dir` de
+  `recitas.json`/`settings.json`/`tools.sqlite`); la entrada lleva el mensaje y dónde ocurrió, porque el
+  hook ve la ubicación y el envoltorio que atrapa el unwind no. Se encadena al hook anterior y la
+  escritura **falla suave**: sin `data_dir` o sin permiso, no tira ni aborta. Los **43 comandos** corren
+  dentro de un `catch_command_panics` compartido, así que un pánico se vuelve un rechazo estructurado
+  `command_panicked` cuyo mensaje es el texto del pánico **más la ruta del log**; la ventana lo muestra
+  por el camino de rechazo que ya tenía, **sin tocar `workbench.svelte.ts` ni `StatusBar.svelte`**.
+  `tool_kinds` fue el único comando cuya respuesta tuvo que ganar un brazo de rechazo, y su lista desnuda
+  de éxito quedó pinneada. El test provoca el pánico por un comando sonda `#[cfg(test)]` envuelto por el
+  mismo helper de producción (ningún pánico deliberado en código de producción), lee el archivo y afirma
+  la entrada y el rechazo. Sin `data_dir` el hook no escribe y el rechazo igual lleva el texto, diciendo
+  que no se registró. Revisión nativa **aprobada** (`review-a544938fe81b8038`) en una sola ronda; avisos:
+  el rechazo afirma que el pánico quedó registrado aunque el hook haya descartado un fallo de escritura
+  — con disco lleno o directorio sin permiso, el diagnóstico miente.
+  Suites: `cargo test -p camcraft` 189; `pnpm vitest` 598 en 48 archivos; lint y check limpios.
