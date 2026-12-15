@@ -127,6 +127,7 @@ fn a_document_written_before_setup_still_loads_with_the_setup_defaults() {
   assert_eq!(document.setup.end_xy, None);
   assert_eq!(document.setup.end_z, None);
   assert_eq!(document.setup.spindle, SpindleDirection::Cw);
+  assert!(!document.setup.optimize_order, "the optimizer is off by default");
   document.validate().expect("valid document");
 }
 
@@ -139,6 +140,7 @@ fn a_declared_setup_round_trips() {
     end_xy: Some(Point2::new(10.0, 10.0)),
     end_z: Some(Length::from_mm(2.0)),
     spindle: SpindleDirection::Ccw,
+    optimize_order: false,
   };
   let json = serde_json::to_string(&document).expect("serialises");
   let parsed: Document = serde_json::from_str(&json).expect("deserialises");

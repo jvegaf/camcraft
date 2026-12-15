@@ -157,7 +157,14 @@ pub fn emit(
       post_name: post.post_name.clone(),
     });
   }
-  let mut writer = Writer::new(post, stream, meta);
+  // Segments that share a tool are one tool block, whatever order the composer listed them in
+  // (O18, S9): the emitter's only tool key is `tool_number`, so a stream listed T1, T2, T1 would
+  // emit a second change back to T1 and split the T1 work across two blocks. The stream is
+  // stably grouped by tool before emitting — same tool keeps its listing order — so the only
+  // change between tools is emitted once, and a stream that is already grouped emits byte for
+  // byte what it always did.
+  let stream = stream.grouped_by_tool();
+  let mut writer = Writer::new(post, &stream, meta);
   writer.run()?;
   Ok(writer.finish())
 }

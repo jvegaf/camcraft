@@ -154,6 +154,12 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
     .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?;
     stream.segments.extend(generated.segments);
   }
+  // The document may ask for its toolpaths to be cut in travelling order rather than document
+  // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
+  // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
+  if document.setup.optimize_order {
+    stream.segments = cam_move::ordered_by_proximity(&stream.segments);
+  }
 
   // The header names nothing: a document carries no name of its own in the model, and the runtime's
   // file path is host state, not document content. Naming the path here would make the same document

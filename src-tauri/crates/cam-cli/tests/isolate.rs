@@ -344,6 +344,7 @@ fn isolate_emits_the_document_setup_into_the_program() {
     end_xy: Some(Point2::new(10.0, 10.0)),
     end_z: Some(Length::from_mm(2.0)),
     spindle: cam_model::SpindleDirection::Ccw,
+    optimize_order: false,
   };
   let document_path = write_document(&directory, &doc);
   let post_path = directory.join("grbl.pp");

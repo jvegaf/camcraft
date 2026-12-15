@@ -216,6 +216,51 @@ fn a_tool_change_between_segments_emits_toolchange_then_new_segment() {
 }
 
 #[test]
+fn segments_sharing_a_tool_emit_one_tool_block_and_one_change_between_tools() {
+  // The document lists T1, T2 and T1 again: the emitter's only tool key is `tool_number`, so the
+  // two T1 toolpaths must share one tool block and the only change emitted is the step to T2
+  // (O18, S9). Each toolpath is given its own XY so the order is read where the machine reads it.
+  let post = parse_post(POST_MM).expect("fixture post parses");
+  let mut stream = MoveStream::new(Length::from_mm(5.0), Point2::new(0.0, 0.0));
+  for (name, tool, x) in [
+    ("First T1", 1u32, 10.0),
+    ("The T2 pass", 2u32, 40.0),
+    ("Second T1", 1u32, 20.0),
+  ] {
+    stream.segments.push(Segment {
+      name: name.to_owned(),
+      tool_number: tool,
+      tool: ToolShape::cylinder(Length::from_mm(6.0)),
+      feed_rate: 100.0,
+      plunge_rate: 30.0,
+      spindle_speed: 18_000,
+      moves: vec![Move::Rapid {
+        to: Point3::new(x, x, 5.0),
+      }],
+    });
+  }
+
+  let text = emit(&post, &stream, &meta()).expect("emits").text;
+  assert_eq!(
+    text.matches("M06").count(),
+    2,
+    "one change for the tool the program starts on and one for the step to T2, nothing more: \
+     {text}"
+  );
+  assert_eq!(
+    text.matches("T1M06").count(),
+    1,
+    "the second T1 toolpath re-enters its own tool block without a change: {text}"
+  );
+  let second_t1 = text.find("X20.0000").expect("the second T1 toolpath");
+  let t2 = text.find("X40.0000").expect("the T2 toolpath");
+  assert!(
+    second_t1 < t2,
+    "both T1 toolpaths fall in the single T1 block, before the T2 change: {text}"
+  );
+}
+
+#[test]
 fn an_unknown_variable_is_an_error_not_an_empty_string() {
   let post = parse_post("begin HEADER\n\"G00[BOGUS]\"\n").expect("parses");
   let error = emit(&post, &profile_stream(), &meta()).expect_err("must reject");
@@ -615,6 +660,42 @@ fn two_tool_stream() -> MoveStream {
     });
   }
   stream
+}
+
+#[test]
+fn a_grouped_stream_with_a_falling_tool_order_emits_byte_identically() {
+  // Grouping must leave an already-grouped T2-then-T1 stream byte-identical, not reverse it to a
+  // numeric order that was never the cutting order (R3-001).
+  let post = parse_post(POST_MM).expect("fixture post parses");
+  let mut stream = MoveStream::new(Length::from_mm(5.0), Point2::new(0.0, 0.0));
+  for (tool, x) in [(2u32, 10.0), (1u32, 20.0)] {
+    stream.segments.push(Segment {
+      name: format!("Tool T{tool}"),
+      tool_number: tool,
+      tool: ToolShape::cylinder(Length::from_mm(6.0)),
+      feed_rate: 100.0,
+      plunge_rate: 30.0,
+      spindle_speed: 18_000,
+      moves: vec![Move::Rapid {
+        to: Point3::new(x, 0.0, 5.0),
+      }],
+    });
+  }
+
+  let emitted = emit(&post, &stream, &meta()).expect("emits");
+  let x10 = emitted.text.find("X10.0000").expect("the T2 toolpath");
+  let x20 = emitted.text.find("X20.0000").expect("the T1 toolpath");
+  assert!(
+    x10 < x20,
+    "the listing order is the cutting order, whatever the tool numbers are: {}",
+    emitted.text
+  );
+  assert_eq!(
+    emitted.text.matches("M06").count(),
+    2,
+    "two tools, one change each, in listed order: {}",
+    emitted.text
+  );
 }
 
 #[test]

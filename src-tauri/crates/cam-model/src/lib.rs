@@ -199,6 +199,13 @@ pub struct ProgramSetup {
   pub end_z: Option<Length>,
   /// Which way the spindle turns.
   pub spindle: SpindleDirection,
+  /// Whether the document's toolpaths are reordered by travelling proximity before they are
+  /// emitted (O18, S8).
+  ///
+  /// Off by default: a document that does not ask for it is cut in the order its toolpaths are
+  /// listed, exactly as before the field existed.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub optimize_order: bool,
 }
 
 impl Default for ProgramSetup {
@@ -209,6 +216,7 @@ impl Default for ProgramSetup {
       end_xy: None,
       end_z: None,
       spindle: SpindleDirection::default(),
+      optimize_order: false,
     }
   }
 }
@@ -624,6 +632,12 @@ fn is_default_mouse_bite_diameter(length: &Length) -> bool {
 /// declares no mouse-bite numbers serializes exactly as before the field existed (O17, S7).
 fn is_default_mouse_bite_pitch(length: &Length) -> bool {
   length.mm() == DEFAULT_MOUSE_BITE_PITCH_MM
+}
+
+/// `skip_serializing_if` predicate: the optimizer off is absent, so a document that does not ask
+/// for its toolpaths to be reordered serializes exactly as before the field existed (O18, S8).
+fn is_false(flag: &bool) -> bool {
+  !*flag
 }
 
 /// Parameters of a board cutout operation.

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use cam_excellon::parse as parse_excellon;
 use cam_geom::Point2;
 use cam_model::{Document, Operation};
-use cam_move::{Move, MoveStream, Segment, ToolShape};
+use cam_move::{Move, MoveStream, Segment, ToolShape, ordered_by_proximity};
 use cam_ops::excellon_drill::{
   plan_excellon_drill, ExcellonToolPlan, ExcellonToolSetup, SlotMode, ToolResolver,
 };
@@ -333,6 +333,15 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
       stream.segments.push(mouse_bite_segment(run, &flags));
     }
     stream.segments.push(cutout_segment(run, &flags, diameter));
+  }
+  // A document may ask for its toolpaths to be cut in travelling order rather than document order
+  // (O18, S8): the drills are not document toolpaths and stay first, so only the document half is
+  // reordered and the boundary index below still marks the split the report counts.
+  if document.setup.optimize_order {
+    let document_segments: Vec<Segment> = stream.segments.drain(drill_segments..).collect();
+    stream
+      .segments
+      .extend(ordered_by_proximity(&document_segments));
   }
   let stream = cam_ops::route_stream_around_exc_areas(
     &stream,

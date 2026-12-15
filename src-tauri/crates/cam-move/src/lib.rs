@@ -257,6 +257,41 @@ impl MoveStream {
     self.move_count() == 0
   }
 
+  /// The same program with its segments stably grouped by tool (O18, S9).
+  ///
+  /// The emitter's only tool key is [`Segment::tool_number`]: it fires a `TOOLCHANGE` when the
+  /// number changes and nothing else. A composer that lists T1, T2 and T1 again therefore emits
+  /// two changes and splits the T1 work across two tool blocks, which is a change the machine
+  /// stops for and a block the operator sees twice. Grouping keeps the groups in the order each
+  /// tool **first appears** and the segments of a group in their listing order, so the cut order
+  /// the composer chose between different tools is never changed: `[T2, T1]` stays T2 then T1
+  /// (R1-001, R3-001), a drills-then-cutout program stays drills-then-cutout whatever the
+  /// numbers, and a stream that is already grouped comes back unchanged.
+  pub fn grouped_by_tool(&self) -> MoveStream {
+    // First appearance order of each tool, then a stable partition onto it.
+    let mut tool_order: Vec<u32> = Vec::new();
+    for segment in &self.segments {
+      if !tool_order.contains(&segment.tool_number) {
+        tool_order.push(segment.tool_number);
+      }
+    }
+    let mut segments: Vec<&Segment> = self.segments.iter().collect();
+    // `sort_by_key` is stable: segments that share a tool keep the order the composer listed
+    // them in, and the key is the tool's first-appearance position, never the number itself,
+    // so a falling numeric order is not reordered into a rising one.
+    segments.sort_by_key(|segment| {
+      tool_order
+        .iter()
+        .position(|tool| *tool == segment.tool_number)
+        .expect("every tool number was collected from these segments")
+    });
+    MoveStream {
+      segments: segments.into_iter().cloned().collect(),
+      safe_z: self.safe_z,
+      home: self.home,
+    }
+  }
+
   /// Total cutting length in XY, ignoring rapids and retracts.
   ///
   /// A helix is measured **along its own circle** rather than by its chord, which is the one place this
@@ -287,6 +322,98 @@ impl MoveStream {
     }
     Length::from_mm(total)
   }
+}
+
+/// Distances closer than this are a tie, resolved by input order so the tour never depends on
+/// anything but the segments themselves. The same figure the peck ordering uses.
+const ORDERING_TIE: f64 = 1.0e-9;
+
+/// The XY a segment's run of moves starts at: where the tool travels to enter it.
+fn segment_start(segment: &Segment) -> Option<Point2> {
+  segment.moves.first().map(|move_| move_.destination().xy())
+}
+
+/// The XY it ends at: where the tool sits before travelling to the next segment.
+fn segment_end(segment: &Segment) -> Option<Point2> {
+  segment.moves.last().map(|move_| move_.destination().xy())
+}
+
+/// The segments reordered nearest-neighbour, seeded at the lowest-Y-then-lowest-X start point
+/// (O18, S8).
+///
+/// Ordering is decided on the planned geometry — the first move's destination is where the tool
+/// travels to enter a segment, the last move's destination is where it sits before travelling
+/// on — the way the peck ordering decides on the document centre the user drew. The seed is a
+/// property of that geometry, not of the listing order, and every tie is resolved by input
+/// index, so identical input produces an identical order (E2.2). Reordering never touches a
+/// segment's moves: the move count is a property of the segments, not of the order they are cut
+/// in. A segment with no moves has no geometry to order by: it costs no travel, so it keeps its
+/// listing place at the front, in input order.
+pub fn ordered_by_proximity(segments: &[Segment]) -> Vec<Segment> {
+  if segments.len() < 2 {
+    return segments.to_vec();
+  }
+  let starts: Vec<Option<Point2>> = segments.iter().map(segment_start).collect();
+  let ends: Vec<Option<Point2>> = segments.iter().map(segment_end).collect();
+  let mut ordered: Vec<Segment> = Vec::with_capacity(segments.len());
+  let mut visited = vec![false; segments.len()];
+
+  // Segments without moves are placed first, in input order, and never enter the tour.
+  let mut tour: Vec<usize> = Vec::new();
+  for (index, start) in starts.iter().enumerate() {
+    if start.is_none() {
+      visited[index] = true;
+      ordered.push(segments[index].clone());
+    } else {
+      tour.push(index);
+    }
+  }
+  if tour.is_empty() {
+    return ordered;
+  }
+
+  // Seed: the lowest-Y-then-lowest-X start point among the tour, ties by input index.
+  let mut current = tour[0];
+  for &index in &tour {
+    let candidate = starts[index].expect("a tour segment has a start");
+    let best = starts[current].expect("a tour segment has a start");
+    let lower_y = candidate.y < best.y - ORDERING_TIE;
+    let same_y = (candidate.y - best.y).abs() <= ORDERING_TIE;
+    let lower_x = candidate.x < best.x - ORDERING_TIE;
+    let same_x = (candidate.x - best.x).abs() <= ORDERING_TIE;
+    if lower_y || (same_y && lower_x) || (same_y && same_x && index < current) {
+      current = index;
+    }
+  }
+  visited[current] = true;
+  ordered.push(segments[current].clone());
+
+  for _ in 1..tour.len() {
+    let from = ends[current].expect("a tour segment has an end");
+    let mut nearest: Option<usize> = None;
+    let mut distance = f64::INFINITY;
+    for &index in &tour {
+      if visited[index] {
+        continue;
+      }
+      let candidate = from.distance_to(starts[index].expect("a tour segment has a start"));
+      let replace = match nearest {
+        None => true,
+        Some(existing) => {
+          candidate < distance - ORDERING_TIE
+            || ((candidate - distance).abs() <= ORDERING_TIE && index < existing)
+        }
+      };
+      if replace {
+        nearest = Some(index);
+        distance = candidate;
+      }
+    }
+    current = nearest.expect("the tour is left to visit inside the loop");
+    visited[current] = true;
+    ordered.push(segments[current].clone());
+  }
+  ordered
 }
 
 /// The signed angle a circular move sweeps from `from` to `to` about `center`.
