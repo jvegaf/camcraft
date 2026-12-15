@@ -85,3 +85,28 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   `#[serde(default)]` sin `deny_unknown_fields`, así que una clave mal escrita se ignora en silencio y
   el documento emite con el default. Revisión **aprobada** (`review-o16-4a4a8f3-successor`), acuse
   consumado.
+
+- **L5 — O17 (`a53007d`), S5–S7: código completo, revisión nativa DETENIDA por el proveedor.**
+  S5 conecta el flag `rapid_plunge_to_start_z` que el post ya parseaba y **nadie leía**: con `YES` el
+  plunge va por los bloques rápidos y emite `G0` sin palabra de avance; si el post dice rápidos pero su
+  bloque no escribe `[Z]`, el emit **se rechaza nombrando el post** (`RapidPlungeUnsupported`) en vez de
+  perder la bajada. S6 añade `extracut_length` (serde-defaulted 0.0) a `CutoutParams` y `ProfileParams`,
+  enhebrado a `walk_contour`: la pasada abre con un tramo recto que termina en el punto de cierre, el
+  punto de cierre sigue siendo destino de un move y el recuento no baja. S7 añade
+  `mouse_bite_diameter` (0.8) y `mouse_bite_pitch` (1.6) serde-defaulted, con el recuento
+  `max(2, round(span/pitch))` y la guarda existente; **el diámetro llega a los moves** (el segmento del
+  CLI usa `ToolShape::cylinder(params.mouse_bite_diameter)`, ya no 0.8 fijo), y un ⌀ o paso no positivo o
+  no finito se rechaza. Los tres campos se **omiten de la serialización en su default**, así que un
+  documento que no declara nada nuevo produce los mismos bytes y el mismo payload IPC: dos goldens
+  inline quedan byte-idénticos sin tocarlos. `cargo test --workspace` **1565 passed**.
+  El writer paró por una regla mía cuando `cam-sim/src/target.rs:247` (un constructor de test) quedó
+  fuera de la superficie; se autorizó esa ruta y siguió — **la regla funcionó: tres líneas en vez de una
+  recovery**.
+  **La revisión nativa quedó en `escalated` → `stop` / `native_stop_required`** (linaje
+  `review-e0dec479bee78733`): el refuter **corroboró `R3-001`** y **no pudo sondear `R3-002` ni
+  `R4-001`** («probe unavailable on pi»), así que el proveedor dejó la causalidad como desconocida y
+  detuvo el linaje. La corroboración de `R3-001` es **espuria**: se apoya en el comentario «Shared with
+  `chamfer`, which has no tabs» (`follow.rs:457`) y en la ausencia de un call site de `chamfer` —
+  pero **`chamfer` no existe en el código** (sólo ese comentario) y `walk_contour` tiene **un solo**
+  call site (`follow.rs:353`), actualizado. Sin texto de `R3-002`/`R4-001` (el `export` está retirado y
+  no hay store legible) no se pueden evaluar. La autoridad queda terminal para el mantenedor.
