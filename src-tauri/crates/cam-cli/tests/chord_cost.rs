@@ -196,6 +196,7 @@ fn measure(copper: Region, board: Board, policy: TolerancePolicy) -> Result<Cell
     IsolationKind::Exterior,
     false,
     CUT_DEPTH_MM,
+    0.0,
     policy,
     Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     &board,

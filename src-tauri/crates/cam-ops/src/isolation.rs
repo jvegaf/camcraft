@@ -18,7 +18,7 @@ use cam_move::{Move, Point3};
 use cam_units::Length;
 
 use crate::penetration;
-use crate::shared::{machine_point, push_horizontal, ToolpathError};
+use crate::shared::{machine_point, pass_depths, push_horizontal, ToolpathError};
 
 /// The copper of one layer, united into a single region (E3.1).
 ///
@@ -670,7 +670,8 @@ fn orient_contours(contours: Vec<Contour>, direction: MillingDirection) -> Vec<C
 ///
 /// Computes isolation paths for `copper` with the given parameters, verifies the anti-gouge guard
 /// against the protected copper region, and emits moves: for each pass contour, rapid to safe Z,
-/// plunge to `cut_depth`, feed along the contour, and retract to safe Z.
+/// plunge, feed along the contour, and retract to safe Z. A `pass_depth` below `cut_depth` cuts the
+/// contour once per depth step, shallowest first, one plunge per step (O19, S10).
 ///
 /// `protected_copper` is the copper that must remain (typically the united copper region). The
 /// swept cut is approximated as the isolation path contours buffered by `tool_diameter / 2` for the
@@ -690,6 +691,7 @@ pub fn isolation_moves(
   kind: IsolationKind,
   keep_pours: bool,
   cut_depth: f64,
+  pass_depth: f64,
   tolerance: TolerancePolicy,
   safe_z: Length,
   job: &Job,
@@ -730,46 +732,60 @@ pub fn isolation_moves(
   )?;
 
   // The document's clearance: every approach rapid and pass-end retract sits here (O16, S1).
-  let z = -cut_depth;
+  // Depth steps per contour: a zero `pass_depth` means a single pass at the full cut depth, the
+  // behaviour isolation had before the field existed (O19, S10); a declared step chunks the depth
+  // with the same helper a cutout and a profile use, so equal numbers cut equal passes.
+  if !pass_depth.is_finite() || pass_depth < 0.0 {
+    return Err(ToolpathError::InvalidPassDepth);
+  }
+  let step = if pass_depth == 0.0 {
+    cut_depth
+  } else {
+    pass_depth
+  };
+  let depths = pass_depths(0.0, cut_depth, step)?;
   let mut moves = Vec::new();
-  for pass in &path.passes {
-    for contour in &pass.contours {
-      let segments = contour.segments();
-      let Some(first) = segments.first() else {
-        continue;
-      };
-      let start = first.start_point();
-      let start_m = machine_point(job, start);
-      moves.push(Move::Rapid {
-        to: Point3 {
-          x: Length::from_mm(start_m.x),
-          y: Length::from_mm(start_m.y),
-          z: safe_z,
-        },
-      });
-      moves.push(Move::Feed {
-        to: Point3 {
+  for depth in depths {
+    let z = -depth;
+    for pass in &path.passes {
+      for contour in &pass.contours {
+        let segments = contour.segments();
+        let Some(first) = segments.first() else {
+          continue;
+        };
+        let start = first.start_point();
+        let start_m = machine_point(job, start);
+        moves.push(Move::Rapid {
+          to: Point3 {
+            x: Length::from_mm(start_m.x),
+            y: Length::from_mm(start_m.y),
+            z: safe_z,
+          },
+        });
+        moves.push(Move::Feed {
+          to: Point3 {
+            x: Length::from_mm(start_m.x),
+            y: Length::from_mm(start_m.y),
+            z: Length::from_mm(z),
+          },
+        });
+        for segment in &segments {
+          let to = segment.end_point();
+          push_horizontal(&mut moves, job, *segment, segment.start_point(), to, z);
+        }
+        let end_m = moves.last().map(|m| m.destination()).unwrap_or(Point3 {
           x: Length::from_mm(start_m.x),
           y: Length::from_mm(start_m.y),
           z: Length::from_mm(z),
-        },
-      });
-      for segment in &segments {
-        let to = segment.end_point();
-        push_horizontal(&mut moves, job, *segment, segment.start_point(), to, z);
+        });
+        moves.push(Move::Retract {
+          to: Point3 {
+            x: end_m.x,
+            y: end_m.y,
+            z: safe_z,
+          },
+        });
       }
-      let end_m = moves.last().map(|m| m.destination()).unwrap_or(Point3 {
-        x: Length::from_mm(start_m.x),
-        y: Length::from_mm(start_m.y),
-        z: Length::from_mm(z),
-      });
-      moves.push(Move::Retract {
-        to: Point3 {
-          x: end_m.x,
-          y: end_m.y,
-          z: safe_z,
-        },
-      });
     }
   }
   Ok(moves)

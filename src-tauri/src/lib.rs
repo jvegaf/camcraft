@@ -4161,6 +4161,8 @@ mod tests {
       direction: cam_model::MillingDirection::Climb,
       kind: cam_model::IsolationKind::Full,
       cut_depth: cam_units::Length::from_mm(cut_depth_mm),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     })
   }
@@ -9558,6 +9560,8 @@ mod tests {
           direction: cam_model::MillingDirection::Climb,
           kind: cam_model::IsolationKind::Full,
           cut_depth: Length::from_mm(0.1),
+          pass_depth: Length::ZERO,
+          target_width: None,
           keep_pours: false,
         }),
       },

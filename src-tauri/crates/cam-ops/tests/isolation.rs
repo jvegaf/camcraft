@@ -2,13 +2,14 @@
 
 use cam_geom::region::Region;
 use cam_geom::{Contour, Point2, TolerancePolicy};
-use cam_model::IsolationKind;
-use cam_model::MillingDirection;
+use cam_model::{Board, BoardSideUp, IsolationKind, MillingDirection, OriginCorner};
+use cam_move::Move;
 use cam_ops::penetration::PENETRATION_THRESHOLD;
 use cam_ops::{
-  check_isolation_anti_gouge, isolation_passes, isolation_passes_with_kind, pass_distance,
-  unite_copper, vbit_isolation_depth_mm,
+  check_isolation_anti_gouge, isolation_moves, isolation_passes, isolation_passes_with_kind,
+  pass_distance, unite_copper, vbit_isolation_depth_mm,
 };
+use cam_units::Length;
 
 const TOLERANCE: TolerancePolicy = TolerancePolicy::uniform(1.0e-9);
 
@@ -636,4 +637,107 @@ fn catalogue_vbit_produces_expected_isolation_depth() {
 
   // Cannot cut narrower than the tip.
   assert!(vbit_isolation_depth_mm(0.1, included_angle_deg, tip_diameter_mm).is_err());
+}
+
+/// A board the isolation tests cut on: 100 x 80 mm, bottom-left origin, top side up.
+fn board() -> Board {
+  Board {
+    width: Length::from_mm(100.0),
+    height: Length::from_mm(80.0),
+    thickness: Length::from_mm(1.6),
+    origin: OriginCorner::BottomLeft,
+    side_up: BoardSideUp::Top,
+  }
+}
+
+/// The depth a `Feed` descends to: a feed whose destination Z is below the previous move's is a
+/// plunge; every other feed is a horizontal cutting move.
+fn plunge_depths(moves: &[Move]) -> Vec<f64> {
+  let mut depths = Vec::new();
+  let mut previous_z = Length::from_mm(5.0);
+  for motion in moves {
+    if let Move::Feed { to } = motion {
+      if to.z.mm() < previous_z.mm() - 1.0e-12 {
+        depths.push(to.z.mm());
+      }
+    }
+    previous_z = motion.destination().z;
+  }
+  depths
+}
+
+/// The horizontal cutting feeds: every feed that does not descend.
+fn cutting_feeds(moves: &[Move]) -> Vec<&Move> {
+  let mut cutting = Vec::new();
+  let mut previous_z = Length::from_mm(5.0);
+  for motion in moves {
+    if let Move::Feed { to } = motion {
+      if to.z.mm() >= previous_z.mm() - 1.0e-12 {
+        cutting.push(motion);
+      }
+    }
+    previous_z = motion.destination().z;
+  }
+  cutting
+}
+
+/// O19, S10: a `pass_depth` below the cut depth steps each contour down in equal passes, one
+/// plunge per step per contour in ascending-depth order, and triples the cutting moves against a
+/// single pass.
+#[test]
+fn pass_depth_steps_each_contour_down_in_ordered_passes() {
+  let copper = unite_copper(&[rect(20.0, 20.0, 40.0, 35.0)], TOLERANCE).unwrap();
+  let job = board();
+  let single = isolation_moves(
+    &copper,
+    2.0,
+    1,
+    0.0,
+    MillingDirection::Climb,
+    IsolationKind::Full,
+    false,
+    0.6,
+    0.0,
+    TOLERANCE,
+    Length::from_mm(5.0),
+    &job,
+    &copper,
+  )
+  .expect("a single-pass isolation cuts");
+  let stepped = isolation_moves(
+    &copper,
+    2.0,
+    1,
+    0.0,
+    MillingDirection::Climb,
+    IsolationKind::Full,
+    false,
+    0.6,
+    0.2,
+    TOLERANCE,
+    Length::from_mm(5.0),
+    &job,
+    &copper,
+  )
+  .expect("a stepped isolation cuts");
+
+  // One contour (one pass, one united copper region): three descents, in that order.
+  let depths = plunge_depths(&stepped);
+  assert_eq!(
+    depths,
+    vec![-0.2, -0.4, -0.6],
+    "the contour steps down through -0.2, -0.4, and -0.6 in that order"
+  );
+  // And the cutting moves triple against a single pass.
+  assert_eq!(
+    cutting_feeds(&stepped).len(),
+    3 * cutting_feeds(&single).len(),
+    "three passes cut three times the horizontal moves of one pass"
+  );
+  // Each pass retracts and re-approaches: the plunges sit at the pass starts.
+  let retract_count = stepped
+    .iter()
+    .filter(|motion| matches!(motion, Move::Retract { .. }))
+    .count();
+  assert_eq!(retract_count, 3, "one retract per pass");
 }

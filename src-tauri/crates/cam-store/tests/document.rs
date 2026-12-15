@@ -416,6 +416,8 @@ fn full_board() -> Document {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: cut,
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     }),
     Operation::NonCopperClear(NonCopperClearParams {

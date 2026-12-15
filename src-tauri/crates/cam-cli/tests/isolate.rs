@@ -127,6 +127,8 @@ fn isolate_reports_without_post() {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );
@@ -150,6 +152,8 @@ fn isolate_emits_gcode_accepted_by_camsim() {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );
@@ -187,6 +191,7 @@ fn isolate_emits_gcode_accepted_by_camsim() {
     IsolationKind::Full,
     false,
     0.1,
+    0.0,
     cam_geom::TolerancePolicy::uniform(1.0e-6),
     Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     &doc.board,
@@ -241,6 +246,8 @@ fn isolate_wires_vbit_depth_derivation() {
       kind: IsolationKind::Full,
       // cut_depth in params would be different, but CLI vbit flags must derive and use vbit depth.
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );
@@ -285,6 +292,8 @@ fn isolate_routes_a_clockwise_copper_layer() {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );
@@ -310,6 +319,8 @@ fn isolate_requires_diameter() {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );
@@ -335,6 +346,8 @@ fn isolate_emits_the_document_setup_into_the_program() {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     },
   );

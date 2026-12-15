@@ -312,6 +312,24 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         toolpath_id: toolpath_id.clone(),
         source,
       })?;
+      // A V-bit with an included angle and a declared tip cuts an isolation whose width is the
+      // document's target, so its depth is the one that produces that width, not the nominal
+      // `cut_depth` (O19, S11). Without a declared target width, the nominal depth stands.
+      let cut_depth = match (
+        stored.geometry.included_angle,
+        stored.geometry.flat_diameter,
+        params.target_width,
+      ) {
+        (Some(angle), Some(tip), Some(width)) => {
+          cam_ops::vbit_isolation_depth_mm(width.mm(), angle.degrees(), tip.mm()).map_err(
+            |source| GenerateError::Geometry {
+              toolpath_id: toolpath_id.clone(),
+              source,
+            },
+          )?
+        }
+        _ => params.cut_depth.mm(),
+      };
       isolation_moves(
         &copper,
         tool.diameter.mm(),
@@ -320,7 +338,8 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         params.direction,
         params.kind,
         params.keep_pours,
-        params.cut_depth.mm(),
+        cut_depth,
+        params.pass_depth.mm(),
         tolerance,
         document.setup.safe_z,
         &document.board,

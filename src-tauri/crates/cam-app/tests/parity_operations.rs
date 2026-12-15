@@ -702,6 +702,8 @@ fn measure_isolation(
       direction: MillingDirection::default(),
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(parameters.isolation_cut_depth_mm),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     }),
   });

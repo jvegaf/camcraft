@@ -575,6 +575,13 @@ pub struct IsolationParams {
   pub kind: IsolationKind,
   /// Total cut depth below the surface.
   pub cut_depth: Length,
+  /// Depth removed per pass; zero means a single pass (O19, S10).
+  #[serde(default, skip_serializing_if = "is_zero_length")]
+  pub pass_depth: Length,
+  /// Isolation width a V-bit must cut at the surface; `None` keeps the nominal `cut_depth` (O19,
+  /// S11).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub target_width: Option<Length>,
   /// Whether to keep copper pours.
   pub keep_pours: bool,
 }

@@ -64,6 +64,8 @@ fn document_with_isolation() -> Document {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     }),
   });
@@ -1326,5 +1328,327 @@ fn a_repointed_toolpath_generates_the_new_selection_not_the_old_one() {
   assert_eq!(
     stream.segments[0].name, "Holes",
     "the geometry moved, the name did not"
+  );
+}
+
+// --- O19: Z passes, V-bit depth, and the NCC direction/contour/connect parameters ---
+
+/// The depths a stream's feeds descend to, in order: a feed whose destination Z is below the
+/// previous move's is a plunge.
+fn plunge_depths_of(stream: &cam_move::MoveStream) -> Vec<f64> {
+  let mut depths = Vec::new();
+  let mut previous_z = f64::MAX;
+  for segment in &stream.segments {
+    for motion in &segment.moves {
+      let to = motion.destination();
+      if matches!(motion, Move::Feed { .. }) && to.z.mm() < previous_z - 1.0e-12 {
+        depths.push(to.z.mm());
+      }
+      previous_z = to.z.mm();
+    }
+  }
+  depths
+}
+
+/// The horizontal cutting moves of a stream, grouped per block (a block ends at its retract), as
+/// ordered destinations.
+fn cutting_blocks_of(stream: &cam_move::MoveStream) -> Vec<Vec<(f64, f64, f64)>> {
+  let mut blocks: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+  let mut previous_z = f64::MAX;
+  for segment in &stream.segments {
+    for motion in &segment.moves {
+      let to = motion.destination();
+      let descends = to.z.mm() < previous_z - 1.0e-12;
+      if matches!(motion, Move::Retract { .. }) {
+        blocks.push(Vec::new());
+      } else if matches!(motion, Move::Feed { .. } | Move::Arc { .. }) && !descends {
+        if blocks.is_empty() {
+          blocks.push(Vec::new());
+        }
+        blocks
+          .last_mut()
+          .expect("a block was just opened")
+          .push((to.x.mm(), to.y.mm(), to.z.mm()));
+      }
+      previous_z = to.z.mm();
+    }
+  }
+  blocks.into_iter().filter(|block| !block.is_empty()).collect()
+}
+
+/// The retracts of a stream.
+fn retract_count_of(stream: &cam_move::MoveStream) -> usize {
+  stream
+    .segments
+    .iter()
+    .flat_map(|segment| segment.moves.iter())
+    .filter(|motion| matches!(motion, Move::Retract { .. }))
+    .count()
+}
+
+/// O19, S11: with an included angle and a tip declared in the library, isolation for a 0.3 mm
+/// target width plunges to the depth `vbit_isolation_depth_mm` derives, not the nominal cut depth.
+#[test]
+fn a_library_v_bit_cuts_to_the_depth_that_produces_the_target_width() {
+  let expected = cam_ops::vbit_isolation_depth_mm(0.3, 30.0, 0.2).expect("a reachable width");
+  assert!(
+    (expected - (0.3 - 0.2) / (2.0 * 15.0f64.to_radians().tan())).abs() < 1.0e-12,
+    "sanity: the catalogue formula, got {expected}"
+  );
+
+  let mut document = document_with_isolation();
+  if let Operation::Isolation(params) = &mut document.toolpaths[0].operation {
+    params.cut_depth = Length::from_mm(0.5);
+    params.target_width = Some(Length::from_mm(0.3));
+  }
+  let mut vbit_tool = tool();
+  vbit_tool.geometry.tool_type = ToolKind::VBit.raw();
+  vbit_tool.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
+  vbit_tool.geometry.flat_diameter = Some(Length::from_mm(0.2));
+  let tools = vec![vbit_tool];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a fully specified V-bit generates motion");
+
+  assert_eq!(
+    plunge_depths_of(&stream),
+    vec![-expected],
+    "the plunge reaches the V-bit depth for the target width, not the nominal 0.5 mm"
+  );
+
+  // Without a declared target width, the document's nominal cut depth stands.
+  let mut document = document_with_isolation();
+  if let Operation::Isolation(params) = &mut document.toolpaths[0].operation {
+    params.cut_depth = Length::from_mm(0.5);
+  }
+  let mut vbit_tool = tool();
+  vbit_tool.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
+  vbit_tool.geometry.flat_diameter = Some(Length::from_mm(0.2));
+  let tools = vec![vbit_tool];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a fully specified V-bit generates motion");
+  assert_eq!(
+    plunge_depths_of(&stream),
+    vec![-0.5],
+    "no target width keeps the nominal cut depth"
+  );
+}
+
+/// A clearing document with two disjoint copper islands, so the fill reaches both and retracts
+/// between them: the 10 x 8 mm board and outline layer of [`document_with_non_copper_clear`], a
+/// second 2 x 2 mm copper square, and one clearing toolpath with `params`.
+fn document_with_non_copper_clear_islands(params: NonCopperClearParams) -> Document {
+  let mut document = document_with_non_copper_clear(Length::ZERO, None);
+  document.layers[1].entities.push(Entity {
+    id: "E3".into(),
+    kind: EntityKind::Contour {
+      contour: rectangle(7.0, 5.0, 9.0, 7.0),
+    },
+    source: Provenance::default(),
+  });
+  document.toolpaths[0].entity_ids.push("E3".into());
+  document.toolpaths[0].operation = Operation::NonCopperClear(params);
+  document
+}
+
+/// The base NCC parameters the O19 tests vary one field of at a time.
+fn ncc_params(direction: MillingDirection) -> NonCopperClearParams {
+  NonCopperClearParams {
+    overlap: 0.2,
+    margin: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction,
+    cut_depth: Length::from_mm(0.1),
+  }
+}
+
+/// The fill contours of the two-island clearing document, through the derivation both the app and
+/// the CLI call.
+fn cleared_contours(params: NonCopperClearParams) -> Vec<cam_geom::Contour> {
+  let document = document_with_non_copper_clear_islands(params);
+  let toolpath = &document.toolpaths[0];
+  let params = match &toolpath.operation {
+    Operation::NonCopperClear(params) => params,
+    _ => unreachable!("the fixture holds a clearing toolpath"),
+  };
+  cam_app::clear_non_copper(
+    &document,
+    toolpath,
+    params,
+    Length::from_mm(0.8),
+    cam_geom::TolerancePolicy::default(),
+  )
+  .expect("the islands clear")
+  .contours
+}
+
+/// O19, S12: with `direction: Conventional` every fill contour is traversed the other way round
+/// relative to `Climb`, and no other move or block changes.
+#[test]
+fn conventional_direction_reverses_every_fill_contour_relative_to_climb() {
+  let climb = cleared_contours(ncc_params(MillingDirection::Climb));
+  let conventional = cleared_contours(ncc_params(MillingDirection::Conventional));
+
+  assert_eq!(
+    climb.len(),
+    conventional.len(),
+    "the same contours, re-sensed"
+  );
+  for (a, b) in climb.iter().zip(conventional.iter()) {
+    assert!(
+      a.signed_area() * b.signed_area() < 0.0,
+      "each fill contour flips its traversal sense"
+    );
+  }
+
+  // And through the generator: no other move or block changes.
+  let tools = vec![clearing_tool()];
+  let climb_stream = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("climb clears");
+  let conventional_stream = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Conventional)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("conventional clears");
+
+  assert_eq!(
+    climb_stream.segments.len(),
+    conventional_stream.segments.len()
+  );
+  assert_eq!(climb_stream.move_count(), conventional_stream.move_count());
+  assert_eq!(
+    retract_count_of(&climb_stream),
+    retract_count_of(&conventional_stream)
+  );
+  let climb_blocks = cutting_blocks_of(&climb_stream);
+  let conventional_blocks = cutting_blocks_of(&conventional_stream);
+  assert_eq!(climb_blocks.len(), conventional_blocks.len());
+  let epsilon = 1.0e-6;
+  for (climb_block, conventional_block) in climb_blocks.iter().zip(conventional_blocks.iter()) {
+    assert_eq!(
+      conventional_block.len(),
+      climb_block.len(),
+      "the same contour, re-sensed"
+    );
+    // The conventional block is the climb block traversed the other way round: the reversed climb
+    // sequence, up to the cyclic rotation a closed ring closes with.
+    let climb_reversed: Vec<(f64, f64, f64)> = climb_block.iter().rev().copied().collect();
+    let n = conventional_block.len();
+    for offset in 0..n {
+      let ok = climb_reversed.iter().enumerate().all(|(i, p)| {
+        let q = conventional_block[(i + offset) % n];
+        (p.0 - q.0).abs() < epsilon && (p.1 - q.1).abs() < epsilon && (p.2 - q.2).abs() < epsilon
+      });
+      if ok {
+        break;
+      }
+      if offset + 1 == n {
+        panic!(
+          "each block's cutting points are the climb block's, traversed the other way round: climb {climb_block:?} vs conventional {conventional_block:?}"
+        );
+      }
+    }
+  }
+}
+
+/// O19, S13: with `contour` on, the program carries, besides the fill, a pass over the cleared
+/// boundary; with `connect` on, the retract count between islands drops and no cutting move
+/// changes.
+#[test]
+fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
+  let tools = vec![clearing_tool()];
+  let fill = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the fill cuts");
+  let fill_retracts = retract_count_of(&fill);
+  let fill_blocks = cutting_blocks_of(&fill);
+
+  // contour: one added block, appended after the fill, tracing the cleared boundary at the tool's
+  // radius inset — the same ring the fill's first pass follows on this fixture, now cut twice.
+  let mut contour_document =
+    document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb));
+  if let Operation::NonCopperClear(params) = &mut contour_document.toolpaths[0].operation {
+    params.contour = true;
+  }
+  let contour = generate(GenerateRequest {
+    document: &contour_document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the boundary pass cuts");
+  let contour_blocks = cutting_blocks_of(&contour);
+  assert!(
+    contour_blocks.len() > fill_blocks.len(),
+    "the boundary pass is added to the fill: {} -> {}",
+    fill_blocks.len(),
+    contour_blocks.len()
+  );
+  // The appended blocks trace the cleared boundary: every added point sits on a boundary the
+  // cleared region keeps — 0.4 mm in from the 10 x 8 mm board edge, or 0.4 mm off a copper island
+  // (the keep-out the tool's edge must hold) — at the cut depth.
+  let islands: [(f64, f64, f64, f64); 2] = [(3.0, 3.0, 6.0, 5.0), (7.0, 5.0, 9.0, 7.0)];
+  let on_ring = |(x, y, z): &(f64, f64, f64)| -> bool {
+    let (x, y) = (*x, *y);
+    let inset = (x.min(10.0 - x)).min(y.min(8.0 - y));
+    let off_island = islands.iter().any(|(x0, y0, x1, y1)| {
+      // The keep-out the tool's edge must hold is the copper grown by the tool radius, so the ring
+      // around an island runs on that grown rectangle's perimeter.
+      let (gx0, gy0, gx1, gy1) = (x0 - 0.4, y0 - 0.4, x1 + 0.4, y1 + 0.4);
+      let on_x_edge = (x - gx0).abs() < 1.0e-6 || (x - gx1).abs() < 1.0e-6;
+      let on_y_edge = (y - gy0).abs() < 1.0e-6 || (y - gy1).abs() < 1.0e-6;
+      (on_x_edge && y >= gy0 - 1.0e-6 && y <= gy1 + 1.0e-6)
+        || (on_y_edge && x >= gx0 - 1.0e-6 && x <= gx1 + 1.0e-6)
+    });
+    ((inset - 0.4).abs() < 1.0e-6 || off_island) && (z + 0.1).abs() < 1.0e-9
+  };
+  for block in &contour_blocks[fill_blocks.len()..] {
+    assert!(
+      !block.is_empty() && block.iter().all(on_ring),
+      "every added block traces the cleared boundary ring: {block:?}"
+    );
+  }
+
+  // connect: fewer retracts, and not one cutting move changes.
+  let mut connect_document =
+    document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb));
+  if let Operation::NonCopperClear(params) = &mut connect_document.toolpaths[0].operation {
+    params.connect = true;
+  }
+  let connect = generate(GenerateRequest {
+    document: &connect_document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the connected fill cuts");
+  assert!(
+    retract_count_of(&connect) < fill_retracts,
+    "connecting the islands lowers the retract count: {} -> {}",
+    fill_retracts,
+    retract_count_of(&connect)
+  );
+  // The blocks join, so compare the cutting moves themselves: every destination, in order.
+  let connect_cuts: Vec<(f64, f64, f64)> = cutting_blocks_of(&connect).concat();
+  let fill_cuts: Vec<(f64, f64, f64)> = fill_blocks.concat();
+  assert_eq!(
+    connect_cuts, fill_cuts,
+    "connecting changes no cutting move"
   );
 }

@@ -21,7 +21,9 @@
 //! toolpath is bound to, and the CLI from its `--diameter` flag.
 
 use cam_geom::{boolean, region::Region, Contour, GeomError, Point2, TolerancePolicy};
-use cam_model::{Document, FillMethod, LayerRole, NonCopperClearParams, Toolpath};
+use cam_model::{
+  Document, FillMethod, LayerRole, MillingDirection, NonCopperClearParams, Toolpath,
+};
 use cam_move::Move;
 use cam_units::Length;
 
@@ -175,29 +177,93 @@ pub fn clear_non_copper(
       .map_err(fail)?
       .region
   };
-  let clipped_region = if clip_keepout.boundaries.is_empty() {
-    fill_region
-  } else {
-    match boolean::combine(&fill_region, &clip_keepout, boolean::BooleanOp::Difference, tolerance)
-      .map_err(fail)?
-    {
-      boolean::Combined::Empty => Region::new(Vec::new()).map_err(fail)?,
-      boolean::Combined::Region { region, .. } => region,
-    }
-  };
+  let clipped_region = clipped_to_keepout(fill_region, &clip_keepout, tolerance).map_err(fail)?;
 
-  let moves = cam_ops::ncc_moves(
-    &clipped_region.boundaries,
+  // The fill as produced is the climb sense this clearing has always emitted (O19, S12); the
+  // Conventional direction reverses every fill contour relative to it, and nothing else changes.
+  let mut boundaries = clipped_region.boundaries;
+  if params.direction == MillingDirection::Conventional {
+    boundaries = boundaries
+      .into_iter()
+      .map(|contour| contour.reverse())
+      .collect();
+  }
+
+  let mut moves = cam_ops::ncc_moves(
+    &boundaries,
     params.cut_depth.mm(),
     document.setup.safe_z,
     &document.board,
   )
     .map_err(fail)?;
 
-  Ok(ClearedNonCopper {
-    contours: clipped_region.boundaries,
-    moves,
-  })
+  // The contour parameter (O19, S13): besides the fill, one pass over the cleared boundary, held
+  // to the same copper keep-out the fill is held to, so the ring follows the clearing limit with
+  // the tool's edge on it and never cuts into the protected copper.
+  let mut contours = boundaries;
+  if params.contour {
+    let ring = clearing_limit
+      .offset(diameter / 2.0, tolerance)
+      .map_err(fail)?
+      .region;
+    let ring = clipped_to_keepout(ring, &clip_keepout, tolerance).map_err(fail)?;
+    if !ring.boundaries.is_empty() {
+      let ring_moves = cam_ops::ncc_moves(
+        &ring.boundaries,
+        params.cut_depth.mm(),
+        document.setup.safe_z,
+        &document.board,
+      )
+      .map_err(fail)?;
+      moves.extend(ring_moves);
+      contours.extend(ring.boundaries);
+    }
+  }
+
+  // The connect parameter (O19, S13): drop the retract between consecutive contours. The approach
+  // rapid to the next contour's start already ends at safe Z, so removing the retract turns
+  // retract-plus-rapid into one rapid that lifts while it travels; no cutting move changes.
+  if params.connect {
+    connect_moves(&mut moves);
+  }
+
+  Ok(ClearedNonCopper { contours, moves })
+}
+
+/// Difference `region` against `keep_out`, keeping `region` when the keep-out holds nothing.
+fn clipped_to_keepout(
+  region: Region,
+  keep_out: &Region,
+  tolerance: TolerancePolicy,
+) -> Result<Region, GeomError> {
+  if keep_out.boundaries.is_empty() {
+    return Ok(region);
+  }
+  match boolean::combine(&region, keep_out, boolean::BooleanOp::Difference, tolerance)? {
+    boolean::Combined::Empty => Region::new(Vec::new()),
+    boolean::Combined::Region { region, .. } => Ok(region),
+  }
+}
+
+/// Remove the retract that only leads into the next contour's approach rapid (O19, S13).
+///
+/// `ncc_moves` ends every contour with a retract to safe Z and the next contour opens with a rapid
+/// to its start at safe Z. When those two are neighbours, the rapid alone carries the lift: it
+/// leaves the cutting depth and lands at the next start at clearance height, so the retract is a
+/// duplicate of half of it.
+fn connect_moves(moves: &mut Vec<Move>) {
+  let mut index = 0;
+  while index + 1 < moves.len() {
+    let joins = matches!(
+      (&moves[index], &moves[index + 1]),
+      (Move::Retract { .. }, Move::Rapid { .. })
+    );
+    if joins {
+      moves.remove(index);
+    } else {
+      index += 1;
+    }
+  }
 }
 
 /// The role of the layer holding `entity_id`, if any layer holds it.

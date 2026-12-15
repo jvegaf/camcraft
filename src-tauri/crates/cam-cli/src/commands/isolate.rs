@@ -234,6 +234,7 @@ fn isolation_runs(
       params.kind,
       params.keep_pours,
       cut_depth,
+      params.pass_depth.mm(),
       tolerance,
       document.setup.safe_z,
       &document.board,
@@ -378,6 +379,8 @@ mod tests {
         direction: MillingDirection::Climb,
         kind: IsolationKind::Full,
         cut_depth: Length::from_mm(0.1),
+        pass_depth: Length::ZERO,
+        target_width: None,
         keep_pours: false,
       }),
     });
