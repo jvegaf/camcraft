@@ -132,3 +132,21 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   **Avisos no bloqueantes que la revisión dejó dichos**: `optimize_order` no tiene prueba de extremo a extremo
   (sólo los helpers y el default false); y el ordenador es **cuadrático** con un clon por segmento — en un
   documento con miles de toolpaths puede stallar.
+
+- **L7 — Cierre de O19 (`5c0c661`), S10–S13.** S10: `IsolationParams` gana `pass_depth` (serde-defaulted, 0 = una
+  pasada) y `target_width` (`Option`, serde-defaulted), enhebrado con el mismo `pass_depths` de cutout:
+  `cut_depth` 0,6 con `pass_depth` 0,2 baja -0,2/-0,4/-0,6 en ese orden, una bajada por paso por contorno, y los
+  moves cortantes se triplican; una pasada negativa o no finita se rechaza. S11: `vbit_isolation_depth_mm` ya
+  existía y sólo la alcanzaba el CLI; `cam-app` deriva ahora la profundidad de aislamiento de ella cuando la
+  herramienta de la biblioteca declara ángulo incluido y punta **y** el documento declara `target_width`.
+  S12: NCC honra `direction` — `Conventional` invierte cada contorno del relleno respecto de `Climb` y el resto
+  igual. S13: NCC honra `contour` (añade una pasada sobre el límite despejado, recortada por el mismo keep-out
+  de cobre que el relleno —para no morder cobre que llega al margen) y `connect` (quita el retract que iba
+  seguido del approach siguiente; destino y altura de clearance iguales, ningún move cortante cambia).
+  Los campos nuevos van con `#[serde(default)]` por campo (esos structs no tienen default a nivel struct y
+  `connect`/`contour`/`direction` son obligatorios hoy, así que se quedan). Con los defaults, todo stream
+  pineado queda byte-idéntico: **ningún golden se movió**. `cargo test --workspace` **1577 passed**.
+  Revisión nativa **aprobada en una sola ronda** (`review-302597c1de5bfba2`): los siete hallazgos (1 blocker, 6
+  críticos) fueron **refutados** — los tres eran inferencias sobre el `connect` y el `target_width` que el
+  refuter no sostuvo. Aviso de proceso: el writer usó `git stash`/`git stash pop` (un lapso contra la regla de
+  no stash) para medir deltas de rustfmt; el árbol quedó restaurado (stash vacío, mismo set de archivos).
