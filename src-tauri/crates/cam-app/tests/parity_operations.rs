@@ -42,10 +42,11 @@
 //! # The parameters the golden records that this tree cannot take
 //!
 //! `operation_parameters.isolation.z_move` (2 mm) and `operation_parameters.drill.toolchange_z` (30 mm)
-//! are **not expressible** through the public API: `cam_model::Board` has no safe-Z field and
-//! `cam_app::generate` builds every stream with `cam_model::DEFAULT_SAFE_Z_MM` (`generate.rs:391`),
-//! and nothing in `cam_model`/`cam_move` models a tool-change height. No substitute value is passed in
-//! their place. They are read from the golden and printed with the table so the gap stays visible, and
+//! are **not expressible** through the public API of this comparison: the golden's Z-move height is
+//! only the isolation pass's own clearance picture — `cam_app::generate` takes the document's
+//! `setup.safe_z` (default 5 mm, `cam_model::DEFAULT_SAFE_Z_MM`), not a per-operation Z — and nothing
+//! in `cam_model`/`cam_move` models a tool-change height. No substitute value is passed in their
+//! place. They are read from the golden and printed with the table so the gap stays visible, and
 //! neither can reach the four compared metrics: both are Z heights of positioning moves, and the metrics
 //! count moves and measure XY length. (`isolation.overlap` is the golden's percentage — `15.0` — and the
 //! model takes the fraction, `0.15`; `z_cut`/`drill_z` are recorded negative and `cut_depth` is a

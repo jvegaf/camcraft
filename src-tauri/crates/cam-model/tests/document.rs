@@ -105,6 +105,46 @@ fn a_new_document_carries_the_schema_tag_and_board() {
   document.validate().expect("valid empty document");
 }
 
+// --- program setup (O16, S1-S4) ---
+
+/// A document written before the `setup` section existed carries none of it: the JSON below is the
+/// exact shape a pre-O16 build wrote, and it must still load with every setup parameter at the
+/// value today's emitted bytes carry.
+const PRE_SETUP_DOCUMENT: &str = r##"{
+  "schema": "camcraft/document@1",
+  "board": {"width": 100.0, "height": 80.0, "thickness": 1.6,
+            "origin": "bottom_left", "side_up": "top"},
+  "layers": [],
+  "toolpaths": []
+}"##;
+
+#[test]
+fn a_document_written_before_setup_still_loads_with_the_setup_defaults() {
+  let document: Document =
+    serde_json::from_str(PRE_SETUP_DOCUMENT).expect("a pre-setup document loads");
+  assert_eq!(document.setup.safe_z, Length::from_mm(DEFAULT_SAFE_Z_MM));
+  assert_eq!(document.setup.dwell, 0.0);
+  assert_eq!(document.setup.end_xy, None);
+  assert_eq!(document.setup.end_z, None);
+  assert_eq!(document.setup.spindle, SpindleDirection::Cw);
+  document.validate().expect("valid document");
+}
+
+#[test]
+fn a_declared_setup_round_trips() {
+  let mut document = Document::new(Board::default_board());
+  document.setup = ProgramSetup {
+    safe_z: Length::from_mm(2.0),
+    dwell: 1.0,
+    end_xy: Some(Point2::new(10.0, 10.0)),
+    end_z: Some(Length::from_mm(2.0)),
+    spindle: SpindleDirection::Ccw,
+  };
+  let json = serde_json::to_string(&document).expect("serialises");
+  let parsed: Document = serde_json::from_str(&json).expect("deserialises");
+  assert_eq!(parsed, document);
+}
+
 #[test]
 fn round_trip_is_lossless() {
   let document = document_with_operation(Operation::Isolation(isolation_params()));

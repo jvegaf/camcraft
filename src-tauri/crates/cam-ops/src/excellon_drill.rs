@@ -267,7 +267,8 @@ fn route_slots(
     pass_depths(params.start_depth.mm(), params.cut_depth.mm(), peck)?
   };
 
-  let safe_z = Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance, carried on the drilling parameters every route here shares.
+  let safe_z = params.safe_z;
   let mut moves = Vec::new();
   let mut order = Vec::new();
   let mut travel = 0.0;

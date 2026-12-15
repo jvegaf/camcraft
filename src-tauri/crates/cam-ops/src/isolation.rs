@@ -691,6 +691,7 @@ pub fn isolation_moves(
   keep_pours: bool,
   cut_depth: f64,
   tolerance: TolerancePolicy,
+  safe_z: Length,
   job: &Job,
   protected_copper: &Region,
 ) -> Result<Vec<Move>, ToolpathError> {
@@ -728,7 +729,7 @@ pub fn isolation_moves(
     penetration::PENETRATION_THRESHOLD,
   )?;
 
-  let safe_z = Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: every approach rapid and pass-end retract sits here (O16, S1).
   let z = -cut_depth;
   let mut moves = Vec::new();
   for pass in &path.passes {

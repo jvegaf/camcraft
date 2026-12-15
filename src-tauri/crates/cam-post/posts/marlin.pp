@@ -3,6 +3,7 @@
 POST_NAME = "Marlin (mm) (*.gcode)"
 FILE_EXTENSION = "gcode"
 UNITS = "MM"
+DWELL_UNIT = "MILLISECONDS"
 LINE_ENDING = "[10]"
 TOOLCHANGE_STYLE = "MARLIN_M6"
 
@@ -20,7 +21,7 @@ VAR ARC_CENTRE_J_INC_POSITION = [J|A|J|1.3]
 
 begin HEADER
 "G21 G90 G94 G17"
-"M3 [S]"
+"[SPINDLE_ON] [S]"
 
 begin FOOTER
 "M5"

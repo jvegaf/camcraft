@@ -72,6 +72,10 @@ pub struct DrillParams {
   pub start_depth: Length,
   /// Total cut depth below the stock surface.
   pub cut_depth: Length,
+  /// Clearance height the rapids between holes and the retracts out of them sit at. The document's
+  /// `setup.safe_z`, not a built-in default: the program's clearance is whatever the document says
+  /// (O16, S1).
+  pub safe_z: Length,
   /// The head's drill gang, when the machine has one.
   pub bank: Option<DrillBank>,
 }

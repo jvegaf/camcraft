@@ -322,6 +322,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         params.keep_pours,
         params.cut_depth.mm(),
         tolerance,
+        document.setup.safe_z,
         &document.board,
         &copper,
       )
@@ -335,6 +336,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         contours: &contours,
         params,
         tool: &tool,
+        safe_z: document.setup.safe_z,
         job: &document.board,
       };
       let mut moves = cutout(&request).map_err(|source| GenerateError::Operation {
@@ -367,6 +369,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         retract: RetractMode::Full,
         start_depth: Length::from_mm(0.0),
         cut_depth: params.cut_depth,
+        safe_z: document.setup.safe_z,
         bank: None,
       };
       cam_ops::drill(&DrillRequest {
@@ -397,10 +400,10 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
     }
   };
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The stream's clearance references come from the document's program setup, so the emitter's
+  // safe-Z variables — and the moves the strategies built at clearance — carry the document's
+  // own height (O16, S1).
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   stream.segments.push(Segment {
     name: toolpath.name.clone(),
     tool_number: toolpath.tool_number,

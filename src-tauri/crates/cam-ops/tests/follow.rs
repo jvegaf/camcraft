@@ -69,6 +69,7 @@ fn run(contour: &Contour, params: &ProfileParams, job: &Job) -> Vec<Move> {
     contour,
     params,
     tool: &tool(),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     job,
   })
   .expect("toolpath computes")
@@ -428,6 +429,7 @@ fn an_open_contour_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(matches!(error, ToolpathError::OpenContour), "{error:?}");
@@ -444,6 +446,7 @@ fn a_zero_diameter_tool_is_refused() {
     params: &request,
     tool: &bad_tool,
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -461,6 +464,7 @@ fn a_tool_too_big_for_the_feature_is_refused_not_silently_cut() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -478,6 +482,7 @@ fn a_non_positive_pass_depth_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -496,6 +501,7 @@ fn a_cut_depth_above_the_start_depth_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -518,6 +524,7 @@ fn out_of_range_tab_positions_are_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -563,6 +570,7 @@ fn cutout_profiles_the_board_outline_on_the_outside() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   let points = cutting_points(&moves, -6.0);
@@ -584,6 +592,7 @@ fn cutout_applies_margin_outside_the_board_outline() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   let (min_x, _, max_x, _) = bounds_of(&cutting_points(&moves, -6.0));
@@ -602,6 +611,7 @@ fn cutout_with_zero_pass_depth_makes_a_single_pass() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   assert_eq!(plunge_depths(&moves), vec![-4.0]);
@@ -617,6 +627,7 @@ fn cutout_chunks_depth_into_passes() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   assert_eq!(plunge_depths(&moves), vec![-2.0, -4.0, -5.0]);
@@ -642,6 +653,7 @@ fn cutout_tabs_lift_to_keep_the_piece_held() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   // Passes at -3 and -6; the tab keeps material from -4 upwards, so the final pass lifts by 2 mm.
@@ -679,6 +691,7 @@ fn cutout_mouse_bite_tabs_cut_through_and_drill_perforations() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   };
   let moves = cutout(&request).expect("cutout computes");
   // The routing path cuts through at full depth: no lift over the tab span.
@@ -727,6 +740,7 @@ fn cutout_cuts_multiple_contours_in_sequence() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   // Each contour produces its own pass cycle (one plunge at -2 mm).
@@ -760,6 +774,7 @@ fn cutout_with_tabs_simulates_without_collision() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
 
@@ -810,6 +825,7 @@ fn cutout_with_mouse_bite_tabs_simulates_without_collision() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   };
   let moves = cutout(&request).expect("cutout computes");
   let drills = cam_ops::mouse_bite_drills(&request).expect("mouse-bite drills compute");

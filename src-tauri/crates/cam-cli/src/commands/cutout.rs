@@ -227,10 +227,8 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     return write_report(&mut std::io::stdout(), &report);
   };
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The document's program setup is the clearance the stream's safe-Z references carry.
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   for run in &runs {
     if !run.mouse_bite_moves.is_empty() {
       stream.segments.push(mouse_bite_segment(run, &flags));
@@ -243,7 +241,7 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     cam_geom::TolerancePolicy::default(),
   )
   .map_err(|e| Failure::input(format!("{e}")))?;
-  emit_program(&stream, &post_path, flags.out.as_deref(), &path)
+  emit_program(&stream, &post_path, flags.out.as_deref(), &path, &document.setup)
 }
 
 /// `cam-cli program <document> --drill <file.drl> --post <file.pp>`: E2.5's complete board program.
@@ -284,6 +282,7 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
     feed: flags.feed,
     plunge: flags.plunge,
     spindle: flags.spindle,
+    safe_z: document.setup.safe_z,
   };
   let plan = plan_excellon_drill(&excellon, &resolver, &job, flags.slot_mode)
     .map_err(|error| Failure::input(format!("{}: {error}", drill_path.display())))?;
@@ -315,10 +314,8 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
 
   let (diameter, runs) = cutout_runs(&document, &flags)?;
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The document's program setup is the clearance the stream's safe-Z references carry.
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   for group in &plan.groups {
     if let Some(segment) = drill_segment(group, &flags) {
       stream.segments.push(segment);
@@ -378,7 +375,7 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
   }
   write_report(&mut std::io::stderr(), &report)?;
 
-  emit_program(&stream, &post_path, flags.out.as_deref(), &path)
+  emit_program(&stream, &post_path, flags.out.as_deref(), &path, &document.setup)
 }
 
 /// The document's cutout toolpaths, computed, with the diameter they were cut by.
@@ -431,6 +428,7 @@ fn cutout_runs(document: &Document, flags: &Flags) -> Result<(f64, Vec<CutoutRun
       contours: &contours,
       params,
       tool: &tool,
+      safe_z: document.setup.safe_z,
       job: &document.board,
     };
     let moves = cutout(&request)
@@ -504,6 +502,8 @@ struct TableResolver {
   peck_depth: f64,
   start_depth: f64,
   cut_depth: f64,
+  // The clearance the drilling rapids and retracts sit at, from the document's program setup.
+  safe_z: Length,
   retract: RetractMode,
   feed: f64,
   plunge: f64,
@@ -527,6 +527,7 @@ impl ToolResolver for TableResolver {
         retract: self.retract,
         start_depth: Length::from_mm(self.start_depth),
         cut_depth: Length::from_mm(self.cut_depth),
+        safe_z: self.safe_z,
         bank: None,
       },
     })
@@ -553,6 +554,7 @@ pub fn emit_program(
   post_path: &Path,
   out: Option<&Path>,
   document_path: &Path,
+  setup: &cam_model::ProgramSetup,
 ) -> Result<(), Failure> {
   let post_text = std::fs::read_to_string(post_path)
     .map_err(|error| Failure::input(format!("{}: {error}", post_path.display())))?;
@@ -562,6 +564,7 @@ pub fn emit_program(
     &post_text,
     out,
     document_path,
+    setup,
   )
 }
 
@@ -583,6 +586,7 @@ pub fn emit_program_from_source(
   post_text: &str,
   out: Option<&Path>,
   document_path: &Path,
+  setup: &cam_model::ProgramSetup,
 ) -> Result<(), Failure> {
   let post =
     parse_post(post_text).map_err(|error| Failure::post(format!("{post_name}: {error}")))?;
@@ -592,6 +596,10 @@ pub fn emit_program_from_source(
       .map(|name| name.to_string_lossy().into_owned())
       .unwrap_or_else(|| document_path.display().to_string()),
     file_path: document_path.display().to_string(),
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
   };
   let emitted =
     emit(&post, stream, &meta).map_err(|error| Failure::post(format!("{post_name}: {error}")))?;

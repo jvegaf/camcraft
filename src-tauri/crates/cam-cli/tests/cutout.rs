@@ -333,6 +333,7 @@ fn program_drills_then_cuts_the_board_out() {
           start_depth: Length::ZERO,
           cut_depth: Length::from_mm(1.6),
           bank: None,
+          safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
         },
       })
     }
@@ -388,6 +389,7 @@ fn program_drills_then_cuts_the_board_out() {
         plunge_rate: 30.0,
         spindle_speed: 18_000,
       },
+      safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
       job: &doc.board,
     })
     .expect("cutout moves");

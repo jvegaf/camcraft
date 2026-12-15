@@ -19,7 +19,6 @@ use cam_app::{generate, GenerateRequest};
 use cam_geom::Point2;
 use cam_move::MoveStream;
 use cam_post::{emit, parse_post, Emitted, ProgramMeta};
-use cam_units::Length;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppRuntime, CommandErrorDto};
@@ -145,10 +144,7 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   for toolpath in &document.toolpaths {
     let generated = generate(GenerateRequest {
       document,
@@ -162,8 +158,19 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
   // The header names nothing: a document carries no name of its own in the model, and the runtime's
   // file path is host state, not document content. Naming the path here would make the same document
   // emit different text before and after its first save; leaving both fields empty keeps the program
-  // a function of the document alone. `ProgramMeta::default()` is exactly that empty metadata.
-  emit(&post, &stream, &ProgramMeta::default())
+  // a function of the document alone. The document's program setup travels beside those names: the
+  // start dwell, the end park and the spindle direction are the emitter's inputs for the `G4`, the
+  // final rapid and the header's `M4`. A park position is an XY position first, so an `end_xy` with
+  // no `end_z` parks at the document's clearance height, and an `end_z` with no `end_xy` lifts or
+  // drops to that Z at the tool's current XY (R1-002) — never silently dropped.
+  let setup = &document.setup;
+  let meta = ProgramMeta {
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
+  };
+  emit(&post, &stream, &meta)
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
 }
 
@@ -237,10 +244,10 @@ mod tests {
   use cam_model::{
     Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind,
     IsolationParams, Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side,
-    Toolpath,
+    SpindleDirection, Toolpath,
   };
   use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind, ToolLibrary};
-  use cam_units::UnitSystem;
+  use cam_units::{Length, UnitSystem};
   use std::sync::Mutex;
 
   fn scratch(name: &str) -> PathBuf {
@@ -770,6 +777,195 @@ begin FOOTER
       added,
       vec!["board.nc".to_owned()],
       "the save adds the destination and leaves no temporary beside it"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  // --- program setup (O16, S1-S4) -------------------------------------------------------------
+
+  fn grbl_request(post: &Path) -> ProgramRequest {
+    ProgramRequest {
+      post_path: Some(post.to_string_lossy().into_owned()),
+    }
+  }
+
+  /// S1 (G-JOB-04): the document's `safe_z` is the clearance every rapid and retract of the emitted
+  /// program sits at, and the emitter never invents its own height.
+  #[test]
+  fn a_document_safe_z_of_2mm_reaches_every_rapid_and_retract() {
+    let directory = scratch("setup-safe-z");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_isolation();
+    document.setup.safe_z = Length::from_mm(2.0);
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let rapids: Vec<&str> = program
+      .text
+      .lines()
+      .filter(|line| line.starts_with("G0"))
+      .collect();
+    assert!(
+      !rapids.is_empty(),
+      "the program has rapid and retract lines:\n{}",
+      program.text
+    );
+    assert!(
+      rapids.iter().all(|line| line.contains("Z2.000")),
+      "every rapid and retract sits at the document's 2 mm safe Z:\n{}",
+      program.text
+    );
+    assert!(
+      !program.text.contains("Z5.000"),
+      "the default 5 mm safe Z is gone:\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S2 (G-JOB-06): a one-second dwell emits exactly one `G4 P1` between the header and the first
+  /// movement, and the block count grows by one.
+  #[test]
+  fn a_one_second_dwell_emits_one_g4_between_the_header_and_the_first_movement() {
+    let directory = scratch("setup-dwell");
+    seed_library(&directory, &[tool()]);
+    let post = write_post(&directory);
+
+    let mut document = document_with_isolation();
+    document.setup.dwell = 1.0;
+    let runtime = runtime_with(&directory, document);
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let baseline =
+      program_impl(&runtime_with(&directory, document_with_isolation()), grbl_request(&post))
+        .expect("the undwell program emits");
+
+    let lines: Vec<&str> = program.text.lines().collect();
+    let spindle = lines
+      .iter()
+      .position(|line| *line == "M3 S18000")
+      .expect("the header's spindle start");
+    assert_eq!(
+      lines.get(spindle + 1),
+      Some(&"G4 P1"),
+      "the dwell sits right after the header:\n{}",
+      program.text
+    );
+    let first_movement = lines
+      .iter()
+      .position(|line| line.starts_with("G0") || line.starts_with("G1"))
+      .expect("the program moves");
+    assert_eq!(
+      first_movement,
+      spindle + 2,
+      "the first movement follows the dwell:\n{}",
+      program.text
+    );
+    assert_eq!(
+      program.blocks,
+      baseline.blocks + 1,
+      "the dwell adds exactly one block\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S3 (G-JOB-07): a declared end position produces one final rapid to it before the footer.
+  #[test]
+  fn a_declared_end_position_emits_one_final_rapid_before_the_footer() {
+    let directory = scratch("setup-end");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_three_holes();
+    document.setup.end_xy = Some(Point2::new(10.0, 10.0));
+    document.setup.end_z = Some(Length::from_mm(2.0));
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let lines: Vec<&str> = program.text.lines().collect();
+    let footer = lines
+      .iter()
+      .position(|line| *line == "M5")
+      .expect("the footer's spindle stop");
+    assert!(
+      footer >= 1,
+      "the footer has a motion line before it:\n{}",
+      program.text
+    );
+    assert_eq!(
+      lines[footer - 1], "G0X10.000Y10.000Z2.000",
+      "the last motion before the footer is one rapid to the declared end position:\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S4 (G-JOB-19): a declared CCW spindle starts it with `M4`, and nothing else in the program
+  /// changes against the same document with a CW spindle.
+  #[test]
+  fn a_ccw_spindle_emits_m4_in_the_header_and_leaves_the_rest_of_the_program_unchanged() {
+    let directory = scratch("setup-spindle");
+    seed_library(&directory, &[tool()]);
+    let post = write_post(&directory);
+
+    let mut document = document_with_isolation();
+    document.setup.spindle = SpindleDirection::Ccw;
+    let ccw =
+      program_impl(&runtime_with(&directory, document), grbl_request(&post)).expect("the ccw emits");
+    let cw = program_impl(
+      &runtime_with(&directory, document_with_isolation()),
+      grbl_request(&post),
+    )
+    .expect("the cw emits");
+
+    let ccw_lines: Vec<&str> = ccw.text.lines().collect();
+    let cw_lines: Vec<&str> = cw.text.lines().collect();
+    assert_eq!(ccw_lines.len(), cw_lines.len(), "{}", ccw.text);
+    assert_eq!(ccw_lines[1], "M4 S18000", "{}", ccw.text);
+    assert_eq!(cw_lines[1], "M3 S18000", "{}", cw.text);
+    for (index, (ccw_line, cw_line)) in ccw_lines.iter().zip(cw_lines.iter()).enumerate() {
+      if index == 1 {
+        continue;
+      }
+      assert_eq!(
+        ccw_line, cw_line,
+        "line {index} changed with the spindle direction:\n{}",
+        ccw.text
+      );
+    }
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// B (R1-002): an `end_z` without an `end_xy` is a final Z rapid at the current XY, not a
+  /// silently dropped parameter.
+  #[test]
+  fn an_end_z_without_an_end_xy_emits_one_final_z_rapid() {
+    let directory = scratch("setup-end-z-only");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_three_holes();
+    document.setup.end_z = Some(Length::from_mm(2.0));
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+    let lines: Vec<&str> = program.text.lines().collect();
+    let footer = lines
+      .iter()
+      .position(|line| *line == "M5")
+      .expect("the footer's spindle stop");
+    assert!(footer >= 1, "{}", program.text);
+    assert_eq!(
+      lines[footer - 1], "G0Z2.000",
+      "the last motion before the footer is one Z rapid to the declared end Z:\n{}",
+      program.text
     );
 
     let _ = fs::remove_dir_all(&directory);

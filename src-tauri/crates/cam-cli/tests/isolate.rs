@@ -11,7 +11,7 @@ use cam_model::{
   MillingDirection, Operation, Toolpath,
 };
 use cam_move::{MoveStream, Segment, ToolShape};
-use cam_post::{emit, parse_post, ProgramMeta};
+use cam_post::{emit, parse_post, ProgramMeta, GRBL_POST};
 use cam_store::document::save_document;
 use cam_units::Length;
 
@@ -188,6 +188,7 @@ fn isolate_emits_gcode_accepted_by_camsim() {
     false,
     0.1,
     cam_geom::TolerancePolicy::uniform(1.0e-6),
+    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     &doc.board,
     &copper,
   )
@@ -212,6 +213,7 @@ fn isolate_emits_gcode_accepted_by_camsim() {
       .map(|name| name.to_string_lossy().into_owned())
       .unwrap_or_else(|| document_path.display().to_string()),
     file_path: document_path.display().to_string(),
+    ..ProgramMeta::default()
   };
   let emitted = emit(&post, &stream, &meta).expect("emit");
   assert_eq!(program, emitted.text, "CLI must emit the expected G-code");
@@ -318,5 +320,56 @@ fn isolate_requires_diameter() {
     stderr(&output).contains("--diameter"),
     "{}",
     stderr(&output)
+  );
+}
+
+/// The document's program setup must reach the emitted program through the command (R1-001).
+#[test]
+fn isolate_emits_the_document_setup_into_the_program() {
+  let directory = scratch("setup");
+  let mut doc = isolation_document(
+    vec![rectangle(30.0, 30.0, 20.0, 20.0)],
+    IsolationParams {
+      passes: 1,
+      overlap: 0.0,
+      direction: MillingDirection::Climb,
+      kind: IsolationKind::Full,
+      cut_depth: Length::from_mm(0.1),
+      keep_pours: false,
+    },
+  );
+  doc.setup = cam_model::ProgramSetup {
+    safe_z: Length::from_mm(7.0),
+    dwell: 1.0,
+    end_xy: Some(Point2::new(10.0, 10.0)),
+    end_z: Some(Length::from_mm(2.0)),
+    spindle: cam_model::SpindleDirection::Ccw,
+  };
+  let document_path = write_document(&directory, &doc);
+  let post_path = directory.join("grbl.pp");
+  std::fs::write(&post_path, GRBL_POST).expect("post writes");
+  let out_path = directory.join("setup.nc");
+
+  let output = run(&[
+    "isolate",
+    document_path.to_str().unwrap(),
+    "--diameter",
+    "1.0",
+    "--post",
+    post_path.to_str().unwrap(),
+    "--out",
+    out_path.to_str().unwrap(),
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}{}", stdout(&output), stderr(&output));
+
+  let program = std::fs::read_to_string(&out_path).expect("the program writes");
+  let lines: Vec<&str> = program.lines().collect();
+  let footer = lines.iter().position(|line| *line == "M5").expect("footer");
+  assert_eq!(lines[1], "M4 S18000", "the CCW header:\n{program}");
+  assert_eq!(lines[2], "G4 P1", "the one-second dwell:\n{program}");
+  assert!(program.contains("Z7.000"), "the document's safe Z:\n{program}");
+  assert_eq!(
+    lines[footer - 1], "G0X10.000Y10.000Z2.000",
+    "the end park is the last motion:\n{program}"
   );
 }

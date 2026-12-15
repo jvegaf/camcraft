@@ -165,8 +165,53 @@ impl Board {
   }
 }
 
-/// Default safe Z used when no board-level safe Z is stored.
+/// Default safe Z used when no document-level safe Z is stored.
 pub const DEFAULT_SAFE_Z_MM: f64 = 5.0;
+
+/// The direction a spindle rotates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpindleDirection {
+  /// Clockwise, the `M3` convention (default).
+  #[default]
+  Cw,
+  /// Counter-clockwise, the `M4` convention.
+  Ccw,
+}
+
+/// The program-level setup parameters a document declares.
+///
+/// These four are properties of the **program** the document emits — where the tool travels at
+/// clearance, whether it pauses at the start, where it parks at the end and which way the spindle
+/// turns — not of the board's geometry, so they live on [`Document::setup`] rather than on
+/// [`Board`]. Every field defaults to the value today's emitted bytes carry, so a document that
+/// predates the section emits exactly the program it always did (O16, S1–S4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProgramSetup {
+  /// Clearance Z the program's rapids and retracts sit at.
+  pub safe_z: Length,
+  /// Seconds to pause between the program's start and its first movement; zero emits no pause.
+  pub dwell: f64,
+  /// Where the program parks in XY before its footer, when it declares one.
+  pub end_xy: Option<Point2>,
+  /// The Z the program parks at before its footer, when it declares one.
+  pub end_z: Option<Length>,
+  /// Which way the spindle turns.
+  pub spindle: SpindleDirection,
+}
+
+impl Default for ProgramSetup {
+  fn default() -> Self {
+    Self {
+      safe_z: Length::from_mm(DEFAULT_SAFE_Z_MM),
+      dwell: 0.0,
+      end_xy: None,
+      end_z: None,
+      spindle: SpindleDirection::default(),
+    }
+  }
+}
 
 /// Compatibility alias for the former `Job` type.
 pub type Job = Board;
@@ -654,6 +699,9 @@ pub struct Document {
   pub schema: String,
   /// The physical board the document describes.
   pub board: Board,
+  /// Program-level setup parameters the generators and the emitter read (O16).
+  #[serde(default)]
+  pub setup: ProgramSetup,
   /// Layers of geometry.
   pub layers: Vec<Layer>,
   /// Toolpaths.
@@ -1273,6 +1321,7 @@ impl Document {
     Self {
       schema: DOCUMENT_SCHEMA.to_owned(),
       board,
+      setup: ProgramSetup::default(),
       layers: Vec::new(),
       toolpaths: Vec::new(),
       tools_ref: None,

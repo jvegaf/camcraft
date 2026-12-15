@@ -186,7 +186,12 @@ pub fn clear_non_copper(
     }
   };
 
-  let moves = cam_ops::ncc_moves(&clipped_region.boundaries, params.cut_depth.mm(), &document.board)
+  let moves = cam_ops::ncc_moves(
+    &clipped_region.boundaries,
+    params.cut_depth.mm(),
+    document.setup.safe_z,
+    &document.board,
+  )
     .map_err(fail)?;
 
   Ok(ClearedNonCopper {

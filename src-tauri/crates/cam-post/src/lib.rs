@@ -37,7 +37,7 @@ mod parser;
 
 use std::collections::BTreeMap;
 
-pub use emit::{emit, EmitError, Emitted, ProgramMeta};
+pub use emit::{emit, end_park, EmitError, Emitted, EndPark, ProgramMeta};
 pub use parser::parse_post;
 
 /// Built-in GRBL post-processor (millimetres), authored for this project.
@@ -110,6 +110,16 @@ impl ToolchangeStyle {
       Self::RepetierPause => "REPETIER_PAUSE",
     }
   }
+}
+
+/// The unit a post-processor's `G4 P` dwell word reads (R3-002).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DwellUnit {
+  /// Seconds: the dialect default, GRBL's reading.
+  #[default]
+  Seconds,
+  /// Milliseconds: Marlin's and Repetier's reading.
+  Milliseconds,
 }
 
 /// How a variable appears in the output.
@@ -278,6 +288,8 @@ pub struct PostProcessor {
   pub print_direct: bool,
   /// `TOOLCHANGE_STYLE`: how tool changes are emitted (E5.4). Default preserves legacy block emission.
   pub toolchange_style: ToolchangeStyle,
+  /// `DWELL_UNIT`: the unit the generated `G4 P` dwell word reads (R3-002).
+  pub dwell_unit: DwellUnit,
   /// `VAR` declarations, keyed by variable name in declaration order.
   pub variables: BTreeMap<String, VarSpec>,
   /// Output blocks, keyed by kind.
@@ -301,6 +313,7 @@ impl Default for PostProcessor {
       rapid_plunge_to_start_z: false,
       print_direct: false,
       toolchange_style: ToolchangeStyle::Standard,
+      dwell_unit: DwellUnit::default(),
       variables: BTreeMap::new(),
       blocks: BTreeMap::new(),
     }

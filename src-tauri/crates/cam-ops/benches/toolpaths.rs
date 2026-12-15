@@ -56,6 +56,7 @@ fn bench_profile_rectangle(c: &mut Criterion) {
         params: &params,
         tool: &tool,
         job: &job,
+        safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
       }))
       .expect("profile");
       black_box(out.len());
@@ -85,6 +86,7 @@ fn bench_pocket_offset_rectangle(c: &mut Criterion) {
         params: &params,
         tool: &tool,
         job: &job,
+        safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
       }))
       .expect("pocket");
       black_box(out.moves.len());
@@ -124,6 +126,7 @@ fn bench_drill_holes(c: &mut Criterion) {
     retract: RetractMode::Full,
     start_depth: Length::from_mm(0.0),
     cut_depth: Length::from_mm(6.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     bank: None,
   };
   let job = job();

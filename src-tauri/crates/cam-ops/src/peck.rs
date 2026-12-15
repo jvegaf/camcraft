@@ -138,7 +138,8 @@ pub fn drill(request: &DrillRequest<'_>) -> Result<Drillpath, ToolpathError> {
     drill_index.push(drill);
   }
 
-  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: every rapid between holes and retract out of one sits here.
+  let safe_z = params.safe_z;
   let mut moves = Vec::new();
   for head in &heads {
     let at = Point3 {

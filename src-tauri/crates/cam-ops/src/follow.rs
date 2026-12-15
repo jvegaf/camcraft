@@ -21,6 +21,9 @@ pub struct ProfileRequest<'a> {
   pub params: &'a ProfileParams,
   /// The tool doing the cutting.
   pub tool: &'a ToolSpec,
+  /// Clearance height the approach rapid and the final retract of every pass sit at: the
+  /// document's `setup.safe_z` (O16, S1).
+  pub safe_z: Length,
   /// Job setup, used to map document coordinates onto machine coordinates.
   pub job: &'a Job,
 }
@@ -34,6 +37,9 @@ pub struct CutoutRequest<'a> {
   pub params: &'a CutoutParams,
   /// The tool doing the cutting.
   pub tool: &'a ToolSpec,
+  /// Clearance height the approach rapids and the mouse-bite retracts sit at: the document's
+  /// `setup.safe_z` (O16, S1).
+  pub safe_z: Length,
   /// Job setup, used to map document coordinates onto machine coordinates.
   pub job: &'a Job,
 }
@@ -84,6 +90,7 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
       contour,
       params: &profile_params,
       tool: request.tool,
+      safe_z: request.safe_z,
       job: request.job,
     })?;
     moves.append(&mut contour_moves);
@@ -109,7 +116,8 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
     });
   }
   let lateral = lateral_offset_profile(ProfileSide::Outside, params.margin, request.tool);
-  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: the perforation rapids and retracts sit here.
+  let safe_z = request.safe_z;
   let mut moves = Vec::new();
   for contour in request.contours {
     let cut = offset_cut(contour, lateral)?;
@@ -269,7 +277,8 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
     .contour
   };
 
-  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: the approach rapid and the final retract of every pass sit here.
+  let safe_z = request.safe_z;
   let passes = pass_depths(
     params.start_depth.mm(),
     params.cut_depth.mm(),

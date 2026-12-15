@@ -9,6 +9,7 @@ fn meta() -> ProgramMeta {
   ProgramMeta {
     file_name: "part.cmc".to_owned(),
     file_path: "/jobs/part.cmc".to_owned(),
+    ..ProgramMeta::default()
   }
 }
 

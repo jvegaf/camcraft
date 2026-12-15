@@ -197,6 +197,7 @@ fn measure(copper: Region, board: Board, policy: TolerancePolicy) -> Result<Cell
     false,
     CUT_DEPTH_MM,
     policy,
+    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     &board,
     &Region::default(),
   )
@@ -220,6 +221,7 @@ fn measure(copper: Region, board: Board, policy: TolerancePolicy) -> Result<Cell
   let meta = ProgramMeta {
     file_name: "chord-cost.nc".to_owned(),
     file_path: "chord-cost.nc".to_owned(),
+    ..ProgramMeta::default()
   };
   let emitted = emit(&post, &stream, &meta).map_err(|error| error.to_string())?;
 
