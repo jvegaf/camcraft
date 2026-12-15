@@ -1,8 +1,11 @@
 //! Behaviour of the toolpath generator: a `Toolpath` becomes motion, or a refusal that says why.
 
-use cam_app::generate::{generate, GenerateError, GenerateRequest};
-use cam_app::{set_toolpath_selection, AppState};
-use cam_geom::{Contour, Point2, Vertex};
+use cam_app::generate::{
+  generate, generate_document, GenerateError, GenerateRequest,
+};
+use cam_ops::{ncc_rest_region, non_copper_envelope};
+use cam_app::{set_toolpath_selection, AppState, clear_non_copper, ClearedPass};
+use cam_geom::{region::Region, Contour, Point2, TolerancePolicy, Vertex};
 use cam_model::{
   Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
   IsolationKind, IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams,
@@ -1011,6 +1014,7 @@ fn document_with_non_copper_clear(margin: Length, copper_offset: Option<Length>)
       copper_offset,
       direction: MillingDirection::Climb,
       cut_depth: Length::from_mm(0.1),
+      rest: false,
     }),
   });
   document
@@ -1469,6 +1473,7 @@ fn ncc_params(direction: MillingDirection) -> NonCopperClearParams {
     copper_offset: None,
     direction,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }
 }
 
@@ -1487,6 +1492,7 @@ fn cleared_contours(params: NonCopperClearParams) -> Vec<cam_geom::Contour> {
     params,
     Length::from_mm(0.8),
     cam_geom::TolerancePolicy::default(),
+    &[],
   )
   .expect("the islands clear")
   .contours
@@ -1650,5 +1656,251 @@ fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
   assert_eq!(
     connect_cuts, fill_cuts,
     "connecting changes no cutting move"
+  );
+}
+
+// --- Rest machining (O20, S14): a second clearing pass on the same layer repeats no move ---
+
+/// A 100 x 60 mm board whose copper holds two slabs with a 2 mm gap between them, and two
+/// non-copper clearing toolpaths on the same layer: the coarse one with a 3.0 mm tool, the fine
+/// one with a 0.8 mm tool and `rest` on.
+///
+/// The region to clear is the board minus the two slabs: a wide frame the 3.0 mm tool sweeps, and
+/// the 2 mm gap — a channel narrower than the coarse tool's fill can enter (its fill insets the
+/// tool radius from each wall), which the 0.8 mm tool clears. The coarse pass therefore leaves the
+/// channel, and the rest pass is exactly that remainder.
+fn document_with_rest_clearing() -> Document {
+  let mut document = Document::new(Board {
+    width: Length::from_mm(100.0),
+    height: Length::from_mm(60.0),
+    ..board()
+  });
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "outline".into(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#00ff00".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 100.0, 60.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.layers.push(Layer {
+    id: "L2".into(),
+    name: "top".into(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#cc0000".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![
+      Entity {
+        id: "E2".into(),
+        kind: EntityKind::Contour {
+          contour: rectangle(30.0, 10.0, 48.0, 50.0),
+        },
+        source: Provenance::default(),
+      },
+      Entity {
+        id: "E3".into(),
+        kind: EntityKind::Contour {
+          contour: rectangle(50.0, 10.0, 70.0, 50.0),
+        },
+        source: Provenance::default(),
+      },
+    ],
+  });
+  for (id, tool_id, tool_number, rest) in [
+    ("TP1", "G-coarse", 1, false),
+    ("TP2", "G-fine", 2, true),
+  ] {
+    document.toolpaths.push(Toolpath {
+      id: id.into(),
+      name: if rest { "Rest clear" } else { "Coarse clear" }.into(),
+      entity_ids: vec!["E1".into(), "E2".into(), "E3".into()],
+      tool_id: Some(tool_id.into()),
+      tool_number,
+      operation: Operation::NonCopperClear(NonCopperClearParams {
+        overlap: 0.5,
+        margin: Length::ZERO,
+        method: FillMethod::Standard,
+        connect: false,
+        contour: false,
+        copper_offset: None,
+        direction: MillingDirection::Climb,
+        cut_depth: Length::from_mm(0.1),
+        rest,
+      }),
+    });
+  }
+  document
+}
+
+/// The rest document's two library tools: a coarse 3 mm mill and a fine 0.8 mm mill.
+fn rest_tools() -> Vec<StoredTool> {
+  vec![
+    numbered_tool_cutting("G-coarse", 1, Length::from_mm(3.0)),
+    numbered_tool_cutting("G-fine", 2, Length::from_mm(0.8)),
+  ]
+}
+
+/// The XY length of every move of a stream, cut and travel alike: the figure the parity baseline
+/// calls `path_mm`.
+fn path_mm(stream: &cam_move::MoveStream) -> f64 {
+  let mut total = 0.0;
+  for segment in &stream.segments {
+    let mut previous: Option<cam_move::Point3> = None;
+    for movement in &segment.moves {
+      let to = movement.destination();
+      if let Some(from) = previous {
+        let a = from.xy();
+        let b = to.xy();
+        total += ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).sqrt();
+      }
+      previous = Some(to);
+    }
+  }
+  total
+}
+
+/// O20, S14 (G-JOB-11): a rest pass on the same layer repeats no move the first pass covered and
+/// its `path_mm` is smaller than the first pass's.
+#[test]
+fn a_rest_pass_repeats_no_move_the_first_pass_covered_and_cuts_less() {
+  let generated = generate_document(&document_with_rest_clearing(), Some(&rest_tools()))
+    .expect("both clearing toolpaths generate");
+  let mut segments = generated.stream.segments.iter();
+  let coarse = segments.next().expect("the coarse pass has a segment");
+  let fine = segments.next().expect("the rest pass has a segment");
+
+  let coarse_mm = path_mm(&cam_move::MoveStream {
+    segments: vec![coarse.clone()],
+    safe_z: generated.stream.safe_z,
+    home: generated.stream.home,
+  });
+  let fine_mm = path_mm(&cam_move::MoveStream {
+    segments: vec![fine.clone()],
+    safe_z: generated.stream.safe_z,
+    home: generated.stream.home,
+  });
+  assert!(
+    fine_mm < coarse_mm,
+    "the rest pass cuts less than the first pass: coarse {coarse_mm} mm, rest {fine_mm} mm"
+  );
+
+  // No repeated coverage: the fine pass's cutting moves stay inside the remainder the coarse pass
+  // left — the clearing boundary minus the band the coarse tool swept at its own diameter. The
+  // derivation hands that remainder to the fill, so every cutting destination is inside it.
+  let coarse_pass = &generated.clears[0];
+  let envelope = non_copper_envelope(
+    &Region::new(vec![rectangle(0.0, 0.0, 100.0, 60.0)])
+      .expect("board region")
+      .normalize(TolerancePolicy::default())
+      .expect("normalize")
+      .region,
+    &[
+      rectangle(30.0, 10.0, 48.0, 50.0),
+      rectangle(50.0, 10.0, 70.0, 50.0),
+    ],
+    0.0,
+    0.0,
+    TolerancePolicy::default(),
+  )
+  .expect("envelope");
+  let remainder = ncc_rest_region(
+    &envelope,
+    &coarse_pass.contours,
+    coarse_pass.diameter,
+    TolerancePolicy::default(),
+  )
+  .expect("remainder");
+  assert!(
+    !remainder.boundaries.is_empty(),
+    "a coarse tool leaves a channel the fine tool clears"
+  );
+  let tolerance = TolerancePolicy::default();
+  for movement in &fine.moves {
+    if matches!(
+      movement,
+      cam_move::Move::Feed { .. }
+        | cam_move::Move::Arc { .. }
+        | cam_move::Move::Helix { .. }
+    ) {
+      let at = movement.destination().xy();
+      assert!(
+        remainder.contains(at, tolerance),
+        "the rest pass cuts at ({}, {}), outside the remainder the first pass left",
+        at.x,
+        at.y
+      );
+    }
+  }
+}
+
+/// R3-001 + R4-001: a rest pass on another layer — two sides sharing the board outline —
+/// subtracts nothing though both toolpaths cite it: the motion is the no-history motion.
+#[test]
+fn a_rest_pass_ignores_the_passes_of_other_layers() {
+  let mut document = Document::new(Board {
+    width: Length::from_mm(100.0),
+    height: Length::from_mm(60.0),
+    ..board()
+  });
+  let board = || Entity {
+    id: String::new(),
+    kind: EntityKind::Contour { contour: rectangle(0.0, 0.0, 10.0, 8.0) },
+    source: Provenance::default(),
+  };
+  document.layers = vec![
+    Layer { id: "L-outline".into(), name: "outline".into(), role: LayerRole::Outline, side: Side::Both, color: "#888888".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E1".into(), ..board() }] },
+    Layer { id: "L-top".into(), name: "top".into(), role: LayerRole::CopperTop, side: Side::Top, color: "#cc0000".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E2".into(), ..board() }] },
+    Layer { id: "L-bottom".into(), name: "bottom".into(), role: LayerRole::CopperBottom, side: Side::Bottom, color: "#0000cc".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E3".into(), ..board() }] },
+  ];
+  let params = || NonCopperClearParams {
+    overlap: 0.5,
+    margin: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+    rest: false,
+  };
+  document.toolpaths = vec![
+    Toolpath { id: "TP-bottom".into(), name: "bottom".into(), entity_ids: vec!["E1".into(), "E3".into()], tool_id: Some("G1".into()), tool_number: 2, operation: Operation::NonCopperClear(params()) },
+    Toolpath { id: "TP-top".into(), name: "top".into(), entity_ids: vec!["E1".into(), "E2".into()], tool_id: Some("G1".into()), tool_number: 2, operation: Operation::NonCopperClear(params()) },
+  ];
+  let tolerance = cam_geom::TolerancePolicy::default();
+  let diameter = Length::from_mm(0.8);
+  let clear = |index: usize, rest: bool, prior: &[ClearedPass]| {
+    let mut params = params();
+    params.rest = rest;
+    clear_non_copper(&document, &document.toolpaths[index], &params, diameter, tolerance, prior)
+      .expect("the side clears")
+  };
+  let bottom = clear(0, false, &[]);
+  // Prior pass on the other face: its layers include L-bottom, not L-top.
+  let prior = &[ClearedPass {
+    toolpath_id: "TP-bottom".into(),
+    entity_ids: document.toolpaths[0].entity_ids.clone(),
+    layer_ids: vec!["L-bottom".into(), "L-outline".into()],
+    contours: bottom.contours,
+    diameter: diameter.mm(),
+  }];
+  let held = clear(1, true, prior);
+  let alone = clear(1, false, &[]);
+
+  assert_eq!(
+    held.moves, alone.moves,
+    "a cross-layer prior pass holds nothing back"
   );
 }

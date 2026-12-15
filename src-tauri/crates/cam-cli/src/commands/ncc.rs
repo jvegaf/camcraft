@@ -169,6 +169,7 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
   // row D3). It shipped at `uniform(1.0e-6)`.
   let tolerance = cam_geom::TolerancePolicy::default();
   let mut runs = Vec::new();
+  let mut history: Vec<cam_app::ncc::ClearedPass> = Vec::new();
   let mut total = 0usize;
 
   for toolpath in &document.toolpaths {
@@ -176,12 +177,17 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
       continue;
     };
 
+    // Rest machining (O20, S14) is held to the clearing passes already run in this loop, in
+    // document order: each successful pass joins the history so a later toolpath with `rest` on
+    // clears only what these left. A document with one clearing toolpath has no history, so its
+    // rest flag changes nothing — the same rule the app's generation follows.
     let cleared = cam_app::ncc::clear_non_copper(
       document,
       toolpath,
       params,
       Length::from_mm(diameter),
       tolerance,
+      &history,
     )
     .map_err(|error| {
       // The typed error belongs to the derivation; the words are the command's. A clearing failure
@@ -196,6 +202,13 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
     })?;
 
     total += cleared.moves.len();
+    history.push(cam_app::ncc::ClearedPass {
+      toolpath_id: toolpath.id.clone(),
+      entity_ids: toolpath.entity_ids.clone(),
+      layer_ids: cam_app::ncc::owning_layer_ids(document, &toolpath.entity_ids),
+      contours: cleared.contours.clone(),
+      diameter: diameter as f64,
+    });
     runs.push(NccRun {
       name: toolpath.name.clone(),
       contours: cleared.contours.len(),

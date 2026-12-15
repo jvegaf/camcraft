@@ -298,6 +298,11 @@ fn is_clearance_exhausted(err: &GeomError) -> bool {
         || reason.contains("collapsed a hole boundary")
     }
     GeomError::OffsetCollapsed { .. } => true,
+    // An offset whose joined corners merge into coincident vertices cannot build its candidate
+    // contour: the feature it was tracing has pinched out, which is a collapse, not bad input
+    // (`Contour::new` validates every input, so a coincident pair here can only arise mid-offset).
+    // `cam-geom`'s own collapse matcher does not classify this variant yet, so the callers here do.
+    GeomError::DegenerateArc { .. } => true,
     _ => false,
   }
 }

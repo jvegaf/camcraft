@@ -377,6 +377,7 @@ fn a_clearing_operation_can_be_authored_over_copper_contours() {
     copper_offset: Some(Length::from_mm(0.1)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   });
 
   add_toolpath(&mut app, request).expect("a clearing operation the generator computes is authorable");
@@ -391,6 +392,7 @@ fn a_clearing_operation_can_be_authored_over_copper_contours() {
       copper_offset: Some(Length::from_mm(0.1)),
       direction: MillingDirection::Climb,
       cut_depth: Length::from_mm(0.1),
+    rest: false,
     })
   );
 }
@@ -887,6 +889,7 @@ fn clearing() -> Operation {
     copper_offset: Some(Length::from_mm(0.1)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   })
 }
 

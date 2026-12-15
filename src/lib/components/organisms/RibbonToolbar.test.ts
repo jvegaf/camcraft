@@ -718,6 +718,8 @@ describe('RibbonToolbar', () => {
         'Hide all layers',
         'Toggle browser',
         'Toggle inspector',
+        // O20, S15 (G-JOB-17): the `Toggle Code Editor` affordance the roadmap names.
+        'Code editor',
         'Toggle HUD',
         'Toggle fullscreen'
       ]);

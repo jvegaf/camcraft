@@ -15,8 +15,6 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use cam_app::{generate, GenerateRequest};
-use cam_geom::Point2;
 use cam_move::MoveStream;
 use cam_post::{emit, parse_post, Emitted, ProgramMeta};
 use serde::{Deserialize, Serialize};
@@ -34,8 +32,8 @@ pub struct ProgramRequest {
   pub post_path: Option<String>,
 }
 
-/// The emitted program, as text, for a caller that holds it rather than writes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// The emitted program, as text and figures, for a caller that holds it rather than writes it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgramDto {
   /// Payload schema tag.
@@ -46,6 +44,15 @@ pub struct ProgramDto {
   pub lines: usize,
   /// Number of blocks the emitter filled.
   pub blocks: usize,
+  /// The machine time the program costs, in seconds, as [`cam_move::MoveStream::seconds_for`]
+  /// computes it for the same stream the text was emitted from (O20, S16).
+  pub total_time_s: f64,
+  /// The distance the tool travels without cutting, in millimetres, as
+  /// [`cam_move::MoveStream::travel_length`] measures it for the same stream (O20, S16).
+  pub travel_mm: f64,
+  /// The distance the tool cuts, in millimetres, as [`cam_move::MoveStream::cut_length`] has
+  /// always measured it for the same stream (O20, S16).
+  pub cut_mm: f64,
 }
 
 /// A program write: the post to emit through and the path the host's save dialog returned.
@@ -72,17 +79,22 @@ pub struct ProgramFileDto {
   pub blocks: usize,
 }
 
-/// Emit the open document as a program and answer with its text.
+/// Emit the open document as a program and answer with its text and its figures.
 pub fn program_impl(
   runtime: &AppRuntime,
   request: ProgramRequest,
 ) -> Result<ProgramDto, CommandErrorDto> {
-  let emitted = render(runtime, request.post_path.as_deref())?;
+  let (emitted, stream) = render(runtime, request.post_path.as_deref())?;
   Ok(ProgramDto {
-    schema: "cam-program@1".to_owned(),
+    schema: "cam-program@2".to_owned(),
     text: emitted.text,
     lines: emitted.lines,
     blocks: emitted.blocks,
+    // The figures are the assembled stream's own, the one the text was emitted from: the time
+    // `seconds_for` computes for it, and the two halves of the distance it travels (O20, S16).
+    total_time_s: stream.seconds_for(),
+    travel_mm: stream.travel_length().mm(),
+    cut_mm: stream.cut_length().mm(),
   })
 }
 
@@ -96,7 +108,7 @@ pub fn program_write_impl(
   runtime: &AppRuntime,
   request: ProgramWriteRequest,
 ) -> Result<ProgramFileDto, CommandErrorDto> {
-  let emitted = render(runtime, request.post_path.as_deref())?;
+  let (emitted, _stream) = render(runtime, request.post_path.as_deref())?;
   let destination = Path::new(&request.out_path);
   write_whole(destination, &emitted.text).map_err(|error| {
     CommandErrorDto::new(
@@ -117,7 +129,10 @@ pub fn program_write_impl(
 /// The post is read and parsed **before** the generation loop, so a dialect that cannot be used is
 /// refused without computing motion for it, and the program exists as text before any destination is
 /// touched.
-fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, CommandErrorDto> {
+fn render(
+  runtime: &AppRuntime,
+  post_path: Option<&str>,
+) -> Result<(Emitted, MoveStream), CommandErrorDto> {
   // The library is read through the same read-only path every other command uses, so the tool a
   // toolpath resolves to is the one the tool screen would show.
   let tools = crate::read_tool_library(runtime)?;
@@ -144,16 +159,12 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
-  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
-  for toolpath in &document.toolpaths {
-    let generated = generate(GenerateRequest {
-      document,
-      toolpath_id: &toolpath.id,
-      tools: Some(&tools),
-    })
-    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?;
-    stream.segments.extend(generated.segments);
-  }
+  // The walk over the document's toolpaths is the generation crate's own (O20, S14): each toolpath
+  // goes through it in document order, so a clearing toolpath with `rest` on is held to the
+  // clearing passes already cut on its layer and repeats no move they covered.
+  let mut stream = cam_app::generate_document(document, Some(&tools))
+    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?
+    .stream;
   // The document may ask for its toolpaths to be cut in travelling order rather than document
   // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
   // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
@@ -177,6 +188,7 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
     ..ProgramMeta::default()
   };
   emit(&post, &stream, &meta)
+    .map(|emitted| (emitted, stream))
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
 }
 
@@ -244,6 +256,8 @@ fn create_temporary(destination: &Path) -> std::io::Result<(PathBuf, fs::File)> 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use cam_app::{generate, GenerateRequest};
+  use cam_geom::Point2;
   use crate::{RuntimeState, SettingsDto};
   use cam_app::AppState;
   use cam_geom::Contour;
@@ -651,7 +665,7 @@ begin FOOTER
     let first = program_impl(&runtime, request()).expect("the program emits");
     let second = program_impl(&runtime, request()).expect("the program emits again");
 
-    assert_eq!(first.schema, "cam-program@1");
+    assert_eq!(first.schema, "cam-program@2");
     assert!(!first.text.is_empty(), "the program has text");
     assert!(first.text.contains("G1"), "the cut is in the program:\n{}", first.text);
     assert!(first.lines > 0, "the emitter counted output lines");
@@ -694,6 +708,51 @@ begin FOOTER
       fs::read_to_string(&out).expect("the program file"),
       emitted.text,
       "the file holds exactly the text the emit command returned"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  // O20, S16 (G-JOB-15): a document with a toolpath publishes a total time and a travel and cut
+  // distance, and the time is `seconds_for` of the same `MoveStream` within 1 ms. The proof is
+  // staged at the boundary the page reads — the command's own answer — with the stream the
+  // emission ran, so a published figure that drifted from the stream's own would fail here.
+  #[test]
+  fn the_program_publishes_the_stream_time_and_distances() {
+    let directory = scratch("stats");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+
+    let program = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits");
+
+    assert!(program.total_time_s > 0.0, "a cutting program costs time");
+    assert!(program.cut_mm > 0.0, "a cutting program cuts distance");
+    assert!(
+      program.travel_mm > 0.0,
+      "the entry rapid and retract are travel"
+    );
+
+    // The time is the same stream's `seconds_for`, within 1 ms. The command answers both the
+    // figure and the stream it was computed from only through its own assembly, so the strongest
+    // witness at this boundary is the same document walked the same way.
+    let tools = crate::read_tool_library(&runtime).expect("the library reads");
+    let state = runtime.0.lock().expect("the state reads");
+    let document = state.app.document();
+    let expected = cam_app::generate_document(document, Some(&tools))
+      .expect("the document generates")
+      .stream
+      .seconds_for();
+    drop(state);
+    let difference_ms = (program.total_time_s - expected).abs() * 1000.0;
+    assert!(
+      difference_ms < 1.0,
+      "the published time is the stream's seconds_for within 1 ms: {program:?} vs {expected}"
     );
 
     let _ = fs::remove_dir_all(&directory);

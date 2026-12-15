@@ -429,6 +429,7 @@ fn full_board() -> Document {
       copper_offset: Some(Length::from_mm(0.2)),
       direction: MillingDirection::Climb,
       cut_depth: cut,
+    rest: false,
     }),
     Operation::Cutout(CutoutParams {
       margin: Length::from_mm(0.1),

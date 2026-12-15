@@ -796,3 +796,4 @@ fn measure_ncc_large_plate_kicad_large_pours() {
   );
   assert!(!clipped.boundaries.is_empty());
 }
+

@@ -605,6 +605,15 @@ pub struct NonCopperClearParams {
   pub direction: MillingDirection,
   /// Total cut depth below the surface.
   pub cut_depth: Length,
+  /// Whether the toolpath clears only what earlier clearing passes on the same layer left (O20,
+  /// S14, rest machining).
+  ///
+  /// Off by default: the toolpath clears its whole region, exactly as before the field existed.
+  /// With it on, the region is the clearing boundary minus the band every earlier clearing
+  /// toolpath with a cited entity in common already swept, so a finer tool on the same layer
+  /// clears only the remainder and repeats no move the coarser one already covered.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub rest: bool,
 }
 
 /// Diameter of a mouse-bite perforation hole when the document declares none: the geometry the

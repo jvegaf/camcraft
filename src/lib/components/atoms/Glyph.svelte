@@ -13,10 +13,18 @@ import { icon as iconRecipe } from 'styled-system/recipes';
 //
 // The drawing uses the `icon` recipe, so stroke width, caps and size come from the same token path
 // as every atom glyph instead of a second copy of the artboard's SVG attributes.
-type GlyphName = 'close';
+type GlyphName = 'close' | 'refresh';
 
 const GLYPHS: Record<GlyphName, string[]> = {
-  close: ['M6 6l12 12', 'M18 6L6 18']
+  close: ['M6 6l12 12', 'M18 6L6 18'],
+  // O20, S15: the code editor's Refresh press. Two curved arrows chasing each other, drawn in the
+  // same stroke language as `close` — this atom's own set, not the `icons.ts` fill set.
+  refresh: [
+    'M20 12a8 8 0 1 1-2.34-5.66',
+    'M20 4v5h-5',
+    'M4 12a8 8 0 1 0 2.34 5.66',
+    'M4 20v-5h5'
+  ]
 };
 
 interface Props {

@@ -9,6 +9,7 @@ export { default as BoardCanvas } from './BoardCanvas.svelte';
 export { default as BoardEmptyState } from './BoardEmptyState.svelte';
 export { default as CamObjectBrowser } from './CamObjectBrowser.svelte';
 export { default as OperationInspector } from './OperationInspector.svelte';
+export { default as ProgramWindow } from './ProgramWindow.svelte';
 export { default as RibbonToolbar } from './RibbonToolbar.svelte';
 export { default as SettingsDialog } from './SettingsDialog.svelte';
 export { default as StatusBar } from './StatusBar.svelte';

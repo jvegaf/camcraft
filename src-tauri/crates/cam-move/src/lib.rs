@@ -322,11 +322,131 @@ impl MoveStream {
     }
     Length::from_mm(total)
   }
+
+  /// Total travel length of the rapids and retracts, in millimetres, in three dimensions (O20,
+  /// S16).
+  ///
+  /// The cutting half of the distance story is [`MoveStream::cut_length`]; this is the other half:
+  /// every `Rapid` and `Retract`, measured as the straight three-dimensional distance from where the
+  /// move starts to where it ends, so a retract 6 mm above the cut counts 6 mm and not nothing. The
+  /// walk starts at the stream's home at its clearance height, so the entry rapid the composer did
+  /// not record — the one that reaches the first move from home — is counted too, the same figure
+  /// the segment ordering computes by hand.
+  pub fn travel_length(&self) -> Length {
+    let mut total = 0.0;
+    let mut previous: Option<Point3> = Some(self.entry_point());
+    for segment in &self.segments {
+      for movement in &segment.moves {
+        let destination = movement.destination();
+        if let Some(from) = previous {
+          match movement {
+            Move::Rapid { .. } | Move::Retract { .. } => {
+              total += distance3_mm(from, destination);
+            }
+            Move::Feed { .. } | Move::Arc { .. } | Move::Helix { .. } => {}
+          }
+        }
+        previous = Some(destination);
+      }
+    }
+    Length::from_mm(total)
+  }
+
+  /// The machine time the stream costs, in seconds (O20, S16).
+  ///
+  /// Every move is measured along the path the tool follows and divided by the rate that drives it:
+  /// a cutting `Feed` and every `Arc` at the segment's feed rate, a `Feed` that also descends (a
+  /// plunge) at the plunge rate, a `Helix` along its own helix at the feed rate, and every `Rapid`
+  /// and `Retract` — which carry no rate of their own — also at the feed rate. No rapid rate is
+  /// recorded anywhere in the model, and inventing one would publish a number nobody measured, so
+  /// the feed rate stands in as the conservative, slowest reading of the machine's rapid.
+  ///
+  /// The walk starts at the stream's home at its clearance height, so the entry rapid the composer
+  /// did not record is timed too, the same figure [`MoveStream::travel_length`] measures.
+  ///
+  /// A move whose driving rate is missing or unusable (zero, negative, not finite) adds no time: the
+  /// tool library is what records the rates and the generator refuses a tool without them, so a
+  /// stream that reaches here with one was not produced by that path and has no honest duration —
+  /// its length still counts in [`MoveStream::cut_length`] and [`MoveStream::travel_length`].
+  pub fn seconds_for(&self) -> f64 {
+    let mut seconds = 0.0;
+    let mut previous: Option<Point3> = Some(self.entry_point());
+    for segment in &self.segments {
+      let feed = usable_rate(segment.feed_rate);
+      let plunge = usable_rate(segment.plunge_rate);
+      for movement in &segment.moves {
+        let destination = movement.destination();
+        if let Some(from) = previous {
+          let cost = match movement {
+            Move::Rapid { .. } | Move::Retract { .. } => {
+              move_seconds(distance3_mm(from, destination), feed)
+            }
+            Move::Feed { to, .. } => {
+              let length = distance3_mm(from, *to);
+              let descends = (to.z.mm() - from.z.mm()).abs() > Z_CHANGE_EPSILON;
+              move_seconds(length, if descends { plunge } else { feed })
+            }
+            Move::Arc { to, center, ccw } => {
+              // The arc is priced along its own circle, the way `cut_length` measures it (R3-002):
+              // its chord is not the path the tool follows, and a full revolution's chord is zero.
+              let radius = center.distance_to(to.xy());
+              let arc = radius * sweep_of(from.xy(), to.xy(), *center, *ccw).abs();
+              move_seconds(arc, feed)
+            }
+            Move::Helix { center, ccw, .. } => {
+              let radius = center.distance_to(destination.xy());
+              let arc = radius * sweep_of(from.xy(), destination.xy(), *center, *ccw).abs();
+              let rise = (destination.z.mm() - from.z.mm()).abs();
+              move_seconds((arc * arc + rise * rise).sqrt(), feed)
+            }
+          };
+          seconds += cost;
+        }
+        previous = Some(destination);
+      }
+    }
+    seconds
+  }
 }
 
 /// Distances closer than this are a tie, resolved by input order so the tour never depends on
 /// anything but the segments themselves. The same figure the peck ordering uses.
 const ORDERING_TIE: f64 = 1.0e-9;
+
+impl MoveStream {
+  /// Where the walk over this stream's moves starts: home, at the clearance height.
+  fn entry_point(&self) -> Point3 {
+    Point3::new(self.home.x, self.home.y, self.safe_z.mm())
+  }
+}
+
+/// Two Z values this far apart are a descent, not rounding noise on a constant-Z move.
+const Z_CHANGE_EPSILON: f64 = 1.0e-9;
+
+/// A rate the time arithmetic may divide by: `None` when the segment carries no usable one.
+fn usable_rate(rate: f64) -> Option<f64> {
+  if rate.is_finite() && rate > 0.0 {
+    Some(rate)
+  } else {
+    None
+  }
+}
+
+/// The seconds a move of `length_mm` costs at `rate`, or none when there is no usable rate.
+fn move_seconds(length_mm: f64, rate: Option<f64>) -> f64 {
+  match rate {
+    Some(rate) if length_mm.is_finite() => length_mm / rate * 60.0,
+    _ => 0.0,
+  }
+}
+
+/// The straight three-dimensional distance between two machine points, in millimetres.
+fn distance3_mm(from: Point3, to: Point3) -> f64 {
+  let dx = to.x.mm() - from.x.mm();
+  let dy = to.y.mm() - from.y.mm();
+  let dz = to.z.mm() - from.z.mm();
+  (dx * dx + dy * dy + dz * dz).sqrt()
+}
 
 /// The XY a segment's run of moves starts at: where the tool travels to enter it.
 fn segment_start(segment: &Segment) -> Option<Point2> {

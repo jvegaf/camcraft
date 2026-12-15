@@ -551,6 +551,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: Some(Length::from_mm(0.2)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }))
   .validate()
   .expect("valid non-copper clear");
@@ -564,6 +565,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -592,6 +594,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -609,6 +612,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::ZERO,
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -626,6 +630,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: Some(Length::from_mm(-0.2)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -3468,4 +3473,43 @@ fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
        outline are the roles a toolpath may machine"
     );
   }
+}
+
+// O20, S14: the rest flag is serde-defaulted off and absent from the document's own bytes at the
+// default, so a document that predates the field loads unchanged and serializes unchanged.
+#[test]
+fn non_copper_clear_rest_defaults_off_and_stays_out_of_the_document_bytes() {
+  let without_rest = r#"{"kind":"non_copper_clear","overlap":0.5,"margin":1.0,"method":"standard","connect":false,"contour":false,"copper_offset":null,"direction":"climb","cut_depth":0.1}"#;
+  let params: Operation = serde_json::from_str(without_rest).expect("a document without the field loads");
+  let Operation::NonCopperClear(ref params) = params else {
+    panic!("the payload is a non-copper clear");
+  };
+  assert!(!params.rest, "a document that does not ask for rest does not rest-machine");
+
+  let declaring = Operation::NonCopperClear(NonCopperClearParams {
+    overlap: 0.5,
+    margin: Length::from_mm(1.0),
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+    rest: false,
+  });
+  let bytes = serde_json::to_string(&declaring).expect("serialize");
+  assert!(
+    !bytes.contains("rest"),
+    "the default keeps the bytes it always had: {bytes}"
+  );
+
+  let mut with_rest = declaring.clone();
+  if let Operation::NonCopperClear(ref mut params) = with_rest {
+    params.rest = true;
+  }
+  let bytes = serde_json::to_string(&with_rest).expect("serialize");
+  assert!(
+    bytes.contains(r#""rest":true"#),
+    "a rest toolpath is stored as one: {bytes}"
+  );
 }

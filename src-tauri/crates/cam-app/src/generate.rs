@@ -225,6 +225,20 @@ pub enum GenerateError {
 /// and tool number (S6: the toolpath is what names the program's `T` word) and the tool's measured
 /// feed, plunge and spindle speed.
 pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateError> {
+  generate_with_history(request, &[]).map(|(stream, _)| stream)
+}
+
+/// Generate one toolpath's motion, held to the clearing passes already cut on its layer (O20, S14).
+///
+/// Only a `NonCopperClear` toolpath reads `prior`: with `rest` on, its region is the remainder the
+/// earlier passes left, derived by [`cam_ops::ncc_rest_region`] through [`crate::ncc`]. The answer
+/// carries the pass this toolpath itself cut — the contours its tool followed and the tool's
+/// diameter — so a caller walking a document in order can feed each pass to the next; every other
+/// operation answers `None` and records nothing.
+pub fn generate_with_history(
+  request: GenerateRequest<'_>,
+  prior: &[crate::ncc::ClearedPass],
+) -> Result<(MoveStream, Option<crate::ncc::ClearedPass>), GenerateError> {
   let document = request.document;
   let toolpath = document
     .toolpaths
@@ -305,6 +319,9 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
     }
   }
 
+  // The clearing pass this toolpath cut, `Some` for a `NonCopperClear` and filled inside the match
+  // below; every other operation leaves it empty and records nothing in the clearing history.
+  let mut cleared_pass: Option<crate::ncc::ClearedPass> = None;
   let moves = match (&toolpath.operation, geometry) {
     (Operation::Isolation(params), Geometry::Contours(contours)) => {
       let toolpath_id = &toolpath.id;
@@ -406,13 +423,29 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
     (Operation::NonCopperClear(params), Geometry::None) => {
       // The cleared region is not resolved here: a clearing toolpath cites both the copper it
       // protects and the outline that bounds the board, and the layer each contour sits on is what
-      // separates them. That derivation is `cam_app::ncc`, shared with `cam-cli ncc`.
-      crate::ncc::clear_non_copper(document, toolpath, params, tool.diameter, tolerance)
-        .map_err(|source| GenerateError::Clearing {
-          toolpath_id: toolpath.id.clone(),
-          source,
-        })?
-        .moves
+      // separates them. That derivation is `cam_app::ncc`, shared with `cam-cli ncc`. The prior
+      // passes are the clearing history the caller accumulated on this layer; a rest toolpath is
+      // held to them, and every clearing toolpath records the pass it cut.
+      let cleared = crate::ncc::clear_non_copper(
+        document,
+        toolpath,
+        params,
+        tool.diameter,
+        tolerance,
+        prior,
+      )
+      .map_err(|source| GenerateError::Clearing {
+        toolpath_id: toolpath.id.clone(),
+        source,
+      })?;
+      cleared_pass = Some(crate::ncc::ClearedPass {
+        toolpath_id: toolpath.id.clone(),
+        entity_ids: toolpath.entity_ids.clone(),
+        layer_ids: crate::ncc::owning_layer_ids(document, &toolpath.entity_ids),
+        contours: cleared.contours,
+        diameter: tool.diameter.mm(),
+      });
+      cleared.moves
     }
     (operation, _) => {
       return Err(unsupported(toolpath, operation));
@@ -437,7 +470,47 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
       toolpath_id: toolpath.id.clone(),
       source,
     },
-  )
+  )?;
+  Ok((stream, cleared_pass))
+}
+
+/// One document's motion: the assembled stream of every toolpath, in document order, plus the
+/// clearing history a rest pass on the same layer is held to (O20, S14).
+pub struct GeneratedDocument {
+  /// Every toolpath's segments, in the order the document lists the toolpaths.
+  pub stream: MoveStream,
+  /// One entry per clearing toolpath, in document order: the contours its tool cut and the tool's
+  /// diameter. A later clearing toolpath with `rest` on is held to the passes whose toolpath cites
+  /// an entity in common with it.
+  pub clears: Vec<crate::ncc::ClearedPass>,
+}
+
+/// Generate every toolpath of a document, in document order, as one stream (O20, S14).
+///
+/// This is the walk the program emitter does, lifted into the crate that owns generation: each
+/// toolpath goes through [`generate_with_history`] with the clearing passes accumulated so far, so
+/// a `NonCopperClear` toolpath with `rest` on is held to the earlier clearing passes on its layer —
+/// those citing an entity in common with it — and repeats no move they already covered. Refusals
+/// are the same [`GenerateError`]s one toolpath's generation answers, naming the toolpath.
+pub fn generate_document(
+  document: &Document,
+  tools: Option<&[StoredTool]>,
+) -> Result<GeneratedDocument, GenerateError> {
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
+  let mut clears: Vec<crate::ncc::ClearedPass> = Vec::new();
+  for toolpath in &document.toolpaths {
+    let request = GenerateRequest {
+      document,
+      toolpath_id: &toolpath.id,
+      tools,
+    };
+    let (generated, pass) = generate_with_history(request, &clears)?;
+    stream.segments.extend(generated.segments);
+    if let Some(pass) = pass {
+      clears.push(pass);
+    }
+  }
+  Ok(GeneratedDocument { stream, clears })
 }
 
 fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> GenerateError {

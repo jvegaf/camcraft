@@ -218,6 +218,8 @@ export type WorkbenchState = {
   recents: RecentProject[];
   settingsOpen: boolean;
   toolLibraryOpen: boolean;
+  /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
+  programOpen: boolean;
   /** Toolpaths as `cam_operations` and the authoring commands publish them (129 T4). */
   operations: CamOperation[];
   /** Whether the operations document has been read yet, and why it could not be. */
@@ -249,6 +251,7 @@ export const workbenchState: WorkbenchState = $state({
   recents: [],
   settingsOpen: false,
   toolLibraryOpen: false,
+  programOpen: false,
   operations: [],
   operationsLoad: { status: 'idle' },
   operationsRefusal: null,
@@ -373,6 +376,18 @@ export function openToolLibrary() {
 
 export function closeToolLibrary() {
   workbenchState.toolLibraryOpen = false;
+}
+
+/**
+ * O20, S15 (G-JOB-17): the code editor window. It is a boolean in the store, not a page state,
+ * because it lives across routes the way `settingsOpen` and `toolLibraryOpen` do.
+ */
+export function openProgram() {
+  workbenchState.programOpen = true;
+}
+
+export function closeProgram() {
+  workbenchState.programOpen = false;
 }
 
 // Browser/Inspector presentation state (095 T4). It is only what the operator picked in the panels:

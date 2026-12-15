@@ -36,6 +36,28 @@ pub struct ClearedNonCopper {
   pub moves: Vec<Move>,
 }
 
+/// One clearing pass already cut on the layer: the paths its tool followed and that tool's
+/// diameter (O20, S14).
+///
+/// A rest pass is held to these: the region it may clear is the clearing boundary minus the band
+/// each pass's tool swept. The toolpath identity and its cited entities travel with the pass so
+/// the derivation can tell which passes are on the same layer as the toolpath being cleared — a
+/// pass whose toolpath cites no entity in common clears a different region and holds nothing back.
+#[derive(Clone, Debug)]
+pub struct ClearedPass {
+  /// The toolpath that cut these paths.
+  pub toolpath_id: String,
+  /// The entities that toolpath cited.
+  pub entity_ids: Vec<String>,
+  /// The sorted ids of the layers the toolpath's cited entities sit on: the layer identity a rest
+  /// pass is matched on (R3-001). A shared outline alone is not: both sides cite it.
+  pub layer_ids: Vec<String>,
+  /// The cut paths, in document millimetres, in the order the tool followed them.
+  pub contours: Vec<Contour>,
+  /// The cutting tool's diameter, in millimetres.
+  pub diameter: f64,
+}
+
 /// Why a non-copper clearing toolpath could not be derived.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum NccError {
@@ -76,6 +98,7 @@ pub fn clear_non_copper(
   params: &NonCopperClearParams,
   diameter: Length,
   tolerance: TolerancePolicy,
+  prior: &[ClearedPass],
 ) -> Result<ClearedNonCopper, NccError> {
   let name = || toolpath.name.clone();
   let fail = |source| NccError::Geometry {
@@ -149,15 +172,36 @@ pub fn clear_non_copper(
       .region
   };
 
+  // The rest pass (O20, S14): with `rest` on, the toolpath clears only what earlier passes on its
+  // layer have not swept. "On its layer" is the set of layers its cited entities sit on, compared
+  // as a whole (R3-001): matching by any shared entity would let a bottom-side pass hold a
+  // top-side rest back through the shared outline and omit cuts still required.
+  let layer_ids = owning_layer_ids(document, &toolpath.entity_ids);
+  let region_to_clear = if params.rest {
+    let mut remaining = clearing_limit.clone();
+    for pass in prior.iter().filter(|pass| pass.layer_ids == layer_ids) {
+      remaining = cam_ops::ncc_rest_region(
+        &remaining,
+        &pass.contours,
+        pass.diameter,
+        tolerance,
+      )
+      .map_err(fail)?;
+    }
+    remaining
+  } else {
+    clearing_limit.clone()
+  };
+
   let raw_fill = match params.method {
     FillMethod::Standard => {
-      cam_ops::ncc_fill_rings(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_rings(&region_to_clear, diameter, params.overlap, tolerance)
     }
     FillMethod::Seed => {
-      cam_ops::ncc_fill_seed(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_seed(&region_to_clear, diameter, params.overlap, tolerance)
     }
     FillMethod::Lines => {
-      cam_ops::ncc_fill_lines(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_lines(&region_to_clear, diameter, params.overlap, tolerance)
     }
   }
   .map_err(fail)?;
@@ -199,10 +243,11 @@ pub fn clear_non_copper(
 
   // The contour parameter (O19, S13): besides the fill, one pass over the cleared boundary, held
   // to the same copper keep-out the fill is held to, so the ring follows the clearing limit with
-  // the tool's edge on it and never cuts into the protected copper.
+  // the tool's edge on it and never cuts into the protected copper. A rest pass rings the region
+  // it actually clears — the remainder — so the ring never enters what an earlier pass swept.
   let mut contours = boundaries;
   if params.contour {
-    let ring = clearing_limit
+    let ring = region_to_clear
       .offset(diameter / 2.0, tolerance)
       .map_err(fail)?
       .region;
@@ -264,6 +309,19 @@ fn connect_moves(moves: &mut Vec<Move>) {
       index += 1;
     }
   }
+}
+
+/// The sorted ids of the layers holding `entity_ids`: the layer identity a rest pass is matched
+/// on (R3-001). Entities in no layer contribute nothing.
+pub fn owning_layer_ids(document: &Document, entity_ids: &[String]) -> Vec<String> {
+  let mut ids: Vec<String> = document
+    .layers
+    .iter()
+    .filter(|layer| layer.entities.iter().any(|entity| entity_ids.contains(&entity.id)))
+    .map(|layer| layer.id.clone())
+    .collect();
+  ids.sort();
+  ids
 }
 
 /// The role of the layer holding `entity_id`, if any layer holds it.
