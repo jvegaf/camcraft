@@ -110,3 +110,25 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   pero **`chamfer` no existe en el código** (sólo ese comentario) y `walk_contour` tiene **un solo**
   call site (`follow.rs:353`), actualizado. Sin texto de `R3-002`/`R4-001` (el `export` está retirado y
   no hay store legible) no se pueden evaluar. La autoridad queda terminal para el mantenedor.
+
+- **L6 — Cierre de O18 (`9ec733a`), S8–S9.** S9: `emit` agrupa el stream por herramienta antes de escribir, así que un
+  documento con T1, T2, T1 emite **un solo `TOOLCHANGE`** (el paso T1→T2) y los dos T1 caen en un mismo bloque.
+  Es reordenar, no fusionar: fusionar borraría los bloques `NewSegment` y rompería la identidad byte a byte de
+  los documentos ya agrupados. S8: `ProgramSetup.optimize_order` (default false, omitido de la serialización en
+  su default como los campos de O17) enciende un orden **nearest-neighbour determinista** de los toolpaths del
+  documento, sembrado menor-Y-luego-menor-X con la misma tolerancia de empate del taladrado, desempatado por
+  índice de entrada. El orden no toca ningún move: `move_count` invariante, y dos corridas dan el mismo stream.
+  Los segmentos sin moves conservan su lugar (no cuestan viaje). El optimizador ordena **sólo la mitad de
+  toolpaths del documento**: en el `program` del CLI los taladros van primero (son restricción de fabricación) y
+  el reorden ocurre antes del routing, después de capturar la frontera drill/cutout, así el reporte de moves
+  queda honesto y su test pasa sin cambios. Con el flag apagado y un stream ya en orden de herramienta, los
+  bytes son idénticos: ningún golden se movió.
+  **La revisión nativa encontró un defecto real**: `grouped_by_tool()` era un **sort numérico** por número de
+  herramienta, así que invertía un `[T2, T1]` ya agrupado a `[T1, T2]` y podía mover un taladro de número mayor
+  **después** del corte cuando el corte tiene número menor, rompiendo el orden taladro-primero (cortar el perfil
+  antes de terminar los taladros libera la pieza). Corregido: el agrupado conserva el **orden de primera
+  aparición** de cada herramienta (clave = posición en esa lista), y un stream ya agrupado es punto fijo.
+  `cargo test --workspace` **1573 passed**.
+  **Avisos no bloqueantes que la revisión dejó dichos**: `optimize_order` no tiene prueba de extremo a extremo
+  (sólo los helpers y el default false); y el ordenador es **cuadrático** con un clon por segmento — en un
+  documento con miles de toolpaths puede stallar.
