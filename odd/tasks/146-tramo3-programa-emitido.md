@@ -58,3 +58,30 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   revisión del diff y **no corren dos a la vez**. Se recorren en el orden de §3.4 (O16→O21); O20 va
   después de O16 y O18 para no re-pinar dos veces los mismos goldens. O34 va después del tramo.
 - **L3** — Rama `feat/146-tramo3-programa-emitido` abierta sobre `origin/master` (`88d77a3`).
+
+- **L4 — Cierre de O16 (`501c2bc`), S1–S4.** Los cuatro parámetros del programa (`safe_z`, `dwell`,
+  `end_xy`/`end_z`, sentido del husillo) pasan de constantes a `Document.setup` (serde-defaulted, para
+  que un documento viejo cargue igual y **todos los defaults mantengan los bytes de hoy**). `safe_z` se
+  enhebra desde el documento por `program.rs`, `cam-app::generate` y el CLI hasta **cada** generador de
+  `cam-ops` que hardcodeaba `DEFAULT_SAFE_Z_MM` (aislamiento, cutout/perfil, mouse bites, taladro,
+  slots Excellon, anillos, NCC) y al propio stream. `dwell` emite un `G4 P<n>` entre cabecera y primer
+  movimiento (+1 bloque); `end_xy`/`end_z` emiten un rápido final antes del `FOOTER`; CCW emite
+  `M4 [S]` y CW `M3 [S]`. Los inputs de nivel programa viajan en `ProgramMeta`, no en `MoveStream`
+  (sus literales viven en tests de `cam-sim` fuera de superficie). Ningún golden inline se movió:
+  `cargo test --workspace` **1561 passed** con los defaults byte-idénticos.
+  **La revisión nativa encontró cuatro causas raíz y después una quinta, todas reales y corregidas.**
+  (1) Los cuatro emisores del CLI usaban `ProgramMeta::default()`: **perdían dwell, park y sentido en
+  silencio** y reportaban éxito. (2) `end_z` sin `end_xy` se ignoraba. (3) **El dwell duraba 1 ms en
+  Marlin**: `G4 P` es milisegundos ahí y segundos en GRBL, así que 1 s se volvía 1 ms y la herramienta
+  entraba antes de que el husillo arrancara; el post ahora declara su unidad (`DWELL_UNIT`). (4) CCW
+  sólo funcionaba si el post usaba `[SPINDLE_ON]`; un post con `M3` literal emitía M3 sin avisar —
+  ahora **se rechaza nombrando el post**. (5) Un post que declara su propio `VAR SPINDLE_ON` **sombrea**
+  la variable incorporada y la guarda por texto pasaba: la guarda ahora también rechaza esa sombra.
+  La corrección (1)–(4) se pasó del presupuesto acotado (286 líneas contra 180) al añadir rutas fuera
+  del congelado, así que la autoridad pasó por **`recovery` con disposición `scope_changed`**,
+  autorizada por el humano, y la revisión se rehízo como **generación 2** del linaje sucesor.
+  **Avisos no bloqueantes que la revisión dejó dichos**: `ProgramSetup` no valida dominio (un `safe_z`
+  o `end_z` negativos llegan al movimiento, un `dwell` negativo se suprime en silencio) y el struct usa
+  `#[serde(default)]` sin `deny_unknown_fields`, así que una clave mal escrita se ignora en silencio y
+  el documento emite con el default. Revisión **aprobada** (`review-o16-4a4a8f3-successor`), acuse
+  consumado.
