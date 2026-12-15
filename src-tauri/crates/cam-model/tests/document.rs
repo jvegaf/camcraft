@@ -644,6 +644,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }))
   .validate()
   .expect("valid cutout");
@@ -655,6 +658,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::ZERO,
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -670,6 +676,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(-0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -689,6 +698,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -708,6 +720,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(

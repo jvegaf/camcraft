@@ -657,6 +657,9 @@ fn cutout_params(tabs: Vec<Tab>) -> CutoutParams {
     pass_depth: Length::from_mm(0.0),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }
 }
 

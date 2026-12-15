@@ -282,7 +282,9 @@ pub struct PostProcessor {
   pub rotary_wrap_x: Option<String>,
   /// `ROTARY_WRAP_Y`.
   pub rotary_wrap_y: Option<String>,
-  /// `RAPID_PLUNGE_TO_STARTZ`: plunge at rapid rate down to the start depth.
+  /// `RAPID_PLUNGE_TO_STARTZ`: plunge at rapid rate down to the start depth. When it is set, the
+  /// emitter sends a descent through the rapid blocks — `G0`, no feed word — instead of the plunge
+  /// block (O17, S5); every shipped post declares `NO` and keeps its bytes.
   pub rapid_plunge_to_start_z: bool,
   /// `PRINT_DIRECT`.
   pub print_direct: bool,

@@ -173,6 +173,9 @@ struct CutoutRun {
   contours: usize,
   moves: Vec<Move>,
   mouse_bite_moves: Vec<Move>,
+  /// The perforation hole diameter the document declares: the tool the mouse-bite segment
+  /// states, not a built-in constant (O17, S7).
+  mouse_bite_diameter: Length,
 }
 
 /// `cam-cli cutout <document>`: the document's own cutout, reported or emitted.
@@ -440,6 +443,7 @@ fn cutout_runs(document: &Document, flags: &Flags) -> Result<(f64, Vec<CutoutRun
       contours: contours.len(),
       moves,
       mouse_bite_moves,
+      mouse_bite_diameter: params.mouse_bite_diameter,
     });
   }
 
@@ -465,11 +469,14 @@ fn cutout_segment(run: &CutoutRun, flags: &Flags, diameter: f64) -> Segment {
 }
 
 /// The emitter's segment for mouse-bite perforations drilled along a cutout's tabs.
+///
+/// The tool is the perforation diameter the document declares, not a built-in constant: a plunge
+/// that names a different tool would drill holes of a size nobody asked for (O17, S7).
 fn mouse_bite_segment(run: &CutoutRun, flags: &Flags) -> Segment {
   Segment {
     name: format!("{} mouse-bites", run.name),
     tool_number: flags.tool_number.saturating_add(100),
-    tool: ToolShape::cylinder(Length::from_mm(0.8)),
+    tool: ToolShape::cylinder(run.mouse_bite_diameter),
     feed_rate: flags.feed,
     plunge_rate: flags.plunge,
     spindle_speed: flags.spindle,

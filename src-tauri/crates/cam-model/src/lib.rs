@@ -592,6 +592,40 @@ pub struct NonCopperClearParams {
   pub cut_depth: Length,
 }
 
+/// Diameter of a mouse-bite perforation hole when the document declares none: the geometry the
+/// cutout used before the field existed (O17, S7).
+const DEFAULT_MOUSE_BITE_DIAMETER_MM: f64 = 0.8;
+
+/// Pitch between mouse-bite perforation holes when the document declares none: the geometry the
+/// cutout used before the field existed (O17, S7).
+const DEFAULT_MOUSE_BITE_PITCH_MM: f64 = 1.6;
+
+fn default_mouse_bite_diameter() -> Length {
+  Length::from_mm(DEFAULT_MOUSE_BITE_DIAMETER_MM)
+}
+
+fn default_mouse_bite_pitch() -> Length {
+  Length::from_mm(DEFAULT_MOUSE_BITE_PITCH_MM)
+}
+
+/// `skip_serializing_if` predicate: a declared nothing is absent, so a document that declares no
+/// extracut serializes exactly as before the field existed (O17, S6).
+fn is_zero_length(length: &Length) -> bool {
+  length.mm() == 0.0
+}
+
+/// `skip_serializing_if` predicate: the default perforation diameter is absent, so a document
+/// that declares no mouse-bite numbers serializes exactly as before the field existed (O17, S7).
+fn is_default_mouse_bite_diameter(length: &Length) -> bool {
+  length.mm() == DEFAULT_MOUSE_BITE_DIAMETER_MM
+}
+
+/// `skip_serializing_if` predicate: the default perforation pitch is absent, so a document that
+/// declares no mouse-bite numbers serializes exactly as before the field existed (O17, S7).
+fn is_default_mouse_bite_pitch(length: &Length) -> bool {
+  length.mm() == DEFAULT_MOUSE_BITE_PITCH_MM
+}
+
 /// Parameters of a board cutout operation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CutoutParams {
@@ -607,6 +641,26 @@ pub struct CutoutParams {
   pub cut_depth: Length,
   /// Whether to cut interior outlines.
   pub cut_interiors: bool,
+  /// How far the first cutting stretch runs past the cut's own start before the contour begins:
+  /// the tool enters that far before the closing point and cuts over it, cleaning the seam where
+  /// the loop meets itself. Zero (the default) keeps the cut exactly on the contour, so a document
+  /// that declares nothing new emits the bytes it always did (O17, S6).
+  #[serde(default, skip_serializing_if = "is_zero_length")]
+  pub extracut_length: Length,
+  /// Diameter of each mouse-bite perforation hole. Defaults to the 0.8 mm the perforation
+  /// geometry used before the field existed (O17, S7).
+  #[serde(
+    default = "default_mouse_bite_diameter",
+    skip_serializing_if = "is_default_mouse_bite_diameter"
+  )]
+  pub mouse_bite_diameter: Length,
+  /// Distance between neighbouring mouse-bite perforation holes. Defaults to the 1.6 mm the
+  /// perforation geometry used before the field existed (O17, S7).
+  #[serde(
+    default = "default_mouse_bite_pitch",
+    skip_serializing_if = "is_default_mouse_bite_pitch"
+  )]
+  pub mouse_bite_pitch: Length,
 }
 
 /// Parameters of a solder-mask paint operation.

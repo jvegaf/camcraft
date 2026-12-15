@@ -109,6 +109,10 @@ pub struct ProfileParams {
   pub lead_in: Length,
   /// Straight lead-out length after the contour is complete.
   pub lead_out: Length,
+  /// How far the first cutting stretch runs past the cut's own start: the pass enters that far
+  /// before the closing point, along the first segment's direction of travel, and cuts over it
+  /// (O17, S6). Zero keeps the cut exactly on the contour.
+  pub extracut_length: Length,
   /// Holding tabs, empty for none.
   pub tabs: Vec<Tab>,
 }

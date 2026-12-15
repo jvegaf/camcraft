@@ -109,6 +109,20 @@ pub enum EmitError {
     /// The post-processor's display name.
     post_name: String,
   },
+  /// The post declares a rapid plunge (`RAPID_PLUNGE_TO_STARTZ`) but the rapid block the descent
+  /// would ride cannot express a Z, so emitting the plunge through it would drop the descent and
+  /// the tool would never reach depth while the run reported success. Refused by name instead of
+  /// approximating (the arc precedent).
+  #[error(
+    "post-processor {post_name:?} declares RAPID_PLUNGE_TO_STARTZ, but its {block:?} block carries \
+     no [Z], so a plunge emitted as a rapid would lose the descent"
+  )]
+  RapidPlungeUnsupported {
+    /// The post-processor's display name.
+    post_name: String,
+    /// The rapid block the plunge would have ridden.
+    block: BlockKind,
+  },
   /// A block line has an unterminated variable reference.
   #[error("block {block:?} has an unterminated variable reference in {line:?}")]
   UnterminatedReference {
@@ -287,20 +301,27 @@ impl<'a> Writer<'a> {
         let kind = match movement {
           Move::Retract { .. } => BlockKind::RetractMove,
           Move::Rapid { .. } => {
-            if first_rapid_of_program {
-              first_rapid_of_program = false;
-              first_rapid_of_segment = false;
-              BlockKind::InitialRapidMove
-            } else if first_rapid_of_segment {
-              first_rapid_of_segment = false;
-              BlockKind::FirstRapidMove
-            } else {
-              BlockKind::RapidMove
-            }
+            rapid_block_kind(&mut first_rapid_of_program, &mut first_rapid_of_segment)
           }
           Move::Feed { .. } => {
             if self.is_plunge(from, to) {
-              BlockKind::PlungeMove
+              if self.post.rapid_plunge_to_start_z {
+                // The post declares the descent at rapid rate (O17, S5): the plunge rides the
+                // rapid blocks — `G0`, no feed word — and nothing else in the program changes.
+                // A rapid block without a `[Z]` would drop the descent from the program, so the
+                // emit refuses rather than write one that looks like a run.
+                let kind =
+                  rapid_block_kind(&mut first_rapid_of_program, &mut first_rapid_of_segment);
+                if !self.rapid_block_descends(kind) {
+                  return Err(EmitError::RapidPlungeUnsupported {
+                    post_name: self.post.post_name.clone(),
+                    block: kind,
+                  });
+                }
+                kind
+              } else {
+                BlockKind::PlungeMove
+              }
             } else if first_feed_of_segment {
               first_feed_of_segment = false;
               BlockKind::FirstFeedMove
@@ -434,6 +455,16 @@ impl<'a> Writer<'a> {
     ]
     .iter()
     .any(|kind| !self.post.block(*kind).is_empty())
+  }
+
+  /// Whether a rapid block can express a descent: a plunge emitted as a rapid without a `[Z]`
+  /// would lose the descent from the program, and the tool would never reach depth.
+  fn rapid_block_descends(&self, kind: BlockKind) -> bool {
+    self
+      .post
+      .block(kind)
+      .iter()
+      .any(|line| line.to_ascii_uppercase().contains("[Z]"))
   }
 
   fn emit_toolchange(&mut self, site: &Site, segment: &cam_move::Segment) -> Result<(), EmitError> {
@@ -777,6 +808,20 @@ impl<'a> Writer<'a> {
   }
 }
 
+/// The rapid block a rapid move gets, consuming the program's and the segment's first rapid.
+fn rapid_block_kind(first_of_program: &mut bool, first_of_segment: &mut bool) -> BlockKind {
+  if *first_of_program {
+    *first_of_program = false;
+    *first_of_segment = false;
+    BlockKind::InitialRapidMove
+  } else if *first_of_segment {
+    *first_of_segment = false;
+    BlockKind::FirstRapidMove
+  } else {
+    BlockKind::RapidMove
+  }
+}
+
 /// Index the post-processor's `VAR` declarations by the field their blocks reference.
 ///
 /// If a post declares the same source twice, the first declaration in name order wins: deterministic,
@@ -947,6 +992,127 @@ begin FOOTER
     assert!(
       line.contains("Z-1.0000"),
       "a move that does not descend keeps its own block, got {line}"
+    );
+  }
+
+  /// The test post with `RAPID_PLUNGE_TO_STARTZ` declared, and rapid blocks that can descend
+  /// unless `descending_rapids` is false: the flag routes the plunge through the rapid blocks, so
+  /// the happy path needs a `[Z]` there.
+  fn rapid_plunge_post(flag: &str, descending_rapids: bool) -> String {
+    let rapid_word = if descending_rapids {
+      "G00[X][Y][Z]"
+    } else {
+      "G00[X][Y]"
+    };
+    format!(
+      "\
+VAR X_POSITION = [X|C|X|1.4]
+VAR Y_POSITION = [Y|C|Y|1.4]
+VAR Z_POSITION = [Z|C|Z|1.4]
+VAR FEED_RATE = [F|C|F|1.1]
+VAR PLUNGE_RATE = [FP|C|F|1.1]
+RAPID_PLUNGE_TO_STARTZ = {flag}
+begin HEADER
+\"( test )\"
+begin INITIAL_RAPID_MOVE
+\"{rapid_word}\"
+begin FIRST_RAPID_MOVE
+\"{rapid_word}\"
+begin RAPID_MOVE
+\"{rapid_word}\"
+begin PLUNGE_MOVE
+\"G01[Z][FP]\"
+begin FIRST_FEED_MOVE
+\"G01[X][Y][Z][F]\"
+begin FEED_MOVE
+\"G01[X][Y][Z]\"
+begin RETRACT_MOVE
+\"G00[Z]\"
+begin FOOTER
+\"M30\"
+"
+    )
+  }
+
+  #[test]
+  fn a_post_declaring_rapid_plunging_emits_the_descent_at_g0_and_nothing_else_changes() {
+    // A post whose `RAPID_PLUNGE_TO_STARTZ` is YES gets the descent through its rapid blocks:
+    // `G0`, no feed word — the machine's own rapid rate drives the tool down (O17, S5). The same
+    // post with NO keeps the plunge block, and every other line of the program is byte for byte
+    // the same. Every shipped post declares NO and keeps today's bytes.
+    let moves = vec![
+      Move::Rapid {
+        to: Point3::new(10.0, 10.0, 5.0),
+      },
+      Move::Feed {
+        to: Point3::new(10.0, 10.0, -1.0),
+      },
+    ];
+    let rapid = program_with(&rapid_plunge_post("YES", true), moves.clone());
+    let feed = program_with(&rapid_plunge_post("NO", true), moves);
+    let descent = |text: &str| {
+      text
+        .lines()
+        .find(|line| line.contains("Z-1.0000"))
+        .expect("a descent line")
+        .to_owned()
+    };
+    assert_eq!(
+      descent(&rapid),
+      "G00Z-1.0000",
+      "the plunge rides the rapid blocks: G0, no feed word"
+    );
+    assert_eq!(
+      descent(&feed),
+      "G01Z-1.0000F30.0",
+      "without the flag the plunge block keeps its feed descent"
+    );
+    let without_descent = |text: &str| {
+      text
+        .lines()
+        .filter(|line| !line.contains("Z-1.0000"))
+        .collect::<Vec<&str>>()
+        .join("\n")
+    };
+    assert_eq!(
+      without_descent(&rapid),
+      without_descent(&feed),
+      "the rest of the program is identical"
+    );
+  }
+
+  #[test]
+  fn a_rapid_plunge_post_whose_rapid_block_cannot_descend_is_refused() {
+    // The plunge rides the rapid blocks, and a rapid block without `[Z]` would drop the descent
+    // from the program: the tool would never reach depth while the run reported success. The emit
+    // refuses by name instead of writing a program that looks like a run (the arc precedent).
+    let post = parse_post(&rapid_plunge_post("YES", false)).expect("the test post parses");
+    let mut stream = MoveStream::new(Length::from_mm(5.0), cam_geom::Point2::new(0.0, 0.0));
+    stream.segments.push(Segment {
+      name: "part".to_owned(),
+      tool_number: 1,
+      tool: ToolShape::cylinder(Length::from_mm(3.0)),
+      feed_rate: 100.0,
+      plunge_rate: 30.0,
+      spindle_speed: 12_000,
+      moves: vec![
+        Move::Rapid {
+          to: Point3::new(10.0, 10.0, 5.0),
+        },
+        Move::Feed {
+          to: Point3::new(10.0, 10.0, -1.0),
+        },
+      ],
+    });
+    let error = emit(&post, &stream, &ProgramMeta::default())
+      .expect_err("the descent cannot be emitted");
+    assert!(
+      matches!(error, EmitError::RapidPlungeUnsupported { .. }),
+      "{error:?}"
+    );
+    assert!(
+      error.to_string().contains("RAPID_PLUNGE_TO_STARTZ"),
+      "the refusal names the directive: {error}"
     );
   }
 }

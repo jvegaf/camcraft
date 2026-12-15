@@ -44,6 +44,7 @@ fn bench_profile_rectangle(c: &mut Criterion) {
     cut_depth: Length::from_mm(4.0),
     lead_in: Length::from_mm(0.0),
     lead_out: Length::from_mm(0.0),
+    extracut_length: Length::ZERO,
     tabs: Vec::new(),
   };
   let job = job();

@@ -123,6 +123,21 @@ pub enum ToolpathError {
     /// The offending ramp in millimetres.
     ramp: f64,
   },
+  /// A mouse-bite perforation was described with no hole or no pitch.
+  ///
+  /// A non-positive or non-finite diameter drills nothing, and a pitch with no distance behind it
+  /// would place an unbounded count of holes along the tab span. Neither is clamped or defaulted:
+  /// the numbers are what the document asked the perforations to be (O17, S7).
+  #[error(
+    "mouse-bite perforation diameter {diameter} mm and pitch {pitch} mm must both be finite and \
+     greater than zero"
+  )]
+  InvalidMouseBite {
+    /// The offending diameter in millimetres.
+    diameter: f64,
+    /// The offending pitch in millimetres.
+    pitch: f64,
+  },
   /// A flute's ramp is longer than half the vector it runs on, so its entry and its exit would meet.
   ///
   /// Shortening the ramp silently is exactly what this refusal exists to prevent: the document asks
