@@ -170,3 +170,27 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   contra el congelado de 200; se compactó a **199** (sólo formato y fixtures, ninguna aserción perdida).
   Avisos no bloqueantes dichos: el aviso de arco y la carrera de `readProgram` quedaron en su variante
   informativa.
+
+- **L9 — Cierre de O21 (`4a1fc04` + `16c7828` + `badd830`), S17–S18. TRAMO 3 COMPLETO EN CÓDIGO: O16–O21.**
+  S17: el modo de ranura sale del flag del CLI y pasa a ser campo del documento (`DrillingParams.slot_mode`,
+  serde-defaulted, omitido en default) con el default que el CLI ya usaba; `Drill` emite un taladro en el punto
+  medio y `Trajectory` recorre la ranura a lo largo de su longitud; se levanta el rechazo `DrillNotCuttable`
+  para ese camino (los contornos abiertos siguen rechazados). S18: `Panelize` es estrategia real del generador
+  —rejilla fila a fila por `column*spacing_x, row*spacing_y`, cada contorno traducido y cortado con `profile`—
+  así que 2x2 con 2 mm emite cuatro copias y el recuento es exactamente cuádruple; se levantan los rechazos de
+  generador y autoría y `panelize` entra en las operaciones autorables publicadas. **Tres tests que fijaban
+  esos rechazos se reescribieron al comportamiento nuevo, cada uno nombrado en el reporte del writer.**
+  **La revisión nativa encontró tres defectos reales en dos rondas**: (1) `panelize_moves` no consultaba
+  `constrain_x`/`constrain_y` — una petición restringida reportaba éxito emitiendo la rejilla sin restringir
+  (ahora mide la extensión de la rejilla antes de emitir y rechaza con `PanelizeConstraintExceeded` nombrando
+  eje y ambos números); (2) en modo `Trajectory` el **ancho de la ranura se descartaba** y la guarda de
+  diámetro sólo miraba los agujeros — ahora el ancho viaja hasta la guarda y un desajuste responde
+  `DrillDiameterMismatch` como el modo `Drill`; (3) el commit de DEBT-005 en medio de la revisión cambió el
+  alcance y **costó una `recovery scope_changed` autorizada por el humano** — lección de proceso: las deudas
+  no se commitean con una revisión abierta. Revisión **aprobada** (`review-o21-16c7828-successor`), acuse
+  consumado. `cargo test --workspace` **1590 passed**.
+  **Avisos no bloqueantes que la revisión dejó dichos** (todos en `cam-app/src/generate.rs`, para el Log):
+  Panelize no tiene tope absoluto de filas/columnas/moves (posible agotamiento de recursos con rejillas
+  enormes) y el chequeo de tope calcula `reach + (count-1)*spacing` sin magnitud de `spacing`, así que un
+  `spacing` negativo puede dejar pasar una rejilla mayor que el tope. El aviso de ancho de ranura quedó
+  repetido informativamente tras corregirse.
