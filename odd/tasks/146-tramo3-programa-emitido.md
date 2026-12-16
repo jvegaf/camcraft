@@ -206,3 +206,16 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   Gates: citas strict 0 misses (360 matched, 2899 verificadas), docs 258 archivos, deuda 7 filas
   (DEBT-004 abierta por bloqueo externo). Suites: `cargo test --workspace` 1590, `pnpm vitest` 603.
   **Tramo 3 completo: código, revisiones, deuda pagada y documentación. Sin publicar.**
+
+- **L11 — Publicación preparada, pendiente de la próxima sesión (decisión del humano).** Rama
+  `feat/146-tramo3-programa-emitido`, 21 commits, `origin/master` = `88d77a3`; nada pusheado, las recetas
+  `odd-mirror` del humano en `justfile` y `odd/README.md` siguen sin commitear (no tocadas).
+  **Cortes propuestos (por ola, como en el Tramo 2):** PR1 `0c3dcd7..7ea6765` (ficha + O16); PR2
+  `a53007d..73c1017` (O17); PR3 `9ec733a..a7d1389` (O18 + alta DEBT-007); PR4 `5c0c661..c65aca5` (O19);
+  PR5 `7280882..19f5c14` (O20); PR6 `4a1fc04..18a17af` (O21 + fixes + DEBT-005/007/006 + docs + cierre).
+  **Medido en cada cabeza con `check-citations.sh --symbols-strict`:** 25, 25, 25, 28, 44 y **0** miss(es)
+  respectivamente — las olas mueven líneas citadas desde O16, así que el gate de citas del job `policy`
+  estará ROJO en toda PR intermedia y sólo verde en la última. Consecuencia: o las intermedias se abren
+  igual y se cierran al final (el contenido viaja en la última, como se hizo con #67/#68 en el Tramo 2), o
+  el tramo va en una sola PR con `size:exception` (~5.900 líneas). Recordar que CI sólo corre en PRs
+  contra `master`: re-apuntar no dispara CI (hay que cerrar y reabrir), y mergear sin `--delete-branch`.
