@@ -65,3 +65,18 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   huella no prueba la huella de `CornerRadius` ni el rechazo de `Drill` sin ángulo incluido; (c) un slug de
   destino persistido que esta build no conoce se decodifica como `None` en silencio y un guardar lo escribe
   NULL — el import de archivo sí lo rechaza por nombre, la DB no.
+
+- **L5 — Cierre de O23 (`cd31ae3`), S4–S5. TRAMO 4 COMPLETO: O22–O23.** S4: el bloque de unidades de
+  la barra dice `Grid —` / `Rejilla —` cuando un paso de rejilla es cero (en vez de `Grid 0 mm`), y el
+  diálogo de ajustes gana `Link grid axes`: con el enlace activo, teclear X copia el texto en Y; teclear
+  Y sólo cambia Y. El enlace es ayuda de dibujo y **nunca se escribe** en el archivo de ajustes; el snap
+  por eje no cambia (un X en cero ya desactivaba sólo X desde O12). S5: comando IPC nuevo `entity_check`
+  que responde el diagnóstico de la entidad seleccionada calculado por **el mismo**
+  `cam_geom::validate::inspect` con la misma tolerancia que imprime `cam-cli check` (así los números
+  coinciden por construcción; nada se recalcula en TypeScript), y un organismo `EntityDiagnostics` que
+  los muestra en el slot del inspector mientras hay entidad seleccionada, con el gap a 4 decimales, las
+  intersecciones a 3 con su par de segmentos, los degenerados, limpio como `All vectors valid`, rechazo
+  verbatim, y vuelta a `OperationInspector` al limpiar la selección; la petición se rehace al cambiar la
+  revisión del tablero. La salida de `cam-cli check` no se tocó. Assess: riesgo `medium`,
+  `reviewDue: false` (under budget). Suites: `cargo test --workspace` 143 objetivos ok; `pnpm vitest`
+  615 en 50 archivos; lint y check limpios.
