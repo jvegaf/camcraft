@@ -138,6 +138,22 @@ pub enum ToolpathError {
     /// The offending pitch in millimetres.
     pitch: f64,
   },
+  /// A mouse-bite tab span asks for more perforations than [`cam_model::MAX_MOUSE_BITE_HOLES_PER_TAB`].
+  ///
+  /// The bound keeps a tiny positive pitch from asking for millions of holes and millions of moves;
+  /// the document model refuses the same numbers when the document loads, and this guard covers
+  /// callers that hand the strategy its parameters directly (O17, S7).
+  #[error(
+    "mouse-bite tab span {span} mm on a {pitch} mm pitch asks for more than {max_holes} \\\n     perforations"
+  )]
+  MouseBiteTooManyHoles {
+    /// The offending span length in millimetres.
+    span: f64,
+    /// The offending pitch in millimetres.
+    pitch: f64,
+    /// The bound the span would exceed.
+    max_holes: usize,
+  },
   /// A flute's ramp is longer than half the vector it runs on, so its entry and its exit would meet.
   ///
   /// Shortening the ramp silently is exactly what this refusal exists to prevent: the document asks

@@ -1119,6 +1119,40 @@ pub enum ModelError {
     /// The offending pass depth in millimetres.
     pass_depth: f64,
   },
+  /// A cutout operation has a negative extracut length.
+  #[error(
+    "toolpath {toolpath:?} cutout extracut length must not be negative, got {extracut_length} mm"
+  )]
+  CutoutExtracutLengthNegative {
+    /// The toolpath id.
+    toolpath: String,
+    /// The offending extracut length in millimetres.
+    extracut_length: f64,
+  },
+  /// A cutout operation's mouse-bite pitch is not a distance.
+  #[error(
+    "toolpath {toolpath:?} cutout mouse-bite pitch {pitch} mm must be finite and greater than zero"
+  )]
+  CutoutMouseBitePitchInvalid {
+    /// The toolpath id.
+    toolpath: String,
+    /// The offending pitch in millimetres.
+    pitch: f64,
+  },
+  /// A cutout operation's mouse-bite pitch is so small that one tab span would ask for more
+  /// perforations than [`MAX_MOUSE_BITE_HOLES_PER_TAB`].
+  #[error(
+    "toolpath {toolpath:?} cutout mouse-bite pitch {pitch} mm is too small: it would ask for more \
+     than {max_holes} perforations on one tab span"
+  )]
+  CutoutMouseBitePitchTooSmall {
+    /// The toolpath id.
+    toolpath: String,
+    /// The offending pitch in millimetres.
+    pitch: f64,
+    /// The bound the pitch would exceed.
+    max_holes: usize,
+  },
   /// A cutout tab has a non-positive width.
   #[error("toolpath {toolpath:?} cutout tab width must be positive, got {width} mm")]
   CutoutTabWidthNotPositive {
@@ -2230,6 +2264,12 @@ fn check_cutout(document: &Document, toolpath: &Toolpath) -> Result<(), ModelErr
       pass_depth: params.pass_depth.mm(),
     });
   }
+  if params.extracut_length.mm() < 0.0 || !params.extracut_length.mm().is_finite() {
+    return Err(ModelError::CutoutExtracutLengthNegative {
+      toolpath: toolpath.id.clone(),
+      extracut_length: params.extracut_length.mm(),
+    });
+  }
   for tab in &params.tabs {
     let width = tab.width.mm();
     if width <= 0.0 || !width.is_finite() {
@@ -2259,8 +2299,50 @@ fn check_cutout(document: &Document, toolpath: &Toolpath) -> Result<(), ModelErr
       });
     }
   }
+  // The mouse-bite pitch is the document's own, so it is validated here where the document loads;
+  // the generator keeps its own guard for callers that bypass document validation.
+  if params.tab_kind == TabKind::MouseBites {
+    let pitch = params.mouse_bite_pitch.mm();
+    if !pitch.is_finite() || pitch <= 0.0 {
+      return Err(ModelError::CutoutMouseBitePitchInvalid {
+        toolpath: toolpath.id.clone(),
+        pitch,
+      });
+    }
+    // A tab span is at most the contour's perimeter, and its hole count is round(span / pitch), so
+    // perimeter / pitch bounds the count. Refuse a pitch that would exceed the hole-count bound on
+    // any cited closed contour instead of generating an unbounded number of holes and moves.
+    for id in &toolpath.entity_ids {
+      let Some(entity) = document.entity(id) else {
+        continue;
+      };
+      let Some(contour) = entity.kind.as_contour() else {
+        continue;
+      };
+      if !contour.is_closed() {
+        continue;
+      }
+      let perimeter: f64 = contour.segments().iter().map(|segment| segment.length()).sum();
+      if perimeter / pitch > MAX_MOUSE_BITE_HOLES_PER_TAB as f64 {
+        return Err(ModelError::CutoutMouseBitePitchTooSmall {
+          toolpath: toolpath.id.clone(),
+          pitch,
+          max_holes: MAX_MOUSE_BITE_HOLES_PER_TAB,
+        });
+      }
+    }
+  }
   Ok(())
 }
+
+/// Upper bound on the mouse-bite perforations one tab span may ask for.
+///
+/// A mouse-bite breakaway tab holds a handful of drilled perforations: a tab a few millimetres wide
+/// with holes near a millimetre apart is two to ten holes, and no realistic depaneling layout goes
+/// past a few dozen. 256 is two orders of magnitude above that, so no valid layout is refused, while
+/// capping the generated moves at 256 holes × 3 moves per tab span instead of the millions a tiny
+/// positive pitch would otherwise ask for (O17, S7).
+pub const MAX_MOUSE_BITE_HOLES_PER_TAB: usize = 256;
 
 /// Check a paint operation's parameters.
 fn check_paint(toolpath: &Toolpath) -> Result<(), ModelError> {
