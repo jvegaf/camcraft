@@ -252,8 +252,11 @@ El HUD muestra el cursor en mm y el zoom en px/mm, o una raya cuando no hay dato
 (`src/lib/components/organisms/ViewportHud.svelte:50`), y la barra de estado repite X/Y/Z
 (`src/lib/components/organisms/StatusBar.svelte:47-49`).
 
-Dos límites fijos: las unidades son milímetros en el payload y en la barra de estado, que escribe
-literalmente `mm · Grid 1 mm · GRBL` (`src/lib/components/organisms/StatusBar.svelte:51`), y no hay
+Dos límites fijos: las unidades son milímetros en el payload y en la barra de estado, cuyo bloque
+de unidades escribe `mm · Grid <paso> mm · GRBL`; cuando el paso de rejilla de un eje es cero —un
+cero desactiva esa clase de snap, tramo 4 O23 S4— el chip dice `Grid —` (en español `Rejilla —`)
+en lugar de un número que nombraría una rejilla que ya no hay (`statusBarUnitsBlock`,
+`src/lib/i18n.ts:57-60`, `:82-85`; el chip decide en `StatusBar.svelte:70-75`), y no hay
 página de trabajo ni snapping: no existe la noción en el payload ni en los ajustes.
 
 ### 3.5 Vista 3D y simulación

@@ -118,7 +118,7 @@ deja el documento anterior legible y un `.tmp` huérfano (`write_atomically`,
 `cam-store/src/document.rs:176-204`).
 
 El guardado escribe una **copia** del documento tomada bajo el cerrojo y solo después marca
-`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1542-1557`), así que un comando de edición no puede
+`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1647-1662`), así que un comando de edición no puede
 colarse entre lo que se escribió y lo que se marcó como guardado.
 
 La guarda de la interfaz (`src/routes/workbench/+page.svelte:136-139`, `:156-159`) no es defensa
@@ -162,7 +162,7 @@ sequenceDiagram
 El botón solo existe en las filas de capa (`src/lib/components/organisms/CamObjectBrowser.svelte:309`)
 y su etiqueta alterna `Hide layer …` / `Show layer …` según el estado publicado
 (`src/lib/components/organisms/CamObjectBrowser.svelte:375-377`). El comando (`src-tauri/src/lib.rs:1302-1309`) delega en
-`geometry_edit_impl_with` (`src-tauri/src/lib.rs:874-897`), que ejecuta `Command::SetLayerVisible`
+`geometry_edit_impl_with` (`src-tauri/src/lib.rs:979-1003`), que ejecuta `Command::SetLayerVisible`
 (`src-tauri/crates/cam-app/src/command.rs:806-814`) y responde con el documento ya escrito.
 
 La interfaz nunca cambia la fila por su cuenta: instala el `DocumentStatusDto` que el comando

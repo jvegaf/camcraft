@@ -40,20 +40,20 @@ Casos de uso, uno por línea:
   (`routes/+layout.svelte:24`) y solo dibuja algo mientras `workbenchState.toolLibraryOpen` es `true`
   (`ToolLibraryWindow.svelte:215`).
 - **Ver la biblioteca** agrupada por tipo de herramienta, con su número y un resumen
-  (`tool_library_tree`, `src-tauri/src/lib.rs:2294`; `tool_tree_impl`, `:2178`).
+  (`tool_library_tree`, `src-tauri/src/lib.rs:2399`; `tool_tree_impl`, `:2283`).
 - **Filtrar** por el buscador de la barra de título (`⌘F` / `Ctrl+F`): el texto filtra nombre, número,
   el resumen de la fila, la etiqueta del grupo y el *slug* del tipo (`ToolLibraryPanel.svelte:183`,
   `ToolLibraryWindow.svelte:34`).
 - **Ver una herramienta** con su geometría, sus avances y un dibujo de su zona de corte (`tool_detail`,
   `src-tauri/src/lib.rs:1661`; `ToolLibraryPreview.svelte:318`).
 - **Editar** nombre, número, filos, tipo y los siete campos de geometría, y guardarlos
-  (`tool_library_save`, `src-tauri/src/lib.rs:2647`).
-- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:2655`).
-- **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:2663`).
+  (`tool_library_save`, `src-tauri/src/lib.rs:2752`).
+- **Crear** una herramienta nueva (`tool_library_create`, `src-tauri/src/lib.rs:2760`).
+- **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:2768`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
-  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2866`; `tool_library_import_peek`, `:2899`;
-  `tool_library_export`, `src-tauri/src/lib.rs:2874`).
-- **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:2327`).
+  **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2975`; `tool_library_import_peek`, `:3008`;
+  `tool_library_export`, `src-tauri/src/lib.rs:2983`).
+- **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:2432`).
 
 ## Componentes (C4 nivel 3)
 
@@ -164,7 +164,7 @@ Qué es editable y qué no lo decide el contrato, no una preferencia de la inter
 
 El *stepover* se expresa en milímetros (el valor real del store), no como porcentaje: el backend publica
 `stepoverPercent` como `null` por diseño, porque el modelo guarda una longitud y no una fracción del
-diámetro (`tool_detail_of`, `src-tauri/src/lib.rs:2251`).
+diámetro (`tool_detail_of`, `src-tauri/src/lib.rs:2356`).
 
 ## La vista previa y su silueta por tipo
 
@@ -190,17 +190,17 @@ el guion (`TYPICAL_USE`, `src/lib/components/organisms/ToolLibraryPreview.svelte
 Las cuatro acciones viven en el panel, porque es el único componente que invoca comandos:
 
 - **Duplicar** copia la herramienta seleccionada con un id y un número frescos que decide el host, y el
-  nombre de la copia es el original más `" (copy)"` (`duplicate_tool`, `cam-store/src/tool_edit.rs:921`).
+  nombre de la copia es el original más `" (copy)"` (`duplicate_tool`, `cam-store/src/tool_edit.rs:978`).
   La copia pasa a ser la selección y el árbol se relee (`ToolLibraryPanel.svelte:313`).
 - **Importar…** abre un diálogo de archivo JSON y llama a `tool_library_import` con `mode: 'add'`. El
   store descarta como duplicadas las herramientas que colisionan por id, nombre (recortado y sin
-  distinguir mayúsculas) o número (`is_duplicate_import`, `cam-store/src/tool_edit.rs:950`), y el panel
+  distinguir mayúsculas) o número (`is_duplicate_import`, `cam-store/src/tool_edit.rs:1007`), y el panel
   informa `Imported N tools, skipped M.`.
 - **Reemplazar…** primero pregunta el contenido del archivo sin escribirlo (`tool_library_import_peek`
   devuelve `count` y `fingerprint`), pide confirmación con un `ask` de `@tauri-apps/plugin-dialog`
   (`ToolLibraryPanel.svelte:155`) y luego importa con `mode: 'replace'` y `expectedFingerprint`. El host
   rechaza el archivo si cambió desde la confirmación
-  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2788`). Tras reemplazar, la selección se
+  (`tool_import_changed_since_confirm`, `src-tauri/src/lib.rs:2897`). Tras reemplazar, la selección se
   limpia porque puede apuntar a una herramienta que ya no existe (`ToolLibraryPanel.svelte:379`).
 - **Exportar…** pide una ruta con el nombre por defecto `tool-library.json`, llama a
   `tool_library_export` y avisa cuántas herramientas escribió (`ToolLibraryPanel.svelte:390`).
@@ -208,8 +208,8 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
 ## Qué no existe a propósito
 
 El modal solo dibuja lo que respalda un comando. Siguen sin existir: **borrar** una herramienta (el
-store tiene `remove_tool`, `cam-store/src/tool_edit.rs:265`, pero ningún comando lo expone — la lista de
-`invoke_handler`, `src-tauri/src/lib.rs:3085`, no lo registra), el panel `Used by`, el selector de fuente
+store tiene `remove_tool`, `cam-store/src/tool_edit.rs:313`, pero ningún comando lo expone — la lista de
+`invoke_handler`, `src-tauri/src/lib.rs:3194`, no lo registra), el panel `Used by`, el selector de fuente
 de biblioteca y la edición de los avances o de `spindle_dir`.
 
 Tampoco hay confirmación al cerrar: `Close`, `Escape` y el clic en el fondo cierran el modal
@@ -218,14 +218,14 @@ panel.
 
 ## Lectura y escritura son dos caminos distintos
 
-- **Leer** usa `ToolLibrary::open_read_only` (`cam-store/src/tools.rs:500`): conexión SQLite en modo
+- **Leer** usa `ToolLibrary::open_read_only` (`cam-store/src/tools.rs:592`): conexión SQLite en modo
   solo lectura, sin crear directorio, sin crear archivo y **sin migrar**. Se niega, nombrando el
   motivo, si el archivo está en modo WAL o si tiene un `-wal` al lado, porque leerlo crearía sus
   acompañantes (`-shm`, `-wal`) y una lectura nunca escribe. Un archivo que no existe no es error: es
-  la biblioteca vacía (`read_tool_library`, `src-tauri/src/lib.rs:2064`).
-- **Escribir** usa `ToolLibrary::open` (`cam-store/src/tools.rs:458`): crea el archivo si falta y
+  la biblioteca vacía (`read_tool_library`, `src-tauri/src/lib.rs:2169`).
+- **Escribir** usa `ToolLibrary::open` (`cam-store/src/tools.rs:550`): crea el archivo si falta y
   aplica todas las migraciones pendientes. Es el único lugar del host donde una herramienta puede
-  crear o migrar la biblioteca (`open_tool_library_for_write`, `src-tauri/src/lib.rs:2353`).
+  crear o migrar la biblioteca (`open_tool_library_for_write`, `src-tauri/src/lib.rs:2458`).
 
 Una consecuencia deliberada: una biblioteca de un build anterior **se rechaza** al leerla en vez de
 repararse en silencio. Quien la posee la migra al escribirla.
@@ -233,15 +233,39 @@ repararse en silencio. Quien la posee la migra al escribirla.
 ## El cerrojo de escritura
 
 Un `Mutex` estático del proceso cubre el ciclo completo leer-modificar-escribir
-(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`; `with_tool_library_write`, `:2028`). No es
+(`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:2100`; `with_tool_library_write`, `:2133`). No es
 redundante con la transacción del store: la lectura va por una conexión aparte que ninguna transacción
 de escritura abarca, así que sin el cerrojo dos guardados podrían partir de la misma instantánea y uno
 devolvería los valores viejos de los campos que no editó. Un cerrojo envenenado no se limpia: se
-responde `tool_library_write_poisoned` y no se escribe (`lock_or_refuse`, `src-tauri/src/lib.rs:2003`).
+responde `tool_library_write_poisoned` y no se escribe (`lock_or_refuse`, `src-tauri/src/lib.rs:2108`).
 
 Los cuatro comandos que escriben lo toman: guardar, crear, duplicar e importar en cualquiera de sus dos
 modos. Leer el árbol, leer el detalle, listar tipos, exportar y leer la cabecera de un archivo de
 importación no lo toman, porque no escriben.
+
+## La ventana de tolerancia y el destino
+
+La ficha guarda dos campos propios del tramo 4 (O22), los dos en `tool_geometry` y los dos
+opcionales:
+
+- `tol_min`/`tol_max` (`cam-store/src/tools.rs:388`, `:390`), la ventana de tolerancia del
+  diámetro, en mm. Cada límite, si está, es finito y `>= 0`, y la ventana no puede estar
+  invertida: `tol_min > tol_max` se rechaza con su propia frase (`TolMinNegative`,
+  `TolMaxNegative`, `TolWindowInverted`; `cam-store/src/tool_edit.rs:73-77`, reglas en
+  `cam-store/src/tool_edit.rs:238-257`). Las dos columnas son de la migración 4
+  (`cam-store/src/tools.rs:126-134`) y el
+  archivo de biblioteca las lleva y las repone, así que exportar e importar reproduce la
+  ventana (`cam-store/src/tool_file.rs:116-118`, `:200-201`, `:228-229`).
+- `destination` (`cam-store/src/tools.rs:393`), el destino de un conjunto cerrado:
+  `ToolDestination` (`cam-store/src/tools.rs:288`) son las seis operaciones que este build
+  calcula — `Isolation`, `NonCopperClear`, `Cutout`, `Paint`, `Drilling`, `Panelize`
+  (`cam-store/src/tools.rs:305`) — y nada más. Es opcional: ausente es «sin destino», y una
+  herramienta sin destino se informa como tal, nunca archivada bajo un valor por defecto
+  silencioso (`cam-store/src/tools.rs:282-286`). La biblioteca se lee ya ordenada por destino,
+  con las sin-destino al final (`ToolLibrary::tools`, `cam-store/src/tools.rs:942-957`), y el
+  archivo de biblioteca lleva el destino como su *slug*, que el import
+  decodifica y uno que este build no conoce se rechaza por nombre
+  (`tool_import_unknown_destination`, `src-tauri/src/lib.rs:2871`).
 
 ## Cómo se ata una herramienta a un toolpath
 
@@ -249,10 +273,20 @@ El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la bibl
 `tool_number` (`cam-model/src/lib.rs:796-801`). Al generar el programa:
 
 - si hay `tool_id`, es la atadura autoritativa; un id que la biblioteca no tiene es
-  `UnknownTool` (`cam-app/src/generate.rs:320-323`);
+  `UnknownTool` (`cam-app/src/generate.rs:338-341`);
 - si no lo hay, se busca por número; un número que nadie lleva es una negativa, y un número que llevan
   varias herramientas también, porque elegir una sería adivinar (`cam-app/src/generate.rs:262-286`);
-- sin biblioteca no se genera nada: `NoToolLibrary` (`cam-app/src/generate.rs:297`).
+- sin biblioteca no se genera nada: `NoToolLibrary` (`cam-app/src/generate.rs:315`).
+
+La huella que la generación barre sale de `ToolShape`
+(`cam-move/src/lib.rs:124`), que cubre los siete `ToolKind` (O22, S1): fresa plana, grabado y
+aislamiento son el cilindro; la nariz esférica es `BallNose`, la semiesfera de radio `diameter/2`
+(`cam-move/src/lib.rs:139`); el radio de esquina es `CornerRadius`, el fondo plano con su filete
+hasta el radio completo (`cam-move/src/lib.rs:147`); la V y el taladro son el cono (`VBit`). El
+mapeo es `tool_shape` (`cam-app/src/generate.rs:940`), nunca una adivinanza: un kind cuya fila no
+lleva el dato que su forma necesita —el ángulo de la V o el radio de esquina— se rechaza
+nombrando el kind y el campo que falta (`ToolShapeIncomplete`, `cam-app/src/generate.rs:231`),
+porque tratarlo como cilindro barrería una huella que nadie midió.
 
 ## Archivos opcionales de esta carpeta
 
@@ -261,7 +295,7 @@ El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la bibl
   negativas propias.
 - `states.md`: **no**. Una herramienta no tiene ciclo de vida: no hay columna de estado ni transición
   alguna; una fila existe o no existe, y «guardar» es una escritura idempotente sobre las mismas tres
-  filas (`write_tool`, `cam-store/src/tool_edit.rs:336`). Un `stateDiagram-v2` sería inventado.
+  filas (`write_tool`, `cam-store/src/tool_edit.rs:384`). Un `stateDiagram-v2` sería inventado.
 
 ## Open questions
 

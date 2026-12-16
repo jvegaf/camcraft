@@ -39,17 +39,17 @@ stateDiagram-v2
 | Desde | A | Disparo | Guarda | Código |
 |---|---|---|---|---|
 | arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2268-2269` |
-| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:1369`), `AppState::replace_document` (`cam-app/src/lib.rs:160`) |
-| Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:1352`) |
-| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:1403`, `:1481-1487`, `replace_document_undoable` (`cam-app/src/lib.rs:173`) |
+| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:1474`), `AppState::replace_document` (`cam-app/src/lib.rs:160`) |
+| Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:1457`) |
+| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:1508`, `:1586-1592`, `replace_document_undoable` (`cam-app/src/lib.rs:173`) |
 | Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:210`) |
 | Modificado | Modificado | `undo` / `redo` | hay historial | `cam-app/src/lib.rs:218`, `:228` |
-| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1542`), `mark_saved` (`cam-app/src/lib.rs:192`) |
+| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1647`), `mark_saved` (`cam-app/src/lib.rs:192`) |
 
 Cada estado y su significado, en términos del código:
 
 - **Nuevo**: `dirty == false` y `RuntimeState::path == None`. Es el estado de arranque y el que deja
-  `new_document` (`src-tauri/src/lib.rs:1690`).
+  `new_document` (`src-tauri/src/lib.rs:1795`).
 - **Limpio**: `dirty == false` y `path == Some(...)`. Se llega abriendo o guardando. El historial
   puede estar vacío (recién abierto) o lleno (recién guardado).
 - **Modificado**: `dirty == true`. El historial tiene al menos un paso, salvo que se haya agotado por
@@ -106,10 +106,10 @@ Hechos que el código fija:
   en `src-tauri/src/board_geometry.rs:630`). El lienzo la salta al dibujar (`src/lib/components/organisms/BoardCanvas.svelte:213`),
   así que la vista no se reencaja al ocultarla.
 - **Una capa inexistente se rechaza sin escribir nada**: `CommandError::UnknownLayer` llega como
-  `layer_unknown` (`src-tauri/src/lib.rs:995-1002`) y la interfaz devuelve `false` sin instalar
+  `layer_unknown` (`src-tauri/src/lib.rs:1100-1107`) y la interfaz devuelve `false` sin instalar
   documento ni releer `cam_context` (`src/lib/components/workbench/workbench.svelte.ts:590-603`).
 - **Hoy no se puede deshacer desde la pantalla**: `AppState::undo` existe y las respuestas del comando
-  publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:892-893`), pero `undo` y `redo` no están en
+  publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:997-998`), pero `undo` y `redo` no están en
   la lista de comandos IPC registrados (`src-tauri/src/lib.rs:2213-2248`).
 
 ## Hallazgos
