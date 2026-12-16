@@ -150,3 +150,23 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   críticos) fueron **refutados** — los tres eran inferencias sobre el `connect` y el `target_width` que el
   refuter no sostuvo. Aviso de proceso: el writer usó `git stash`/`git stash pop` (un lapso contra la regla de
   no stash) para medir deltas de rustfmt; el árbol quedó restaurado (stash vacío, mismo set de archivos).
+
+- **L8 — Cierre de O20 (`7280882`), S14–S16.** S14: `NonCopperClearParams.rest` (serde-defaulted false, omitido en
+  default) deriva la región restante con el cálculo ya exportado y resta lo barrido por pases previos de la
+  **misma capa**: no repite ningún move que el primer pase cubrió y su `path_mm` es menor. La app y el CLI
+  acumulan el historial en orden documental. S16: `MoveStream::seconds_for()` y `travel_length()`; el programa
+  publica tiempo total, distancia de viaje y de corte (`ProgramDto` gana `totalTimeS/travelMm/cutMm`, schema
+  `cam-program@2`), y el tiempo coincide con `seconds_for` dentro de 1 ms. S15: ventana `ProgramWindow` con el
+  texto de `cam_program` leído por el comando real (el test de Rust ya prueba la igualdad con el archivo), más
+  refresco y borrador. Ningún golden movido; baselines de paridad intactos. `cargo test --workspace` **1584**;
+  `pnpm vitest` **603**.
+  **La revisión nativa encontró cinco críticos y una raíz común**: (1) el historial de rest se filtraba por
+  "cualquier id de entidad compartida", así que un pase de una cara restaba lo barrido en la otra a través del
+  contorno compartido — ahora se compara el **conjunto de capas dueñas** (`layer_ids`) del toolpath; (2)
+  `seconds_for` medía los arcos por la **cuerda** en vez de su longitud de arco; (3) la ventana no limpiaba
+  estado al cerrar, así que al reabrir mostraba G-code o error viejo sin reinvocar — ahora limpia y lee en cada
+  apertura, con guardia de generación. **Segunda ronda con validador dirigido: aprobada**
+  (`review-b72feecde4c0e4c9`), tras un rechazo en admisión por presupuesto: la corrección medía 298 líneas
+  contra el congelado de 200; se compactó a **199** (sólo formato y fixtures, ninguna aserción perdida).
+  Avisos no bloqueantes dichos: el aviso de arco y la carrera de `readProgram` quedaron en su variante
+  informativa.
