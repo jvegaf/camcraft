@@ -36,7 +36,7 @@ publica paquetes: `.github/workflows/ci.yml` corre el gate (`gate`, `frontend`, 
 3. **Qué se empaqueta.** `bundle.active = true` y `bundle.targets = "all"`
    (`src-tauri/tauri.conf.json:24-26`): todos los formatos que la plataforma anfitriona sepa producir
    (en Linux los que tenga instalados, en macOS `.app`/`.dmg`, en Windows `.msi`/`.exe`), con los
-   iconos listados en `:27-33`. El identificador del paquete es `me.jvegaf.camcraft`
+   iconos listados en `src-tauri/tauri.conf.json:27-33`. El identificador del paquete es `me.jvegaf.camcraft`
    (`src-tauri/tauri.conf.json:5`) y el nombre de producto `camcraft` (`:3`).
 
 4. **Dónde queda el resultado.** Es el directorio de salida estándar de Cargo para el workspace: la
@@ -69,15 +69,15 @@ La versión aparece en tres lugares y ninguno se deriva del otro:
 
 | Archivo | Valor | Fuente |
 |---|---|---|
-| `src-tauri/tauri.conf.json` | `0.1.0` | `:4` |
-| `src-tauri/Cargo.toml` | `0.1.0` | `:3` |
-| `Cargo.toml` (`[workspace.package]`) | `0.0.1` | `:25` |
+| `src-tauri/tauri.conf.json` | `0.1.0` | `src-tauri/tauri.conf.json:4` |
+| `src-tauri/Cargo.toml` | `0.1.0` | `src-tauri/Cargo.toml:3` |
+| `Cargo.toml` (`[workspace.package]`) | `0.0.1` | `Cargo.toml:23` |
 
 El bundle toma la versión de la configuración de Tauri; el workspace declara otra. Subir la versión
 es, hoy, editar a mano cada lugar que deba coincidir.
 
 > Inferred: Tauri resuelve `version` de `tauri.conf.json` cuando el campo está presente, que es el
-> caso (`:4`). El repositorio no documenta cuál manda.
+> caso (`src-tauri/tauri.conf.json:4`). El repositorio no documenta cuál manda.
 
 ## Verificar el paquete
 
@@ -103,8 +103,8 @@ datos, ni tráfico que desviar. Volver atrás es reemplazar el paquete instalado
    proceso depende de un estado remoto.
 
 3. **Los datos del usuario no vuelven atrás con el binario.** `recents.json`
-   (`src-tauri/src/lib.rs:49-50`) y `settings.json` (`:121-122`) viven bajo `app_data_dir()/camcraft`
-   (`:2249`) y `tools.sqlite` en el mismo directorio (`:1315`, `:1368`). Reinstalar una versión anterior
+   (`src-tauri/src/lib.rs:49-50`) y `settings.json` (`src-tauri/src/lib.rs:238`) viven bajo `app_data_dir()/camcraft`
+   (`src-tauri/src/lib.rs:3027`) y `tools.sqlite` en el mismo directorio (`src-tauri/src/lib.rs:1982`, `src-tauri/src/lib.rs:2035-2044`). Reinstalar una versión anterior
    no los toca. El host nunca siembra la librería: la crea vacía en la primera escritura
    (`ToolLibrary::open`, `src-tauri/src/lib.rs:2355`), así que un downgrade sobre una biblioteca
    existente la deja como está.

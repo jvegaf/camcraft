@@ -40,9 +40,9 @@ Casos de uso, uno por línea:
   dibuja la carpeta. El comando IPC `new_document` sigue registrado
   (`src-tauri/src/lib.rs:1136`, `:2313`) pero ninguna pantalla lo invoca.
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
-  desde la lista de recientes del estado vacío (`handleOpenRecent`, `:116-129`).
+  desde la lista de recientes del estado vacío (`handleOpenRecent`, `src/routes/workbench/+page.svelte:324-326`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `:132`, `handleSaveAs` `:154`; `save_document_impl`, `src-tauri/src/lib.rs:1542`).
+  (`handleSave` `src/routes/workbench/+page.svelte:328`, `handleSaveAs` `src/routes/workbench/+page.svelte:350`; `save_document_impl`, `src-tauri/src/lib.rs:1542`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
   (`handleBack`, `src/routes/workbench/+page.svelte:260-263`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).
@@ -101,7 +101,7 @@ flowchart TB
 | Componente | Responsabilidad | Código |
 |---|---|---|
 | `RuntimeState` | Estado del proceso: `AppState`, ruta del documento, directorio de datos, recientes y ajustes | `src-tauri/src/lib.rs:149` |
-| `AppState` | Documento, selección, historial de instantáneas y bandera `dirty` | `src-tauri/crates/cam-app/src/lib.rs:113` |
+| `AppState` | Documento, selección, historial de instantáneas y bandera `dirty` | `src-tauri/crates/cam-app/src/lib.rs:116` |
 | `cam_store::document` | El contenedor `.cmc`: ZIP con `document.json`, escritura atómica | `src-tauri/crates/cam-store/src/document.rs` |
 | `WorkbenchPage` | La pantalla única: manejadores Tauri, montaje del estado y las regiones del `WorkbenchTemplate` | `src/routes/workbench/+page.svelte:1` | <!-- citations-check: no-symbol -->
 | `BoardEmptyState` | Estado vacío del visor: dos formas de abrir un proyecto y la lista de recientes | `src/lib/components/organisms/BoardEmptyState.svelte:102` |
@@ -131,14 +131,14 @@ coordenada propia (`boardView.ts:1-9`).
 | Campo | Contenido |
 |---|---|
 | `schema` | `cam-board-geometry@1` (`board_geometry.rs:106`) |
-| `units` | `mm` (`:107`) |
-| `bounds` | Unión de las cajas de todas las capas, o `null` si ninguna tiene geometría (`:97-104`) |
-| `layers[]` | Una entrada por capa del documento, en orden, **incluidas las que no tienen entidades** (`:93-95`) |
-| `layers[].id`, `.name`, `.role`, `.side`, `.visible`, `.color` | La identidad que ya guarda el modelo; `name` es `Layer::effective_name()` (`:161-172`) |
-| `layers[].bounds` | Caja de las primitivas de esa capa, o `null` (`:168`) |
-| `layers[].contours[]` | `points` planos `x0,y0,x1,y1,…` y `closed`; un contorno cerrado no repite el primer punto (`:33-41`, `:190-204`) |
-| `layers[].drills[]` | `x`, `y`, `diameter` del agujero (`:44-51`) |
-| `layers[].slots[]` | `x1`, `y1`, `x2`, `y2`, `width` de la ranura (`:53-61`) |
+| `units` | `mm` (`src-tauri/src/board_geometry.rs:113`) |
+| `bounds` | Unión de las cajas de todas las capas, o `null` si ninguna tiene geometría (`src-tauri/src/board_geometry.rs:106-111`) |
+| `layers[]` | Una entrada por capa del documento, en orden, **incluidas las que no tienen entidades** (`src-tauri/src/board_geometry.rs:98`) |
+| `layers[].id`, `.name`, `.role`, `.side`, `.visible`, `.color` | La identidad que ya guarda el modelo; `name` es `Layer::effective_name()` (`src-tauri/src/board_geometry.rs:76-90`) |
+| `layers[].bounds` | Caja de las primitivas de esa capa, o `null` (`src-tauri/src/board_geometry.rs:191`) |
+| `layers[].contours[]` | `points` planos `x0,y0,x1,y1,…` y `closed`; un contorno cerrado no repite el primer punto (`src-tauri/src/board_geometry.rs:41-48`, `src-tauri/src/board_geometry.rs:200-219`) |
+| `layers[].drills[]` | `x`, `y`, `diameter` del agujero (`src-tauri/src/board_geometry.rs:50-59`) |
+| `layers[].slots[]` | `x1`, `y1`, `x2`, `y2`, `width` de la ranura (`src-tauri/src/board_geometry.rs:61-69`) |
 
 Un arco se aplana en cuerdas con error máximo `ARC_FLATTEN_TOLERANCE_MM = 0.01` mm y nunca menos de
 `MIN_ARC_SEGMENTS = 8` muestras (`board_geometry.rs:19-22`, `:230-241`). El comando lee el documento
@@ -160,9 +160,9 @@ bajo el mismo cerrojo que `cam_context`, sin copia cacheada (`src-tauri/src/lib.
 Las rutas se construyen una vez por payload (un `Path2D` por capa y tipo de primitiva), así que
 panear y hacer zoom solo vuelven a trazar (`BoardCanvas.svelte:19-27`, `:90-127`). Un payload con la
 misma extensión conserva el paneo y el zoom de la persona; uno con extensión distinta vuelve a
-encajar el tablero (`:279-281`, `boardView.ts:222-231`). Los límites de escala son `MIN_SCALE = 0.05`
+encajar el tablero (`src/lib/components/organisms/BoardCanvas.svelte:279-281`, `boardView.ts:222-231`). Los límites de escala son `MIN_SCALE = 0.05`
 y `MAX_SCALE = 500` px/mm (`boardView.ts:58-60`) y el encaje deja `FIT_PADDING_PX = 24` px de margen
-(`:65-66`).
+(`src/lib/components/organisms/boardView.ts:66-67`).
 
 ### El estado vacío
 
@@ -171,9 +171,9 @@ documento no tiene capas (`src/routes/workbench/+page.svelte:274-283`). Dice, li
 
 - cejilla `Camera view`, título `No board is open` (`BoardEmptyState.svelte:104-105`);
 - la entradilla «Open the folder that holds the Gerber and Excellon files to see its layers, or open
-  a saved Camcraft project.» (`:106-109`);
-- dos botones: `Open board folder` y `Open project (.cmc)` (`:111-114`);
-- `Recent projects`, solo si la lista no está vacía, con nombre, ruta y `lastOpened` (`:116-135`).
+  a saved Camcraft project.» (`src/lib/components/organisms/BoardEmptyState.svelte:116-118`);
+- dos botones: `Open board folder` y `Open project (.cmc)` (`src/lib/components/organisms/BoardEmptyState.svelte:119-125`);
+- `Recent projects`, solo si la lista no está vacía, con nombre, ruta y `lastOpened` (`src/lib/components/organisms/BoardEmptyState.svelte:126-139`).
 
 El lienzo tiene su propio mensaje para el caso de un documento con capas pero sin primitivas: `No
 geometry in this document.` (`BoardCanvas.svelte:398-402`, `boardView.ts:211-220`). Un
@@ -187,24 +187,24 @@ geometry in this document.` (`BoardCanvas.svelte:398-402`, `boardView.ts:211-220
 | Tarjeta | Con dato | Sin dato |
 |---|---|---|
 | Etiqueta | `2D Board` | — |
-| Cursor | `X <mm> · Y <mm> mm`, dos decimales | `Cursor —` (`:38-42`) |
-| Zoom | `Zoom <px/mm> px/mm`, dos decimales | `Zoom —` (`:43-47`) |
+| Cursor | `X <mm> · Y <mm> mm`, dos decimales | `Cursor —` (`src/lib/components/organisms/ViewportHud.svelte:47-54`) |
+| Zoom | `Zoom <px/mm> px/mm`, dos decimales | `Zoom —` (`src/lib/components/organisms/ViewportHud.svelte:56-59`) |
 
 El lienzo publica el punto del tablero bajo el puntero en cada movimiento y en cada zoom, y la escala
 en cada encaje o cambio de zoom (`setPointerPosition` / `setViewportZoom`,
 `src/lib/components/workbench/workbench.svelte.ts:208-215`; llamadas en `BoardCanvas.svelte:246-251`,
-`:335-342` y `:376-384`), y lo borra al salir del lienzo
+`src/lib/components/organisms/BoardCanvas.svelte:335-342` y `src/lib/components/organisms/BoardCanvas.svelte:376-384`), y lo borra al salir del lienzo
 (`BoardCanvas.svelte:371-374`) y al desmontarse (`:318-323`). La vista 2D no tiene altura:
 `PointerPosition.z` queda ausente y la barra de estado sigue mostrando `—` en `Z`
 (`workbench.svelte.ts:7-13`, `StatusBar.svelte:42-49`).
 
 Interacción: arrastrar con el botón izquierdo panea (`BoardCanvas.svelte:344-363`), la rueda hace
-zoom alrededor del cursor con factor `exp(-deltaY * 0.0015)` (`:376-384`), y el punto que se publica
-durante el arrastre es el de la vista ya paneada (`:356-362`).
+zoom alrededor del cursor con factor `exp(-deltaY * 0.0015)` (`src/lib/components/organisms/BoardCanvas.svelte:376-384`), y el punto que se publica
+durante el arrastre es el de la vista ya paneada (`src/lib/components/organisms/BoardCanvas.svelte:356-362`).
 
 ## El documento en memoria frente al documento en disco
 
-`AppState` (`src-tauri/crates/cam-app/src/lib.rs:113`) es la única fuente de verdad mientras la
+`AppState` (`src-tauri/crates/cam-app/src/lib.rs:116`) es la única fuente de verdad mientras la
 aplicación corre: el documento, la cámara, la selección, el historial y `dirty`. La ruta del archivo
 **no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:408`), porque `AppState` no
 conoce el sistema de archivos.
@@ -212,12 +212,12 @@ conoce el sistema de archivos.
 El historial son instantáneas completas del documento, no operaciones inversas
 (`src-tauri/crates/cam-app/src/lib.rs:1-19`, decisión D-M1-1): `MAX_HISTORY` pasos
 (`src-tauri/crates/cam-app/src/lib.rs:39`) y un contador de pasos descartados
-(`history_dropped`, `src-tauri/crates/cam-app/src/lib.rs:258`).
+(`history_dropped`, `src-tauri/crates/cam-app/src/lib.rs:261`).
 
 El estado de la interfaz es otra cosa: `workbenchState` guarda el `DocumentStatus` del documento
 instalado, los recientes, las filas del navegador y el estado de los paneles
 (`src/lib/components/workbench/workbench.svelte.ts:141-202`). `clearProject` vacía esa copia sin
-tocar `AppState` (`:278-299`), así que «volver» cierra el proyecto en pantalla, no en el host.
+tocar `AppState`: `clearProject` solo vacía `workbenchState` (`src/lib/components/workbench/workbench.svelte.ts:349-364`), así que «volver» cierra el proyecto en pantalla, no en el host.
 
 ## Depende de / lo usan
 

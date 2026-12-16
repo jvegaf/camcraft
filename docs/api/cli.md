@@ -101,7 +101,7 @@ Importa DXF o SVG a un documento nuevo (`src-tauri/crates/cam-cli/src/commands/i
 | `--tolerance <mm>` | número | `0.01` (texto de ayuda; `ImportOptions::default()`) | Tolerancia de aplanado de curvas; debe ser positiva |
 
 Con `--out` escribe el archivo y manda `wrote N layer(s), N entity(ies) to <path>` a stderr; el
-reporte de la importación va siempre a stdout (`:65-76`).
+reporte de la importación va siempre a stdout (`src-tauri/crates/cam-cli/src/commands/import.rs:65-76`).
 
 ### `export <document>`
 
@@ -115,7 +115,7 @@ SVG, Gerber o Excellon (`src-tauri/crates/cam-cli/src/commands/export.rs:15-87`,
 | `--out <path>` | ruta | stdout | Destino; no puede ser el mismo documento que se lee |
 
 Sin `--out` los bytes van a stdout. Con `--out` la escritura es atómica y se anuncia
-`wrote <path> (N bytes)` por stderr (`:55-87`).
+`wrote <path> (N bytes)` por stderr (`src-tauri/crates/cam-cli/src/commands/export.rs:55-87`).
 
 **Deriva conocida, del lado del código.** El texto de `--help` y los dos mensajes de error del comando
 siguen anunciando dos formatos —«dxf or svg»— (`src-tauri/crates/cam-cli/src/lib.rs:72-73`,
@@ -148,7 +148,7 @@ G-code (`src-tauri/crates/cam-cli/src/commands/drill.rs:45-186`).
 | `--out <path>` | ruta | stdout | Escribe el G-code al archivo |
 
 El reporte va a stderr y el programa a stdout o al archivo, con `wrote <path> (N bytes)` en stderr
-(`:166-183`). Un `.pp` inválido sale con `4`; un Excellon ilegible, con `2`.
+(`src-tauri/crates/cam-cli/src/commands/drill.rs:166-183`). Un `.pp` inválido sale con `4`; un Excellon ilegible, con `2`.
 
 ### `cutout <document>`
 
@@ -166,7 +166,7 @@ pida (`src-tauri/crates/cam-cli/src/commands/cutout.rs:179-247`).
 | `--spindle <rpm>` | entero | `18000` | Velocidad de husillo |
 
 Sin `--post`, el reporte va a stdout. Con `--post`, el reporte va a stderr y el programa a stdout o
-al archivo (`:207-228`, `:350-382`).
+al archivo (`src-tauri/crates/cam-cli/src/commands/cutout.rs:207-228`, `src-tauri/crates/cam-cli/src/commands/cutout.rs:350-382`).
 
 ### `isolate <document>`
 
@@ -186,7 +186,7 @@ Rutea aislamiento para los toolpaths `Isolation`: une el cobre, calcula pasadas 
 | `--vbit-tip <mm>` | número | ninguno | Diámetro plano de la punta del V-bit (junto con `--vbit-angle`) |
 
 Mismo reparto de flujos que `cutout`: reporte a stdout sin `--post`, reporte a stderr con `--post`
-(`:126-146`, `:265-292`).
+(`src-tauri/crates/cam-cli/src/commands/isolate.rs:126-146`, `src-tauri/crates/cam-cli/src/commands/isolate.rs:265-292`).
 
 ### `ncc <document>`
 
@@ -204,7 +204,7 @@ por método (`standard`/`seed`/`lines`) y emisión
 | `--plunge <mm/min>` | número | `30` | Avance de plunge |
 | `--spindle <rpm>` | entero | `18000` | Velocidad de husillo |
 
-Mismo reparto de flujos que `cutout` (`:121-141`, `:220-240`).
+Mismo reparto de flujos que `cutout` (`src-tauri/crates/cam-cli/src/commands/ncc.rs:121-141`, `src-tauri/crates/cam-cli/src/commands/ncc.rs:220-240`).
 
 ### `program <document>`
 
@@ -229,7 +229,7 @@ Programa completo del board: primero la perforación Excellon y después el cuto
 | `--spindle <rpm>` | entero | `18000` | Velocidad de husillo |
 
 El reporte (hits, herramientas, cambios de herramienta, movimientos) va a stderr; el programa a
-stdout o al archivo (`:350-380`).
+stdout o al archivo (`src-tauri/crates/cam-cli/src/commands/cutout.rs:350-380`).
 
 ### `parts <document>`
 
@@ -245,7 +245,7 @@ Autoriza piezas de anidación: una por fila de una lista de cuatro columnas
 Escribe siempre el documento (al `--out` o sobre el original) y manda `wrote N layer(s), N
 entity(ies) to <path>` a stderr; el reporte de lo leído va a stdout (`:90-106`). El `--help`
 menciona además `--entity/--instances/--id/--name`, pero el parser solo acepta `--csv`, `--layer` y
-`--out` (`:59-87`).
+`--out` (`src-tauri/crates/cam-cli/src/pieces.rs:59-87`).
 
 ### `cutlist <document>`
 
@@ -257,7 +257,7 @@ Reporta las colocaciones de la anidación como cut list CSV: cabecera
 |---|---|---|---|
 | `--out <path>` | ruta | stdout | Escribe el CSV al archivo |
 
-Un documento sin anidación guardada se rechaza con código `2` (`:350-372`).
+Un documento sin anidación guardada se rechaza con código `2` (`src-tauri/crates/cam-cli/src/pieces.rs:350-372`).
 
 ### `report <document>`
 
@@ -269,7 +269,7 @@ puede mostrar (`src-tauri/crates/cam-cli/src/printsheet.rs:1-30`, `:76-95`).
 |---|---|---|---|
 | `--out <path>` | ruta | stdout | Escribe el HTML al archivo |
 
-Rechaza con `2` un documento sin anidación (`:374-390`).
+Rechaza con `2` un documento sin anidación (`src-tauri/crates/cam-cli/src/printsheet.rs:374-390`).
 
 ### `tools list <library>` y `tools add <library>`
 
@@ -278,7 +278,7 @@ Rechaza con `2` un documento sin anidación (`:374-390`).
 
 `tools add` abre la biblioteca, construye un `StoredTool` y lo guarda; imprime
 `added <id> as T<n> with a <d> mm diameter` (con el slug del tipo si se dio `--kind`)
-(`:35-250`).
+(`src-tauri/crates/cam-cli/src/commands/tools.rs:35-250`).
 
 | Flag | Tipo | Defecto |
 |---|---|---|
@@ -307,11 +307,11 @@ Ejecuta un lenguaje de comandos línea a línea contra el documento que el propi
 (`src-tauri/crates/cam-cli/src/script.rs:121-133`). No toma `--out`: solo el script escribe, con
 `save`. Los comandos son `open <document>`, `sheet <width> <height>`, `part <instances>
 <entity>[,<entity>…]`, `validate`, `save <document>`, `parts --csv <file> [--layer <name>]` y
-`cutlist [--out <path>]` (`:70-119`).
+`cutlist [--out <path>]` (`src-tauri/crates/cam-cli/src/script.rs:70-119`).
 
-Los reportes van a stdout y los avisos (la línea de `save`) a stderr (`:135-166`). Un rechazo nombra
+Los reportes van a stdout y los avisos (la línea de `save`) a stderr (`src-tauri/crates/cam-cli/src/script.rs:135-166`). Un rechazo nombra
 línea y columna: `line {line}:{column}: {message}`, conservando el código del subcomando
-equivalente (`:20-28`, `src-tauri/crates/cam-cli/src/lib.rs:210-217`).
+equivalente (`src-tauri/crates/cam-cli/src/script.rs:20-28`, `src-tauri/crates/cam-cli/src/lib.rs:210-217`).
 
 ## Flujo headless de trabajo
 
@@ -363,7 +363,7 @@ temporal y un rename (`src-tauri/crates/cam-cli/src/commands/export.rs:101-138`,
 
 - `TBD (owner: TBD)`: el código `7` figura en la documentación del módulo
   (`src-tauri/crates/cam-cli/src/lib.rs:9`) pero no lo produce ningún constructor de `Failure` ni
-  aparece en `--help` (`:150-155`). No se puede afirmar si es contrato vigente o promesa retirada
+  aparece en `--help` (`src-tauri/crates/cam-cli/src/lib.rs:150-155`). No se puede afirmar si es contrato vigente o promesa retirada
   sin una decisión del owner.
 - `TBD (owner: TBD)`: el texto de `--help` describe `parts` con `--entity/--instances/--id/--name`
   (`src-tauri/crates/cam-cli/src/lib.rs:129-130`), pero el parser solo acepta `--csv`, `--layer` y

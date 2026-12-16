@@ -19,8 +19,8 @@ status: current
 
 camcraft es una aplicación de escritorio: **no hay entorno de servidor**. Los dos entornos son la
 máquina del desarrollador y el bundle que produce `pnpm tauri build`. El bundle se declara en
-`src-tauri/tauri.conf.json`: `targets: "all"` (`:26`), identificador `me.jvegaf.camcraft` (`:5`),
-versión `0.1.0` (`:4`) y el frontend servido desde `../build` (`:10`). El `version` del bundle es el
+`src-tauri/tauri.conf.json`: `targets: "all"` (`src-tauri/tauri.conf.json:26`), identificador `me.jvegaf.camcraft` (`src-tauri/tauri.conf.json:5`),
+versión `0.1.0` (`src-tauri/tauri.conf.json:4`) y el frontend servido desde `../build` (`src-tauri/tauri.conf.json:10`). El `version` del bundle es el
 de `tauri.conf.json`, no el del workspace (`Cargo.toml:25`, `0.0.1`): son dos números distintos por
 diseño y no se sincronizan en ninguna parte del árbol.
 
@@ -64,7 +64,7 @@ flowchart TB
 
 | Entorno | Dónde corre | Lo despliega | Datos |
 |---|---|---|---|
-| Máquina del desarrollador | Local: `pnpm tauri dev` levanta Vite en `:1420` (`vite.config.js:17-20`) y el host Tauri apunta a esa URL (`src-tauri/tauri.conf.json:8`) | El propio desarrollador, con `just tauri-dev` o `just run` (`justfile:41-46`) | Los del usuario, en su disco |
+| Máquina del desarrollador | Local: `pnpm tauri dev` levanta Vite en `vite.config.js:18` (`vite.config.js:17-20`) y el host Tauri apunta a esa URL (`src-tauri/tauri.conf.json:8`) | El propio desarrollador, con `just tauri-dev` o `just run` (`justfile:41-46`) | Los del usuario, en su disco |
 | Bundle de escritorio | Local: la máquina que ejecuta `pnpm tauri build` (`just tauri-build`) | El propio desarrollador | Los del usuario, en su disco |
 | CI (verificación, no despliegue) | Runners `ubuntu-latest` de GitHub Actions (`.github/workflows/ci.yml:45,139,170,198,261`) | Push o pull request a `master`, y `workflow_dispatch` | Corpus y fixtures del repositorio |
 

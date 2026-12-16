@@ -14,7 +14,7 @@ status: current
 
 # Estados del documento
 
-El ciclo de vida vive en `AppState` (`src-tauri/crates/cam-app/src/lib.rs:113`): una bandera `dirty`
+El ciclo de vida vive en `AppState` (`src-tauri/crates/cam-app/src/lib.rs:116`): una bandera `dirty`
 y un historial de instantáneas. Lo que decide cada transición es el método de `AppState` que se
 llama, no la interfaz: la ruta del archivo la pone el host (`RuntimeState::path`,
 `src-tauri/src/lib.rs:151`) y `AppState` nunca la ve.
@@ -39,12 +39,12 @@ stateDiagram-v2
 | Desde | A | Disparo | Guarda | Código |
 |---|---|---|---|---|
 | arranque | Nuevo | `Document::new(Board::default_board())` sin ruta | — | `src-tauri/src/lib.rs:2268-2269` |
-| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:1369`), `AppState::replace_document` (`cam-app/src/lib.rs:157`) |
+| Nuevo | Limpio | `open_document` | el archivo carga y valida | `open_document_impl` (`src-tauri/src/lib.rs:1369`), `AppState::replace_document` (`cam-app/src/lib.rs:160`) |
 | Nuevo, Limpio, Modificado | Nuevo | `new_document` | — | `new_document_impl` (`src-tauri/src/lib.rs:1352`) |
-| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:1403`, `:1481-1487`, `replace_document_undoable` (`cam-app/src/lib.rs:170`) |
-| Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:207`) |
+| Nuevo | Modificado | `open_board_sources` sobre un documento intacto | `is_pristine_default_document` | `src-tauri/src/lib.rs:1403`, `:1481-1487`, `replace_document_undoable` (`cam-app/src/lib.rs:173`) |
+| Nuevo, Limpio, Modificado | Modificado | cualquier `AppState::execute` | el comando se aplica a una copia y el documento valida | `execute_with_outcome` (`cam-app/src/lib.rs:210`) |
 | Modificado | Modificado | `undo` / `redo` | hay historial | `cam-app/src/lib.rs:218`, `:228` |
-| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1542`), `mark_saved` (`cam-app/src/lib.rs:189`) |
+| Modificado | Limpio | `save_document` | la escritura terminó bien | `save_document_impl` (`src-tauri/src/lib.rs:1542`), `mark_saved` (`cam-app/src/lib.rs:192`) |
 
 Cada estado y su significado, en términos del código:
 
@@ -64,11 +64,11 @@ esa transición están en [board-import/flows.md](../board-import/flows.md).
 
 | Operación | Historial | Selección | `dirty` | Código |
 |---|---|---|---|---|
-| `replace_document` (nuevo, abrir) | se vacía por completo, incluido el contador de descartes (`History::default()`) | se vacía | `false` | `cam-app/src/lib.rs:157-165` |
-| `replace_document_undoable` (importar) | conserva el anterior como **un** paso: un `undo` lo trae de vuelta | se vacía | `true` | `cam-app/src/lib.rs:170-176` |
+| `replace_document` (nuevo, abrir) | se vacía por completo, incluido el contador de descartes (`History::default()`) | se vacía | `false` | `cam-app/src/lib.rs:160-165` |
+| `replace_document_undoable` (importar) | conserva el anterior como **un** paso: un `undo` lo trae de vuelta | se vacía | `true` | `cam-app/src/lib.rs:173-176` |
 | `execute` / `execute_with_outcome` | apila la instantánea previa y descarta la rama de redo | no cambia | `true` | `cam-app/src/lib.rs:79-84`, `:207` |
 | `undo` / `redo` | mueve la instantánea entre las dos pilas | descarta los ids que ya no existen (`prune_selection`) | `true` | `cam-app/src/lib.rs:218-236`, `:285` |
-| `mark_saved` | no cambia | no cambia | `false` | `cam-app/src/lib.rs:189` |
+| `mark_saved` | no cambia | no cambia | `false` | `cam-app/src/lib.rs:192` |
 
 `MAX_HISTORY = 128` pasos (`cam-app/src/lib.rs:39`); al desbordar se descarta el más viejo y se cuenta
 en `history_dropped` (`cam-app/src/lib.rs:79-86`, `:258`). <!-- citations-check: no-symbol -->
@@ -97,17 +97,17 @@ Hechos que el código fija:
 
 - **Es un paso de historial, no un ajuste de vista.** `geometry_edit_impl_with`
   (`src-tauri/src/lib.rs:573-596`) llama `execute_with_outcome`, que apila la instantánea previa
-  (`cam-app/src/lib.rs:207-216`), y la etiqueta de ese paso es `change layer visibility`
+  (`cam-app/src/lib.rs:210-216`), y la etiqueta de ese paso es `change layer visibility`
   (`cam-app/src/command.rs:501`). Las pruebas de la propia capa afirman que el `undo` la trae de
   vuelta (`src-tauri/src/lib.rs:7041-7044`).
 - **Ocultar no borra.** La capa sigue en `document.layers`, sigue contando para los bounds del tablero
   y sigue publicándose en `board_geometry` con sus primitivas y su `visible: false`
   (`src-tauri/src/board_geometry.rs:113-174`, prueba `hiding_a_layer_keeps_global_and_layer_bounds_and_primitives`
-  en `:618`). El lienzo la salta al dibujar (`src/lib/components/organisms/BoardCanvas.svelte:213`),
+  en `src-tauri/src/board_geometry.rs:630`). El lienzo la salta al dibujar (`src/lib/components/organisms/BoardCanvas.svelte:213`),
   así que la vista no se reencaja al ocultarla.
 - **Una capa inexistente se rechaza sin escribir nada**: `CommandError::UnknownLayer` llega como
   `layer_unknown` (`src-tauri/src/lib.rs:995-1002`) y la interfaz devuelve `false` sin instalar
-  documento ni releer `cam_context` (`src/lib/components/workbench/workbench.svelte.ts:575-588`).
+  documento ni releer `cam_context` (`src/lib/components/workbench/workbench.svelte.ts:590-603`).
 - **Hoy no se puede deshacer desde la pantalla**: `AppState::undo` existe y las respuestas del comando
   publican `can_undo`/`can_redo` (`src-tauri/src/lib.rs:892-893`), pero `undo` y `redo` no están en
   la lista de comandos IPC registrados (`src-tauri/src/lib.rs:2213-2248`).

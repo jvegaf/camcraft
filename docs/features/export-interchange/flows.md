@@ -97,14 +97,14 @@ sequenceDiagram
 Garantías de este camino, todas en `src-tauri/crates/cam-cli/src/commands/export.rs`:
 
 - el destino se escribe entero o no se escribe: los bytes van a un temporal en el directorio del
-  destino y un `rename` los publica (`:101-119`);
+  destino y un `rename` los publica (`src-tauri/crates/cam-cli/src/commands/export.rs:101-118`);
 - el nombre del temporal no se deriva del destino, así que un symlink dejado en el nombre que un
-  nombre derivado habría usado no redirige la escritura (`:122-138`, y su test
+  nombre derivado habría usado no redirige la escritura (`src-tauri/crates/cam-cli/src/commands/export.rs:122-138`, y su test
   `export_does_not_write_through_a_symlink_left_at_its_temporary_path`,
   `src-tauri/crates/cam-cli/tests/cli.rs:334`);
-- `--out` no puede ser el documento que se está leyendo (`:57-70`);
+- `--out` no puede ser el documento que se está leyendo (`src-tauri/crates/cam-cli/src/commands/export.rs:57-70`);
 - sin `--out` los bytes van a stdout con `write_all` en vez de `print!`, que haría panic sobre una
-  tubería cerrada y convertiría `export | head` en un exit 101 (`:78-85`).
+  tubería cerrada y convertiría `export | head` en un exit 101 (`src-tauri/crates/cam-cli/src/commands/export.rs:78-85`).
 
 ## Falla
 

@@ -52,7 +52,7 @@ Casos de uso, uno por línea:
 - **Duplicar** la herramienta seleccionada (`tool_library_duplicate`, `src-tauri/src/lib.rs:2663`).
 - **Importar** un archivo de biblioteca en JSON, **añadiendo** o **reemplazando** la biblioteca, y
   **exportarla** (`tool_library_import`, `src-tauri/src/lib.rs:2866`; `tool_library_import_peek`, `:2899`;
-  `tool_library_export`, `:2205`).
+  `tool_library_export`, `src-tauri/src/lib.rs:2874`).
 - **Listar los tipos** que el selector de tipo ofrece (`tool_kinds`, `src-tauri/src/lib.rs:2327`).
 
 ## Componentes (C4 nivel 3)
@@ -100,7 +100,7 @@ flowchart TB
 | Componente | Responsabilidad | Código |
 |---|---|---|
 | `ToolLibraryWindow` | El modal de la biblioteca: con `workbenchState.toolLibraryOpen` en `true` dibuja un overlay `position: fixed` sobre la página y, dentro, un `<div role="dialog" aria-label="Tool library">` con barra de título propia (marca, contador de herramientas, búsqueda `⌘F`, cerrar), cuerpo con el panel y pie con la línea de error/aviso y `Close` / `Save changes`; `Escape` y el clic en el fondo lo cierran. No abre una ventana del sistema ni un webview: vive en la ventana `main` de Tauri, montado una vez en el layout raíz | `src/lib/components/organisms/ToolLibraryWindow.svelte` |
-| `ToolLibraryPanel` | Único punto que habla con el backend: carga el árbol y los tipos, mantiene el borrador y el id seleccionado, y expone `save()` al modal. `source` inyectable para el catálogo de diseño; por defecto los comandos Tauri reales (`tauriSource`, `:117`) | `src/lib/components/organisms/ToolLibraryPanel.svelte` |
+| `ToolLibraryPanel` | Único punto que habla con el backend: carga el árbol y los tipos, mantiene el borrador y el id seleccionado, y expone `save()` al modal. `source` inyectable para el catálogo de diseño; por defecto los comandos Tauri reales (`tauriSource`, `src/lib/components/organisms/ToolLibraryPanel.svelte:117`) | `src/lib/components/organisms/ToolLibraryPanel.svelte` |
 | `ToolLibraryPage` | Disposición de cuatro pistas cuando recibe `rail` (`196px 292px minmax(0, 1fr) 264px`) y de tres cuando no (`260px minmax(0, 1fr) 220px`); solo presentación | `src/lib/components/organisms/ToolLibraryPage.svelte:88` |
 | `ToolLibraryTree` / `Detail` / `Preview` | Organismos de presentación; no conocen comandos, reciben el *payload* y emiten ediciones por `onedit` | `src/lib/components/organisms/` |
 | `toolLibrary.ts` | El contrato compartido del *payload*: `ToolDetail`, `ToolKindOption` y `ToolSaveRequest`, una sola declaración para panel, formulario y vista previa | `src/lib/components/organisms/toolLibrary.ts` |
@@ -125,13 +125,13 @@ Son tres capas con una responsabilidad cada una:
   (`saveAndClose`, `ToolLibraryWindow.svelte:47`). El error o el aviso del panel se muestran en el pie, en
   una línea `aria-live` (`ToolLibraryWindow.svelte:279-283`), y también informa el contador de
   herramientas que publica el panel.
-- `ToolLibraryPanel` es el dueño del borrador y el único que llama a `invoke` (`tauriSource`, `:117`).
+- `ToolLibraryPanel` es el dueño del borrador y el único que llama a `invoke` (`tauriSource`, `src/lib/components/organisms/ToolLibraryPanel.svelte:117`).
   Compone la página con cuatro pistas: riel `Library` (`All tools` y un grupo por tipo **presente en el
-  árbol**, con su conteo — `kindOptions`, `:173`), columna `Tools` con `+ New`, el detalle y la vista
+  árbol**, con su conteo — `kindOptions`, `src/lib/components/organisms/ToolLibraryPanel.svelte:173`), columna `Tools` con `+ New`, el detalle y la vista
   previa.
 - `ToolLibraryPage` solo coloca: cabeceras `Library`, `Tools`, `Detail` y `Preview`, la insignia `Valid`
-  (`:237`), la insignia `Unsaved` cuando el borrador tiene cambios (`:240`) y la fila de acciones
-  `Duplicate` / `Import…` / `Export…` / `Replace…` (`:196`). Cada acción se deshabilita cuando el panel
+  (`src/lib/components/organisms/ToolLibraryPage.svelte:237`), la insignia `Unsaved` cuando el borrador tiene cambios (`src/lib/components/organisms/ToolLibraryPage.svelte:240`) y la fila de acciones
+  `Duplicate` / `Import…` / `Export…` / `Replace…` (`src/lib/components/organisms/ToolLibraryPage.svelte:196`). Cada acción se deshabilita cuando el panel
   no le pasa el *callback* correspondiente, y `Duplicate` además cuando no hay selección.
 
 El estado de la lectura distingue «cargado y vacío» de «no se pudo leer»: `treeLoaded` solo pasa a
@@ -170,8 +170,8 @@ diámetro (`tool_detail_of`, `src-tauri/src/lib.rs:2251`).
 
 `ToolLibraryPreview` dibuja el mango con el color de texto atenuado del tema y la zona de corte con el
 color de corte (`shankShape` / `cuttingShape`, `ToolLibraryPreview.svelte:609-610`), con una sola escala
-derivada de la longitud de corte real del registro (`CUT_UNITS`, `:53`), y elige la silueta de la zona de
-corte por el `kind` que publica `tool_detail` (`silhouetteOf`, `:318`):
+derivada de la longitud de corte real del registro (`CUT_UNITS`, `src/lib/components/organisms/ToolLibraryPreview.svelte:53`), y elige la silueta de la zona de
+corte por el `kind` que publica `tool_detail` (`silhouetteOf`, `src/lib/components/organisms/ToolLibraryPreview.svelte:318`):
 
 | `kind` | Silueta | Cuándo cae al cuerpo recto |
 |---|---|---|
@@ -182,8 +182,8 @@ corte por el `kind` que publica `tool_detail` (`silhouetteOf`, `:318`):
 | `flat-end-mill`, `isolation-mill` | Cuerpo recto al diámetro real | — |
 
 Lo que el *payload* no trae no se inventa: la etiqueta accesible del dibujo dice qué se dibujó y qué
-faltó (`drawingLabel`, `:560`). Un `Typical use` solo existe para `flat-end-mill`; los demás tipos leen
-el guion (`TYPICAL_USE`, `:62`).
+faltó (`drawingLabel`, `src/lib/components/organisms/ToolLibraryPreview.svelte:560`). Un `Typical use` solo existe para `flat-end-mill`; los demás tipos leen
+el guion (`TYPICAL_USE`, `src/lib/components/organisms/ToolLibraryPreview.svelte:62`).
 
 ## Acciones del detalle
 
@@ -246,13 +246,13 @@ importación no lo toman, porque no escriben.
 ## Cómo se ata una herramienta a un toolpath
 
 El `Toolpath` guarda `tool_id` (la identidad estable de la geometría en la biblioteca) y
-`tool_number` (`cam-model/src/lib.rs:632-645`). Al generar el programa:
+`tool_number` (`cam-model/src/lib.rs:796-801`). Al generar el programa:
 
 - si hay `tool_id`, es la atadura autoritativa; un id que la biblioteca no tiene es
-  `UnknownTool` (`cam-app/src/generate.rs:278-281`);
+  `UnknownTool` (`cam-app/src/generate.rs:320-323`);
 - si no lo hay, se busca por número; un número que nadie lleva es una negativa, y un número que llevan
   varias herramientas también, porque elegir una sería adivinar (`cam-app/src/generate.rs:262-286`);
-- sin biblioteca no se genera nada: `NoToolLibrary` (`cam-app/src/generate.rs:255`).
+- sin biblioteca no se genera nada: `NoToolLibrary` (`cam-app/src/generate.rs:297`).
 
 ## Archivos opcionales de esta carpeta
 

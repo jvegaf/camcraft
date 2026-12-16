@@ -63,7 +63,7 @@ flowchart TB
 |---|---|---|
 | `authoring` | Resuelve la selección (entidades o capa), comprueba que cada entidad sirve para la operación y recién entonces aplica el comando | `src-tauri/crates/cam-app/src/authoring.rs` |
 | `Command` | Una variante por edición; ninguna genera ids ni valida el documento resultante | `src-tauri/crates/cam-app/src/command.rs:114` |
-| `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:207` |
+| `AppState::execute_with_outcome` | Aplica el comando a una **copia**, valida, y solo entonces lo sustituye y apunta la instantánea | `src-tauri/crates/cam-app/src/lib.rs:210` |
 | `Document::validate` | Las invariantes que ningún comando puede saltarse | `src-tauri/crates/cam-model/src/lib.rs:1343` |
 | `toolpath_*` / `geometry_*` / `layer_set_visible` | Adaptadores IPC: deserializan el payload de la página, aplican el comando y traducen el error a un código | `src-tauri/src/lib.rs:1184-1309` |
 | `invoke_handler` | La lista única de comandos que la ventana sirve: añadir uno aquí es lo que lo hace llamable | `src-tauri/src/lib.rs:2311-2348` |
@@ -101,7 +101,7 @@ nombre de la regla y no solo la frase.
 ## Un cambio, un paso de deshacer
 
 Cada mutación que sobrevive a la validación se aplica a la copia del documento y deja **una**
-instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:207`); el historial
+instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:210`); el historial
 retiene como máximo `MAX_HISTORY` = `128` pasos y descarta los más viejos al crecer
 (`cam-app/src/lib.rs:39`, `:82`). `can_undo`, `can_redo` y `history_depth` se publican en el payload de
 geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:840-850`).
@@ -113,7 +113,7 @@ La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la b�
 ## Lo que el modelo sigue comprobando
 
 Aunque la guarda pase, la edición puede negarse al validar; entonces no se escribe nada, ni documento
-ni paso de historial (`cam-app/src/lib.rs:207-216`):
+ni paso de historial (`cam-app/src/lib.rs:210-216`):
 - ids de toolpath únicos y cada `entity_ids` existente (`cam-model/src/lib.rs:1379-1387`);
 - `Drilling` sobre geometría de taladro, y las operaciones de corte sobre contorno cerrado
   (`cam-model/src/lib.rs:1390-1412`);
@@ -124,7 +124,7 @@ ni paso de historial (`cam-app/src/lib.rs:207-216`):
 
 ## La herramienta de un toolpath
 
-`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:645`).
+`Toolpath` guarda `tool_id` (identidad en la biblioteca) y `tool_number` (`cam-model/src/lib.rs:801`).
 La autoría **no** consulta la biblioteca: `cam-app` no depende de `cam-store`, así que un número que
 ninguna herramienta lleva se rechaza en la generación, donde la biblioteca sí se lee
 (`Command::AddToolpath`, `command.rs:410-423`; `cam-app/src/generate.rs:255-290`). Cómo se ata un

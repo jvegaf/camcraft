@@ -108,4 +108,4 @@ sequenceDiagram
   (`src-tauri/src/lib.rs:946`), así que un proyecto importado sigue sin ruta hasta el primer
   *Guardar como* —`Save` responde `document_path_missing`
   ([document-workspace/flows.md](../document-workspace/flows.md))—. En el camino del merge, en cambio,
-  se conserva la ruta del proyecto abierto (`:943`).
+  se conserva la ruta del proyecto abierto (`src-tauri/src/lib.rs:1490-1492`).

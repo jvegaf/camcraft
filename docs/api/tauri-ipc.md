@@ -44,7 +44,7 @@ declaran además `deny_unknown_fields` son `AddToolpathRequestDto`, `SetToolpath
 `GeometrySubtractRequestDto`, `GeometryJoinRequestDto`, `GeometryTrimRequestDto`,
 `ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`, `ToolImportRequest`,
 `ToolExportRequest` (`src-tauri/src/lib.rs:721`, `:756`, `:770`, `:782`, `:790`, `:802`, `:816`,
-`:826`, `:2391`, `:2435`, `:2443`, `:2682`, `:2694`) y `program::ProgramRequest` /
+`src-tauri/src/lib.rs:826`, `src-tauri/src/lib.rs:2391`, `src-tauri/src/lib.rs:2435`, `src-tauri/src/lib.rs:2443`, `src-tauri/src/lib.rs:2682`, `src-tauri/src/lib.rs:2694`) y `program::ProgramRequest` /
 `program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
 en vez de ignorarse. `SettingsDto` es entrada de `update_settings` y **no** declara
 `deny_unknown_fields` (`src-tauri/src/lib.rs:SettingsDto`), así que ahí una clave desconocida se
@@ -346,7 +346,7 @@ cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:99
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
 directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1982`). Las escrituras pasan por un
 lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`, tomado por
-`with_tool_library_write`, `:2028`).
+`with_tool_library_write`, `src-tauri/src/lib.rs:2028`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -444,7 +444,7 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3085-3131) enumera
 **43** comandos, y hay exactamente 43 entradas — y 44 atributos `#[tauri::command]` en el archivo:
 el cuadragésimo cuarto es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:10761`), nunca la aplicación. Por grupos:
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:10766`), nunca la aplicación. Por grupos:
 
 - Documento y archivos: 9.
 - Estado CAM: 6.
