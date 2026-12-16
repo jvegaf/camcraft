@@ -1031,6 +1031,76 @@ fn a_panelize_grid_emits_one_copy_of_the_contour_per_grid_position() {
   );
 }
 
+/// O21, S18: a constrained panel is held to its declared cap, never silently ignored. A grid whose
+/// extent exceeds the cap is refused naming the constraint; one that fits is emitted.
+#[test]
+fn a_panelize_grid_exceeding_a_declared_constraint_is_refused_naming_it() {
+  let panelize = |constrain_x, constrain_y| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows: 3,
+      columns: 3,
+      // Three columns of a 20 mm wide square, 20 mm apart: the copies span 60 mm along X, and
+      // three rows of a 10 mm tall square, 20 mm apart: 50 mm along Y.
+      spacing_x: Length::from_mm(20.0),
+      spacing_y: Length::from_mm(20.0),
+      constrain_x,
+      constrain_y,
+    });
+    document
+  };
+  let tools = vec![tool()];
+
+  // X cap of 50 mm against a 60 mm grid: refused, naming the constraint and both numbers.
+  let error = generate(GenerateRequest {
+    document: &panelize(Some(Length::from_mm(50.0)), None),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a grid wider than the declared cap is a refusal");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "width",
+      requested_mm: 60.0,
+      maximum_mm: 50.0,
+    },
+    "{error:?}"
+  );
+  let message = error.to_string();
+  assert!(message.contains("width"), "names the axis: {message}");
+  assert!(message.contains("60"), "names the requested extent: {message}");
+  assert!(message.contains("50"), "names the declared maximum: {message}");
+
+  // Y cap of 40 mm against a 50 mm grid: the same refusal on the other axis.
+  let error = generate(GenerateRequest {
+    document: &panelize(None, Some(Length::from_mm(40.0))),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a grid taller than the declared cap is a refusal");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "height",
+      requested_mm: 50.0,
+      maximum_mm: 40.0,
+    },
+    "{error:?}"
+  );
+
+  // Caps that fit (60 mm and 50 mm exactly): the grid is emitted, constraint honoured.
+  let stream = generate(GenerateRequest {
+    document: &panelize(Some(Length::from_mm(60.0)), Some(Length::from_mm(50.0))),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a grid within its caps emits");
+  assert!(stream.move_count() > 0, "the grid's copies exist");
+}
+
 /// R3-003, as revised: the one operation this generator still has no strategy for is refused in its
 /// own words. `NonCopperClear` used to be the third and `Panelize` the second; the clearing tests
 /// below hold the former to generating instead, and the panel tests above hold the latter.

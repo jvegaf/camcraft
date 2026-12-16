@@ -220,6 +220,22 @@ pub enum GenerateError {
     #[source]
     source: GeomError,
   },
+  /// A panelize toolpath's grid exceeds a constraint the document declared.
+  #[error(
+    "toolpath {toolpath_id:?} declares a maximum panel {axis} of {maximum_mm} mm, and its grid \
+     spans {requested_mm} mm: the copies are not shrunk or dropped, so the panel is refused \
+     rather than emitted past the constraint"
+  )]
+  PanelizeConstraintExceeded {
+    /// The toolpath whose grid exceeds the cap.
+    toolpath_id: String,
+    /// Which cap was exceeded, as the message names it: `width` or `height`.
+    axis: &'static str,
+    /// The requested grid's extent, in millimetres.
+    requested_mm: f64,
+    /// The declared maximum, in millimetres.
+    maximum_mm: f64,
+  },
 }
 
 /// Generate one toolpath's motion as a single-segment [`MoveStream`].
@@ -483,7 +499,15 @@ pub fn generate_with_history(
       cleared.moves
     }
     (Operation::Panelize(params), Geometry::Contours(contours)) => {
-      panelize_moves(&toolpath.id, &contours, params, &tool, document.setup.safe_z, &document.board)?
+      panelize_moves(
+        &toolpath.id,
+        &contours,
+        params,
+        &tool,
+        document.setup.safe_z,
+        &document.board,
+        tolerance.epsilon,
+      )?
     }
     (operation, _) => {
       return Err(unsupported(toolpath, operation));
@@ -727,6 +751,12 @@ fn resolve_drilling(
 /// pass, no offset, no leads, no tabs — so a copy is the contour itself, nothing added. The depth is
 /// the board's stock thickness: separating a panel's copies is a through cut, and the thickness is
 /// the document's own measured value for how deep that goes.
+///
+/// The caps `constrain_x`/`constrain_y` declare maximum panel extents, so the requested grid's own
+/// extent — one spacing step per neighbouring pair plus the contours' own reach — is checked against
+/// them before any move exists. A grid that exceeds a declared cap is refused naming the cap and
+/// both numbers; the copies are never shrunk, dropped or re-laid-out to fit, because that would be a
+/// different panel than the document asked for.
 fn panelize_moves(
   toolpath_id: &str,
   contours: &[Contour],
@@ -734,6 +764,7 @@ fn panelize_moves(
   tool: &ToolSpec,
   safe_z: Length,
   job: &cam_model::Job,
+  epsilon: f64,
 ) -> Result<Vec<Move>, GenerateError> {
   let profile_params = cam_ops::ProfileParams {
     side: cam_ops::ProfileSide::On,
@@ -747,6 +778,39 @@ fn panelize_moves(
     tabs: Vec::new(),
   };
   let mut moves = Vec::new();
+  // The extents are measured, not assumed: the contours' union bounds give their own reach, and
+  // every neighbouring pair adds one spacing step. A cap that the extent does not provably fit
+  // under (the negated comparison also refuses a cap that is not a finite length) stops the panel
+  // here, before a single move exists.
+  let bounds = contours
+    .iter()
+    .fold(cam_geom::Bounds::empty(), |bounds, contour| {
+      bounds.union(contour.bounds())
+    });
+  let reach_x = bounds.max.x - bounds.min.x;
+  let reach_y = bounds.max.y - bounds.min.y;
+  let extent_x = reach_x + f64::from(params.columns.saturating_sub(1)) * params.spacing_x.mm();
+  let extent_y = reach_y + f64::from(params.rows.saturating_sub(1)) * params.spacing_y.mm();
+  if let Some(maximum) = params.constrain_x {
+    if !(extent_x <= maximum.mm() + epsilon) {
+      return Err(GenerateError::PanelizeConstraintExceeded {
+        toolpath_id: toolpath_id.to_owned(),
+        axis: "width",
+        requested_mm: extent_x,
+        maximum_mm: maximum.mm(),
+      });
+    }
+  }
+  if let Some(maximum) = params.constrain_y {
+    if !(extent_y <= maximum.mm() + epsilon) {
+      return Err(GenerateError::PanelizeConstraintExceeded {
+        toolpath_id: toolpath_id.to_owned(),
+        axis: "height",
+        requested_mm: extent_y,
+        maximum_mm: maximum.mm(),
+      });
+    }
+  }
   for row in 0..params.rows {
     for column in 0..params.columns {
       let offset = cam_geom::Vec2::new(
