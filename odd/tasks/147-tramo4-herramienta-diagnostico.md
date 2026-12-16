@@ -80,3 +80,13 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   revisión del tablero. La salida de `cam-cli check` no se tocó. Assess: riesgo `medium`,
   `reviewDue: false` (under budget). Suites: `cargo test --workspace` 143 objetivos ok; `pnpm vitest`
   615 en 50 archivos; lint y check limpios.
+
+- **L6 — Cierre documental del Tramo 4.** Re-ancladas 116 citas de símbolo en 23 archivos de docs
+  (moviendo sólo los números, localizando el contenido citado en el árbol actual). Documentado en
+  `docs/api/tauri-ipc.md` el comando `entity_check` (petición, respuesta `cam-entity-check@1`, los tres
+  códigos de rechazo, mismo `inspect` + tolerancia estándar que `cam-cli check`), el rechazo
+  `tool_import_unknown_destination` y el recuento de comandos (44). `docs/features/tool-library` documenta
+  la ventana de tolerancia, el destino de conjunto cerrado y la cobertura de `ToolShape` de los siete
+  kinds; `data.md` la migración 4 y las 17 columnas. `01-documento-y-espacio.md` registra el chip
+  `Grid —` con paso cero. Gates: citas strict 0 misses (365 matched), docs 259 archivos, deuda 7 filas.
+  **Tramo 4 completo en código y documentado; sin publicar.**
