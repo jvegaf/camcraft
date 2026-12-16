@@ -19,8 +19,8 @@ pub mod shared;
 
 pub use exc_travel::{route_stream_around_exc_areas, route_travel_around_exc_areas};
 pub use excellon_drill::{
-  plan_excellon_drill, ExcellonDrillPlan, ExcellonToolPlan, ExcellonToolSetup, SlotMode,
-  ToolResolver,
+  plan_excellon_drill, route_slots, ExcellonDrillPlan, ExcellonToolPlan, ExcellonToolSetup,
+  SlotItem, SlotMode, ToolResolver,
 };
 pub use follow::{cutout, mouse_bite_drills, profile, CutoutRequest, ProfileRequest};
 pub use isolation::{

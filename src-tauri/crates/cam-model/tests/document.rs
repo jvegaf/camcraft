@@ -256,6 +256,7 @@ fn drilling_params() -> DrillingParams {
     cut_depth: Length::from_mm(1.6),
     peck_depth: Length::ZERO,
     dwell: 0.0,
+    slot_mode: SlotMode::Drill,
   }
 }
 
@@ -303,27 +304,36 @@ fn a_drilling_toolpath_over_a_drill_hole_validates() {
     .expect("a drilling toolpath drills the holes it cites");
 }
 
+/// O21, S17: a drilling toolpath over a slot no longer refuses — the operation declares how it
+/// machines the slot (`DrillingParams::slot_mode`), so the model loads it.
 #[test]
-fn a_drilling_toolpath_over_a_slot_is_rejected_naming_the_entity() {
+fn a_drilling_toolpath_over_a_slot_validates() {
   let document = drilling_document(EntityKind::Slot {
     start: Point2::new(10.0, 10.0),
     end: Point2::new(20.0, 10.0),
     width: Length::from_mm(0.5),
   });
-  let error = document.validate().expect_err("must reject");
+  document
+    .validate()
+    .expect("a drilling toolpath machines the slot it cites");
+}
+
+/// The slot mode is a serde-defaulted document field (O21, S17): a document written before the field
+/// existed loads at the CLI's default, and re-writes without the field in that default.
+#[test]
+fn slot_mode_defaults_to_drill_when_a_document_omits_it() {
+  let params: DrillingParams = serde_json::from_str(
+    r#"{"cut_depth": 1.6, "peck_depth": 0.0, "dwell": 0.0}"#,
+  )
+  .expect("a drilling operation without the field loads");
+  assert_eq!(params.slot_mode, SlotMode::Drill);
+
+  let json = serde_json::to_value(drilling_params()).expect("serialises");
+  assert_eq!(json["slot_mode"], serde_json::Value::Null);
   assert_eq!(
-    error,
-    ModelError::DrillNotCuttable {
-      toolpath: "TP1".to_owned(),
-      entity: "E1".to_owned(),
-      found: "a slot",
-    },
-    "{error:?}"
-  );
-  assert_eq!(
-    error.to_string(),
-    "toolpath \"TP1\" cannot drill entity \"E1\": it is a slot, and drilling needs a drill hole or \
-     a closed contour"
+    json,
+    serde_json::json!({"cut_depth": drilling_params().cut_depth.mm(), "peck_depth": drilling_params().peck_depth.mm(), "dwell": drilling_params().dwell}),
+    "a drilling operation at the default mode serialises without the field"
   );
 }
 

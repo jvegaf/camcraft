@@ -710,6 +710,27 @@ pub struct PaintParams {
   pub cut_depth: Length,
 }
 
+/// How a drilling toolpath machines a slot it cites.
+///
+/// Mirrors `cam_ops::excellon_drill::SlotMode`, whose default this one keeps: a document that does
+/// not say how its slots are machined gets the mode the drilling CLI has always defaulted to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotMode {
+  /// Machine a cited slot as a point feature: one hit drilled at the slot's midpoint (at its
+  /// location when zero-length).
+  #[default]
+  Drill,
+  /// Machine a cited slot as a routed trajectory along its length, to the depth the operation
+  /// asks for.
+  Trajectory,
+}
+
+/// Whether a slot mode is the default one, so the field stays out of the document's bytes there.
+fn is_default_slot_mode(mode: &SlotMode) -> bool {
+  *mode == SlotMode::default()
+}
+
 /// Parameters of a drilling operation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrillingParams {
@@ -719,6 +740,12 @@ pub struct DrillingParams {
   pub peck_depth: Length,
   /// Dwell time at the bottom of each hole, in seconds.
   pub dwell: f64,
+  /// How the operation machines a slot it cites (O21, S17).
+  ///
+  /// Defaults to the mode the drilling CLI has always used and is left out of the document in
+  /// that default, so a document written before the field existed loads and re-writes unchanged.
+  #[serde(default, skip_serializing_if = "is_default_slot_mode")]
+  pub slot_mode: SlotMode,
 }
 
 /// Parameters of a panelization operation.
@@ -997,9 +1024,11 @@ pub enum ModelError {
   ///
   /// A drill entity is what drilling consumes; a closed contour is still accepted because a hole used
   /// to be stored as its circle, and documents that do are loadable today (`cam-store` validates on
-  /// load) so refusing them would make a saved project unopenable. A slot and an open vector are
-  /// neither: neither has a centre the tool can be driven to, and the refusal names the entity, what
-  /// it found and what drilling needs.
+  /// load) so refusing them would make a saved project unopenable. A slot is accepted too: the
+  /// drilling operation now declares how it machines slots (`DrillingParams::slot_mode`), so it has
+  /// a centre to drive to either way (O21, S17). An open vector is the one kind left refused: it has
+  /// no centre the tool can be driven to, and the refusal names the entity, what it found and what
+  /// drilling needs.
   #[error(
     "toolpath {toolpath:?} cannot drill entity {entity:?}: it is {found}, and drilling needs a drill \
      hole or a closed contour"
@@ -2256,14 +2285,15 @@ fn check_paint(toolpath: &Toolpath) -> Result<(), ModelError> {
 /// Check that a drilling toolpath cites geometry it can drive the tool to.
 ///
 /// A `Drill` entity is the hole itself. A closed contour is a hole the way older documents stored it
-/// — as its circle — and stays accepted so no document that was savable stops loading. Anything else
-/// is refused naming the entity, what it found and what drilling needs.
+/// — as its circle — and stays accepted so no document that was savable stops loading. A slot is
+/// accepted since the drilling operation declares its own slot mode (`DrillingParams::slot_mode`):
+/// drilled at the midpoint, or routed along its length (O21, S17). An open contour remains the one
+/// kind refused, naming the entity, what it found and what drilling needs.
 fn check_drill_geometry(toolpath: &Toolpath, entity: &Entity) -> Result<(), ModelError> {
   let found = match &entity.kind {
-    EntityKind::Drill { .. } => return Ok(()),
+    EntityKind::Drill { .. } | EntityKind::Slot { .. } => return Ok(()),
     EntityKind::Contour { contour } if contour.is_closed() => return Ok(()),
     EntityKind::Contour { .. } => "an open contour",
-    EntityKind::Slot { .. } => "a slot",
   };
   Err(ModelError::DrillNotCuttable {
     toolpath: toolpath.id.clone(),

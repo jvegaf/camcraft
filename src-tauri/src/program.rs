@@ -264,7 +264,7 @@ mod tests {
   use cam_model::{
     Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind,
     IsolationParams, Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side,
-    SpindleDirection, Toolpath,
+    SlotMode, SpindleDirection, Toolpath,
   };
   use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind, ToolLibrary};
   use cam_units::{Length, UnitSystem};
@@ -391,6 +391,7 @@ mod tests {
           cut_depth: Length::from_mm(0.5),
           peck_depth: Length::from_mm(0.0),
           dwell: 0.0,
+          slot_mode: SlotMode::Drill,
         }),
       })
       .collect();

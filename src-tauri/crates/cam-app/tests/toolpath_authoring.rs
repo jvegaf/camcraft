@@ -14,7 +14,7 @@ use cam_geom::{Contour, Point2};
 use cam_model::{
   CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod, IsolationKind,
   IsolationParams, Job, Layer, LayerRole, MillingDirection, NonCopperClearParams, Operation,
-  Provenance, Side, TabKind,
+  Provenance, Side, SlotMode, TabKind,
 };
 use cam_units::Length;
 
@@ -150,6 +150,7 @@ fn drilling() -> Operation {
     cut_depth: Length::from_mm(1.6),
     peck_depth: Length::ZERO,
     dwell: 0.0,
+    slot_mode: SlotMode::Drill,
   })
 }
 
@@ -310,37 +311,23 @@ fn a_toolpath_with_an_empty_name_is_refused() {
   assert_eq!(error.to_string(), "a toolpath's name must not be empty");
 }
 
-/// The `Panelize` half of the pair `consumes` answers with a name and a reason for: the refusal
-/// carries the operation's own name and the exact sentence the guard writes for it.
+/// `Panelize` is a matrix row now (O21, S18): it is authored over a closed contour like the cutting
+/// operations, and the agreement test below drives its row like any other.
 ///
 /// The selection is the closed copper contour `E1`, which a cutting operation is authored over by the
-/// first test in this file, so nothing else in the guard would stop this toolpath: the refusal is the
-/// operation's, not the selection's. That is what makes this a pin of the sentence rather than of a
-/// neighbouring rule.
+/// first test in this file, so the guard's kind pairing is what lets this through.
 #[test]
-fn a_panelize_operation_the_generator_cannot_compute_is_refused() {
+fn a_panelize_operation_is_authored_over_a_closed_contour() {
   let mut app = state();
   let mut request = request("TP1", &["E1"], isolation());
-  request.operation = Operation::Panelize(cam_model::PanelizeParams {
-    rows: 1,
-    columns: 1,
-    spacing_x: Length::ZERO,
-    spacing_y: Length::ZERO,
-    constrain_x: None,
-    constrain_y: None,
-  });
-  let error = refusal(&mut app, |app| add_toolpath(app, request));
-  assert_eq!(
-    error.to_string(),
-    "toolpath \"TP1\" uses Panelize, which cannot be authored here: panelizing is outside the \
-     workflow this app serves"
-  );
+  request.operation = panelize();
+  add_toolpath(&mut app, request)
+    .expect("panelize is authored over a closed contour");
 }
 
-/// The `Paint` twin of the refusal above: `consumes` carries one reason per operation with no
-/// strategy, and until now only the `Panelize` sentence was exercised. Both are refused before the
-/// selection is looked at, so a paint operation over a perfectly good copper contour still stops at
-/// the missing strategy — and that is the sentence a caller reads.
+/// The one refusal `consumes` still carries: `Paint` has no strategy at all, so it is refused in its
+/// own name before the selection is looked at — a paint operation over a perfectly good copper
+/// contour still stops at the missing strategy, and that is the sentence a caller reads.
 #[test]
 fn a_paint_operation_the_generator_cannot_compute_is_refused() {
   let mut app = state();
@@ -901,6 +888,7 @@ fn operation_for(tag: &str) -> Operation {
     "non_copper_clear" => clearing(),
     "cutout" => cutout(),
     "drilling" => drilling(),
+    "panelize" => panelize(),
     other => panic!("the matrix names {other:?}, which this test has no operation for"),
   }
 }
@@ -1014,7 +1002,7 @@ fn paint() -> Operation {
   })
 }
 
-/// A panelize operation: the second of the two the matrix does not name.
+/// A panelize operation: a matrix row over contours (O21, S18).
 fn panelize() -> Operation {
   Operation::Panelize(cam_model::PanelizeParams {
     rows: 1,

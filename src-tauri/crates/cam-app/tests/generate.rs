@@ -9,7 +9,8 @@ use cam_geom::{region::Region, Contour, Point2, TolerancePolicy, Vertex};
 use cam_model::{
   Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
   IsolationKind, IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams,
-  Operation, OriginCorner, PaintParams, PanelizeParams, Provenance, Side, Tab, TabKind, Toolpath,
+  Operation, OriginCorner, PaintParams, PanelizeParams, Provenance, Side, SlotMode, Tab, TabKind,
+  Toolpath,
 };
 use cam_move::Move;
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
@@ -79,6 +80,45 @@ fn document_with_drilling(dwell: f64) -> Document {
   document_with_drilling_hole(0.2, dwell)
 }
 
+/// O21, S17: a drill layer holding one `Slot` entity, and one drilling toolpath naming it at the
+/// given slot mode.
+fn document_with_slot(slot_mode: SlotMode) -> Document {
+  let mut document = Document::new(board());
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "drill".into(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "S1".into(),
+      kind: EntityKind::Slot {
+        start: Point2::new(10.0, 10.0),
+        end: Point2::new(20.0, 10.0),
+        width: Length::from_mm(0.2),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Slots".into(),
+    entity_ids: vec!["S1".into()],
+    tool_id: Some("G1".into()),
+    tool_number: 7,
+    operation: Operation::Drilling(DrillingParams {
+      cut_depth: Length::from_mm(1.6),
+      peck_depth: Length::from_mm(0.0),
+      dwell: 0.0,
+      slot_mode,
+    }),
+  });
+  document
+}
+
 /// A drill layer holding one `Drill` entity of `diameter`, and one drilling toolpath naming it.
 fn document_with_drilling_hole(diameter: f64, dwell: f64) -> Document {
   let mut document = Document::new(board());
@@ -110,6 +150,7 @@ fn document_with_drilling_hole(diameter: f64, dwell: f64) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document
@@ -346,6 +387,7 @@ fn document_with_legacy_hole(contour: Contour) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell: 0.0,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document
@@ -834,12 +876,167 @@ fn a_cutout_appends_its_mouse_bite_drills_to_the_contour_motion() {
   }
 }
 
-/// R3-003, as revised: the two operations this generator still has no strategy for are each
-/// refused in their own words. `NonCopperClear` used to be the third; the clearing tests below
-/// hold it to generating instead.
+/// O21, S17: a slot cited by a drilling toolpath at the document's default (`Drill`) mode machines
+/// as one hit at the slot's midpoint, at the depth the operation asks for, without any refusal.
 #[test]
-fn each_unsupported_operation_is_refused_with_its_own_message() {
-  let unsupported: [(&str, &str, Operation); 2] = [
+fn a_slot_drills_one_hit_at_its_midpoint_in_drill_mode() {
+  let document = document_with_slot(SlotMode::Drill);
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the slot machines without refusal");
+
+  let moves = &stream.segments[0].moves;
+  assert_eq!(moves.len(), 3, "one hit: rapid, plunge, retract: {moves:?}");
+  for motion in moves {
+    let to = motion.destination();
+    assert!(
+      (to.x.mm() - 15.0).abs() < 1.0e-9 && (to.y.mm() - 10.0).abs() < 1.0e-9,
+      "every move of the hit sits on the slot's midpoint, got ({}, {})",
+      to.x.mm(),
+      to.y.mm()
+    );
+  }
+  match &moves[0] {
+    Move::Rapid { to } => {
+      assert_eq!(to.z.mm(), 5.0, "the approach sits at the document's clearance");
+    }
+    other => panic!("the hit opens with a rapid, got {other:?}"),
+  }
+  match &moves[1] {
+    Move::Feed { to } => {
+      assert_eq!(to.z.mm(), -1.6, "the plunge reaches the depth the operation asks for");
+    }
+    other => panic!("the hit plunges with a feed, got {other:?}"),
+  }
+  assert!(matches!(moves[2], Move::Retract { .. }), "{moves:?}");
+}
+
+/// O21, S17: the same slot at `Trajectory` mode machines as one routed pass along the slot's length,
+/// at the depth the operation asks for, without any refusal.
+#[test]
+fn a_slot_routes_along_its_length_in_trajectory_mode() {
+  let document = document_with_slot(SlotMode::Trajectory);
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the slot machines without refusal");
+
+  let moves = &stream.segments[0].moves;
+  assert_eq!(moves.len(), 4, "rapid, plunge, route, retract: {moves:?}");
+  match &moves[0] {
+    Move::Rapid { to } => {
+      assert_eq!(to.x.mm(), 10.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), 5.0, "the approach sits at the document's clearance");
+    }
+    other => panic!("the slot opens with a rapid, got {other:?}"),
+  }
+  match &moves[1] {
+    Move::Feed { to } => {
+      assert_eq!(to.x.mm(), 10.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), -1.6, "the plunge reaches the depth the operation asks for");
+    }
+    other => panic!("the slot plunges with a feed, got {other:?}"),
+  }
+  match &moves[2] {
+    Move::Feed { to } => {
+      assert_eq!(to.x.mm(), 20.0, "the route runs the slot's full length");
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), -1.6, "the route stays at the depth the operation asks for");
+    }
+    other => panic!("the slot routes with a feed, got {other:?}"),
+  }
+  match &moves[3] {
+    Move::Retract { to } => {
+      assert_eq!(to.x.mm(), 20.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), 5.0, "the retract lifts back to the document's clearance");
+    }
+    other => panic!("the slot closes with a retract, got {other:?}"),
+  }
+}
+
+/// O21, S18: a 2x2 panel with 2 mm spacing emits one copy of the cited contour per grid position —
+/// cell (row, column) at `(column * spacing_x, row * spacing_y)` — and the move count is exactly
+/// the quadruple of one copy's.
+#[test]
+fn a_panelize_grid_emits_one_copy_of_the_contour_per_grid_position() {
+  let panelize = |rows, columns| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows,
+      columns,
+      spacing_x: Length::from_mm(2.0),
+      spacing_y: Length::from_mm(2.0),
+      constrain_x: None,
+      constrain_y: None,
+    });
+    document
+  };
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &panelize(2, 2),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a panelize toolpath generates");
+  let single = generate(GenerateRequest {
+    document: &panelize(1, 1),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a one-cell panel generates");
+
+  assert_eq!(
+    stream.move_count(),
+    4 * single.move_count(),
+    "the move count is exactly the quadruple of one copy's"
+  );
+
+  let moves = &stream.segments[0].moves;
+  // One copy is one approach rapid, one plunge and one walk, so the four approaches mark the four
+  // grid positions on the cited square's own start corner (10, 10).
+  let starts: Vec<(f64, f64)> = moves
+    .iter()
+    .filter_map(|motion| match motion {
+      Move::Rapid { to } => Some((to.x.mm(), to.y.mm())),
+      _ => None,
+    })
+    .collect();
+  let at = |x: f64, y: f64| {
+    starts
+      .iter()
+      .any(|(sx, sy)| (sx - x).abs() < 1.0e-9 && (sy - y).abs() < 1.0e-9)
+  };
+  assert_eq!(starts.len(), 4, "one approach per copy: {starts:?}");
+  assert!(at(10.0, 10.0), "cell (0,0) keeps the contour where it is: {starts:?}");
+  assert!(at(12.0, 10.0), "cell (0,1) sits one spacing step along X: {starts:?}");
+  assert!(at(10.0, 12.0), "cell (1,0) sits one spacing step along Y: {starts:?}");
+  assert!(at(12.0, 12.0), "cell (1,1) sits one spacing step along both: {starts:?}");
+
+  // A copy is separated by a through cut, so its pass reaches the board's own stock thickness.
+  assert!(
+    moves
+      .iter()
+      .any(|motion| matches!(motion, Move::Feed { to } if (to.z.mm() + 1.6).abs() < 1.0e-9)),
+    "every copy cuts through the board thickness"
+  );
+}
+
+/// R3-003, as revised: the one operation this generator still has no strategy for is refused in its
+/// own words. `NonCopperClear` used to be the third and `Panelize` the second; the clearing tests
+/// below hold the former to generating instead, and the panel tests above hold the latter.
+#[test]
+fn the_unsupported_operation_is_refused_with_its_own_message() {
+  let unsupported: [(&str, &str, Operation); 1] = [
     (
       "Paint",
       "paint strategy",
@@ -850,18 +1047,6 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
         connect: false,
         contour: false,
         cut_depth: Length::from_mm(0.1),
-      }),
-    ),
-    (
-      "Panelize",
-      "panelizing is outside the workflow this generator serves",
-      Operation::Panelize(PanelizeParams {
-        rows: 2,
-        columns: 2,
-        spacing_x: Length::from_mm(0.0),
-        spacing_y: Length::from_mm(0.0),
-        constrain_x: None,
-        constrain_y: None,
       }),
     ),
   ];
@@ -916,26 +1101,15 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
     messages.push(message);
   }
 
-  assert_eq!(messages.len(), 2);
-  // The command layer pins its `Panelize` twin verbatim
-  // (`a_panelize_operation_the_generator_cannot_compute_is_refused` in `toolpath_authoring.rs`);
-  // this pins the generator's whole sentence and its framing the same way, so a reworded message
-  // breaks a test here instead of slipping through on the bare `panelizing` fragment. `messages` is
-  // in table order: `Paint` first, `Panelize` second.
+  assert_eq!(messages.len(), 1);
+  // The generator's whole `Paint` sentence is pinned here, so a reworded message breaks a test
+  // instead of slipping through on the bare `paint` fragment.
   assert_eq!(
-    messages[1],
-    "toolpath \"TP1\" uses Panelize, which this generator does not compute: panelizing is outside \
-     the workflow this generator serves",
-    "the generator's Panelize sentence is pinned whole"
+    messages[0],
+    "toolpath \"TP1\" uses Paint, which this generator does not compute: cam-ops has no \
+     solder-mask paint strategy to call",
+    "the generator's Paint sentence is pinned whole"
   );
-  for left in 0..messages.len() {
-    for right in (left + 1)..messages.len() {
-      assert_ne!(
-        messages[left], messages[right],
-        "each unsupported operation has its own message, not one shared refusal"
-      );
-    }
-  }
 }
 
 // --- Non-copper clearing: the derivation the CLI applies, reached from the generator ---
@@ -1212,6 +1386,7 @@ fn document_with_holes(holes: &[(&str, f64, f64)]) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell: 0.0,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document

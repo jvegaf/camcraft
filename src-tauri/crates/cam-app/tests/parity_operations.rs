@@ -93,7 +93,7 @@ use cam_app::generate::{generate, GenerateRequest};
 use cam_import::{import_folder, FolderImport, ImportOptions};
 use cam_model::{
   Document, DrillingParams, EntityKind, IsolationKind, IsolationParams, LayerRole, MillingDirection,
-  Operation, Toolpath,
+  Operation, SlotMode, Toolpath,
 };
 use cam_move::{Move, MoveStream, Point3};
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
@@ -773,6 +773,7 @@ fn measure_drill(document: &mut Document, golden: &Golden) -> Result<Row, String
         cut_depth: Length::from_mm(parameters.drill_cut_depth_mm),
         peck_depth: Length::from_mm(0.0),
         dwell: 0.0,
+        slot_mode: SlotMode::Drill,
       }),
     });
     let stream = generate(GenerateRequest {
