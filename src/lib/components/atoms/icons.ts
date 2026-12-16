@@ -17,6 +17,7 @@ export type IconName =
   | 'panel-right'
   | 'hud'
   | 'fullscreen'
+  | 'code'
   | 'origin'
   | 'plus'
   | 'save'
@@ -281,6 +282,18 @@ export const ICONS: Record<IconName, IconDef> = {
       {
         tag: 'path',
         d: 'M32,32H104V56H56V104H32ZM224,32V104H200V56H152V32ZM224,224H152V200H200V152H224ZM32,224V152H56V200H104V224Z'
+      }
+    ]
+  },
+  // O20, S15 (G-JOB-17): the `Code editor` command draws G-code — lines of text with the first one
+  // doubled, the way a header block leads a program. Drawn in the same solid language as the 145
+  // T2 glyphs: straight line geometry on the native 256-unit grid, filled in currentColor.
+  code: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M32,40H224V64H32ZM32,88H152V112H32ZM32,136H224V160H32ZM32,184H152V208H32Z'
       }
     ]
   }

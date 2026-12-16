@@ -100,6 +100,7 @@ fn run(boundary: &Contour, islands: &[&Contour], stepover: f64) -> Pocketpath {
     params: &params,
     tool: &tool,
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("toolpath computes")
 }

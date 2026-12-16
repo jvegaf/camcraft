@@ -101,6 +101,7 @@ fn run_with(contour: &Contour, params: &PocketParams, tool: &ToolSpec) -> Pocket
     params,
     tool,
     job: &job(),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("toolpath computes")
 }
@@ -529,6 +530,7 @@ fn tool_wider_than_the_pocket_is_refused_as_offset_collapsed() {
       params: &params(strategy, 0.0, 3.0, 6.0, 12.0),
       tool: &tool(4.0),
       job: &job(),
+      safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     })
     .expect_err("the tool does not fit");
     assert!(
@@ -682,6 +684,7 @@ fn zero_stepover_is_refused() {
       params: &params(strategy, 0.0, 0.0, 6.0, 12.0),
       tool: &tool(6.0),
       job: &job(),
+      safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     })
     .expect_err("a zero stepover leaves material between rings");
     assert!(
@@ -702,6 +705,7 @@ fn open_contour_is_refused() {
       params: &params(strategy, 0.0, 3.0, 6.0, 12.0),
       tool: &tool(6.0),
       job: &job(),
+      safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     })
     .expect_err("a pocket needs a closed region");
     assert_eq!(error, ToolpathError::OpenContour);
@@ -771,6 +775,7 @@ fn invalid_tool_depth_and_range_are_refused() {
       params: &params,
       tool: &tool,
       job: &job(),
+      safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     })
     .expect_err("refused");
     assert_eq!(error, expected);
@@ -793,6 +798,7 @@ fn a_collapsing_raster_inset_is_refused_not_reported_as_success() {
         params: &params(strategy, 0.0, 3.0, 6.0, 12.0),
         tool: &tool(4.0),
         job: &job(),
+        safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
       };
       match pocket(&request) {
         Err(ToolpathError::OffsetCollapsed { .. }) => {}

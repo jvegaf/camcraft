@@ -75,8 +75,9 @@ El selector de creación del inspector no decide por su cuenta: `cam_context` pu
 `authorableOperations`, que es la proyección de la matriz que vive junto a la guarda
 (`cam_app::authoring::OPERATION_REQUIREMENTS`, `authorable_operations_for_layer`). El panel ofrece
 exactamente esa lista cruzada con las variantes para las que tiene formulario —hoy `isolation`,
-`cutout` y `drilling`; `non_copper_clear` es autorable pero no tiene formulario, y `paint`/`panelize`
-no tienen estrategia—. Una capa publica `[]` cuando no lleva geometría que alguna operación consuma,
+`cutout` y `drilling`; `non_copper_clear` y `panelize` son autorables desde el tramo 146 (O21, S18,
+`PANELIZE` en `src-tauri/crates/cam-app/src/authoring.rs:571-575`) pero no tienen formulario, y
+`paint` no tiene estrategia—. Una capa publica `[]` cuando no lleva geometría que alguna operación consuma,
 cuando su rol no es fuente de mecanizado o cuando mezcla tipos de entidad, porque la guarda rechazaría
 la selección entera.
 

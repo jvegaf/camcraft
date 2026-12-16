@@ -140,10 +140,8 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     return write_report(&mut std::io::stdout(), &report);
   };
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The document's program setup is the clearance the stream's safe-Z references carry.
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   for run in runs {
     stream.segments.push(Segment {
       name: run.name,
@@ -161,7 +159,7 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     cam_geom::TolerancePolicy::default(),
   )
   .map_err(|e| Failure::input(format!("{e}")))?;
-  emit_program(&stream, &post_path, flags.out.as_deref(), &path)
+  emit_program(&stream, &post_path, flags.out.as_deref(), &path, &document.setup)
 }
 
 fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), Failure> {
@@ -171,6 +169,7 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
   // row D3). It shipped at `uniform(1.0e-6)`.
   let tolerance = cam_geom::TolerancePolicy::default();
   let mut runs = Vec::new();
+  let mut history: Vec<cam_app::ncc::ClearedPass> = Vec::new();
   let mut total = 0usize;
 
   for toolpath in &document.toolpaths {
@@ -178,12 +177,17 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
       continue;
     };
 
+    // Rest machining (O20, S14) is held to the clearing passes already run in this loop, in
+    // document order: each successful pass joins the history so a later toolpath with `rest` on
+    // clears only what these left. A document with one clearing toolpath has no history, so its
+    // rest flag changes nothing — the same rule the app's generation follows.
     let cleared = cam_app::ncc::clear_non_copper(
       document,
       toolpath,
       params,
       Length::from_mm(diameter),
       tolerance,
+      &history,
     )
     .map_err(|error| {
       // The typed error belongs to the derivation; the words are the command's. A clearing failure
@@ -198,6 +202,13 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
     })?;
 
     total += cleared.moves.len();
+    history.push(cam_app::ncc::ClearedPass {
+      toolpath_id: toolpath.id.clone(),
+      entity_ids: toolpath.entity_ids.clone(),
+      layer_ids: cam_app::ncc::owning_layer_ids(document, &toolpath.entity_ids),
+      contours: cleared.contours.clone(),
+      diameter: diameter as f64,
+    });
     runs.push(NccRun {
       name: toolpath.name.clone(),
       contours: cleared.contours.len(),
@@ -219,6 +230,7 @@ fn emit_program(
   post_path: &std::path::Path,
   out: Option<&std::path::Path>,
   document_path: &std::path::Path,
+  setup: &cam_model::ProgramSetup,
 ) -> Result<(), Failure> {
   let post_text = std::fs::read_to_string(post_path)
     .map_err(|error| Failure::input(format!("{}: {error}", post_path.display())))?;
@@ -230,6 +242,10 @@ fn emit_program(
       .map(|name| name.to_string_lossy().into_owned())
       .unwrap_or_else(|| document_path.display().to_string()),
     file_path: document_path.display().to_string(),
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
   };
   let emitted = emit(&post, stream, &meta)
     .map_err(|error| Failure::post(format!("{}: {error}", post_path.display())))?;

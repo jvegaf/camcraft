@@ -9,6 +9,7 @@ fn meta() -> ProgramMeta {
   ProgramMeta {
     file_name: "part.cmc".to_owned(),
     file_path: "/jobs/part.cmc".to_owned(),
+    ..ProgramMeta::default()
   }
 }
 
@@ -84,6 +85,27 @@ fn profile_emits_byte_for_byte() {
   let expected = concat!(
     "G21 G90 G94 G17\n",
     "M3 S12000\n",
+    "G0X10.000Y0.000Z5.000\n",
+    "G1Z-1.000F30.0\n",
+    "G1X20.000F100.0\n",
+    "G1Y10.000\n",
+    "G0Z5.000\n",
+    "M5\n",
+    "M30\n",
+  );
+  assert_eq!(emitted.text, expected);
+}
+
+/// S4 (G-JOB-19): a CCW spindle starts with `M4` and the rest of the program is unchanged.
+#[test]
+fn a_ccw_spindle_emits_m4_in_the_header_byte_for_byte() {
+  let post = parse_post(GRBL_POST).expect("built-in GRBL post parses");
+  let mut ccw = meta();
+  ccw.spindle_ccw = true;
+  let emitted = emit(&post, &profile_stream(), &ccw).expect("emits");
+  let expected = concat!(
+    "G21 G90 G94 G17\n",
+    "M4 S12000\n",
     "G0X10.000Y0.000Z5.000\n",
     "G1Z-1.000F30.0\n",
     "G1X20.000F100.0\n",

@@ -1,6 +1,6 @@
 //! Profile (follow) machining: cut along a contour with side offset, leads and tabs.
 
-use cam_geom::{Contour, Point2, Segment};
+use cam_geom::{Contour, LineSeg, Point2, Segment};
 use cam_model::{CutoutParams, Job, Tab, TabKind};
 
 use crate::params::{ProfileParams, ProfileSide};
@@ -21,6 +21,9 @@ pub struct ProfileRequest<'a> {
   pub params: &'a ProfileParams,
   /// The tool doing the cutting.
   pub tool: &'a ToolSpec,
+  /// Clearance height the approach rapid and the final retract of every pass sit at: the
+  /// document's `setup.safe_z` (O16, S1).
+  pub safe_z: Length,
   /// Job setup, used to map document coordinates onto machine coordinates.
   pub job: &'a Job,
 }
@@ -34,6 +37,9 @@ pub struct CutoutRequest<'a> {
   pub params: &'a CutoutParams,
   /// The tool doing the cutting.
   pub tool: &'a ToolSpec,
+  /// Clearance height the approach rapids and the mouse-bite retracts sit at: the document's
+  /// `setup.safe_z` (O16, S1).
+  pub safe_z: Length,
   /// Job setup, used to map document coordinates onto machine coordinates.
   pub job: &'a Job,
 }
@@ -76,6 +82,7 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
     cut_depth: params.cut_depth,
     lead_in: Length::ZERO,
     lead_out: Length::ZERO,
+    extracut_length: params.extracut_length,
     tabs: routing_tabs,
   };
   let mut moves = Vec::new();
@@ -84,6 +91,7 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
       contour,
       params: &profile_params,
       tool: request.tool,
+      safe_z: request.safe_z,
       job: request.job,
     })?;
     moves.append(&mut contour_moves);
@@ -95,8 +103,9 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
 ///
 /// Returns no moves when `tab_kind` is not [`TabKind::MouseBites`] or when there are no tabs. Holes
 /// are placed along the offset cut path at each tab span so that bridges between holes hold the
-/// board while the outline is cut through. Default perforation geometry uses 0.8 mm holes on a
-/// 1.6 mm pitch, clamped to fit each tab span.
+/// board while the outline is cut through. The hole diameter and pitch are the document's
+/// (`CutoutParams::mouse_bite_diameter` / `mouse_bite_pitch`), which default to the 0.8 mm holes
+/// on a 1.6 mm pitch the geometry used before the fields existed.
 pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
   let params = request.params;
   if params.tab_kind != TabKind::MouseBites || params.tabs.is_empty() {
@@ -108,12 +117,18 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
       start_depth: 0.0,
     });
   }
+  let diameter = params.mouse_bite_diameter.mm();
+  let pitch = params.mouse_bite_pitch.mm();
+  if !diameter.is_finite() || diameter <= 0.0 || !pitch.is_finite() || pitch <= 0.0 {
+    return Err(ToolpathError::InvalidMouseBite { diameter, pitch });
+  }
   let lateral = lateral_offset_profile(ProfileSide::Outside, params.margin, request.tool);
-  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: the perforation rapids and retracts sit here.
+  let safe_z = request.safe_z;
   let mut moves = Vec::new();
   for contour in request.contours {
     let cut = offset_cut(contour, lateral)?;
-    let centres = mouse_bite_centres(&cut, &params.tabs);
+    let centres = mouse_bite_centres(&cut, &params.tabs, diameter, pitch);
     for centre in centres {
       let at = machine_point(request.job, centre);
       moves.push(Move::Rapid {
@@ -170,7 +185,15 @@ fn lateral_offset_profile(side: ProfileSide, allowance: Length, tool: &ToolSpec)
 }
 
 /// Hole centres along the cut contour for each tab span, in contour coordinates.
-fn mouse_bite_centres(contour: &Contour, tabs: &[Tab]) -> Vec<Point2> {
+///
+/// The count is the document's own numbers: one hole when the span is no longer than the hole
+/// diameter, otherwise `max(2, round(span / pitch))` holes spread evenly over it (O17, S7).
+fn mouse_bite_centres(
+  contour: &Contour,
+  tabs: &[Tab],
+  hole_diameter: f64,
+  hole_pitch: f64,
+) -> Vec<Point2> {
   let segments = contour.segments();
   let lengths: Vec<f64> = segments.iter().map(|segment| segment.length()).collect();
   let total: f64 = lengths.iter().sum();
@@ -179,17 +202,15 @@ fn mouse_bite_centres(contour: &Contour, tabs: &[Tab]) -> Vec<Point2> {
   }
   let spans = tab_spans(tabs, total);
   let mut centres = Vec::new();
-  const HOLE_DIAMETER: f64 = 0.8;
-  const PITCH: f64 = 1.6;
   for span in &spans {
     let span_length = (span.end - span.start).max(0.0);
     if span_length <= 1.0e-9 {
       continue;
     }
-    let count = if span_length <= HOLE_DIAMETER {
+    let count = if span_length <= hole_diameter {
       1
     } else {
-      ((span_length / PITCH).round() as usize).max(2)
+      ((span_length / hole_pitch).round() as usize).max(2)
     };
     for index in 0..count {
       let along = if count == 1 {
@@ -269,7 +290,8 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
     .contour
   };
 
-  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: the approach rapid and the final retract of every pass sit here.
+  let safe_z = request.safe_z;
   let passes = pass_depths(
     params.start_depth.mm(),
     params.cut_depth.mm(),
@@ -278,16 +300,22 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
   let mut moves = Vec::new();
 
   for depth in passes {
-    // Start point: the lead-in origin, so the plunge never happens on the finished edge.
+    // Start point: the lead-in origin, so the plunge never happens on the finished edge. The
+    // extracut backs the same tangent up further: the pass enters `extracut_length` before the
+    // closing point and cuts over it (O17, S6), so both leads add on one line.
     let start = cut.segments().first().map(|segment| segment.start_point());
     let Some(start) = start else {
       return Err(ToolpathError::OffsetCollapsed {
         reason: "the offset contour has no segments".to_owned(),
       });
     };
-    let approach = approach_point(&cut, start, params.lead_in);
+    let lead = Length::from_mm(params.lead_in.mm() + params.extracut_length.mm());
+    let approach = approach_point(&cut, start, lead);
     let approach_machine = machine_point(request.job, approach);
-    let surface_machine = machine_point(request.job, start);
+    // Where the pre-contour lead ends: with an extracut, the walk's own lead move carries the
+    // closing point, so the lead-in move stops one extracut short of it.
+    let surface = approach_point(&cut, start, params.extracut_length);
+    let surface_machine = machine_point(request.job, surface);
 
     moves.push(Move::Rapid {
       to: Point3 {
@@ -328,6 +356,7 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
       -depth,
       &params.tabs,
       &lift_for,
+      params.extracut_length,
     ));
 
     if params.lead_out.mm() > 0.0 {
@@ -418,6 +447,13 @@ fn tangent_of(segment: Segment) -> cam_geom::Vec2 {
 
 /// Walk the contour once at `z`, splitting at tab boundaries and lifting where a tab applies.
 ///
+/// With a non-zero `extracut`, the walk opens with one straight lead move that ends on the closing
+/// point, starting that far before it along the first segment's direction of travel: the cut runs
+/// over the point where it meets its own start, cleaning the seam (O17, S6). The closing point
+/// stays a destination — the lead ends on it and the walk ends on it again — and no move of the
+/// plain walk is lost, so the move count never drops. Under tabs the lead sits at the lift the
+/// closing tail would get, exactly as a walk window over that stretch would.
+///
 /// Shared with `chamfer`, which has no tabs: with an empty `tabs` the split is the whole contour, so a
 /// one-pass strategy gets the same arc-preserving walk a profile pass does instead of a second
 /// implementation of it.
@@ -427,14 +463,19 @@ pub(crate) fn walk_contour(
   z: f64,
   tabs: &[Tab],
   lift_for: &dyn Fn(&Tab) -> Option<Length>,
+  extracut: Length,
 ) -> Vec<Move> {
   let segments = contour.segments();
   let lengths: Vec<f64> = segments.iter().map(|segment| segment.length()).collect();
   let total: f64 = lengths.iter().sum();
   let mut moves = Vec::new();
   let mut current_z = z;
+  let extracut = extracut.mm();
 
   if tabs.is_empty() || total <= 0.0 {
+    if extracut > 0.0 {
+      push_extracut_lead(&mut moves, job, &segments, extracut, z);
+    }
     for segment in &segments {
       let (from, to) = piece_endpoints(*segment, 0.0, 1.0);
       push_horizontal(&mut moves, job, *segment, from, to, z);
@@ -444,6 +485,17 @@ pub(crate) fn walk_contour(
 
   // Boundaries along the whole contour: 0, each tab edge, each tab start, and the total.
   let spans = tab_spans(tabs, total);
+  if extracut > 0.0 {
+    let lead_z = z
+      + spans
+        .iter()
+        .find(|span| span.start <= total - extracut + 1.0e-9 && span.end >= total - 1.0e-9)
+        .and_then(|span| lift_for(&tabs[span.tab_index]))
+        .map(Length::mm)
+        .unwrap_or(0.0);
+    push_extracut_lead(&mut moves, job, &segments, extracut, lead_z);
+    current_z = lead_z;
+  }
   for (index, segment) in segments.iter().enumerate() {
     let segment_start: f64 = lengths[..index].iter().sum();
     let segment_end = segment_start + lengths[index];
@@ -497,6 +549,32 @@ pub(crate) fn walk_contour(
   }
 
   moves
+}
+
+/// The extracut lead: one straight cutting move that ends on the closing point, starting
+/// `extracut` before it along the first segment's direction of travel (O17, S6). The lead is a
+/// line even on a curved first segment: it is the tangent's own extension, the shortest overlap
+/// the seam can get.
+fn push_extracut_lead(
+  moves: &mut Vec<Move>,
+  job: &Job,
+  segments: &[Segment],
+  extracut: f64,
+  z: f64,
+) {
+  let Some(first) = segments.first() else {
+    return;
+  };
+  let start = first.start_point();
+  let origin = start - tangent_of(*first) * extracut;
+  push_horizontal(
+    moves,
+    job,
+    Segment::Line(LineSeg::new(origin, start)),
+    origin,
+    start,
+    z,
+  );
 }
 
 /// A region of the contour covered by one tab.

@@ -17,6 +17,8 @@ struct DiameterResolver {
   retract: RetractMode,
   start_depth: f64,
   cut_depth: f64,
+  /// The clearance the drilling rapids and retracts sit at, from the job's program setup.
+  safe_z: Length,
 }
 
 impl ToolResolver for DiameterResolver {
@@ -36,6 +38,7 @@ impl ToolResolver for DiameterResolver {
         retract: self.retract,
         start_depth: Length::from_mm(self.start_depth),
         cut_depth: Length::from_mm(self.cut_depth),
+        safe_z: self.safe_z,
         bank: None,
       },
     })
@@ -129,12 +132,12 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
   let excellon = parse(&excellon_text)
     .map_err(|error| Failure::input(format!("{}: {error}", input.display())))?;
 
-  let job = match job_path {
+  let (job, setup) = match job_path {
     Some(path) => {
       let document = open(&path)?;
-      document.board
+      (document.board, document.setup)
     }
-    None => Job::default_sheet(),
+    None => (Job::default_sheet(), cam_model::ProgramSetup::default()),
   };
 
   let post_text = std::fs::read_to_string(&post_path)
@@ -147,17 +150,22 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     retract,
     start_depth,
     cut_depth,
+    safe_z: setup.safe_z,
   };
   let plan = plan_excellon_drill(&excellon, &resolver, &job, slot_mode)
     .map_err(|error| Failure::input(format!("{}: {error}", input.display())))?;
 
-  let stream = build_stream(&plan, &job);
+  let stream = build_stream(&plan, setup.safe_z);
   let meta = ProgramMeta {
     file_name: input
       .file_name()
       .map(|name| name.to_string_lossy().into_owned())
       .unwrap_or_else(|| input.display().to_string()),
     file_path: input.display().to_string(),
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
   };
   let emitted = emit(&post, &stream, &meta)
     .map_err(|error| Failure::post(format!("{}: {error}", post_path.display())))?;
@@ -200,11 +208,13 @@ fn parse_number(value: &str, flag: &str) -> Result<f64, Failure> {
   Ok(number)
 }
 
-fn build_stream(plan: &cam_ops::excellon_drill::ExcellonDrillPlan, _job: &Job) -> MoveStream {
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    cam_geom::Point2::new(0.0, 0.0),
-  );
+fn build_stream(
+  plan: &cam_ops::excellon_drill::ExcellonDrillPlan,
+  safe_z: Length,
+) -> MoveStream {
+  // The clearance the stream's safe-Z references carry: the job document's program setup when one
+  // is open, the built-in default otherwise.
+  let mut stream = MoveStream::new(safe_z, cam_geom::Point2::new(0.0, 0.0));
   for group in &plan.groups {
     if group.moves.is_empty() {
       continue;

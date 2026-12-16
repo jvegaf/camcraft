@@ -95,7 +95,7 @@ que la persona elige en un diálogo nativo, y solo en dos direcciones:
   `path: String`, `src-tauri/src/lib.rs:2042`–`2050`, `:2240`, `:2273`).
 - **Sale**: el `.cmc` guardado, el G-code escrito y el JSON de la biblioteca exportado
   (`tool_library_export`, `src-tauri/src/lib.rs:2874`, que escribe con `fs::write` en la ruta que
-  llegó del frontend, `:2189`).
+  llegó del frontend, `src-tauri/src/lib.rs:2858`).
 
 Las rutas las devuelve el plugin de diálogo al webview y viajan al host como texto en el `invoke`; la
 app no comprueba que una ruta venga de un diálogo. El análisis de esa frontera está en el

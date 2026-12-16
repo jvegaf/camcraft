@@ -4,7 +4,11 @@ import { saveThemePreference, toggleTheme } from '$lib/ds/theme';
 import { Button, Icon, IconButton } from '../atoms';
 import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
-import { setStatus, workbenchState } from '../workbench/workbench.svelte';
+import {
+  openProgram,
+  setStatus,
+  workbenchState
+} from '../workbench/workbench.svelte';
 import {
   deleteSelectedEntity,
   setAllLayersVisible,
@@ -315,6 +319,18 @@ async function handleTheme() {
       onclick={toggleInspectorPanel}
     />
   {/snippet}
+  {#snippet codeCommands(size: 'big' | 'mini')}
+    <!-- O20, S15 (G-JOB-17): `Toggle Code Editor` (Shift+E) shows the open document's G-code by
+         reading it through the real `cam_program` command. It is a window toggle like the panel
+         commands beside it, so it is always available: a document with no toolpath is a refusal
+         the window states, not a command to disable. -->
+    <RibbonCommand
+      icon="code"
+      label="Code editor"
+      {size}
+      onclick={openProgram}
+    />
+  {/snippet}
   {#snippet displayCommands(size: 'big' | 'mini')}
     <RibbonCommand
       icon="hud"
@@ -403,6 +419,8 @@ async function handleTheme() {
           {@render layerCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render panelCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render codeCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render displayCommands('mini')}
         </div>
@@ -524,6 +542,9 @@ async function handleTheme() {
         </RibbonGroup>
         <RibbonGroup label="Panels">
           {@render panelCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Code">
+          {@render codeCommands('big')}
         </RibbonGroup>
         <RibbonGroup label="Display">
           {@render displayCommands('big')}

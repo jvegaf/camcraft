@@ -138,6 +138,7 @@ fn document() -> Document {
       copper_offset: Some(Length::from_mm(0.2)),
       direction: MillingDirection::Climb,
       cut_depth: Length::from_mm(0.1),
+    rest: false,
     }),
   });
   document

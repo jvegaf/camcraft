@@ -49,6 +49,7 @@ fn params(peck_depth: f64, retract: RetractMode, cut_depth: f64) -> DrillParams 
     retract,
     start_depth: Length::ZERO,
     cut_depth: Length::from_mm(cut_depth),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     bank: None,
   }
 }

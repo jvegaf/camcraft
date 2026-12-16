@@ -2,7 +2,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { onMount } from 'svelte';
 import '../app.css';
-import { SettingsDialog, ToolLibraryWindow } from '$lib/components/organisms';
+import {
+  ProgramWindow,
+  SettingsDialog,
+  ToolLibraryWindow
+} from '$lib/components/organisms';
 import { applyTheme } from '$lib/ds/theme';
 
 let { children } = $props();
@@ -22,3 +26,4 @@ onMount(async () => {
 {@render children()}
 <SettingsDialog />
 <ToolLibraryWindow />
+<ProgramWindow />

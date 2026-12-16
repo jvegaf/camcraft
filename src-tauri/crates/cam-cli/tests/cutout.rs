@@ -79,8 +79,60 @@ fn document(tabs: Vec<Tab>) -> Document {
       pass_depth: Length::from_mm(0.8),
       cut_depth: Length::from_mm(1.6),
       cut_interiors: false,
+      extracut_length: Length::ZERO,
+      mouse_bite_diameter: Length::from_mm(0.8),
+      mouse_bite_pitch: Length::from_mm(1.6),
     }),
   });
+  document
+}
+
+/// Two square outlines on one layer, listed in the costly order: the first toolpath sits in the
+/// board's far corner, the second backtracks to the corner at the origin. Each toolpath cuts its
+/// own entity, so the stream gets one segment per toolpath in document order.
+fn two_toolpath_document(optimize_order: bool) -> Document {
+  let mut document = document(Vec::new());
+  document.setup.optimize_order = optimize_order;
+  let layer = &mut document.layers[0];
+  layer.entities.push(Entity {
+    id: "E2".to_owned(),
+    kind: EntityKind::Contour {
+      contour: Contour::from_points(
+        &[
+          Point2::new(40.0, 30.0),
+          Point2::new(50.0, 30.0),
+          Point2::new(50.0, 40.0),
+          Point2::new(40.0, 40.0),
+        ],
+        true,
+      )
+      .expect("far rectangle"),
+    },
+    source: cam_model::Provenance::default(),
+  });
+  let toolpath = |id: &str, entity: &str, name: &str| Toolpath {
+    id: id.to_owned(),
+    name: name.to_owned(),
+    entity_ids: vec![entity.to_owned()],
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::Cutout(CutoutParams {
+      margin: Length::ZERO,
+      tabs: Vec::new(),
+      tab_kind: TabKind::Straight,
+      pass_depth: Length::from_mm(0.8),
+      cut_depth: Length::from_mm(1.6),
+      cut_interiors: false,
+      extracut_length: Length::ZERO,
+      mouse_bite_diameter: Length::from_mm(0.8),
+      mouse_bite_pitch: Length::from_mm(1.6),
+    }),
+  };
+  // Document order: the far corner first, the backtrack to the origin second.
+  document.toolpaths = vec![
+    toolpath("TP-FAR", "E2", "Far square"),
+    toolpath("TP-NEAR", "E1", "Near square"),
+  ];
   document
 }
 
@@ -188,6 +240,72 @@ fn cutout_emits_a_program_and_out_writes_it_whole() {
     program,
     "--out writes the same bytes stdout carried"
   );
+}
+
+/// DEBT-007 (a): the emitted program is the observable of `optimize_order`.
+///
+/// With the flag on, the program walks the near square first — the nearest-neighbour seed is the
+/// lowest-Y-then-lowest-X start, `(-1, -1)` against `(39, 29)` — and the drills stay ahead of the
+/// reordered half, so the drill-first boundary the wiring promises survives the reordering.
+/// With the flag off, the document's listing order is emitted unchanged.
+#[test]
+fn optimize_order_emits_the_travelling_order_with_the_drills_first() {
+  let directory = scratch("optimize");
+  let document = write_document(&directory, &two_toolpath_document(true));
+  let drill = write_drill(&directory);
+  let post = directory.join("post.pp");
+  std::fs::write(&post, cam_post::GRBL_POST).expect("post writes");
+
+  let output = run(&[
+    "program",
+    document.to_string_lossy().as_ref(),
+    "--drill",
+    drill.to_string_lossy().as_ref(),
+    "--post",
+    post.to_string_lossy().as_ref(),
+    "--cut-depth",
+    "1.6",
+    "--diameter",
+    "2.0",
+    "--tool",
+    "3",
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let program = stdout(&output);
+  let first_hole = program.find("X10.000Y10.000").expect("T1 drills");
+  let near = program.find("X-1.000Y-1.000").expect("the near square is cut");
+  let far = program.find("X39.000Y29.000").expect("the far square is cut");
+  assert!(first_hole < near, "the drills stay first: {program}");
+  assert!(near < far, "the near square is cut before the far one: {program}");
+}
+
+#[test]
+fn without_optimize_order_the_document_order_is_emitted() {
+  let directory = scratch("no-optimize");
+  let document = write_document(&directory, &two_toolpath_document(false));
+  let drill = write_drill(&directory);
+  let post = directory.join("post.pp");
+  std::fs::write(&post, cam_post::GRBL_POST).expect("post writes");
+
+  let output = run(&[
+    "program",
+    document.to_string_lossy().as_ref(),
+    "--drill",
+    drill.to_string_lossy().as_ref(),
+    "--post",
+    post.to_string_lossy().as_ref(),
+    "--cut-depth",
+    "1.6",
+    "--diameter",
+    "2.0",
+    "--tool",
+    "3",
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let program = stdout(&output);
+  let near = program.find("X-1.000Y-1.000").expect("the near square is cut");
+  let far = program.find("X39.000Y29.000").expect("the far square is cut");
+  assert!(far < near, "the far toolpath is listed first, so it is cut first: {program}");
 }
 
 #[test]
@@ -333,6 +451,7 @@ fn program_drills_then_cuts_the_board_out() {
           start_depth: Length::ZERO,
           cut_depth: Length::from_mm(1.6),
           bank: None,
+          safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
         },
       })
     }
@@ -388,6 +507,7 @@ fn program_drills_then_cuts_the_board_out() {
         plunge_rate: 30.0,
         spindle_speed: 18_000,
       },
+      safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
       job: &doc.board,
     })
     .expect("cutout moves");

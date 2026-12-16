@@ -74,7 +74,7 @@ test-rust:
   cargo test --manifest-path src-tauri/Cargo.toml
 
 test-rust-workspace:
-  cargo test --workspace --exclude cam-ui --exclude cam-desktop
+  cargo test --workspace
 
 # Gate de rendimiento de importación de placa (tarea 119 S5): compone las dos capas de cobre en
 # release y falla si alguna pasa el techo declarado en `cam-geom/tests/board_compose_time.rs`. El

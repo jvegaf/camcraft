@@ -89,21 +89,21 @@ entrada de `cam-ops` por variante (`src-tauri/crates/cam-app/src/generate.rs:246
 `NonCopperClear` → `cam_app::ncc::clear_non_copper`. `Paint` y `Panelize` se rechazan por nombre
 (`src-tauri/crates/cam-app/src/generate.rs:423-427`). El resultado es **un `MoveStream` de un solo
 segmento** por toolpath (`crates/cam-app/src/generate.rs:400-412`), ruteado después alrededor de las
-zonas de exclusión (`:413`). El host los une en orden documental, toolpath por toolpath
+zonas de exclusión (`crates/cam-app/src/generate.rs:545-547`). El host los une en orden documental, toolpath por toolpath
 (`src-tauri/src/program.rs:148-160`), y `cam_post::emit` los convierte en texto
 (`crates/cam-post/src/emit.rs:79`).
 
 **Operaciones.** Aislamiento: pasadas con la ley `dia*((2i+1)/2) - i*overlap*dia`
-(`crates/cam-ops/src/isolation.rs:582`), `kind` exterior/interior/full (`:306`), sentido por
-`orient_contours` (`:659`), guardia anti-mordida contra el cobre protegido (`:684`), y por contorno:
-rápido a Z seguro, plunge, corte, retract (`:731-780`). NCC: envolvente no-cobre con `margin` y
-`copper_offset` (`crates/cam-app/src/ncc.rs:131-148`), relleno por anillos, líneas o seed
-(`:150-160`), recorte del keep-out a radio de herramienta (`:165-186`) y moves (`:193`). Cutout: perfil
+(`crates/cam-ops/src/isolation.rs:582`), `kind` exterior/interior/full (`crates/cam-ops/src/isolation.rs:306`), sentido por
+`orient_contours` (`crates/cam-ops/src/isolation.rs:659`), guardia anti-mordida contra el cobre protegido (`crates/cam-ops/src/isolation.rs:684`), y por contorno:
+rápido a Z seguro, plunge, corte, retract (`crates/cam-ops/src/isolation.rs:752-790`). NCC: envolvente no-cobre con `margin` y
+`copper_offset` (`crates/cam-app/src/ncc.rs:163-173`), relleno por anillos, líneas o seed
+(`crates/cam-app/src/ncc.rs:196-207`), recorte del keep-out a radio de herramienta (`crates/cam-app/src/ncc.rs:214-224`) y moves (`crates/cam-app/src/ncc.rs:236-242`). Cutout: perfil
 exterior por `margin` con pestañas y profundidad por pasada (`crates/cam-ops/src/follow.rs:50-96`);
-mouse bites con ⌀0,8 mm y paso 1,6 mm como constantes (`:182-183`). Taladrado: tour de vecino más
+mouse bites con ⌀0,8 mm y paso 1,6 mm como constantes (`src-tauri/crates/cam-model/src/lib.rs:621-625`). Taladrado: tour de vecino más
 cercano sembrado en el agujero de menor Y (`crates/cam-ops/src/peck.rs:237`) con pecks y retract a Z
-seguro (`:75-120`); plan por herramienta con vecino más cercano + 2-opt y recuento de toolchanges
-(`crates/cam-ops/src/excellon_drill.rs:85-96`).
+seguro (`crates/cam-ops/src/peck.rs:75-175`); plan por herramienta con vecino más cercano + 2-opt y recuento de toolchanges
+(`crates/cam-ops/src/excellon_drill.rs:84-96`).
 
 **Profundidad y multidepth.** `pass_depths` parte de `start_depth` y avanza `step` hasta `cut_depth`
 (`crates/cam-ops/src/shared.rs:425-439`); lo usan perfil (`crates/cam-ops/src/follow.rs:273-277`),
@@ -212,7 +212,7 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 - **Rechazar en vez de sustituir un dato que nadie midió.** Donde la biblioteca no tiene avance,
   penetración o velocidad de husillo medidos, el generador se niega nombrando el campo
   (`crates/cam-app/src/generate.rs:567-595`), y un `dwell` que el motor de movimiento no expresa también
-  se rechaza (`:358-363`). FlatCAM sustituye con valores de preferencias
+  se rechaza (`src-tauri/crates/cam-app/src/generate.rs:175-180`). FlatCAM sustituye con valores de preferencias
   (`flatcam:docs/features/cncjob/data.md:120-122`). C-JOB-20 se cuenta como hueco porque la
   capacidad -pausar- no
   existe, no porque el rechazo sea incorrecto.
@@ -247,7 +247,7 @@ parámetros ⇒ mismo programa en los conteos del baseline comprometido (`fixtur
 | G-JOB-04 | Z de seguridad configurable por trabajo y por herramienta | Un `safe_z` de 2 mm en el documento produce `Z2.000` en todos los rápidos y retracts del programa emitido, y el valor por defecto sigue siendo 5,0 mm | `crates/cam-model/src/lib.rs:169` | S | Task Size item 3 |
 | G-JOB-05 | Plunge y retract en rápido o en avance, seleccionable | Con plunging en rápido, el bloque del plunge emite `G0` y con avance `G1[F]`; el resto del programa es idéntico | `crates/cam-move/src/lib.rs:57-120` | M | Task Size item 3 |
 | G-JOB-06 | Dwell tras el arranque del husillo | Un `dwell` de 1 s emite una pausa `G4 P1` entre el arranque y el primer movimiento, y el recuento de bloques crece en uno | `crates/cam-post/src/lib.rs:192-213` | S | Task Size item 3 |
-| G-JOB-07 | Posición de parque final y altura de arranque | Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER` (`crates/cam-post/src/lib.rs:219`) | `crates/cam-move/src/lib.rs:227-234` | S | Task Size item 3 |
+| G-JOB-07 | Posición de parque final y altura de arranque | Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER` (`crates/cam-post/src/lib.rs:229`) | `crates/cam-move/src/lib.rs:227-234` | S | Task Size item 3 |
 | G-JOB-08 | Extracut en el perfil y el cutout | Un `extracut_length` de 0,1 mm alarga el primer tramo cortante en 0,1 mm, el punto de cierre sigue existiendo y el recuento de moves no baja | `crates/cam-ops/src/params.rs:93` | S | Task Size item 3 |
 | G-JOB-09 | Mouse bites con diámetro, paso y profundidad parametrizados | Un tab mouse-bite con ⌀0,4 mm y paso 1,0 mm produce exactamente max(2, round(span/1,0)) taladros en el span y cada plunge lleva el diámetro pedido, no el 0,8 mm de hoy | `crates/cam-ops/src/follow.rs:182` | S | Task Size item 3 |
 | G-JOB-10 | `connect` y `contour` de NCC: implementarlos o retirarlos del modelo y de la UI | Con `contour` activo el programa contiene, además del relleno, un contorno del límite despejado; con `connect` el número de retracts entre islas baja y ningún move cortante cambia | `crates/cam-model/src/lib.rs:538-541` | S | Task Size item 3 |

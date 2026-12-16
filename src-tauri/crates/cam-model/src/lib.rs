@@ -165,8 +165,61 @@ impl Board {
   }
 }
 
-/// Default safe Z used when no board-level safe Z is stored.
+/// Default safe Z used when no document-level safe Z is stored.
 pub const DEFAULT_SAFE_Z_MM: f64 = 5.0;
+
+/// The direction a spindle rotates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpindleDirection {
+  /// Clockwise, the `M3` convention (default).
+  #[default]
+  Cw,
+  /// Counter-clockwise, the `M4` convention.
+  Ccw,
+}
+
+/// The program-level setup parameters a document declares.
+///
+/// These four are properties of the **program** the document emits — where the tool travels at
+/// clearance, whether it pauses at the start, where it parks at the end and which way the spindle
+/// turns — not of the board's geometry, so they live on [`Document::setup`] rather than on
+/// [`Board`]. Every field defaults to the value today's emitted bytes carry, so a document that
+/// predates the section emits exactly the program it always did (O16, S1–S4).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProgramSetup {
+  /// Clearance Z the program's rapids and retracts sit at.
+  pub safe_z: Length,
+  /// Seconds to pause between the program's start and its first movement; zero emits no pause.
+  pub dwell: f64,
+  /// Where the program parks in XY before its footer, when it declares one.
+  pub end_xy: Option<Point2>,
+  /// The Z the program parks at before its footer, when it declares one.
+  pub end_z: Option<Length>,
+  /// Which way the spindle turns.
+  pub spindle: SpindleDirection,
+  /// Whether the document's toolpaths are reordered by travelling proximity before they are
+  /// emitted (O18, S8).
+  ///
+  /// Off by default: a document that does not ask for it is cut in the order its toolpaths are
+  /// listed, exactly as before the field existed.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub optimize_order: bool,
+}
+
+impl Default for ProgramSetup {
+  fn default() -> Self {
+    Self {
+      safe_z: Length::from_mm(DEFAULT_SAFE_Z_MM),
+      dwell: 0.0,
+      end_xy: None,
+      end_z: None,
+      spindle: SpindleDirection::default(),
+      optimize_order: false,
+    }
+  }
+}
 
 /// Compatibility alias for the former `Job` type.
 pub type Job = Board;
@@ -522,6 +575,13 @@ pub struct IsolationParams {
   pub kind: IsolationKind,
   /// Total cut depth below the surface.
   pub cut_depth: Length,
+  /// Depth removed per pass; zero means a single pass (O19, S10).
+  #[serde(default, skip_serializing_if = "is_zero_length")]
+  pub pass_depth: Length,
+  /// Isolation width a V-bit must cut at the surface; `None` keeps the nominal `cut_depth` (O19,
+  /// S11).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub target_width: Option<Length>,
   /// Whether to keep copper pours.
   pub keep_pours: bool,
 }
@@ -545,6 +605,55 @@ pub struct NonCopperClearParams {
   pub direction: MillingDirection,
   /// Total cut depth below the surface.
   pub cut_depth: Length,
+  /// Whether the toolpath clears only what earlier clearing passes on the same layer left (O20,
+  /// S14, rest machining).
+  ///
+  /// Off by default: the toolpath clears its whole region, exactly as before the field existed.
+  /// With it on, the region is the clearing boundary minus the band every earlier clearing
+  /// toolpath with a cited entity in common already swept, so a finer tool on the same layer
+  /// clears only the remainder and repeats no move the coarser one already covered.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub rest: bool,
+}
+
+/// Diameter of a mouse-bite perforation hole when the document declares none: the geometry the
+/// cutout used before the field existed (O17, S7).
+const DEFAULT_MOUSE_BITE_DIAMETER_MM: f64 = 0.8;
+
+/// Pitch between mouse-bite perforation holes when the document declares none: the geometry the
+/// cutout used before the field existed (O17, S7).
+const DEFAULT_MOUSE_BITE_PITCH_MM: f64 = 1.6;
+
+fn default_mouse_bite_diameter() -> Length {
+  Length::from_mm(DEFAULT_MOUSE_BITE_DIAMETER_MM)
+}
+
+fn default_mouse_bite_pitch() -> Length {
+  Length::from_mm(DEFAULT_MOUSE_BITE_PITCH_MM)
+}
+
+/// `skip_serializing_if` predicate: a declared nothing is absent, so a document that declares no
+/// extracut serializes exactly as before the field existed (O17, S6).
+fn is_zero_length(length: &Length) -> bool {
+  length.mm() == 0.0
+}
+
+/// `skip_serializing_if` predicate: the default perforation diameter is absent, so a document
+/// that declares no mouse-bite numbers serializes exactly as before the field existed (O17, S7).
+fn is_default_mouse_bite_diameter(length: &Length) -> bool {
+  length.mm() == DEFAULT_MOUSE_BITE_DIAMETER_MM
+}
+
+/// `skip_serializing_if` predicate: the default perforation pitch is absent, so a document that
+/// declares no mouse-bite numbers serializes exactly as before the field existed (O17, S7).
+fn is_default_mouse_bite_pitch(length: &Length) -> bool {
+  length.mm() == DEFAULT_MOUSE_BITE_PITCH_MM
+}
+
+/// `skip_serializing_if` predicate: the optimizer off is absent, so a document that does not ask
+/// for its toolpaths to be reordered serializes exactly as before the field existed (O18, S8).
+fn is_false(flag: &bool) -> bool {
+  !*flag
 }
 
 /// Parameters of a board cutout operation.
@@ -562,6 +671,26 @@ pub struct CutoutParams {
   pub cut_depth: Length,
   /// Whether to cut interior outlines.
   pub cut_interiors: bool,
+  /// How far the first cutting stretch runs past the cut's own start before the contour begins:
+  /// the tool enters that far before the closing point and cuts over it, cleaning the seam where
+  /// the loop meets itself. Zero (the default) keeps the cut exactly on the contour, so a document
+  /// that declares nothing new emits the bytes it always did (O17, S6).
+  #[serde(default, skip_serializing_if = "is_zero_length")]
+  pub extracut_length: Length,
+  /// Diameter of each mouse-bite perforation hole. Defaults to the 0.8 mm the perforation
+  /// geometry used before the field existed (O17, S7).
+  #[serde(
+    default = "default_mouse_bite_diameter",
+    skip_serializing_if = "is_default_mouse_bite_diameter"
+  )]
+  pub mouse_bite_diameter: Length,
+  /// Distance between neighbouring mouse-bite perforation holes. Defaults to the 1.6 mm the
+  /// perforation geometry used before the field existed (O17, S7).
+  #[serde(
+    default = "default_mouse_bite_pitch",
+    skip_serializing_if = "is_default_mouse_bite_pitch"
+  )]
+  pub mouse_bite_pitch: Length,
 }
 
 /// Parameters of a solder-mask paint operation.
@@ -581,6 +710,27 @@ pub struct PaintParams {
   pub cut_depth: Length,
 }
 
+/// How a drilling toolpath machines a slot it cites.
+///
+/// Mirrors `cam_ops::excellon_drill::SlotMode`, whose default this one keeps: a document that does
+/// not say how its slots are machined gets the mode the drilling CLI has always defaulted to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotMode {
+  /// Machine a cited slot as a point feature: one hit drilled at the slot's midpoint (at its
+  /// location when zero-length).
+  #[default]
+  Drill,
+  /// Machine a cited slot as a routed trajectory along its length, to the depth the operation
+  /// asks for.
+  Trajectory,
+}
+
+/// Whether a slot mode is the default one, so the field stays out of the document's bytes there.
+fn is_default_slot_mode(mode: &SlotMode) -> bool {
+  *mode == SlotMode::default()
+}
+
 /// Parameters of a drilling operation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrillingParams {
@@ -590,6 +740,12 @@ pub struct DrillingParams {
   pub peck_depth: Length,
   /// Dwell time at the bottom of each hole, in seconds.
   pub dwell: f64,
+  /// How the operation machines a slot it cites (O21, S17).
+  ///
+  /// Defaults to the mode the drilling CLI has always used and is left out of the document in
+  /// that default, so a document written before the field existed loads and re-writes unchanged.
+  #[serde(default, skip_serializing_if = "is_default_slot_mode")]
+  pub slot_mode: SlotMode,
 }
 
 /// Parameters of a panelization operation.
@@ -654,6 +810,9 @@ pub struct Document {
   pub schema: String,
   /// The physical board the document describes.
   pub board: Board,
+  /// Program-level setup parameters the generators and the emitter read (O16).
+  #[serde(default)]
+  pub setup: ProgramSetup,
   /// Layers of geometry.
   pub layers: Vec<Layer>,
   /// Toolpaths.
@@ -865,9 +1024,11 @@ pub enum ModelError {
   ///
   /// A drill entity is what drilling consumes; a closed contour is still accepted because a hole used
   /// to be stored as its circle, and documents that do are loadable today (`cam-store` validates on
-  /// load) so refusing them would make a saved project unopenable. A slot and an open vector are
-  /// neither: neither has a centre the tool can be driven to, and the refusal names the entity, what
-  /// it found and what drilling needs.
+  /// load) so refusing them would make a saved project unopenable. A slot is accepted too: the
+  /// drilling operation now declares how it machines slots (`DrillingParams::slot_mode`), so it has
+  /// a centre to drive to either way (O21, S17). An open vector is the one kind left refused: it has
+  /// no centre the tool can be driven to, and the refusal names the entity, what it found and what
+  /// drilling needs.
   #[error(
     "toolpath {toolpath:?} cannot drill entity {entity:?}: it is {found}, and drilling needs a drill \
      hole or a closed contour"
@@ -1273,6 +1434,7 @@ impl Document {
     Self {
       schema: DOCUMENT_SCHEMA.to_owned(),
       board,
+      setup: ProgramSetup::default(),
       layers: Vec::new(),
       toolpaths: Vec::new(),
       tools_ref: None,
@@ -2123,14 +2285,15 @@ fn check_paint(toolpath: &Toolpath) -> Result<(), ModelError> {
 /// Check that a drilling toolpath cites geometry it can drive the tool to.
 ///
 /// A `Drill` entity is the hole itself. A closed contour is a hole the way older documents stored it
-/// — as its circle — and stays accepted so no document that was savable stops loading. Anything else
-/// is refused naming the entity, what it found and what drilling needs.
+/// — as its circle — and stays accepted so no document that was savable stops loading. A slot is
+/// accepted since the drilling operation declares its own slot mode (`DrillingParams::slot_mode`):
+/// drilled at the midpoint, or routed along its length (O21, S17). An open contour remains the one
+/// kind refused, naming the entity, what it found and what drilling needs.
 fn check_drill_geometry(toolpath: &Toolpath, entity: &Entity) -> Result<(), ModelError> {
   let found = match &entity.kind {
-    EntityKind::Drill { .. } => return Ok(()),
+    EntityKind::Drill { .. } | EntityKind::Slot { .. } => return Ok(()),
     EntityKind::Contour { contour } if contour.is_closed() => return Ok(()),
     EntityKind::Contour { .. } => "an open contour",
-    EntityKind::Slot { .. } => "a slot",
   };
   Err(ModelError::DrillNotCuttable {
     toolpath: toolpath.id.clone(),

@@ -350,8 +350,8 @@ sola pestaña: `const tabs = [{ id: 'home', label: 'Home' }]`
 `onclick` que es una propiedad del componente, o —si el backend no puede— un botón `disabled` con su
 `reason` escrita, que es el patrón que el propio componente documenta
 (`src/lib/components/atoms/RibbonCommand.svelte:1`). La página del banco de trabajo es la que conecta cada
-handler con el IPC (`src/routes/workbench/+page.svelte:72`, `:96`, `:132`, `:154`, `:177`, `:205`, `:250`,
-`:254`).
+handler con el IPC (`src/routes/workbench/+page.svelte:137`, `src/routes/workbench/+page.svelte:179`, `src/routes/workbench/+page.svelte:207`, `src/routes/workbench/+page.svelte:225`, `src/routes/workbench/+page.svelte:256`, `src/routes/workbench/+page.svelte:338`, `src/routes/workbench/+page.svelte:361`,
+`src/routes/workbench/+page.svelte:433`).
 
 **No hay registro de comandos ni atajos.** El único intento de paleta es `CommandSearch`, que sin
 `onquery` se dibuja deshabilitado y dice «Search not available yet»

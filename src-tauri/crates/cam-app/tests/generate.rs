@@ -1,12 +1,16 @@
 //! Behaviour of the toolpath generator: a `Toolpath` becomes motion, or a refusal that says why.
 
-use cam_app::generate::{generate, GenerateError, GenerateRequest};
-use cam_app::{set_toolpath_selection, AppState};
-use cam_geom::{Contour, Point2, Vertex};
+use cam_app::generate::{
+  generate, generate_document, GenerateError, GenerateRequest,
+};
+use cam_ops::{ncc_rest_region, non_copper_envelope};
+use cam_app::{set_toolpath_selection, AppState, clear_non_copper, ClearedPass};
+use cam_geom::{region::Region, Contour, Point2, TolerancePolicy, Vertex};
 use cam_model::{
   Board, BoardSideUp, CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod,
   IsolationKind, IsolationParams, Layer, LayerRole, MillingDirection, NonCopperClearParams,
-  Operation, OriginCorner, PaintParams, PanelizeParams, Provenance, Side, Tab, TabKind, Toolpath,
+  Operation, OriginCorner, PaintParams, PanelizeParams, Provenance, Side, SlotMode, Tab, TabKind,
+  Toolpath,
 };
 use cam_move::Move;
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
@@ -64,6 +68,8 @@ fn document_with_isolation() -> Document {
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     }),
   });
@@ -72,6 +78,45 @@ fn document_with_isolation() -> Document {
 
 fn document_with_drilling(dwell: f64) -> Document {
   document_with_drilling_hole(0.2, dwell)
+}
+
+/// O21, S17: a drill layer holding one `Slot` entity, and one drilling toolpath naming it at the
+/// given slot mode.
+fn document_with_slot(slot_mode: SlotMode) -> Document {
+  let mut document = Document::new(board());
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "drill".into(),
+    role: LayerRole::Drill,
+    side: Side::Top,
+    color: "#000000".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "S1".into(),
+      kind: EntityKind::Slot {
+        start: Point2::new(10.0, 10.0),
+        end: Point2::new(20.0, 10.0),
+        width: Length::from_mm(0.2),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".into(),
+    name: "Slots".into(),
+    entity_ids: vec!["S1".into()],
+    tool_id: Some("G1".into()),
+    tool_number: 7,
+    operation: Operation::Drilling(DrillingParams {
+      cut_depth: Length::from_mm(1.6),
+      peck_depth: Length::from_mm(0.0),
+      dwell: 0.0,
+      slot_mode,
+    }),
+  });
+  document
 }
 
 /// A drill layer holding one `Drill` entity of `diameter`, and one drilling toolpath naming it.
@@ -105,6 +150,7 @@ fn document_with_drilling_hole(diameter: f64, dwell: f64) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document
@@ -341,6 +387,7 @@ fn document_with_legacy_hole(contour: Contour) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell: 0.0,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document
@@ -657,6 +704,9 @@ fn cutout_params(tabs: Vec<Tab>) -> CutoutParams {
     pass_depth: Length::from_mm(0.0),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }
 }
 
@@ -826,12 +876,273 @@ fn a_cutout_appends_its_mouse_bite_drills_to_the_contour_motion() {
   }
 }
 
-/// R3-003, as revised: the two operations this generator still has no strategy for are each
-/// refused in their own words. `NonCopperClear` used to be the third; the clearing tests below
-/// hold it to generating instead.
+/// O21, S17: a slot cited by a drilling toolpath at the document's default (`Drill`) mode machines
+/// as one hit at the slot's midpoint, at the depth the operation asks for, without any refusal.
 #[test]
-fn each_unsupported_operation_is_refused_with_its_own_message() {
-  let unsupported: [(&str, &str, Operation); 2] = [
+fn a_slot_drills_one_hit_at_its_midpoint_in_drill_mode() {
+  let document = document_with_slot(SlotMode::Drill);
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the slot machines without refusal");
+
+  let moves = &stream.segments[0].moves;
+  assert_eq!(moves.len(), 3, "one hit: rapid, plunge, retract: {moves:?}");
+  for motion in moves {
+    let to = motion.destination();
+    assert!(
+      (to.x.mm() - 15.0).abs() < 1.0e-9 && (to.y.mm() - 10.0).abs() < 1.0e-9,
+      "every move of the hit sits on the slot's midpoint, got ({}, {})",
+      to.x.mm(),
+      to.y.mm()
+    );
+  }
+  match &moves[0] {
+    Move::Rapid { to } => {
+      assert_eq!(to.z.mm(), 5.0, "the approach sits at the document's clearance");
+    }
+    other => panic!("the hit opens with a rapid, got {other:?}"),
+  }
+  match &moves[1] {
+    Move::Feed { to } => {
+      assert_eq!(to.z.mm(), -1.6, "the plunge reaches the depth the operation asks for");
+    }
+    other => panic!("the hit plunges with a feed, got {other:?}"),
+  }
+  assert!(matches!(moves[2], Move::Retract { .. }), "{moves:?}");
+}
+
+/// O21, S17: the same slot at `Trajectory` mode machines as one routed pass along the slot's length,
+/// at the depth the operation asks for, without any refusal.
+#[test]
+fn a_slot_routes_along_its_length_in_trajectory_mode() {
+  let document = document_with_slot(SlotMode::Trajectory);
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the slot machines without refusal");
+
+  let moves = &stream.segments[0].moves;
+  assert_eq!(moves.len(), 4, "rapid, plunge, route, retract: {moves:?}");
+  match &moves[0] {
+    Move::Rapid { to } => {
+      assert_eq!(to.x.mm(), 10.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), 5.0, "the approach sits at the document's clearance");
+    }
+    other => panic!("the slot opens with a rapid, got {other:?}"),
+  }
+  match &moves[1] {
+    Move::Feed { to } => {
+      assert_eq!(to.x.mm(), 10.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), -1.6, "the plunge reaches the depth the operation asks for");
+    }
+    other => panic!("the slot plunges with a feed, got {other:?}"),
+  }
+  match &moves[2] {
+    Move::Feed { to } => {
+      assert_eq!(to.x.mm(), 20.0, "the route runs the slot's full length");
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), -1.6, "the route stays at the depth the operation asks for");
+    }
+    other => panic!("the slot routes with a feed, got {other:?}"),
+  }
+  match &moves[3] {
+    Move::Retract { to } => {
+      assert_eq!(to.x.mm(), 20.0);
+      assert_eq!(to.y.mm(), 10.0);
+      assert_eq!(to.z.mm(), 5.0, "the retract lifts back to the document's clearance");
+    }
+    other => panic!("the slot closes with a retract, got {other:?}"),
+  }
+}
+
+/// O21, S18: a 2x2 panel with 2 mm spacing emits one copy of the cited contour per grid position —
+/// cell (row, column) at `(column * spacing_x, row * spacing_y)` — and the move count is exactly
+/// the quadruple of one copy's.
+#[test]
+fn a_panelize_grid_emits_one_copy_of_the_contour_per_grid_position() {
+  let panelize = |rows, columns| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows,
+      columns,
+      spacing_x: Length::from_mm(2.0),
+      spacing_y: Length::from_mm(2.0),
+      constrain_x: None,
+      constrain_y: None,
+    });
+    document
+  };
+  let tools = vec![tool()];
+  let stream = generate(GenerateRequest {
+    document: &panelize(2, 2),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a panelize toolpath generates");
+  let single = generate(GenerateRequest {
+    document: &panelize(1, 1),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a one-cell panel generates");
+
+  assert_eq!(
+    stream.move_count(),
+    4 * single.move_count(),
+    "the move count is exactly the quadruple of one copy's"
+  );
+
+  let moves = &stream.segments[0].moves;
+  // One copy is one approach rapid, one plunge and one walk, so the four approaches mark the four
+  // grid positions on the cited square's own start corner (10, 10).
+  let starts: Vec<(f64, f64)> = moves
+    .iter()
+    .filter_map(|motion| match motion {
+      Move::Rapid { to } => Some((to.x.mm(), to.y.mm())),
+      _ => None,
+    })
+    .collect();
+  let at = |x: f64, y: f64| {
+    starts
+      .iter()
+      .any(|(sx, sy)| (sx - x).abs() < 1.0e-9 && (sy - y).abs() < 1.0e-9)
+  };
+  assert_eq!(starts.len(), 4, "one approach per copy: {starts:?}");
+  assert!(at(10.0, 10.0), "cell (0,0) keeps the contour where it is: {starts:?}");
+  assert!(at(12.0, 10.0), "cell (0,1) sits one spacing step along X: {starts:?}");
+  assert!(at(10.0, 12.0), "cell (1,0) sits one spacing step along Y: {starts:?}");
+  assert!(at(12.0, 12.0), "cell (1,1) sits one spacing step along both: {starts:?}");
+
+  // A copy is separated by a through cut, so its pass reaches the board's own stock thickness.
+  assert!(
+    moves
+      .iter()
+      .any(|motion| matches!(motion, Move::Feed { to } if (to.z.mm() + 1.6).abs() < 1.0e-9)),
+    "every copy cuts through the board thickness"
+  );
+}
+
+/// R4-001: a slot routed as a trajectory cuts a groove the size of the bound tool, so the tool's
+/// diameter is held to the slot's recorded width exactly as Drill mode holds it for its hit: one
+/// mismatched pair is refused naming both diameters, never silently cut at the tool's size.
+#[test]
+fn a_trajectory_slot_whose_width_the_bound_tool_cannot_cut_is_refused() {
+  let mut document = document_with_slot(SlotMode::Trajectory);
+  if let EntityKind::Slot { width, .. } = &mut document.layers[0].entities[0].kind {
+    *width = Length::from_mm(0.5);
+  }
+  let tools = vec![tool()];
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a 0.5 mm slot under a 0.2 mm tool is a refusal, not an over-cut groove");
+  assert_eq!(
+    error,
+    GenerateError::DrillDiameterMismatch {
+      toolpath_id: "TP1".into(),
+      entity_id: "S1".into(),
+      found: "a slot",
+      hole_diameter: 0.5,
+      tool_diameter: 0.2,
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"S1\", a slot of diameter 0.5 mm, and the tool it is bound \
+     to cuts 0.2 mm: one plunge with one tool produces one diameter, so the hole is refused rather \
+     than bored at the tool's diameter",
+    "the refusal names both diameters"
+  );
+}
+
+/// O21, S18: a constrained panel is held to its declared cap, never silently ignored. A grid whose
+/// extent exceeds the cap is refused naming the constraint; one that fits is emitted.
+#[test]
+fn a_panelize_grid_exceeding_a_declared_constraint_is_refused_naming_it() {
+  let panelize = |constrain_x, constrain_y| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows: 3,
+      columns: 3,
+      // Three columns of a 20 mm wide square, 20 mm apart: the copies span 60 mm along X, and
+      // three rows of a 10 mm tall square, 20 mm apart: 50 mm along Y.
+      spacing_x: Length::from_mm(20.0),
+      spacing_y: Length::from_mm(20.0),
+      constrain_x,
+      constrain_y,
+    });
+    document
+  };
+  let tools = vec![tool()];
+
+  // X cap of 50 mm against a 60 mm grid: refused, naming the constraint and both numbers.
+  let error = generate(GenerateRequest {
+    document: &panelize(Some(Length::from_mm(50.0)), None),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a grid wider than the declared cap is a refusal");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "width",
+      requested_mm: 60.0,
+      maximum_mm: 50.0,
+    },
+    "{error:?}"
+  );
+  let message = error.to_string();
+  assert!(message.contains("width"), "names the axis: {message}");
+  assert!(message.contains("60"), "names the requested extent: {message}");
+  assert!(message.contains("50"), "names the declared maximum: {message}");
+
+  // Y cap of 40 mm against a 50 mm grid: the same refusal on the other axis.
+  let error = generate(GenerateRequest {
+    document: &panelize(None, Some(Length::from_mm(40.0))),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a grid taller than the declared cap is a refusal");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "height",
+      requested_mm: 50.0,
+      maximum_mm: 40.0,
+    },
+    "{error:?}"
+  );
+
+  // Caps that fit (60 mm and 50 mm exactly): the grid is emitted, constraint honoured.
+  let stream = generate(GenerateRequest {
+    document: &panelize(Some(Length::from_mm(60.0)), Some(Length::from_mm(50.0))),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a grid within its caps emits");
+  assert!(stream.move_count() > 0, "the grid's copies exist");
+}
+
+/// R3-003, as revised: the one operation this generator still has no strategy for is refused in its
+/// own words. `NonCopperClear` used to be the third and `Panelize` the second; the clearing tests
+/// below hold the former to generating instead, and the panel tests above hold the latter.
+#[test]
+fn the_unsupported_operation_is_refused_with_its_own_message() {
+  let unsupported: [(&str, &str, Operation); 1] = [
     (
       "Paint",
       "paint strategy",
@@ -842,18 +1153,6 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
         connect: false,
         contour: false,
         cut_depth: Length::from_mm(0.1),
-      }),
-    ),
-    (
-      "Panelize",
-      "panelizing is outside the workflow this generator serves",
-      Operation::Panelize(PanelizeParams {
-        rows: 2,
-        columns: 2,
-        spacing_x: Length::from_mm(0.0),
-        spacing_y: Length::from_mm(0.0),
-        constrain_x: None,
-        constrain_y: None,
       }),
     ),
   ];
@@ -908,26 +1207,15 @@ fn each_unsupported_operation_is_refused_with_its_own_message() {
     messages.push(message);
   }
 
-  assert_eq!(messages.len(), 2);
-  // The command layer pins its `Panelize` twin verbatim
-  // (`a_panelize_operation_the_generator_cannot_compute_is_refused` in `toolpath_authoring.rs`);
-  // this pins the generator's whole sentence and its framing the same way, so a reworded message
-  // breaks a test here instead of slipping through on the bare `panelizing` fragment. `messages` is
-  // in table order: `Paint` first, `Panelize` second.
+  assert_eq!(messages.len(), 1);
+  // The generator's whole `Paint` sentence is pinned here, so a reworded message breaks a test
+  // instead of slipping through on the bare `paint` fragment.
   assert_eq!(
-    messages[1],
-    "toolpath \"TP1\" uses Panelize, which this generator does not compute: panelizing is outside \
-     the workflow this generator serves",
-    "the generator's Panelize sentence is pinned whole"
+    messages[0],
+    "toolpath \"TP1\" uses Paint, which this generator does not compute: cam-ops has no \
+     solder-mask paint strategy to call",
+    "the generator's Paint sentence is pinned whole"
   );
-  for left in 0..messages.len() {
-    for right in (left + 1)..messages.len() {
-      assert_ne!(
-        messages[left], messages[right],
-        "each unsupported operation has its own message, not one shared refusal"
-      );
-    }
-  }
 }
 
 // --- Non-copper clearing: the derivation the CLI applies, reached from the generator ---
@@ -1006,6 +1294,7 @@ fn document_with_non_copper_clear(margin: Length, copper_offset: Option<Length>)
       copper_offset,
       direction: MillingDirection::Climb,
       cut_depth: Length::from_mm(0.1),
+      rest: false,
     }),
   });
   document
@@ -1203,6 +1492,7 @@ fn document_with_holes(holes: &[(&str, f64, f64)]) -> Document {
       cut_depth: Length::from_mm(1.6),
       peck_depth: Length::from_mm(0.0),
       dwell: 0.0,
+      slot_mode: SlotMode::Drill,
     }),
   });
   document
@@ -1323,5 +1613,575 @@ fn a_repointed_toolpath_generates_the_new_selection_not_the_old_one() {
   assert_eq!(
     stream.segments[0].name, "Holes",
     "the geometry moved, the name did not"
+  );
+}
+
+// --- O19: Z passes, V-bit depth, and the NCC direction/contour/connect parameters ---
+
+/// The depths a stream's feeds descend to, in order: a feed whose destination Z is below the
+/// previous move's is a plunge.
+fn plunge_depths_of(stream: &cam_move::MoveStream) -> Vec<f64> {
+  let mut depths = Vec::new();
+  let mut previous_z = f64::MAX;
+  for segment in &stream.segments {
+    for motion in &segment.moves {
+      let to = motion.destination();
+      if matches!(motion, Move::Feed { .. }) && to.z.mm() < previous_z - 1.0e-12 {
+        depths.push(to.z.mm());
+      }
+      previous_z = to.z.mm();
+    }
+  }
+  depths
+}
+
+/// The horizontal cutting moves of a stream, grouped per block (a block ends at its retract), as
+/// ordered destinations.
+fn cutting_blocks_of(stream: &cam_move::MoveStream) -> Vec<Vec<(f64, f64, f64)>> {
+  let mut blocks: Vec<Vec<(f64, f64, f64)>> = Vec::new();
+  let mut previous_z = f64::MAX;
+  for segment in &stream.segments {
+    for motion in &segment.moves {
+      let to = motion.destination();
+      let descends = to.z.mm() < previous_z - 1.0e-12;
+      if matches!(motion, Move::Retract { .. }) {
+        blocks.push(Vec::new());
+      } else if matches!(motion, Move::Feed { .. } | Move::Arc { .. }) && !descends {
+        if blocks.is_empty() {
+          blocks.push(Vec::new());
+        }
+        blocks
+          .last_mut()
+          .expect("a block was just opened")
+          .push((to.x.mm(), to.y.mm(), to.z.mm()));
+      }
+      previous_z = to.z.mm();
+    }
+  }
+  blocks.into_iter().filter(|block| !block.is_empty()).collect()
+}
+
+/// The retracts of a stream.
+fn retract_count_of(stream: &cam_move::MoveStream) -> usize {
+  stream
+    .segments
+    .iter()
+    .flat_map(|segment| segment.moves.iter())
+    .filter(|motion| matches!(motion, Move::Retract { .. }))
+    .count()
+}
+
+/// O19, S11: with an included angle and a tip declared in the library, isolation for a 0.3 mm
+/// target width plunges to the depth `vbit_isolation_depth_mm` derives, not the nominal cut depth.
+#[test]
+fn a_library_v_bit_cuts_to_the_depth_that_produces_the_target_width() {
+  let expected = cam_ops::vbit_isolation_depth_mm(0.3, 30.0, 0.2).expect("a reachable width");
+  assert!(
+    (expected - (0.3 - 0.2) / (2.0 * 15.0f64.to_radians().tan())).abs() < 1.0e-12,
+    "sanity: the catalogue formula, got {expected}"
+  );
+
+  let mut document = document_with_isolation();
+  if let Operation::Isolation(params) = &mut document.toolpaths[0].operation {
+    params.cut_depth = Length::from_mm(0.5);
+    params.target_width = Some(Length::from_mm(0.3));
+  }
+  let mut vbit_tool = tool();
+  vbit_tool.geometry.tool_type = ToolKind::VBit.raw();
+  vbit_tool.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
+  vbit_tool.geometry.flat_diameter = Some(Length::from_mm(0.2));
+  let tools = vec![vbit_tool];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a fully specified V-bit generates motion");
+
+  assert_eq!(
+    plunge_depths_of(&stream),
+    vec![-expected],
+    "the plunge reaches the V-bit depth for the target width, not the nominal 0.5 mm"
+  );
+
+  // Without a declared target width, the document's nominal cut depth stands.
+  let mut document = document_with_isolation();
+  if let Operation::Isolation(params) = &mut document.toolpaths[0].operation {
+    params.cut_depth = Length::from_mm(0.5);
+  }
+  let mut vbit_tool = tool();
+  vbit_tool.geometry.included_angle = Some(cam_units::Angle::from_degrees(30.0));
+  vbit_tool.geometry.flat_diameter = Some(Length::from_mm(0.2));
+  let tools = vec![vbit_tool];
+  let stream = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a fully specified V-bit generates motion");
+  assert_eq!(
+    plunge_depths_of(&stream),
+    vec![-0.5],
+    "no target width keeps the nominal cut depth"
+  );
+}
+
+/// A clearing document with two disjoint copper islands, so the fill reaches both and retracts
+/// between them: the 10 x 8 mm board and outline layer of [`document_with_non_copper_clear`], a
+/// second 2 x 2 mm copper square, and one clearing toolpath with `params`.
+fn document_with_non_copper_clear_islands(params: NonCopperClearParams) -> Document {
+  let mut document = document_with_non_copper_clear(Length::ZERO, None);
+  document.layers[1].entities.push(Entity {
+    id: "E3".into(),
+    kind: EntityKind::Contour {
+      contour: rectangle(7.0, 5.0, 9.0, 7.0),
+    },
+    source: Provenance::default(),
+  });
+  document.toolpaths[0].entity_ids.push("E3".into());
+  document.toolpaths[0].operation = Operation::NonCopperClear(params);
+  document
+}
+
+/// The base NCC parameters the O19 tests vary one field of at a time.
+fn ncc_params(direction: MillingDirection) -> NonCopperClearParams {
+  NonCopperClearParams {
+    overlap: 0.2,
+    margin: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction,
+    cut_depth: Length::from_mm(0.1),
+    rest: false,
+  }
+}
+
+/// The fill contours of the two-island clearing document, through the derivation both the app and
+/// the CLI call.
+fn cleared_contours(params: NonCopperClearParams) -> Vec<cam_geom::Contour> {
+  let document = document_with_non_copper_clear_islands(params);
+  let toolpath = &document.toolpaths[0];
+  let params = match &toolpath.operation {
+    Operation::NonCopperClear(params) => params,
+    _ => unreachable!("the fixture holds a clearing toolpath"),
+  };
+  cam_app::clear_non_copper(
+    &document,
+    toolpath,
+    params,
+    Length::from_mm(0.8),
+    cam_geom::TolerancePolicy::default(),
+    &[],
+  )
+  .expect("the islands clear")
+  .contours
+}
+
+/// O19, S12: with `direction: Conventional` every fill contour is traversed the other way round
+/// relative to `Climb`, and no other move or block changes.
+#[test]
+fn conventional_direction_reverses_every_fill_contour_relative_to_climb() {
+  let climb = cleared_contours(ncc_params(MillingDirection::Climb));
+  let conventional = cleared_contours(ncc_params(MillingDirection::Conventional));
+
+  assert_eq!(
+    climb.len(),
+    conventional.len(),
+    "the same contours, re-sensed"
+  );
+  for (a, b) in climb.iter().zip(conventional.iter()) {
+    assert!(
+      a.signed_area() * b.signed_area() < 0.0,
+      "each fill contour flips its traversal sense"
+    );
+  }
+
+  // And through the generator: no other move or block changes.
+  let tools = vec![clearing_tool()];
+  let climb_stream = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("climb clears");
+  let conventional_stream = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Conventional)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("conventional clears");
+
+  assert_eq!(
+    climb_stream.segments.len(),
+    conventional_stream.segments.len()
+  );
+  assert_eq!(climb_stream.move_count(), conventional_stream.move_count());
+  assert_eq!(
+    retract_count_of(&climb_stream),
+    retract_count_of(&conventional_stream)
+  );
+  let climb_blocks = cutting_blocks_of(&climb_stream);
+  let conventional_blocks = cutting_blocks_of(&conventional_stream);
+  assert_eq!(climb_blocks.len(), conventional_blocks.len());
+  let epsilon = 1.0e-6;
+  for (climb_block, conventional_block) in climb_blocks.iter().zip(conventional_blocks.iter()) {
+    assert_eq!(
+      conventional_block.len(),
+      climb_block.len(),
+      "the same contour, re-sensed"
+    );
+    // The conventional block is the climb block traversed the other way round: the reversed climb
+    // sequence, up to the cyclic rotation a closed ring closes with.
+    let climb_reversed: Vec<(f64, f64, f64)> = climb_block.iter().rev().copied().collect();
+    let n = conventional_block.len();
+    for offset in 0..n {
+      let ok = climb_reversed.iter().enumerate().all(|(i, p)| {
+        let q = conventional_block[(i + offset) % n];
+        (p.0 - q.0).abs() < epsilon && (p.1 - q.1).abs() < epsilon && (p.2 - q.2).abs() < epsilon
+      });
+      if ok {
+        break;
+      }
+      if offset + 1 == n {
+        panic!(
+          "each block's cutting points are the climb block's, traversed the other way round: climb {climb_block:?} vs conventional {conventional_block:?}"
+        );
+      }
+    }
+  }
+}
+
+/// O19, S13: with `contour` on, the program carries, besides the fill, a pass over the cleared
+/// boundary; with `connect` on, the retract count between islands drops and no cutting move
+/// changes.
+#[test]
+fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
+  let tools = vec![clearing_tool()];
+  let fill = generate(GenerateRequest {
+    document: &document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb)),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the fill cuts");
+  let fill_retracts = retract_count_of(&fill);
+  let fill_blocks = cutting_blocks_of(&fill);
+
+  // contour: one added block, appended after the fill, tracing the cleared boundary at the tool's
+  // radius inset — the same ring the fill's first pass follows on this fixture, now cut twice.
+  let mut contour_document =
+    document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb));
+  if let Operation::NonCopperClear(params) = &mut contour_document.toolpaths[0].operation {
+    params.contour = true;
+  }
+  let contour = generate(GenerateRequest {
+    document: &contour_document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the boundary pass cuts");
+  let contour_blocks = cutting_blocks_of(&contour);
+  assert!(
+    contour_blocks.len() > fill_blocks.len(),
+    "the boundary pass is added to the fill: {} -> {}",
+    fill_blocks.len(),
+    contour_blocks.len()
+  );
+  // The appended blocks trace the cleared boundary: every added point sits on a boundary the
+  // cleared region keeps — 0.4 mm in from the 10 x 8 mm board edge, or 0.4 mm off a copper island
+  // (the keep-out the tool's edge must hold) — at the cut depth.
+  let islands: [(f64, f64, f64, f64); 2] = [(3.0, 3.0, 6.0, 5.0), (7.0, 5.0, 9.0, 7.0)];
+  let on_ring = |(x, y, z): &(f64, f64, f64)| -> bool {
+    let (x, y) = (*x, *y);
+    let inset = (x.min(10.0 - x)).min(y.min(8.0 - y));
+    let off_island = islands.iter().any(|(x0, y0, x1, y1)| {
+      // The keep-out the tool's edge must hold is the copper grown by the tool radius, so the ring
+      // around an island runs on that grown rectangle's perimeter.
+      let (gx0, gy0, gx1, gy1) = (x0 - 0.4, y0 - 0.4, x1 + 0.4, y1 + 0.4);
+      let on_x_edge = (x - gx0).abs() < 1.0e-6 || (x - gx1).abs() < 1.0e-6;
+      let on_y_edge = (y - gy0).abs() < 1.0e-6 || (y - gy1).abs() < 1.0e-6;
+      (on_x_edge && y >= gy0 - 1.0e-6 && y <= gy1 + 1.0e-6)
+        || (on_y_edge && x >= gx0 - 1.0e-6 && x <= gx1 + 1.0e-6)
+    });
+    ((inset - 0.4).abs() < 1.0e-6 || off_island) && (z + 0.1).abs() < 1.0e-9
+  };
+  for block in &contour_blocks[fill_blocks.len()..] {
+    assert!(
+      !block.is_empty() && block.iter().all(on_ring),
+      "every added block traces the cleared boundary ring: {block:?}"
+    );
+  }
+
+  // connect: fewer retracts, and not one cutting move changes.
+  let mut connect_document =
+    document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb));
+  if let Operation::NonCopperClear(params) = &mut connect_document.toolpaths[0].operation {
+    params.connect = true;
+  }
+  let connect = generate(GenerateRequest {
+    document: &connect_document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("the connected fill cuts");
+  assert!(
+    retract_count_of(&connect) < fill_retracts,
+    "connecting the islands lowers the retract count: {} -> {}",
+    fill_retracts,
+    retract_count_of(&connect)
+  );
+  // The blocks join, so compare the cutting moves themselves: every destination, in order.
+  let connect_cuts: Vec<(f64, f64, f64)> = cutting_blocks_of(&connect).concat();
+  let fill_cuts: Vec<(f64, f64, f64)> = fill_blocks.concat();
+  assert_eq!(
+    connect_cuts, fill_cuts,
+    "connecting changes no cutting move"
+  );
+}
+
+// --- Rest machining (O20, S14): a second clearing pass on the same layer repeats no move ---
+
+/// A 100 x 60 mm board whose copper holds two slabs with a 2 mm gap between them, and two
+/// non-copper clearing toolpaths on the same layer: the coarse one with a 3.0 mm tool, the fine
+/// one with a 0.8 mm tool and `rest` on.
+///
+/// The region to clear is the board minus the two slabs: a wide frame the 3.0 mm tool sweeps, and
+/// the 2 mm gap — a channel narrower than the coarse tool's fill can enter (its fill insets the
+/// tool radius from each wall), which the 0.8 mm tool clears. The coarse pass therefore leaves the
+/// channel, and the rest pass is exactly that remainder.
+fn document_with_rest_clearing() -> Document {
+  let mut document = Document::new(Board {
+    width: Length::from_mm(100.0),
+    height: Length::from_mm(60.0),
+    ..board()
+  });
+  document.layers.push(Layer {
+    id: "L1".into(),
+    name: "outline".into(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#00ff00".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E1".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 100.0, 60.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.layers.push(Layer {
+    id: "L2".into(),
+    name: "top".into(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#cc0000".into(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![
+      Entity {
+        id: "E2".into(),
+        kind: EntityKind::Contour {
+          contour: rectangle(30.0, 10.0, 48.0, 50.0),
+        },
+        source: Provenance::default(),
+      },
+      Entity {
+        id: "E3".into(),
+        kind: EntityKind::Contour {
+          contour: rectangle(50.0, 10.0, 70.0, 50.0),
+        },
+        source: Provenance::default(),
+      },
+    ],
+  });
+  for (id, tool_id, tool_number, rest) in [
+    ("TP1", "G-coarse", 1, false),
+    ("TP2", "G-fine", 2, true),
+  ] {
+    document.toolpaths.push(Toolpath {
+      id: id.into(),
+      name: if rest { "Rest clear" } else { "Coarse clear" }.into(),
+      entity_ids: vec!["E1".into(), "E2".into(), "E3".into()],
+      tool_id: Some(tool_id.into()),
+      tool_number,
+      operation: Operation::NonCopperClear(NonCopperClearParams {
+        overlap: 0.5,
+        margin: Length::ZERO,
+        method: FillMethod::Standard,
+        connect: false,
+        contour: false,
+        copper_offset: None,
+        direction: MillingDirection::Climb,
+        cut_depth: Length::from_mm(0.1),
+        rest,
+      }),
+    });
+  }
+  document
+}
+
+/// The rest document's two library tools: a coarse 3 mm mill and a fine 0.8 mm mill.
+fn rest_tools() -> Vec<StoredTool> {
+  vec![
+    numbered_tool_cutting("G-coarse", 1, Length::from_mm(3.0)),
+    numbered_tool_cutting("G-fine", 2, Length::from_mm(0.8)),
+  ]
+}
+
+/// The XY length of every move of a stream, cut and travel alike: the figure the parity baseline
+/// calls `path_mm`.
+fn path_mm(stream: &cam_move::MoveStream) -> f64 {
+  let mut total = 0.0;
+  for segment in &stream.segments {
+    let mut previous: Option<cam_move::Point3> = None;
+    for movement in &segment.moves {
+      let to = movement.destination();
+      if let Some(from) = previous {
+        let a = from.xy();
+        let b = to.xy();
+        total += ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)).sqrt();
+      }
+      previous = Some(to);
+    }
+  }
+  total
+}
+
+/// O20, S14 (G-JOB-11): a rest pass on the same layer repeats no move the first pass covered and
+/// its `path_mm` is smaller than the first pass's.
+#[test]
+fn a_rest_pass_repeats_no_move_the_first_pass_covered_and_cuts_less() {
+  let generated = generate_document(&document_with_rest_clearing(), Some(&rest_tools()))
+    .expect("both clearing toolpaths generate");
+  let mut segments = generated.stream.segments.iter();
+  let coarse = segments.next().expect("the coarse pass has a segment");
+  let fine = segments.next().expect("the rest pass has a segment");
+
+  let coarse_mm = path_mm(&cam_move::MoveStream {
+    segments: vec![coarse.clone()],
+    safe_z: generated.stream.safe_z,
+    home: generated.stream.home,
+  });
+  let fine_mm = path_mm(&cam_move::MoveStream {
+    segments: vec![fine.clone()],
+    safe_z: generated.stream.safe_z,
+    home: generated.stream.home,
+  });
+  assert!(
+    fine_mm < coarse_mm,
+    "the rest pass cuts less than the first pass: coarse {coarse_mm} mm, rest {fine_mm} mm"
+  );
+
+  // No repeated coverage: the fine pass's cutting moves stay inside the remainder the coarse pass
+  // left — the clearing boundary minus the band the coarse tool swept at its own diameter. The
+  // derivation hands that remainder to the fill, so every cutting destination is inside it.
+  let coarse_pass = &generated.clears[0];
+  let envelope = non_copper_envelope(
+    &Region::new(vec![rectangle(0.0, 0.0, 100.0, 60.0)])
+      .expect("board region")
+      .normalize(TolerancePolicy::default())
+      .expect("normalize")
+      .region,
+    &[
+      rectangle(30.0, 10.0, 48.0, 50.0),
+      rectangle(50.0, 10.0, 70.0, 50.0),
+    ],
+    0.0,
+    0.0,
+    TolerancePolicy::default(),
+  )
+  .expect("envelope");
+  let remainder = ncc_rest_region(
+    &envelope,
+    &coarse_pass.contours,
+    coarse_pass.diameter,
+    TolerancePolicy::default(),
+  )
+  .expect("remainder");
+  assert!(
+    !remainder.boundaries.is_empty(),
+    "a coarse tool leaves a channel the fine tool clears"
+  );
+  let tolerance = TolerancePolicy::default();
+  for movement in &fine.moves {
+    if matches!(
+      movement,
+      cam_move::Move::Feed { .. }
+        | cam_move::Move::Arc { .. }
+        | cam_move::Move::Helix { .. }
+    ) {
+      let at = movement.destination().xy();
+      assert!(
+        remainder.contains(at, tolerance),
+        "the rest pass cuts at ({}, {}), outside the remainder the first pass left",
+        at.x,
+        at.y
+      );
+    }
+  }
+}
+
+/// R3-001 + R4-001: a rest pass on another layer — two sides sharing the board outline —
+/// subtracts nothing though both toolpaths cite it: the motion is the no-history motion.
+#[test]
+fn a_rest_pass_ignores_the_passes_of_other_layers() {
+  let mut document = Document::new(Board {
+    width: Length::from_mm(100.0),
+    height: Length::from_mm(60.0),
+    ..board()
+  });
+  let board = || Entity {
+    id: String::new(),
+    kind: EntityKind::Contour { contour: rectangle(0.0, 0.0, 10.0, 8.0) },
+    source: Provenance::default(),
+  };
+  document.layers = vec![
+    Layer { id: "L-outline".into(), name: "outline".into(), role: LayerRole::Outline, side: Side::Both, color: "#888888".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E1".into(), ..board() }] },
+    Layer { id: "L-top".into(), name: "top".into(), role: LayerRole::CopperTop, side: Side::Top, color: "#cc0000".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E2".into(), ..board() }] },
+    Layer { id: "L-bottom".into(), name: "bottom".into(), role: LayerRole::CopperBottom, side: Side::Bottom, color: "#0000cc".into(), visible: true, apertures: Vec::new(), source: Provenance::default(), entities: vec![Entity { id: "E3".into(), ..board() }] },
+  ];
+  let params = || NonCopperClearParams {
+    overlap: 0.5,
+    margin: Length::ZERO,
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+    rest: false,
+  };
+  document.toolpaths = vec![
+    Toolpath { id: "TP-bottom".into(), name: "bottom".into(), entity_ids: vec!["E1".into(), "E3".into()], tool_id: Some("G1".into()), tool_number: 2, operation: Operation::NonCopperClear(params()) },
+    Toolpath { id: "TP-top".into(), name: "top".into(), entity_ids: vec!["E1".into(), "E2".into()], tool_id: Some("G1".into()), tool_number: 2, operation: Operation::NonCopperClear(params()) },
+  ];
+  let tolerance = cam_geom::TolerancePolicy::default();
+  let diameter = Length::from_mm(0.8);
+  let clear = |index: usize, rest: bool, prior: &[ClearedPass]| {
+    let mut params = params();
+    params.rest = rest;
+    clear_non_copper(&document, &document.toolpaths[index], &params, diameter, tolerance, prior)
+      .expect("the side clears")
+  };
+  let bottom = clear(0, false, &[]);
+  // Prior pass on the other face: its layers include L-bottom, not L-top.
+  let prior = &[ClearedPass {
+    toolpath_id: "TP-bottom".into(),
+    entity_ids: document.toolpaths[0].entity_ids.clone(),
+    layer_ids: vec!["L-bottom".into(), "L-outline".into()],
+    contours: bottom.contours,
+    diameter: diameter.mm(),
+  }];
+  let held = clear(1, true, prior);
+  let alone = clear(1, false, &[]);
+
+  assert_eq!(
+    held.moves, alone.moves,
+    "a cross-layer prior pass holds nothing back"
   );
 }

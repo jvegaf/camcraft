@@ -15,11 +15,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use cam_app::{generate, GenerateRequest};
-use cam_geom::Point2;
 use cam_move::MoveStream;
 use cam_post::{emit, parse_post, Emitted, ProgramMeta};
-use cam_units::Length;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppRuntime, CommandErrorDto};
@@ -35,8 +32,8 @@ pub struct ProgramRequest {
   pub post_path: Option<String>,
 }
 
-/// The emitted program, as text, for a caller that holds it rather than writes it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// The emitted program, as text and figures, for a caller that holds it rather than writes it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgramDto {
   /// Payload schema tag.
@@ -47,6 +44,15 @@ pub struct ProgramDto {
   pub lines: usize,
   /// Number of blocks the emitter filled.
   pub blocks: usize,
+  /// The machine time the program costs, in seconds, as [`cam_move::MoveStream::seconds_for`]
+  /// computes it for the same stream the text was emitted from (O20, S16).
+  pub total_time_s: f64,
+  /// The distance the tool travels without cutting, in millimetres, as
+  /// [`cam_move::MoveStream::travel_length`] measures it for the same stream (O20, S16).
+  pub travel_mm: f64,
+  /// The distance the tool cuts, in millimetres, as [`cam_move::MoveStream::cut_length`] has
+  /// always measured it for the same stream (O20, S16).
+  pub cut_mm: f64,
 }
 
 /// A program write: the post to emit through and the path the host's save dialog returned.
@@ -73,17 +79,22 @@ pub struct ProgramFileDto {
   pub blocks: usize,
 }
 
-/// Emit the open document as a program and answer with its text.
+/// Emit the open document as a program and answer with its text and its figures.
 pub fn program_impl(
   runtime: &AppRuntime,
   request: ProgramRequest,
 ) -> Result<ProgramDto, CommandErrorDto> {
-  let emitted = render(runtime, request.post_path.as_deref())?;
+  let (emitted, stream) = render(runtime, request.post_path.as_deref())?;
   Ok(ProgramDto {
-    schema: "cam-program@1".to_owned(),
+    schema: "cam-program@2".to_owned(),
     text: emitted.text,
     lines: emitted.lines,
     blocks: emitted.blocks,
+    // The figures are the assembled stream's own, the one the text was emitted from: the time
+    // `seconds_for` computes for it, and the two halves of the distance it travels (O20, S16).
+    total_time_s: stream.seconds_for(),
+    travel_mm: stream.travel_length().mm(),
+    cut_mm: stream.cut_length().mm(),
   })
 }
 
@@ -97,7 +108,7 @@ pub fn program_write_impl(
   runtime: &AppRuntime,
   request: ProgramWriteRequest,
 ) -> Result<ProgramFileDto, CommandErrorDto> {
-  let emitted = render(runtime, request.post_path.as_deref())?;
+  let (emitted, _stream) = render(runtime, request.post_path.as_deref())?;
   let destination = Path::new(&request.out_path);
   write_whole(destination, &emitted.text).map_err(|error| {
     CommandErrorDto::new(
@@ -118,7 +129,10 @@ pub fn program_write_impl(
 /// The post is read and parsed **before** the generation loop, so a dialect that cannot be used is
 /// refused without computing motion for it, and the program exists as text before any destination is
 /// touched.
-fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, CommandErrorDto> {
+fn render(
+  runtime: &AppRuntime,
+  post_path: Option<&str>,
+) -> Result<(Emitted, MoveStream), CommandErrorDto> {
   // The library is read through the same read-only path every other command uses, so the tool a
   // toolpath resolves to is the one the tool screen would show.
   let tools = crate::read_tool_library(runtime)?;
@@ -145,25 +159,36 @@ fn render(runtime: &AppRuntime, post_path: Option<&str>) -> Result<Emitted, Comm
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
-  for toolpath in &document.toolpaths {
-    let generated = generate(GenerateRequest {
-      document,
-      toolpath_id: &toolpath.id,
-      tools: Some(&tools),
-    })
-    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?;
-    stream.segments.extend(generated.segments);
+  // The walk over the document's toolpaths is the generation crate's own (O20, S14): each toolpath
+  // goes through it in document order, so a clearing toolpath with `rest` on is held to the
+  // clearing passes already cut on its layer and repeats no move they covered.
+  let mut stream = cam_app::generate_document(document, Some(&tools))
+    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?
+    .stream;
+  // The document may ask for its toolpaths to be cut in travelling order rather than document
+  // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
+  // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
+  if document.setup.optimize_order {
+    stream.segments = cam_move::ordered_by_proximity(stream.segments);
   }
 
   // The header names nothing: a document carries no name of its own in the model, and the runtime's
   // file path is host state, not document content. Naming the path here would make the same document
   // emit different text before and after its first save; leaving both fields empty keeps the program
-  // a function of the document alone. `ProgramMeta::default()` is exactly that empty metadata.
-  emit(&post, &stream, &ProgramMeta::default())
+  // a function of the document alone. The document's program setup travels beside those names: the
+  // start dwell, the end park and the spindle direction are the emitter's inputs for the `G4`, the
+  // final rapid and the header's `M4`. A park position is an XY position first, so an `end_xy` with
+  // no `end_z` parks at the document's clearance height, and an `end_z` with no `end_xy` lifts or
+  // drops to that Z at the tool's current XY (R1-002) — never silently dropped.
+  let setup = &document.setup;
+  let meta = ProgramMeta {
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
+  };
+  emit(&post, &stream, &meta)
+    .map(|emitted| (emitted, stream))
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
 }
 
@@ -231,16 +256,18 @@ fn create_temporary(destination: &Path) -> std::io::Result<(PathBuf, fs::File)> 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use cam_app::{generate, GenerateRequest};
+  use cam_geom::Point2;
   use crate::{RuntimeState, SettingsDto};
   use cam_app::AppState;
   use cam_geom::Contour;
   use cam_model::{
     Board, BoardSideUp, Document, DrillingParams, Entity, EntityKind, IsolationKind,
     IsolationParams, Layer, LayerRole, MillingDirection, Operation, OriginCorner, Provenance, Side,
-    Toolpath,
+    SlotMode, SpindleDirection, Toolpath,
   };
   use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind, ToolLibrary};
-  use cam_units::UnitSystem;
+  use cam_units::{Length, UnitSystem};
   use std::sync::Mutex;
 
   fn scratch(name: &str) -> PathBuf {
@@ -309,6 +336,8 @@ mod tests {
         direction: MillingDirection::Climb,
         kind: IsolationKind::Full,
         cut_depth: Length::from_mm(0.1),
+        pass_depth: Length::ZERO,
+        target_width: None,
         keep_pours: false,
       }),
     });
@@ -362,6 +391,7 @@ mod tests {
           cut_depth: Length::from_mm(0.5),
           peck_depth: Length::from_mm(0.0),
           dwell: 0.0,
+          slot_mode: SlotMode::Drill,
         }),
       })
       .collect();
@@ -636,7 +666,7 @@ begin FOOTER
     let first = program_impl(&runtime, request()).expect("the program emits");
     let second = program_impl(&runtime, request()).expect("the program emits again");
 
-    assert_eq!(first.schema, "cam-program@1");
+    assert_eq!(first.schema, "cam-program@2");
     assert!(!first.text.is_empty(), "the program has text");
     assert!(first.text.contains("G1"), "the cut is in the program:\n{}", first.text);
     assert!(first.lines > 0, "the emitter counted output lines");
@@ -679,6 +709,51 @@ begin FOOTER
       fs::read_to_string(&out).expect("the program file"),
       emitted.text,
       "the file holds exactly the text the emit command returned"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  // O20, S16 (G-JOB-15): a document with a toolpath publishes a total time and a travel and cut
+  // distance, and the time is `seconds_for` of the same `MoveStream` within 1 ms. The proof is
+  // staged at the boundary the page reads — the command's own answer — with the stream the
+  // emission ran, so a published figure that drifted from the stream's own would fail here.
+  #[test]
+  fn the_program_publishes_the_stream_time_and_distances() {
+    let directory = scratch("stats");
+    let runtime = resolvable(&directory);
+    let post = write_post(&directory);
+
+    let program = program_impl(
+      &runtime,
+      ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits");
+
+    assert!(program.total_time_s > 0.0, "a cutting program costs time");
+    assert!(program.cut_mm > 0.0, "a cutting program cuts distance");
+    assert!(
+      program.travel_mm > 0.0,
+      "the entry rapid and retract are travel"
+    );
+
+    // The time is the same stream's `seconds_for`, within 1 ms. The command answers both the
+    // figure and the stream it was computed from only through its own assembly, so the strongest
+    // witness at this boundary is the same document walked the same way.
+    let tools = crate::read_tool_library(&runtime).expect("the library reads");
+    let state = runtime.0.lock().expect("the state reads");
+    let document = state.app.document();
+    let expected = cam_app::generate_document(document, Some(&tools))
+      .expect("the document generates")
+      .stream
+      .seconds_for();
+    drop(state);
+    let difference_ms = (program.total_time_s - expected).abs() * 1000.0;
+    assert!(
+      difference_ms < 1.0,
+      "the published time is the stream's seconds_for within 1 ms: {program:?} vs {expected}"
     );
 
     let _ = fs::remove_dir_all(&directory);
@@ -770,6 +845,195 @@ begin FOOTER
       added,
       vec!["board.nc".to_owned()],
       "the save adds the destination and leaves no temporary beside it"
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  // --- program setup (O16, S1-S4) -------------------------------------------------------------
+
+  fn grbl_request(post: &Path) -> ProgramRequest {
+    ProgramRequest {
+      post_path: Some(post.to_string_lossy().into_owned()),
+    }
+  }
+
+  /// S1 (G-JOB-04): the document's `safe_z` is the clearance every rapid and retract of the emitted
+  /// program sits at, and the emitter never invents its own height.
+  #[test]
+  fn a_document_safe_z_of_2mm_reaches_every_rapid_and_retract() {
+    let directory = scratch("setup-safe-z");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_isolation();
+    document.setup.safe_z = Length::from_mm(2.0);
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let rapids: Vec<&str> = program
+      .text
+      .lines()
+      .filter(|line| line.starts_with("G0"))
+      .collect();
+    assert!(
+      !rapids.is_empty(),
+      "the program has rapid and retract lines:\n{}",
+      program.text
+    );
+    assert!(
+      rapids.iter().all(|line| line.contains("Z2.000")),
+      "every rapid and retract sits at the document's 2 mm safe Z:\n{}",
+      program.text
+    );
+    assert!(
+      !program.text.contains("Z5.000"),
+      "the default 5 mm safe Z is gone:\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S2 (G-JOB-06): a one-second dwell emits exactly one `G4 P1` between the header and the first
+  /// movement, and the block count grows by one.
+  #[test]
+  fn a_one_second_dwell_emits_one_g4_between_the_header_and_the_first_movement() {
+    let directory = scratch("setup-dwell");
+    seed_library(&directory, &[tool()]);
+    let post = write_post(&directory);
+
+    let mut document = document_with_isolation();
+    document.setup.dwell = 1.0;
+    let runtime = runtime_with(&directory, document);
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let baseline =
+      program_impl(&runtime_with(&directory, document_with_isolation()), grbl_request(&post))
+        .expect("the undwell program emits");
+
+    let lines: Vec<&str> = program.text.lines().collect();
+    let spindle = lines
+      .iter()
+      .position(|line| *line == "M3 S18000")
+      .expect("the header's spindle start");
+    assert_eq!(
+      lines.get(spindle + 1),
+      Some(&"G4 P1"),
+      "the dwell sits right after the header:\n{}",
+      program.text
+    );
+    let first_movement = lines
+      .iter()
+      .position(|line| line.starts_with("G0") || line.starts_with("G1"))
+      .expect("the program moves");
+    assert_eq!(
+      first_movement,
+      spindle + 2,
+      "the first movement follows the dwell:\n{}",
+      program.text
+    );
+    assert_eq!(
+      program.blocks,
+      baseline.blocks + 1,
+      "the dwell adds exactly one block\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S3 (G-JOB-07): a declared end position produces one final rapid to it before the footer.
+  #[test]
+  fn a_declared_end_position_emits_one_final_rapid_before_the_footer() {
+    let directory = scratch("setup-end");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_three_holes();
+    document.setup.end_xy = Some(Point2::new(10.0, 10.0));
+    document.setup.end_z = Some(Length::from_mm(2.0));
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+
+    let lines: Vec<&str> = program.text.lines().collect();
+    let footer = lines
+      .iter()
+      .position(|line| *line == "M5")
+      .expect("the footer's spindle stop");
+    assert!(
+      footer >= 1,
+      "the footer has a motion line before it:\n{}",
+      program.text
+    );
+    assert_eq!(
+      lines[footer - 1], "G0X10.000Y10.000Z2.000",
+      "the last motion before the footer is one rapid to the declared end position:\n{}",
+      program.text
+    );
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// S4 (G-JOB-19): a declared CCW spindle starts it with `M4`, and nothing else in the program
+  /// changes against the same document with a CW spindle.
+  #[test]
+  fn a_ccw_spindle_emits_m4_in_the_header_and_leaves_the_rest_of_the_program_unchanged() {
+    let directory = scratch("setup-spindle");
+    seed_library(&directory, &[tool()]);
+    let post = write_post(&directory);
+
+    let mut document = document_with_isolation();
+    document.setup.spindle = SpindleDirection::Ccw;
+    let ccw =
+      program_impl(&runtime_with(&directory, document), grbl_request(&post)).expect("the ccw emits");
+    let cw = program_impl(
+      &runtime_with(&directory, document_with_isolation()),
+      grbl_request(&post),
+    )
+    .expect("the cw emits");
+
+    let ccw_lines: Vec<&str> = ccw.text.lines().collect();
+    let cw_lines: Vec<&str> = cw.text.lines().collect();
+    assert_eq!(ccw_lines.len(), cw_lines.len(), "{}", ccw.text);
+    assert_eq!(ccw_lines[1], "M4 S18000", "{}", ccw.text);
+    assert_eq!(cw_lines[1], "M3 S18000", "{}", cw.text);
+    for (index, (ccw_line, cw_line)) in ccw_lines.iter().zip(cw_lines.iter()).enumerate() {
+      if index == 1 {
+        continue;
+      }
+      assert_eq!(
+        ccw_line, cw_line,
+        "line {index} changed with the spindle direction:\n{}",
+        ccw.text
+      );
+    }
+
+    let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// B (R1-002): an `end_z` without an `end_xy` is a final Z rapid at the current XY, not a
+  /// silently dropped parameter.
+  #[test]
+  fn an_end_z_without_an_end_xy_emits_one_final_z_rapid() {
+    let directory = scratch("setup-end-z-only");
+    seed_library(&directory, &[tool()]);
+    let mut document = document_with_three_holes();
+    document.setup.end_z = Some(Length::from_mm(2.0));
+    let runtime = runtime_with(&directory, document);
+    let post = write_post(&directory);
+
+    let program = program_impl(&runtime, grbl_request(&post)).expect("the program emits");
+    let lines: Vec<&str> = program.text.lines().collect();
+    let footer = lines
+      .iter()
+      .position(|line| *line == "M5")
+      .expect("the footer's spindle stop");
+    assert!(footer >= 1, "{}", program.text);
+    assert_eq!(
+      lines[footer - 1], "G0Z2.000",
+      "the last motion before the footer is one Z rapid to the declared end Z:\n{}",
+      program.text
     );
 
     let _ = fs::remove_dir_all(&directory);

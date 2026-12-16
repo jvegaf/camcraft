@@ -139,7 +139,7 @@ rol tiene; el comando `open_board_sources` recibe una ruta y despacha por lo que
 detección.
 
 **Roles y lados como tipos del modelo.** `LayerRole` tiene nueve variantes —`CopperTop`, `CopperBottom`,
-`CopperInner1`, `CopperInner2`, `Mask`, `Silk`, `Outline`, `Drill`, `Keepout`— (`cam-model/src/lib.rs:177`), `Side` tiene tres
+`CopperInner1`, `CopperInner2`, `Mask`, `Silk`, `Outline`, `Drill`, `Keepout`— (`cam-model/src/lib.rs:230`), `Side` tiene tres
 (`cam-model/src/lib.rs:263`) y `Provenance` cuatro campos opcionales (`cam-model/src/lib.rs:275`). La
 detección por nombre cubre extensiones por rol (`gts`, `gto`, `gm1`, `drl`, `gtl`, `gbl`, `g1`, `g2`, …) y familias de
 nombres (`cam-import/src/folder.rs:366-596`); la de contenido lee `%TF.FileFunction` —`profile`, `copper`,
@@ -220,8 +220,8 @@ el arco.
 
 1. **El baseline de FlatCAM está desfasado respecto a sus propios goldens.**
    `odd/reports/flatcam-baseline.md:35` afirma «two refusals are shared: `kicad-2l-simple/bottom` y
-   `mask-bottom`» y su tabla `:86-142` lista esos artefactos como `refused` y otros seis como `timeout`
-   (`:98`). Los goldens vigentes, re-pinados el 2026-12-04, los fijan `parsed` y no dejan ni un rechazo
+   `mask-bottom`» y su tabla `odd/reports/flatcam-baseline.md:86-142` lista esos artefactos como `refused` y otros seis como `timeout`
+   (`odd/reports/flatcam-baseline.md:98`). Los goldens vigentes, re-pinados el 2026-12-04, los fijan `parsed` y no dejan ni un rechazo
    compartido ni un timeout (`scripts/parity/README.md:208`). También ha dejado de valer que «the ring count
    is identical» en toda capa que ambos leen (`odd/reports/flatcam-baseline.md:32`): dos capas difieren en
    conteo (§3.2). Manda lo medido: este documento usa `parity.json`, no la columna de Camcraft del informe.
@@ -304,7 +304,7 @@ el arco.
    mantiene a mano (`flatcam:docs/features/gerber/README.md:90`). Camcraft convierte el directorio
    en un `Document` con una capa por par
    `(role, side)` (`cam-import/src/folder.rs:878`), porque su modelo tiene rol y lado como tipos
-   (`cam-model/src/lib.rs:177,263`) y no tiene «objetos sueltos» en el proyecto. Dos archivos del mismo par
+   (`cam-model/src/lib.rs:230,263`) y no tiene «objetos sueltos» en el proyecto. Dos archivos del mismo par
    se funden en una capa y cada entidad conserva su archivo de origen, porque `Entity.source` copia el
    `Provenance` de la capa de la que vino (`cam-import/src/folder.rs:899-911`). Un archivo suelto es el
    caso de un solo elemento: `import_artifact` produce un documento con una capa, no un objeto suelto
@@ -361,7 +361,7 @@ el arco.
 | G-IMP-02 | No hay entrada documental para un Gerber o Excellon suelto: sólo la carpeta | Un comando acepta `fixtures/corpus/kicad-2l-simple/drill.drl` suelto y produce una capa `drill` con 3 herramientas y 88 agujeros, y `mask-top.gbr` suelto produce 126 contornos con rol `mask`/`top` | — | cumplido (Tramo 1, O3) | 3 |
 | G-IMP-03 | Macros rotadas: la rotación de una primitiva rechaza la capa | `kicad-4l-pours/top` y `kicad-large-pours/bottom` dejan de estar `refused` y su área queda dentro de 1e-3 relativo de la que FlatCAM mide para cada una (533 y 266 anillos de su lado) | — | cumplido (Tramo 1, O6) | 3 |
 | G-IMP-04 | 16 capas del corpus que FlatCAM lee y aquí se rechazan al componer la imagen (`the arrangement revisits a piece`) | Los 16 artefactos pasan a `parsed`, y las 25 capas Gerber que ya lo estaban no mueven un solo `points` | núcleo booleano (`cam-geom/src/boolean.rs`) | L | 3 |
-| G-IMP-05 | Cobre interno sin rol: un tablero de más de dos capas pierde sus capas internas | `import_folder` sobre `fixtures/corpus/kicad-4l-pours` produce una capa por artefacto con rol propio para `inner1` e `inner2`, y `unrecognized` queda vacío | `LayerRole` (`cam-model/src/lib.rs:177`) | cumplido (Tramo 1, O5 y O6) | 3 |
+| G-IMP-05 | Cobre interno sin rol: un tablero de más de dos capas pierde sus capas internas | `import_folder` sobre `fixtures/corpus/kicad-4l-pours` produce una capa por artefacto con rol propio para `inner1` e `inner2`, y `unrecognized` queda vacío | `LayerRole` (`cam-model/src/lib.rs:230`) | cumplido (Tramo 1, O5 y O6) | 3 |
 | G-IMP-06 | La tabla de aperturas no llega al documento importado | El documento importado de `kicad-2l-simple/top` expone sus aperturas con tipo y medidas, sin ninguna que no haya producido geometría, y `Document::validate` lo acepta | `cam-model` | cumplido (Tramo 1, O5) | 3 |
 | G-IMP-07 | Un Gerber cuyo `%TF.FileFunction` dice taladro se detecta como taladro y se salta, en vez de convertirse | Un archivo Gerber de taladro importa con el mismo número de agujeros que su equivalente Excellon, o se rechaza nombrando el constructo que no se puede leer (nunca con «reconocido pero sin geometría») | G-IMP-02 | M | 6 |
 | G-IMP-08 | Variantes de cabecera Gerber: `FSTAX`, formato OrCAD, Allegro `%FS…MO`, `G70`/`G71`, archivo sin `%FS`/`%MO` | Los cinco dialectos importan sin error de línea y sin `Skipped`; uno de ellos con geometría idéntica a la de FlatCAM (ε 1e-3) | — | cumplido (Tramo 1, O3) | 3 |

@@ -298,6 +298,11 @@ fn is_clearance_exhausted(err: &GeomError) -> bool {
         || reason.contains("collapsed a hole boundary")
     }
     GeomError::OffsetCollapsed { .. } => true,
+    // An offset whose joined corners merge into coincident vertices cannot build its candidate
+    // contour: the feature it was tracing has pinched out, which is a collapse, not bad input
+    // (`Contour::new` validates every input, so a coincident pair here can only arise mid-offset).
+    // `cam-geom`'s own collapse matcher does not classify this variant yet, so the callers here do.
+    GeomError::DegenerateArc { .. } => true,
     _ => false,
   }
 }
@@ -558,13 +563,18 @@ fn find_seed_point(envelope: &Region, tolerance: TolerancePolicy) -> Option<Poin
 ///
 /// Each contour is cut at `z = -cut_depth` with rapid in, plunge, contour feed, retract to safe Z.
 /// Open contours (e.g. Lines fill) are traversed start-to-end without closing.
-pub fn ncc_moves(contours: &[Contour], cut_depth: f64, job: &Job) -> Result<Vec<Move>, GeomError> {
+pub fn ncc_moves(
+  contours: &[Contour],
+  cut_depth: f64,
+  safe_z: Length,
+  job: &Job,
+) -> Result<Vec<Move>, GeomError> {
   if !cut_depth.is_finite() || cut_depth <= 0.0 {
     return Err(GeomError::EditRefused {
       reason: "a non-copper clear cut depth must be a positive, finite number",
     });
   }
-  let safe_z = Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance: every approach rapid and retract sits here (O16, S1).
   let z = -cut_depth;
   let mut moves = Vec::new();
   for contour in contours {

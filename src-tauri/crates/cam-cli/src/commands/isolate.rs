@@ -145,10 +145,8 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     return write_report(&mut std::io::stdout(), &report);
   };
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The document's program setup is the clearance the stream's safe-Z references carry.
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   for run in runs {
     stream.segments.push(Segment {
       name: run.name,
@@ -166,7 +164,7 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     cam_geom::TolerancePolicy::default(),
   )
   .map_err(|e| Failure::input(format!("{e}")))?;
-  emit_program(&stream, &post_path, flags.out.as_deref(), &path)
+  emit_program(&stream, &post_path, flags.out.as_deref(), &path, &document.setup)
 }
 
 struct IsolationRun {
@@ -236,7 +234,9 @@ fn isolation_runs(
       params.kind,
       params.keep_pours,
       cut_depth,
+      params.pass_depth.mm(),
       tolerance,
+      document.setup.safe_z,
       &document.board,
       &copper,
     )
@@ -268,6 +268,7 @@ fn emit_program(
   post_path: &std::path::Path,
   out: Option<&std::path::Path>,
   document_path: &std::path::Path,
+  setup: &cam_model::ProgramSetup,
 ) -> Result<(), Failure> {
   let post_text = std::fs::read_to_string(post_path)
     .map_err(|error| Failure::input(format!("{}: {error}", post_path.display())))?;
@@ -279,6 +280,10 @@ fn emit_program(
       .map(|name| name.to_string_lossy().into_owned())
       .unwrap_or_else(|| document_path.display().to_string()),
     file_path: document_path.display().to_string(),
+    dwell_s: setup.dwell,
+    end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
+    spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
+    ..ProgramMeta::default()
   };
   let emitted = emit(&post, stream, &meta)
     .map_err(|error| Failure::post(format!("{}: {error}", post_path.display())))?;
@@ -374,6 +379,8 @@ mod tests {
         direction: MillingDirection::Climb,
         kind: IsolationKind::Full,
         cut_depth: Length::from_mm(0.1),
+        pass_depth: Length::ZERO,
+        target_width: None,
         keep_pours: false,
       }),
     });

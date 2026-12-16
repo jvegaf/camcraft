@@ -1003,7 +1003,7 @@ depende de nada, y es la única del set que arregla pérdida de datos del usuari
 paridad. S6 no la toca: se paga igual con visor que con autoría.
 
 - **Superficies.** `src-tauri/crates/cam-store/src/document.rs:156` (el `extras: BTreeMap::new()` de
-  `save_document`) y `:171` (`load_document`, que descarta) para el arreglo;
+  `save_document`) y `src-tauri/crates/cam-store/src/document.rs:171` (`load_document`, que descarta) para el arreglo;
   `src-tauri/crates/cam-store/tests/document.rs` para el test; y
   `docs/features/document-workspace/data.md:43`, cuya fila promete hoy una conservación que el camino de
   producción no cumple y que se corrige en el mismo cambio.

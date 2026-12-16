@@ -37,6 +37,8 @@ fn isolation_params() -> IsolationParams {
     direction: MillingDirection::Climb,
     kind: IsolationKind::Full,
     cut_depth: Length::from_mm(0.1),
+    pass_depth: Length::ZERO,
+    target_width: None,
     keep_pours: false,
   }
 }
@@ -103,6 +105,48 @@ fn a_new_document_carries_the_schema_tag_and_board() {
   assert!(json.contains("\"board\""), "{json}");
   assert!(json.contains("\"side_up\":\"top\""), "{json}");
   document.validate().expect("valid empty document");
+}
+
+// --- program setup (O16, S1-S4) ---
+
+/// A document written before the `setup` section existed carries none of it: the JSON below is the
+/// exact shape a pre-O16 build wrote, and it must still load with every setup parameter at the
+/// value today's emitted bytes carry.
+const PRE_SETUP_DOCUMENT: &str = r##"{
+  "schema": "camcraft/document@1",
+  "board": {"width": 100.0, "height": 80.0, "thickness": 1.6,
+            "origin": "bottom_left", "side_up": "top"},
+  "layers": [],
+  "toolpaths": []
+}"##;
+
+#[test]
+fn a_document_written_before_setup_still_loads_with_the_setup_defaults() {
+  let document: Document =
+    serde_json::from_str(PRE_SETUP_DOCUMENT).expect("a pre-setup document loads");
+  assert_eq!(document.setup.safe_z, Length::from_mm(DEFAULT_SAFE_Z_MM));
+  assert_eq!(document.setup.dwell, 0.0);
+  assert_eq!(document.setup.end_xy, None);
+  assert_eq!(document.setup.end_z, None);
+  assert_eq!(document.setup.spindle, SpindleDirection::Cw);
+  assert!(!document.setup.optimize_order, "the optimizer is off by default");
+  document.validate().expect("valid document");
+}
+
+#[test]
+fn a_declared_setup_round_trips() {
+  let mut document = Document::new(Board::default_board());
+  document.setup = ProgramSetup {
+    safe_z: Length::from_mm(2.0),
+    dwell: 1.0,
+    end_xy: Some(Point2::new(10.0, 10.0)),
+    end_z: Some(Length::from_mm(2.0)),
+    spindle: SpindleDirection::Ccw,
+    optimize_order: false,
+  };
+  let json = serde_json::to_string(&document).expect("serialises");
+  let parsed: Document = serde_json::from_str(&json).expect("deserialises");
+  assert_eq!(parsed, document);
 }
 
 #[test]
@@ -212,6 +256,7 @@ fn drilling_params() -> DrillingParams {
     cut_depth: Length::from_mm(1.6),
     peck_depth: Length::ZERO,
     dwell: 0.0,
+    slot_mode: SlotMode::Drill,
   }
 }
 
@@ -259,27 +304,36 @@ fn a_drilling_toolpath_over_a_drill_hole_validates() {
     .expect("a drilling toolpath drills the holes it cites");
 }
 
+/// O21, S17: a drilling toolpath over a slot no longer refuses — the operation declares how it
+/// machines the slot (`DrillingParams::slot_mode`), so the model loads it.
 #[test]
-fn a_drilling_toolpath_over_a_slot_is_rejected_naming_the_entity() {
+fn a_drilling_toolpath_over_a_slot_validates() {
   let document = drilling_document(EntityKind::Slot {
     start: Point2::new(10.0, 10.0),
     end: Point2::new(20.0, 10.0),
     width: Length::from_mm(0.5),
   });
-  let error = document.validate().expect_err("must reject");
+  document
+    .validate()
+    .expect("a drilling toolpath machines the slot it cites");
+}
+
+/// The slot mode is a serde-defaulted document field (O21, S17): a document written before the field
+/// existed loads at the CLI's default, and re-writes without the field in that default.
+#[test]
+fn slot_mode_defaults_to_drill_when_a_document_omits_it() {
+  let params: DrillingParams = serde_json::from_str(
+    r#"{"cut_depth": 1.6, "peck_depth": 0.0, "dwell": 0.0}"#,
+  )
+  .expect("a drilling operation without the field loads");
+  assert_eq!(params.slot_mode, SlotMode::Drill);
+
+  let json = serde_json::to_value(drilling_params()).expect("serialises");
+  assert_eq!(json["slot_mode"], serde_json::Value::Null);
   assert_eq!(
-    error,
-    ModelError::DrillNotCuttable {
-      toolpath: "TP1".to_owned(),
-      entity: "E1".to_owned(),
-      found: "a slot",
-    },
-    "{error:?}"
-  );
-  assert_eq!(
-    error.to_string(),
-    "toolpath \"TP1\" cannot drill entity \"E1\": it is a slot, and drilling needs a drill hole or \
-     a closed contour"
+    json,
+    serde_json::json!({"cut_depth": drilling_params().cut_depth.mm(), "peck_depth": drilling_params().peck_depth.mm(), "dwell": drilling_params().dwell}),
+    "a drilling operation at the default mode serialises without the field"
   );
 }
 
@@ -507,6 +561,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: Some(Length::from_mm(0.2)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }))
   .validate()
   .expect("valid non-copper clear");
@@ -520,6 +575,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -548,6 +604,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -565,6 +622,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: None,
     direction: MillingDirection::Climb,
     cut_depth: Length::ZERO,
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -582,6 +640,7 @@ fn non_copper_clear_rejects_invalid_overlap_margin_cut_depth_and_copper_offset()
     copper_offset: Some(Length::from_mm(-0.2)),
     direction: MillingDirection::Climb,
     cut_depth: Length::from_mm(0.1),
+    rest: false,
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -604,6 +663,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }))
   .validate()
   .expect("valid cutout");
@@ -615,6 +677,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::ZERO,
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -630,6 +695,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(-0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -649,6 +717,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -668,6 +739,9 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
     pass_depth: Length::from_mm(0.5),
     cut_depth: Length::from_mm(1.6),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }));
   let error = document.validate().expect_err("must reject");
   assert!(
@@ -3409,4 +3483,43 @@ fn every_layer_role_says_whether_a_machining_toolpath_may_consume_it() {
        outline are the roles a toolpath may machine"
     );
   }
+}
+
+// O20, S14: the rest flag is serde-defaulted off and absent from the document's own bytes at the
+// default, so a document that predates the field loads unchanged and serializes unchanged.
+#[test]
+fn non_copper_clear_rest_defaults_off_and_stays_out_of_the_document_bytes() {
+  let without_rest = r#"{"kind":"non_copper_clear","overlap":0.5,"margin":1.0,"method":"standard","connect":false,"contour":false,"copper_offset":null,"direction":"climb","cut_depth":0.1}"#;
+  let params: Operation = serde_json::from_str(without_rest).expect("a document without the field loads");
+  let Operation::NonCopperClear(ref params) = params else {
+    panic!("the payload is a non-copper clear");
+  };
+  assert!(!params.rest, "a document that does not ask for rest does not rest-machine");
+
+  let declaring = Operation::NonCopperClear(NonCopperClearParams {
+    overlap: 0.5,
+    margin: Length::from_mm(1.0),
+    method: FillMethod::Standard,
+    connect: false,
+    contour: false,
+    copper_offset: None,
+    direction: MillingDirection::Climb,
+    cut_depth: Length::from_mm(0.1),
+    rest: false,
+  });
+  let bytes = serde_json::to_string(&declaring).expect("serialize");
+  assert!(
+    !bytes.contains("rest"),
+    "the default keeps the bytes it always had: {bytes}"
+  );
+
+  let mut with_rest = declaring.clone();
+  if let Operation::NonCopperClear(ref mut params) = with_rest {
+    params.rest = true;
+  }
+  let bytes = serde_json::to_string(&with_rest).expect("serialize");
+  assert!(
+    bytes.contains(r#""rest":true"#),
+    "a rest toolpath is stored as one: {bytes}"
+  );
 }

@@ -1,7 +1,7 @@
 //! Parser for the `.pp` post-processor dialect.
 
 use crate::{
-  BlockKind, EmissionMode, PostError, PostProcessor, PostUnits, ToolchangeStyle, VarSpec,
+  BlockKind, DwellUnit, EmissionMode, PostError, PostProcessor, PostUnits, ToolchangeStyle, VarSpec,
 };
 
 /// Comment markers seen in the dialect: `+` in shipped files, `|` in the versioned store.
@@ -151,6 +151,20 @@ fn apply_directive(
     "ROTARY_WRAP_Y" => post.rotary_wrap_y = Some(unquote_or_bare(value, number)?),
     "RAPID_PLUNGE_TO_STARTZ" => post.rapid_plunge_to_start_z = parse_flag(value, number, line, 0)?,
     "PRINT_DIRECT" => post.print_direct = parse_flag(value, number, line, 1)?,
+    "DWELL_UNIT" => {
+      let unit = unquote(value, number)?;
+      post.dwell_unit = match unit.trim().to_ascii_uppercase().as_str() {
+        "SECONDS" | "SECOND" | "S" => DwellUnit::Seconds,
+        "MILLISECONDS" | "MILLISECOND" | "MS" => DwellUnit::Milliseconds,
+        other => {
+          return Err(PostError::new(
+            number,
+            column_of(line, "DWELL_UNIT") + 1,
+            format!("unknown DWELL_UNIT {other:?}; expected \"SECONDS\" or \"MILLISECONDS\""),
+          ))
+        }
+      };
+    }
     "TOOLCHANGE_STYLE" => {
       let style = unquote(value, number)?;
       post.toolchange_style = ToolchangeStyle::parse(&style).ok_or_else(|| {

@@ -182,7 +182,7 @@ igual y sólo se
   (`cam-post/src/lib.rs:1-30`), tres incorporados por `include_str!` —GRBL, Marlin, Repetier—
   (`cam-post/src/lib.rs:46`, `:51`, `:56`) y `postp validate` para comprobarlos antes de emitir
   (`cam-cli/src/commands/postp.rs:5`).
-- Emisión: `emit_program` (`cam-cli/src/commands/cutout.rs:551`) y `emit_program_from_source` (`:580`). Sin
+- Emisión: `emit_program` (`cam-cli/src/commands/cutout.rs:568`) y `emit_program_from_source` (`:599`). Sin
   `--out` el programa va a stdout y el reporte a stderr (`cam-cli/src/commands/cutout.rs:379`).
 - El host emite con `program_impl` y `program_write_impl` (`src-tauri/src/program.rs:77`, `:96`), escribe
   entero-o-nada (`src-tauri/src/program.rs:181`) y el botón «Export G-code» de la cinta lo llama
@@ -260,8 +260,8 @@ geometría—; lo que cambió es el objetivo del producto, no un hallazgo. El ga
 | C-EXP-15 | Añadir un post-procesador propio sin pasar la ruta en cada uso | `flatcam:appPreProcessor.py:148-160` | `src-tauri/src/program.rs:31-40` (la ruta la da el diálogo) | ausente | G-EXP-05 |
 | C-EXP-16 | Escribir el programa G-code a un archivo desde la ventana | `flatcam:tclCommands/TclCommandWriteGCode.py:13-30` | `src-tauri/src/program.rs:96`; `src/lib/components/organisms/RibbonToolbar.svelte:239` | paridad | Escritura entera-o-nada (`src-tauri/src/program.rs:181`). |
 | C-EXP-17 | Preámbulo y postámbulo arbitrarios al escribir el programa | `flatcam:tclCommands/TclCommandWriteGCode.py:26-30` | bloques `HEADER`/`FOOTER` del `.pp` (`cam-post/src/lib.rs:1-30`) | sustituido | Sin flag de texto libre: el texto viaja en el dialecto, no en la invocación. §5 D3. |
-| C-EXP-18 | Obtener el programa como texto en la salida en vez de en un archivo | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:551`; observado `--help` («Write the G-code to stdout») | paridad | Con `--post` y sin `--out` stdout lleva sólo el programa; el reporte va a stderr (`cam-cli/src/commands/cutout.rs:379`). |
-| C-EXP-19 | Unir dos programas ya emitidos | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:580` (una emisión, un documento) | sustituido | La unión es concatenación de archivos fuera de la herramienta; el `.pp` fija cabecera y pie. §5 D3. |
+| C-EXP-18 | Obtener el programa como texto en la salida en vez de en un archivo | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:568`; observado `--help` («Write the G-code to stdout») | paridad | Con `--post` y sin `--out` stdout lleva sólo el programa; el reporte va a stderr (`cam-cli/src/commands/cutout.rs:379`). |
+| C-EXP-19 | Unir dos programas ya emitidos | `flatcam:tclCommands/TclCommandExportGcode.py:19-26` | `cam-cli/src/commands/cutout.rs:599` (una emisión, un documento) | sustituido | La unión es concatenación de archivos fuera de la herramienta; el `.pp` fija cabecera y pie. §5 D3. |
 | C-EXP-20 | Consola interactiva de comandos | `flatcam:docs/features/scripting/README.md:26-54` | ningún REPL en el árbol | fuera-de-alcance | D1: la consola Tcl no se replica; la capacidad que habilita se juzga en C-EXP-21 y C-EXP-22. |
 | C-EXP-21 | Ejecutar un archivo de script contra el documento | `flatcam:appMain.py:7884-7949` | `cam-cli/src/script.rs:121`; observado en `--help` | sustituido | Un proceso, un documento, una transacción; el rechazo nombra línea y columna (`cam-cli/src/script.rs:20-28`). |
 | C-EXP-22 | Ejecutar un script desde la aplicación de escritorio | `flatcam:docs/features/scripting/README.md:24`, `flatcam:appHandlers/appIO.py:997-1076` | `src-tauri/src/lib.rs:2325-2364` (host sin comando) | ausente | Ninguna superficie lo ofrece hoy: el panel que ejecutaba guiones se retiró con el shell (143). G-EXP-06 |

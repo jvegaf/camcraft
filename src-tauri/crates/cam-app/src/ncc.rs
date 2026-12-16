@@ -21,7 +21,9 @@
 //! toolpath is bound to, and the CLI from its `--diameter` flag.
 
 use cam_geom::{boolean, region::Region, Contour, GeomError, Point2, TolerancePolicy};
-use cam_model::{Document, FillMethod, LayerRole, NonCopperClearParams, Toolpath};
+use cam_model::{
+  Document, FillMethod, LayerRole, MillingDirection, NonCopperClearParams, Toolpath,
+};
 use cam_move::Move;
 use cam_units::Length;
 
@@ -32,6 +34,28 @@ pub struct ClearedNonCopper {
   pub contours: Vec<Contour>,
   /// The moves that follow those contours at the requested depth.
   pub moves: Vec<Move>,
+}
+
+/// One clearing pass already cut on the layer: the paths its tool followed and that tool's
+/// diameter (O20, S14).
+///
+/// A rest pass is held to these: the region it may clear is the clearing boundary minus the band
+/// each pass's tool swept. The toolpath identity and its cited entities travel with the pass so
+/// the derivation can tell which passes are on the same layer as the toolpath being cleared — a
+/// pass whose toolpath cites no entity in common clears a different region and holds nothing back.
+#[derive(Clone, Debug)]
+pub struct ClearedPass {
+  /// The toolpath that cut these paths.
+  pub toolpath_id: String,
+  /// The entities that toolpath cited.
+  pub entity_ids: Vec<String>,
+  /// The sorted ids of the layers the toolpath's cited entities sit on: the layer identity a rest
+  /// pass is matched on (R3-001). A shared outline alone is not: both sides cite it.
+  pub layer_ids: Vec<String>,
+  /// The cut paths, in document millimetres, in the order the tool followed them.
+  pub contours: Vec<Contour>,
+  /// The cutting tool's diameter, in millimetres.
+  pub diameter: f64,
 }
 
 /// Why a non-copper clearing toolpath could not be derived.
@@ -74,6 +98,7 @@ pub fn clear_non_copper(
   params: &NonCopperClearParams,
   diameter: Length,
   tolerance: TolerancePolicy,
+  prior: &[ClearedPass],
 ) -> Result<ClearedNonCopper, NccError> {
   let name = || toolpath.name.clone();
   let fail = |source| NccError::Geometry {
@@ -147,15 +172,36 @@ pub fn clear_non_copper(
       .region
   };
 
+  // The rest pass (O20, S14): with `rest` on, the toolpath clears only what earlier passes on its
+  // layer have not swept. "On its layer" is the set of layers its cited entities sit on, compared
+  // as a whole (R3-001): matching by any shared entity would let a bottom-side pass hold a
+  // top-side rest back through the shared outline and omit cuts still required.
+  let layer_ids = owning_layer_ids(document, &toolpath.entity_ids);
+  let region_to_clear = if params.rest {
+    let mut remaining = clearing_limit.clone();
+    for pass in prior.iter().filter(|pass| pass.layer_ids == layer_ids) {
+      remaining = cam_ops::ncc_rest_region(
+        &remaining,
+        &pass.contours,
+        pass.diameter,
+        tolerance,
+      )
+      .map_err(fail)?;
+    }
+    remaining
+  } else {
+    clearing_limit.clone()
+  };
+
   let raw_fill = match params.method {
     FillMethod::Standard => {
-      cam_ops::ncc_fill_rings(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_rings(&region_to_clear, diameter, params.overlap, tolerance)
     }
     FillMethod::Seed => {
-      cam_ops::ncc_fill_seed(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_seed(&region_to_clear, diameter, params.overlap, tolerance)
     }
     FillMethod::Lines => {
-      cam_ops::ncc_fill_lines(&clearing_limit, diameter, params.overlap, tolerance)
+      cam_ops::ncc_fill_lines(&region_to_clear, diameter, params.overlap, tolerance)
     }
   }
   .map_err(fail)?;
@@ -175,24 +221,107 @@ pub fn clear_non_copper(
       .map_err(fail)?
       .region
   };
-  let clipped_region = if clip_keepout.boundaries.is_empty() {
-    fill_region
-  } else {
-    match boolean::combine(&fill_region, &clip_keepout, boolean::BooleanOp::Difference, tolerance)
-      .map_err(fail)?
-    {
-      boolean::Combined::Empty => Region::new(Vec::new()).map_err(fail)?,
-      boolean::Combined::Region { region, .. } => region,
-    }
-  };
+  let clipped_region = clipped_to_keepout(fill_region, &clip_keepout, tolerance).map_err(fail)?;
 
-  let moves = cam_ops::ncc_moves(&clipped_region.boundaries, params.cut_depth.mm(), &document.board)
+  // The fill as produced is the climb sense this clearing has always emitted (O19, S12); the
+  // Conventional direction reverses every fill contour relative to it, and nothing else changes.
+  let mut boundaries = clipped_region.boundaries;
+  if params.direction == MillingDirection::Conventional {
+    boundaries = boundaries
+      .into_iter()
+      .map(|contour| contour.reverse())
+      .collect();
+  }
+
+  let mut moves = cam_ops::ncc_moves(
+    &boundaries,
+    params.cut_depth.mm(),
+    document.setup.safe_z,
+    &document.board,
+  )
     .map_err(fail)?;
 
-  Ok(ClearedNonCopper {
-    contours: clipped_region.boundaries,
-    moves,
-  })
+  // The contour parameter (O19, S13): besides the fill, one pass over the cleared boundary, held
+  // to the same copper keep-out the fill is held to, so the ring follows the clearing limit with
+  // the tool's edge on it and never cuts into the protected copper. A rest pass rings the region
+  // it actually clears — the remainder — so the ring never enters what an earlier pass swept.
+  let mut contours = boundaries;
+  if params.contour {
+    let ring = region_to_clear
+      .offset(diameter / 2.0, tolerance)
+      .map_err(fail)?
+      .region;
+    let ring = clipped_to_keepout(ring, &clip_keepout, tolerance).map_err(fail)?;
+    if !ring.boundaries.is_empty() {
+      let ring_moves = cam_ops::ncc_moves(
+        &ring.boundaries,
+        params.cut_depth.mm(),
+        document.setup.safe_z,
+        &document.board,
+      )
+      .map_err(fail)?;
+      moves.extend(ring_moves);
+      contours.extend(ring.boundaries);
+    }
+  }
+
+  // The connect parameter (O19, S13): drop the retract between consecutive contours. The approach
+  // rapid to the next contour's start already ends at safe Z, so removing the retract turns
+  // retract-plus-rapid into one rapid that lifts while it travels; no cutting move changes.
+  if params.connect {
+    connect_moves(&mut moves);
+  }
+
+  Ok(ClearedNonCopper { contours, moves })
+}
+
+/// Difference `region` against `keep_out`, keeping `region` when the keep-out holds nothing.
+fn clipped_to_keepout(
+  region: Region,
+  keep_out: &Region,
+  tolerance: TolerancePolicy,
+) -> Result<Region, GeomError> {
+  if keep_out.boundaries.is_empty() {
+    return Ok(region);
+  }
+  match boolean::combine(&region, keep_out, boolean::BooleanOp::Difference, tolerance)? {
+    boolean::Combined::Empty => Region::new(Vec::new()),
+    boolean::Combined::Region { region, .. } => Ok(region),
+  }
+}
+
+/// Remove the retract that only leads into the next contour's approach rapid (O19, S13).
+///
+/// `ncc_moves` ends every contour with a retract to safe Z and the next contour opens with a rapid
+/// to its start at safe Z. When those two are neighbours, the rapid alone carries the lift: it
+/// leaves the cutting depth and lands at the next start at clearance height, so the retract is a
+/// duplicate of half of it.
+fn connect_moves(moves: &mut Vec<Move>) {
+  let mut index = 0;
+  while index + 1 < moves.len() {
+    let joins = matches!(
+      (&moves[index], &moves[index + 1]),
+      (Move::Retract { .. }, Move::Rapid { .. })
+    );
+    if joins {
+      moves.remove(index);
+    } else {
+      index += 1;
+    }
+  }
+}
+
+/// The sorted ids of the layers holding `entity_ids`: the layer identity a rest pass is matched
+/// on (R3-001). Entities in no layer contribute nothing.
+pub fn owning_layer_ids(document: &Document, entity_ids: &[String]) -> Vec<String> {
+  let mut ids: Vec<String> = document
+    .layers
+    .iter()
+    .filter(|layer| layer.entities.iter().any(|entity| entity_ids.contains(&entity.id)))
+    .map(|layer| layer.id.clone())
+    .collect();
+  ids.sort();
+  ids
 }
 
 /// The role of the layer holding `entity_id`, if any layer holds it.

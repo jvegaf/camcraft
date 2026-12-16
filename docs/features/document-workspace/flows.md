@@ -60,7 +60,7 @@ sequenceDiagram
 ```
 
 Dos entradas, un solo comando: `handleOpen` (`src/routes/workbench/+page.svelte:71-89`) abre el
-diálogo con el filtro `cmc` (`:73-76`), y `handleOpenRecent` (`:116-129`) pasa directamente la ruta
+diálogo con el filtro `cmc` (`src/routes/workbench/+page.svelte:73-76`), y `handleOpenRecent` (`src/routes/workbench/+page.svelte:324-326`) pasa directamente la ruta
 que el estado vacío entrega (`BoardEmptyState.svelte:124`). Ninguna navega: `/` y `/workspace`
 montan la misma página (`src/routes/+page.svelte:10`, `src/routes/workspace/+page.svelte:11`), así
 que el documento recién abierto se ve donde se estaba.
@@ -161,15 +161,15 @@ sequenceDiagram
 
 El botón solo existe en las filas de capa (`src/lib/components/organisms/CamObjectBrowser.svelte:309`)
 y su etiqueta alterna `Hide layer …` / `Show layer …` según el estado publicado
-(`:303-306`). El comando (`src-tauri/src/lib.rs:1302-1309`) delega en
-`geometry_edit_impl_with` (`:597-620`), que ejecuta `Command::SetLayerVisible`
+(`src/lib/components/organisms/CamObjectBrowser.svelte:375-377`). El comando (`src-tauri/src/lib.rs:1302-1309`) delega en
+`geometry_edit_impl_with` (`src-tauri/src/lib.rs:874-897`), que ejecuta `Command::SetLayerVisible`
 (`src-tauri/crates/cam-app/src/command.rs:806-814`) y responde con el documento ya escrito.
 
 La interfaz nunca cambia la fila por su cuenta: instala el `DocumentStatusDto` que el comando
 devolvió, sube `boardRevision` para que la vista 2D relea `board_geometry`, y vuelve a leer
-`cam_context` (`src/lib/components/workbench/workbench.svelte.ts:575-588`). Una negativa devuelve
-`false` y no toca nada (`:549-551`); la frase del rechazo no se muestra todavía en ninguna parte de
-la pantalla (`:529-534`).
+`cam_context` (`src/lib/components/workbench/workbench.svelte.ts:590-603`). Una negativa devuelve
+`false` y no toca nada (`src/lib/components/workbench/workbench.svelte.ts:631-633`); la frase del rechazo no se muestra todavía en ninguna parte de
+la pantalla (`src/lib/components/workbench/workbench.svelte.ts:529-534`).
 
 ## Qué no hace este flujo
 

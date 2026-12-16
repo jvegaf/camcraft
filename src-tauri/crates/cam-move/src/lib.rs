@@ -257,6 +257,41 @@ impl MoveStream {
     self.move_count() == 0
   }
 
+  /// The same program with its segments stably grouped by tool (O18, S9).
+  ///
+  /// The emitter's only tool key is [`Segment::tool_number`]: it fires a `TOOLCHANGE` when the
+  /// number changes and nothing else. A composer that lists T1, T2 and T1 again therefore emits
+  /// two changes and splits the T1 work across two tool blocks, which is a change the machine
+  /// stops for and a block the operator sees twice. Grouping keeps the groups in the order each
+  /// tool **first appears** and the segments of a group in their listing order, so the cut order
+  /// the composer chose between different tools is never changed: `[T2, T1]` stays T2 then T1
+  /// (R1-001, R3-001), a drills-then-cutout program stays drills-then-cutout whatever the
+  /// numbers, and a stream that is already grouped comes back unchanged.
+  pub fn grouped_by_tool(&self) -> MoveStream {
+    // First appearance order of each tool, then a stable partition onto it.
+    let mut tool_order: Vec<u32> = Vec::new();
+    for segment in &self.segments {
+      if !tool_order.contains(&segment.tool_number) {
+        tool_order.push(segment.tool_number);
+      }
+    }
+    let mut segments: Vec<&Segment> = self.segments.iter().collect();
+    // `sort_by_key` is stable: segments that share a tool keep the order the composer listed
+    // them in, and the key is the tool's first-appearance position, never the number itself,
+    // so a falling numeric order is not reordered into a rising one.
+    segments.sort_by_key(|segment| {
+      tool_order
+        .iter()
+        .position(|tool| *tool == segment.tool_number)
+        .expect("every tool number was collected from these segments")
+    });
+    MoveStream {
+      segments: segments.into_iter().cloned().collect(),
+      safe_z: self.safe_z,
+      home: self.home,
+    }
+  }
+
   /// Total cutting length in XY, ignoring rapids and retracts.
   ///
   /// A helix is measured **along its own circle** rather than by its chord, which is the one place this
@@ -287,6 +322,225 @@ impl MoveStream {
     }
     Length::from_mm(total)
   }
+
+  /// Total travel length of the rapids and retracts, in millimetres, in three dimensions (O20,
+  /// S16).
+  ///
+  /// The cutting half of the distance story is [`MoveStream::cut_length`]; this is the other half:
+  /// every `Rapid` and `Retract`, measured as the straight three-dimensional distance from where the
+  /// move starts to where it ends, so a retract 6 mm above the cut counts 6 mm and not nothing. The
+  /// walk starts at the stream's home at its clearance height, so the entry rapid the composer did
+  /// not record — the one that reaches the first move from home — is counted too, the same figure
+  /// the segment ordering computes by hand.
+  pub fn travel_length(&self) -> Length {
+    let mut total = 0.0;
+    let mut previous: Option<Point3> = Some(self.entry_point());
+    for segment in &self.segments {
+      for movement in &segment.moves {
+        let destination = movement.destination();
+        if let Some(from) = previous {
+          match movement {
+            Move::Rapid { .. } | Move::Retract { .. } => {
+              total += distance3_mm(from, destination);
+            }
+            Move::Feed { .. } | Move::Arc { .. } | Move::Helix { .. } => {}
+          }
+        }
+        previous = Some(destination);
+      }
+    }
+    Length::from_mm(total)
+  }
+
+  /// The machine time the stream costs, in seconds (O20, S16).
+  ///
+  /// Every move is measured along the path the tool follows and divided by the rate that drives it:
+  /// a cutting `Feed` and every `Arc` at the segment's feed rate, a `Feed` that also descends (a
+  /// plunge) at the plunge rate, a `Helix` along its own helix at the feed rate, and every `Rapid`
+  /// and `Retract` — which carry no rate of their own — also at the feed rate. No rapid rate is
+  /// recorded anywhere in the model, and inventing one would publish a number nobody measured, so
+  /// the feed rate stands in as the conservative, slowest reading of the machine's rapid.
+  ///
+  /// The walk starts at the stream's home at its clearance height, so the entry rapid the composer
+  /// did not record is timed too, the same figure [`MoveStream::travel_length`] measures.
+  ///
+  /// A move whose driving rate is missing or unusable (zero, negative, not finite) adds no time: the
+  /// tool library is what records the rates and the generator refuses a tool without them, so a
+  /// stream that reaches here with one was not produced by that path and has no honest duration —
+  /// its length still counts in [`MoveStream::cut_length`] and [`MoveStream::travel_length`].
+  pub fn seconds_for(&self) -> f64 {
+    let mut seconds = 0.0;
+    let mut previous: Option<Point3> = Some(self.entry_point());
+    for segment in &self.segments {
+      let feed = usable_rate(segment.feed_rate);
+      let plunge = usable_rate(segment.plunge_rate);
+      for movement in &segment.moves {
+        let destination = movement.destination();
+        if let Some(from) = previous {
+          let cost = match movement {
+            Move::Rapid { .. } | Move::Retract { .. } => {
+              move_seconds(distance3_mm(from, destination), feed)
+            }
+            Move::Feed { to, .. } => {
+              let length = distance3_mm(from, *to);
+              let descends = (to.z.mm() - from.z.mm()).abs() > Z_CHANGE_EPSILON;
+              move_seconds(length, if descends { plunge } else { feed })
+            }
+            Move::Arc { to, center, ccw } => {
+              // The arc is priced along its own circle, the way `cut_length` measures it (R3-002):
+              // its chord is not the path the tool follows, and a full revolution's chord is zero.
+              let radius = center.distance_to(to.xy());
+              let arc = radius * sweep_of(from.xy(), to.xy(), *center, *ccw).abs();
+              move_seconds(arc, feed)
+            }
+            Move::Helix { center, ccw, .. } => {
+              let radius = center.distance_to(destination.xy());
+              let arc = radius * sweep_of(from.xy(), destination.xy(), *center, *ccw).abs();
+              let rise = (destination.z.mm() - from.z.mm()).abs();
+              move_seconds((arc * arc + rise * rise).sqrt(), feed)
+            }
+          };
+          seconds += cost;
+        }
+        previous = Some(destination);
+      }
+    }
+    seconds
+  }
+}
+
+/// Distances closer than this are a tie, resolved by input order so the tour never depends on
+/// anything but the segments themselves. The same figure the peck ordering uses.
+const ORDERING_TIE: f64 = 1.0e-9;
+
+impl MoveStream {
+  /// Where the walk over this stream's moves starts: home, at the clearance height.
+  fn entry_point(&self) -> Point3 {
+    Point3::new(self.home.x, self.home.y, self.safe_z.mm())
+  }
+}
+
+/// Two Z values this far apart are a descent, not rounding noise on a constant-Z move.
+const Z_CHANGE_EPSILON: f64 = 1.0e-9;
+
+/// A rate the time arithmetic may divide by: `None` when the segment carries no usable one.
+fn usable_rate(rate: f64) -> Option<f64> {
+  if rate.is_finite() && rate > 0.0 {
+    Some(rate)
+  } else {
+    None
+  }
+}
+
+/// The seconds a move of `length_mm` costs at `rate`, or none when there is no usable rate.
+fn move_seconds(length_mm: f64, rate: Option<f64>) -> f64 {
+  match rate {
+    Some(rate) if length_mm.is_finite() => length_mm / rate * 60.0,
+    _ => 0.0,
+  }
+}
+
+/// The straight three-dimensional distance between two machine points, in millimetres.
+fn distance3_mm(from: Point3, to: Point3) -> f64 {
+  let dx = to.x.mm() - from.x.mm();
+  let dy = to.y.mm() - from.y.mm();
+  let dz = to.z.mm() - from.z.mm();
+  (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+/// The XY a segment's run of moves starts at: where the tool travels to enter it.
+fn segment_start(segment: &Segment) -> Option<Point2> {
+  segment.moves.first().map(|move_| move_.destination().xy())
+}
+
+/// The XY it ends at: where the tool sits before travelling to the next segment.
+fn segment_end(segment: &Segment) -> Option<Point2> {
+  segment.moves.last().map(|move_| move_.destination().xy())
+}
+
+/// The segments reordered nearest-neighbour, seeded at the lowest-Y-then-lowest-X start point
+/// (O18, S8).
+///
+/// Ordering is decided on the planned geometry — the first move's destination is where the tool
+/// travels to enter a segment, the last move's destination is where it sits before travelling
+/// on — the way the peck ordering decides on the document centre the user drew. The seed is a
+/// property of that geometry, not of the listing order, and every tie is resolved by input
+/// index, so identical input produces an identical order (E2.2). Reordering never touches a
+/// segment's moves: the move count is a property of the segments, not of the order they are cut
+/// in. A segment with no moves has no geometry to order by: it costs no travel, so it keeps its
+/// listing place at the front, in input order.
+pub fn ordered_by_proximity(segments: Vec<Segment>) -> Vec<Segment> {
+  if segments.len() < 2 {
+    return segments;
+  }
+  let starts: Vec<Option<Point2>> = segments.iter().map(segment_start).collect();
+  let ends: Vec<Option<Point2>> = segments.iter().map(segment_end).collect();
+
+  // The order is decided entirely on indices: no `Segment` is cloned, moved or touched while the
+  // tour is walked, whatever its length.
+  let mut order: Vec<usize> = Vec::with_capacity(segments.len());
+  let mut visited = vec![false; segments.len()];
+
+  // Segments without moves are placed first, in input order, and never enter the tour.
+  let mut tour: Vec<usize> = Vec::new();
+  for (index, start) in starts.iter().enumerate() {
+    if start.is_none() {
+      order.push(index);
+    } else {
+      tour.push(index);
+    }
+  }
+  if !tour.is_empty() {
+    // Seed: the lowest-Y-then-lowest-X start point among the tour, ties by input index.
+    let mut current = tour[0];
+    for &index in &tour {
+      let candidate = starts[index].expect("a tour segment has a start");
+      let best = starts[current].expect("a tour segment has a start");
+      let lower_y = candidate.y < best.y - ORDERING_TIE;
+      let same_y = (candidate.y - best.y).abs() <= ORDERING_TIE;
+      let lower_x = candidate.x < best.x - ORDERING_TIE;
+      let same_x = (candidate.x - best.x).abs() <= ORDERING_TIE;
+      if lower_y || (same_y && lower_x) || (same_y && same_x && index < current) {
+        current = index;
+      }
+    }
+    visited[current] = true;
+    order.push(current);
+
+    for _ in 1..tour.len() {
+      let from = ends[current].expect("a tour segment has an end");
+      let mut nearest: Option<usize> = None;
+      let mut distance = f64::INFINITY;
+      for &index in &tour {
+        if visited[index] {
+          continue;
+        }
+        let candidate = from.distance_to(starts[index].expect("a tour segment has a start"));
+        let replace = match nearest {
+          None => true,
+          Some(existing) => {
+            candidate < distance - ORDERING_TIE
+              || ((candidate - distance).abs() <= ORDERING_TIE && index < existing)
+          }
+        };
+        if replace {
+          nearest = Some(index);
+          distance = candidate;
+        }
+      }
+      current = nearest.expect("the tour is left to visit inside the loop");
+      visited[current] = true;
+      order.push(current);
+    }
+  }
+
+  // The permutation is applied once, at the end, by moving each segment out of its slot: no
+  // `Segment` is cloned, whatever the tour's length.
+  let mut slots: Vec<Option<Segment>> = segments.into_iter().map(Some).collect();
+  order
+    .into_iter()
+    .map(|index| slots[index].take().expect("every index is placed exactly once"))
+    .collect()
 }
 
 /// The signed angle a circular move sweeps from `from` to `to` about `center`.

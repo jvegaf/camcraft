@@ -68,8 +68,8 @@ fn the_public_function_writes_the_program_deterministically() {
 
   let first = directory.join("first.nc");
   let second = directory.join("second.nc");
-  cam_cli::emit_program(&stream, &post, Some(&first), &document).expect("first run emits");
-  cam_cli::emit_program(&stream, &post, Some(&second), &document).expect("second run emits");
+  cam_cli::emit_program(&stream, &post, Some(&first), &document, &cam_model::ProgramSetup::default()).expect("first run emits");
+  cam_cli::emit_program(&stream, &post, Some(&second), &document, &cam_model::ProgramSetup::default()).expect("second run emits");
 
   let first_text = std::fs::read_to_string(&first).expect("first program file");
   let second_text = std::fs::read_to_string(&second).expect("second program file");
@@ -93,7 +93,7 @@ fn a_post_that_cannot_be_read_is_refused_with_invalid_input() {
   let missing = directory.join("absent.pp");
   let out = directory.join("board.nc");
 
-  let failure = cam_cli::emit_program(&stream(), &missing, Some(&out), &document_path(&directory))
+  let failure = cam_cli::emit_program(&stream(), &missing, Some(&out), &document_path(&directory), &cam_model::ProgramSetup::default())
     .expect_err("a missing post is refused");
 
   assert_eq!(failure.code(), 2, "{}", failure.message);
@@ -114,8 +114,8 @@ fn the_source_taking_function_writes_the_same_bytes_as_the_path_taking_one() {
   let from_path = directory.join("from-path.nc");
   let from_source = directory.join("from-source.nc");
 
-  cam_cli::emit_program(&stream, &post, Some(&from_path), &document).expect("path run emits");
-  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&from_source), &document)
+  cam_cli::emit_program(&stream, &post, Some(&from_path), &document, &cam_model::ProgramSetup::default()).expect("path run emits");
+  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&from_source), &document, &cam_model::ProgramSetup::default())
     .expect("source run emits");
 
   let path_text = std::fs::read_to_string(&from_path).expect("path program file");
@@ -134,9 +134,9 @@ fn the_source_taking_function_emits_the_same_document_identically_twice() {
   let first = directory.join("first.nc");
   let second = directory.join("second.nc");
 
-  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&first), &document)
+  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&first), &document, &cam_model::ProgramSetup::default())
     .expect("first run emits");
-  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&second), &document)
+  cam_cli::emit_program_from_source(&stream, "post.pp", POST, Some(&second), &document, &cam_model::ProgramSetup::default())
     .expect("second run emits");
 
   let first_text = std::fs::read_to_string(&first).expect("first program file");
@@ -166,6 +166,7 @@ fn a_source_that_does_not_parse_is_a_post_error_naming_its_label() {
     "begin not_a_block\n",
     Some(&out),
     &document_path(&directory),
+    &cam_model::ProgramSetup::default(),
   )
   .expect_err("an unparsable post source is refused");
 
@@ -184,7 +185,7 @@ fn a_post_that_does_not_parse_is_a_post_error() {
   let post = write_post(&directory, "broken.pp", "begin not_a_block\n");
   let out = directory.join("board.nc");
 
-  let failure = cam_cli::emit_program(&stream(), &post, Some(&out), &document_path(&directory))
+  let failure = cam_cli::emit_program(&stream(), &post, Some(&out), &document_path(&directory), &cam_model::ProgramSetup::default())
     .expect_err("an unparsable post is refused");
 
   assert_eq!(failure.code(), 4, "{}", failure.message);

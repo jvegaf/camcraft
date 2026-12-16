@@ -18,9 +18,12 @@
 //!
 //! * `Isolation` → [`cam_ops::unite_copper`] then [`cam_ops::isolation_moves`].
 //! * `Cutout` → [`cam_ops::cutout`], plus [`cam_ops::mouse_bite_drills`] for mouse-bite tabs.
-//! * `Drilling` → [`cam_ops::drill`]. A non-zero `dwell` is refused: [`cam_ops::DrillParams`] has
-//!   no dwell field, so the value could only be dropped.
-//! * `NonCopperClear` → [`crate::ncc::clear_non_copper`], the derivation that turns the copper a
+//! * `Drilling` → [`cam_ops::drill`] for the holes, then [`cam_ops::route_slots`] when the
+//!   operation's `slot_mode` is `Trajectory` (O21, S17). A non-zero `dwell` is refused:
+//!   [`cam_ops::DrillParams`] has no dwell field, so the value could only be dropped. A slot cited
+//!   by a drilling toolpath is machined per that mode: `Drill` emits one hit at the slot's midpoint
+//!   (its width is the recorded diameter, held to the bound tool like any hole's), `Trajectory`
+//!   routes the slot along its length to the depth the operation asks for.//! * `NonCopperClear` → [`crate::ncc::clear_non_copper`], the derivation that turns the copper a
 //!   clearing toolpath protects into the region to clear, then [`cam_ops::ncc_moves`]. The tool
 //!   diameter comes from the tool the toolpath is bound to; the rest of the derivation is described
 //!   where it lives.
@@ -35,14 +38,15 @@
 //! questions are answered by [`cam_geom::primitive::as_circle`], which is where circle detection
 //! lives.
 //!
-//! `Paint` and `Panelize` are refused. `Paint` has no `cam-ops` strategy at all, and `Panelize` is
-//! outside the workflow this generator serves (S8). Neither is guessed at. `NonCopperClear` used to
-//! be refused here because the derivation lived in `cam-cli`; it now lives in [`crate::ncc`], so the
-//! generator reaches the same entry point the CLI does.
+//! `Paint` is refused: it has no `cam-ops` strategy at all, and is not guessed at.
+//! `Panelize` is a real strategy now (O21, S18): each grid cell of the panel gets one copy of every
+//! cited contour, cut the way a profile cut on the line is. `NonCopperClear` used to be refused here
+//! because the derivation lived in `cam-cli`; it now lives in [`crate::ncc`], so the generator
+//! reaches the same entry point the CLI does.
 
 use cam_geom::{primitive, Contour, GeomError, Point2, TolerancePolicy};
 use cam_model::{Document, EntityKind, Operation};
-use cam_move::{MoveStream, Segment, ToolShape};
+use cam_move::{Move, MoveStream, Segment, ToolShape};
 use cam_ops::{
   cutout, isolation_moves, unite_copper, DrillHole, DrillParams, DrillRequest, CutoutRequest,
   RetractMode, ToolSpec, ToolpathError,
@@ -216,6 +220,22 @@ pub enum GenerateError {
     #[source]
     source: GeomError,
   },
+  /// A panelize toolpath's grid exceeds a constraint the document declared.
+  #[error(
+    "toolpath {toolpath_id:?} declares a maximum panel {axis} of {maximum_mm} mm, and its grid \
+     spans {requested_mm} mm: the copies are not shrunk or dropped, so the panel is refused \
+     rather than emitted past the constraint"
+  )]
+  PanelizeConstraintExceeded {
+    /// The toolpath whose grid exceeds the cap.
+    toolpath_id: String,
+    /// Which cap was exceeded, as the message names it: `width` or `height`.
+    axis: &'static str,
+    /// The requested grid's extent, in millimetres.
+    requested_mm: f64,
+    /// The declared maximum, in millimetres.
+    maximum_mm: f64,
+  },
 }
 
 /// Generate one toolpath's motion as a single-segment [`MoveStream`].
@@ -225,6 +245,20 @@ pub enum GenerateError {
 /// and tool number (S6: the toolpath is what names the program's `T` word) and the tool's measured
 /// feed, plunge and spindle speed.
 pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateError> {
+  generate_with_history(request, &[]).map(|(stream, _)| stream)
+}
+
+/// Generate one toolpath's motion, held to the clearing passes already cut on its layer (O20, S14).
+///
+/// Only a `NonCopperClear` toolpath reads `prior`: with `rest` on, its region is the remainder the
+/// earlier passes left, derived by [`cam_ops::ncc_rest_region`] through [`crate::ncc`]. The answer
+/// carries the pass this toolpath itself cut — the contours its tool followed and the tool's
+/// diameter — so a caller walking a document in order can feed each pass to the next; every other
+/// operation answers `None` and records nothing.
+pub fn generate_with_history(
+  request: GenerateRequest<'_>,
+  prior: &[crate::ncc::ClearedPass],
+) -> Result<(MoveStream, Option<crate::ncc::ClearedPass>), GenerateError> {
   let document = request.document;
   let toolpath = document
     .toolpaths
@@ -238,18 +272,26 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   // even when the library is also incomplete.
   enum Geometry {
     Contours(Vec<Contour>),
-    Holes(Vec<ResolvedHole>),
+    Drilling {
+      holes: Vec<ResolvedHole>,
+      slots: Vec<ResolvedSlot>,
+    },
     None,
   }
 
   let geometry = match &toolpath.operation {
-    Operation::Isolation(_) | Operation::Cutout(_) => {
+    Operation::Isolation(_) | Operation::Cutout(_) | Operation::Panelize(_) => {
       Geometry::Contours(resolve_contours(document, toolpath)?)
     }
-    Operation::Drilling(_) => Geometry::Holes(resolve_holes(document, toolpath)?),
-    Operation::NonCopperClear(_) | Operation::Paint(_) | Operation::Panelize(_) => {
-      Geometry::None
+    Operation::Drilling(_) => {
+      let mode = match &toolpath.operation {
+        Operation::Drilling(params) => params.slot_mode,
+        _ => unreachable!("matched above"),
+      };
+      let (holes, slots) = resolve_drilling(document, toolpath, mode)?;
+      Geometry::Drilling { holes, slots }
     }
+    Operation::NonCopperClear(_) | Operation::Paint(_) => Geometry::None,
   };
 
   let tools = request.tools.ok_or_else(|| GenerateError::NoToolLibrary {
@@ -288,10 +330,10 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
   let shape = tool_shape(stored, tool.diameter);
   let tolerance = TolerancePolicy::default();
 
-  // A hole's recorded diameter — a legacy circle's, or a `Drill` entity's own — decides here. One
-  // plunge with one tool produces one diameter, so a hole the bound tool cannot cut is refused with
-  // both diameters named instead of being bored at the tool's diameter.
-  if let Geometry::Holes(holes) = &geometry {
+  // A hole's recorded diameter — a legacy circle's, a `Drill` entity's own, or a slot's width —
+  // decides here. One plunge with one tool produces one diameter, so a hole or slot the bound tool
+  // cannot cut is refused with both diameters named instead of being cut at the tool's diameter.
+  if let Geometry::Drilling { holes, slots } = &geometry {
     for hole in holes {
       if (hole.diameter.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
         return Err(GenerateError::DrillDiameterMismatch {
@@ -303,8 +345,24 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         });
       }
     }
+    // A trajectory slot cuts a groove the size of the bound tool, so its recorded width is held to
+    // the tool's diameter by the same refusal Drill mode answers its midpoint hit with (R4-001).
+    for slot in slots {
+      if (slot.width.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
+        return Err(GenerateError::DrillDiameterMismatch {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: slot.item.1.entity.clone(),
+          found: "a slot",
+          hole_diameter: slot.width.mm(),
+          tool_diameter: tool.diameter.mm(),
+        });
+      }
+    }
   }
 
+  // The clearing pass this toolpath cut, `Some` for a `NonCopperClear` and filled inside the match
+  // below; every other operation leaves it empty and records nothing in the clearing history.
+  let mut cleared_pass: Option<crate::ncc::ClearedPass> = None;
   let moves = match (&toolpath.operation, geometry) {
     (Operation::Isolation(params), Geometry::Contours(contours)) => {
       let toolpath_id = &toolpath.id;
@@ -312,6 +370,24 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         toolpath_id: toolpath_id.clone(),
         source,
       })?;
+      // A V-bit with an included angle and a declared tip cuts an isolation whose width is the
+      // document's target, so its depth is the one that produces that width, not the nominal
+      // `cut_depth` (O19, S11). Without a declared target width, the nominal depth stands.
+      let cut_depth = match (
+        stored.geometry.included_angle,
+        stored.geometry.flat_diameter,
+        params.target_width,
+      ) {
+        (Some(angle), Some(tip), Some(width)) => {
+          cam_ops::vbit_isolation_depth_mm(width.mm(), angle.degrees(), tip.mm()).map_err(
+            |source| GenerateError::Geometry {
+              toolpath_id: toolpath_id.clone(),
+              source,
+            },
+          )?
+        }
+        _ => params.cut_depth.mm(),
+      };
       isolation_moves(
         &copper,
         tool.diameter.mm(),
@@ -320,8 +396,10 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         params.direction,
         params.kind,
         params.keep_pours,
-        params.cut_depth.mm(),
+        cut_depth,
+        params.pass_depth.mm(),
         tolerance,
+        document.setup.safe_z,
         &document.board,
         &copper,
       )
@@ -335,6 +413,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
         contours: &contours,
         params,
         tool: &tool,
+        safe_z: document.setup.safe_z,
         job: &document.board,
       };
       let mut moves = cutout(&request).map_err(|source| GenerateError::Operation {
@@ -352,7 +431,7 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
       moves.append(&mut bites);
       moves
     }
-    (Operation::Drilling(params), Geometry::Holes(holes)) => {
+    (Operation::Drilling(params), Geometry::Drilling { holes, slots }) => {
       // A dwell the motion engine cannot express is refused rather than dropped: silently omitting
       // it would report success for a pause that never happens.
       if params.dwell != 0.0 {
@@ -361,46 +440,99 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
           dwell: params.dwell,
         });
       }
-      let holes: Vec<DrillHole> = holes.into_iter().map(|hole| hole.hole).collect();
       let drill_params = DrillParams {
         peck_depth: params.peck_depth,
         retract: RetractMode::Full,
         start_depth: Length::from_mm(0.0),
         cut_depth: params.cut_depth,
+        safe_z: document.setup.safe_z,
         bank: None,
       };
-      cam_ops::drill(&DrillRequest {
-        holes: &holes,
-        params: &drill_params,
-        tool: &tool,
-        job: &document.board,
-      })
-      .map_err(|source| GenerateError::Operation {
-        toolpath_id: toolpath.id.clone(),
-        source,
-      })?
-      .moves
+      let mut moves = Vec::new();
+      let holes: Vec<DrillHole> = holes.into_iter().map(|hole| hole.hole).collect();
+      if !holes.is_empty() {
+        moves.extend(
+          cam_ops::drill(&DrillRequest {
+            holes: &holes,
+            params: &drill_params,
+            tool: &tool,
+            job: &document.board,
+          })
+          .map_err(|source| GenerateError::Operation {
+            toolpath_id: toolpath.id.clone(),
+            source,
+          })?
+          .moves,
+        );
+      }
+      if !slots.is_empty() {
+        // The tool sits where the last hole left it — the origin when there were none — so the
+        // travel into the first slot is measured from there, the same bookkeeping the Excellon
+        // planner keeps.
+        let previous = moves
+          .last()
+          .map(|movement| movement.destination().xy())
+          .unwrap_or(Point2::new(0.0, 0.0));
+        let items: Vec<(usize, cam_ops::SlotItem)> =
+          slots.iter().map(|slot| slot.item.clone()).collect();
+        let (slot_moves, _, _) =
+          cam_ops::route_slots(&items, &tool, &drill_params, &document.board, previous).map_err(
+            |source| GenerateError::Operation {
+              toolpath_id: toolpath.id.clone(),
+              source,
+            },
+          )?;
+        moves.extend(slot_moves);
+      }
+      moves
     }
     (Operation::NonCopperClear(params), Geometry::None) => {
       // The cleared region is not resolved here: a clearing toolpath cites both the copper it
       // protects and the outline that bounds the board, and the layer each contour sits on is what
-      // separates them. That derivation is `cam_app::ncc`, shared with `cam-cli ncc`.
-      crate::ncc::clear_non_copper(document, toolpath, params, tool.diameter, tolerance)
-        .map_err(|source| GenerateError::Clearing {
-          toolpath_id: toolpath.id.clone(),
-          source,
-        })?
-        .moves
+      // separates them. That derivation is `cam_app::ncc`, shared with `cam-cli ncc`. The prior
+      // passes are the clearing history the caller accumulated on this layer; a rest toolpath is
+      // held to them, and every clearing toolpath records the pass it cut.
+      let cleared = crate::ncc::clear_non_copper(
+        document,
+        toolpath,
+        params,
+        tool.diameter,
+        tolerance,
+        prior,
+      )
+      .map_err(|source| GenerateError::Clearing {
+        toolpath_id: toolpath.id.clone(),
+        source,
+      })?;
+      cleared_pass = Some(crate::ncc::ClearedPass {
+        toolpath_id: toolpath.id.clone(),
+        entity_ids: toolpath.entity_ids.clone(),
+        layer_ids: crate::ncc::owning_layer_ids(document, &toolpath.entity_ids),
+        contours: cleared.contours,
+        diameter: tool.diameter.mm(),
+      });
+      cleared.moves
+    }
+    (Operation::Panelize(params), Geometry::Contours(contours)) => {
+      panelize_moves(
+        &toolpath.id,
+        &contours,
+        params,
+        &tool,
+        document.setup.safe_z,
+        &document.board,
+        tolerance.epsilon,
+      )?
     }
     (operation, _) => {
       return Err(unsupported(toolpath, operation));
     }
   };
 
-  let mut stream = MoveStream::new(
-    Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    Point2::new(0.0, 0.0),
-  );
+  // The stream's clearance references come from the document's program setup, so the emitter's
+  // safe-Z variables — and the moves the strategies built at clearance — carry the document's
+  // own height (O16, S1).
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
   stream.segments.push(Segment {
     name: toolpath.name.clone(),
     tool_number: toolpath.tool_number,
@@ -415,7 +547,47 @@ pub fn generate(request: GenerateRequest<'_>) -> Result<MoveStream, GenerateErro
       toolpath_id: toolpath.id.clone(),
       source,
     },
-  )
+  )?;
+  Ok((stream, cleared_pass))
+}
+
+/// One document's motion: the assembled stream of every toolpath, in document order, plus the
+/// clearing history a rest pass on the same layer is held to (O20, S14).
+pub struct GeneratedDocument {
+  /// Every toolpath's segments, in the order the document lists the toolpaths.
+  pub stream: MoveStream,
+  /// One entry per clearing toolpath, in document order: the contours its tool cut and the tool's
+  /// diameter. A later clearing toolpath with `rest` on is held to the passes whose toolpath cites
+  /// an entity in common with it.
+  pub clears: Vec<crate::ncc::ClearedPass>,
+}
+
+/// Generate every toolpath of a document, in document order, as one stream (O20, S14).
+///
+/// This is the walk the program emitter does, lifted into the crate that owns generation: each
+/// toolpath goes through [`generate_with_history`] with the clearing passes accumulated so far, so
+/// a `NonCopperClear` toolpath with `rest` on is held to the earlier clearing passes on its layer —
+/// those citing an entity in common with it — and repeats no move they already covered. Refusals
+/// are the same [`GenerateError`]s one toolpath's generation answers, naming the toolpath.
+pub fn generate_document(
+  document: &Document,
+  tools: Option<&[StoredTool]>,
+) -> Result<GeneratedDocument, GenerateError> {
+  let mut stream = MoveStream::new(document.setup.safe_z, Point2::new(0.0, 0.0));
+  let mut clears: Vec<crate::ncc::ClearedPass> = Vec::new();
+  for toolpath in &document.toolpaths {
+    let request = GenerateRequest {
+      document,
+      toolpath_id: &toolpath.id,
+      tools,
+    };
+    let (generated, pass) = generate_with_history(request, &clears)?;
+    stream.segments.extend(generated.segments);
+    if let Some(pass) = pass {
+      clears.push(pass);
+    }
+  }
+  Ok(GeneratedDocument { stream, clears })
 }
 
 fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> GenerateError {
@@ -424,13 +596,10 @@ fn unsupported(toolpath: &cam_model::Toolpath, operation: &Operation) -> Generat
       "Paint",
       "cam-ops has no solder-mask paint strategy to call",
     ),
-    Operation::Panelize(_) => (
-      "Panelize",
-      "panelizing is outside the workflow this generator serves",
-    ),
     Operation::Isolation(_)
     | Operation::Cutout(_)
     | Operation::Drilling(_)
+    | Operation::Panelize(_)
     | Operation::NonCopperClear(_) => (
       "a supported operation",
       "its geometry did not resolve to the kind the strategy needs",
@@ -497,70 +666,213 @@ struct ResolvedHole {
   found: &'static str,
 }
 
-/// Resolve a toolpath's cited entities as drill holes, in document order.
+/// A resolved slot trajectory and the width the document records for it.
+///
+/// [`cam_ops::SlotItem`] carries the slot's path only — the strategy routes where the slot lies and
+/// the tool's own diameter is what the machine cuts — so the recorded width travels here alongside
+/// the item, where the same [`GenerateError::DrillDiameterMismatch`] guard that holds the holes
+/// checks it against the bound tool before a single move exists. Dropping it would mean routing a
+/// groove the tool's size through a slot the document drew or recorded wider (R4-001).
+struct ResolvedSlot {
+  /// The slot as `cam-ops` takes it, with its document-order index for deterministic routing.
+  item: (usize, cam_ops::SlotItem),
+  /// The width the document records, held to the bound tool's diameter.
+  width: Length,
+}
+
+/// Resolve a toolpath's cited entities as drill holes and slot trajectories, in document order.
 ///
 /// A `Drill` entity carries its own centre and finished diameter. A closed circular contour is a
 /// legacy hole: the model still loads one as a drilling toolpath's geometry, so it resolves to the
 /// circle's centre, and its diameter is the circle's. Both diameters are then held to the bound tool
 /// by [`GenerateError::DrillDiameterMismatch`].
-fn resolve_holes(
+///
+/// A slot resolves per the operation's `slot_mode` (O21, S17): `Drill` makes it one hole at the
+/// slot's midpoint whose recorded diameter is the slot's width — one plunge, one diameter, held to
+/// the bound tool like any hole's; `Trajectory` makes it a [`cam_ops::SlotItem`] routed along the
+/// slot's length by [`cam_ops::route_slots`], in the order the toolpath cites its entities.
+fn resolve_drilling(
   document: &Document,
   toolpath: &cam_model::Toolpath,
-) -> Result<Vec<ResolvedHole>, GenerateError> {
+  slot_mode: cam_model::SlotMode,
+) -> Result<(Vec<ResolvedHole>, Vec<ResolvedSlot>), GenerateError> {
   let tolerance = TolerancePolicy::default();
-  toolpath
-    .entity_ids
-    .iter()
-    .map(|entity_id| {
-      let entity =
-        document
-          .entity(entity_id)
-          .ok_or_else(|| GenerateError::UnknownEntity {
-            toolpath_id: toolpath.id.clone(),
-            entity_id: entity_id.clone(),
-          })?;
-      if let Some(contour) = entity.kind.as_contour() {
-        match primitive::as_circle(contour, tolerance) {
-          Some((centre, radius)) => {
-            return Ok(ResolvedHole {
-              hole: DrillHole {
-                entity: entity_id.clone(),
-                centre,
-              },
-              diameter: Length::from_mm(2.0 * radius),
-              found: "a circle",
-            })
-          }
-          None if contour.is_closed() => {
-            return Err(GenerateError::DrillContourNotCircular {
-              toolpath_id: toolpath.id.clone(),
-              entity_id: entity_id.clone(),
-            })
-          }
-          // An open contour has no centre to drill, so it is the wrong kind below.
-          None => {}
+  let mut holes = Vec::new();
+  let mut slots: Vec<ResolvedSlot> = Vec::new();
+  for (index, entity_id) in toolpath.entity_ids.iter().enumerate() {
+    let entity =
+      document
+        .entity(entity_id)
+        .ok_or_else(|| GenerateError::UnknownEntity {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: entity_id.clone(),
+        })?;
+    if let Some(contour) = entity.kind.as_contour() {
+      match primitive::as_circle(contour, tolerance) {
+        Some((centre, radius)) => {
+          holes.push(ResolvedHole {
+            hole: DrillHole {
+              entity: entity_id.clone(),
+              centre,
+            },
+            diameter: Length::from_mm(2.0 * radius),
+            found: "a circle",
+          });
+          continue;
         }
-      }
-      let (centre, diameter) =
-        entity
-          .kind
-          .as_drill()
-          .ok_or_else(|| GenerateError::WrongEntityKind {
+        None if contour.is_closed() => {
+          return Err(GenerateError::DrillContourNotCircular {
             toolpath_id: toolpath.id.clone(),
             entity_id: entity_id.clone(),
-            expected: "drill hole",
-            found: kind_name(&entity.kind),
-          })?;
-      Ok(ResolvedHole {
-        hole: DrillHole {
-          entity: entity_id.clone(),
-          centre,
-        },
-        diameter,
-        found: "a drill hole",
-      })
-    })
-    .collect()
+          });
+        }
+        // An open contour has no centre to drill, so it is the wrong kind below.
+        None => {}
+      }
+    }
+    if let Some((start, end, width)) = entity.kind.as_slot() {
+      match slot_mode {
+        cam_model::SlotMode::Drill => holes.push(ResolvedHole {
+          hole: DrillHole {
+            entity: entity_id.clone(),
+            centre: Point2::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5),
+          },
+          diameter: width,
+          found: "a slot",
+        }),
+        cam_model::SlotMode::Trajectory => slots.push(ResolvedSlot {
+          item: (
+            index,
+            cam_ops::SlotItem {
+              entity: entity_id.clone(),
+              from: start,
+              to: end,
+            },
+          ),
+          width,
+        }),
+      }
+      continue;
+    }
+    let (centre, diameter) =
+      entity
+        .kind
+        .as_drill()
+        .ok_or_else(|| GenerateError::WrongEntityKind {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: entity_id.clone(),
+          expected: "drill hole",
+          found: kind_name(&entity.kind),
+        })?;
+    holes.push(ResolvedHole {
+      hole: DrillHole {
+        entity: entity_id.clone(),
+        centre,
+      },
+      diameter,
+      found: "a drill hole",
+    });
+  }
+  Ok((holes, slots))
+}
+
+/// Route one copy of every cited contour per grid cell of the panel (O21, S18).
+///
+/// Cell (row, column) sits at `(column * spacing_x, row * spacing_y)` from the cited contour's own
+/// coordinates, cells walked row-major. Each copy is cut the way a profile cut on the line is — one
+/// pass, no offset, no leads, no tabs — so a copy is the contour itself, nothing added. The depth is
+/// the board's stock thickness: separating a panel's copies is a through cut, and the thickness is
+/// the document's own measured value for how deep that goes.
+///
+/// The caps `constrain_x`/`constrain_y` declare maximum panel extents, so the requested grid's own
+/// extent — one spacing step per neighbouring pair plus the contours' own reach — is checked against
+/// them before any move exists. A grid that exceeds a declared cap is refused naming the cap and
+/// both numbers; the copies are never shrunk, dropped or re-laid-out to fit, because that would be a
+/// different panel than the document asked for.
+fn panelize_moves(
+  toolpath_id: &str,
+  contours: &[Contour],
+  params: &cam_model::PanelizeParams,
+  tool: &ToolSpec,
+  safe_z: Length,
+  job: &cam_model::Job,
+  epsilon: f64,
+) -> Result<Vec<Move>, GenerateError> {
+  let profile_params = cam_ops::ProfileParams {
+    side: cam_ops::ProfileSide::On,
+    allowance: Length::ZERO,
+    pass_depth: job.thickness,
+    start_depth: Length::ZERO,
+    cut_depth: job.thickness,
+    lead_in: Length::ZERO,
+    lead_out: Length::ZERO,
+    extracut_length: Length::ZERO,
+    tabs: Vec::new(),
+  };
+  let mut moves = Vec::new();
+  // The extents are measured, not assumed: the contours' union bounds give their own reach, and
+  // every neighbouring pair adds one spacing step. A cap that the extent does not provably fit
+  // under (the negated comparison also refuses a cap that is not a finite length) stops the panel
+  // here, before a single move exists.
+  let bounds = contours
+    .iter()
+    .fold(cam_geom::Bounds::empty(), |bounds, contour| {
+      bounds.union(contour.bounds())
+    });
+  let reach_x = bounds.max.x - bounds.min.x;
+  let reach_y = bounds.max.y - bounds.min.y;
+  let extent_x = reach_x + f64::from(params.columns.saturating_sub(1)) * params.spacing_x.mm();
+  let extent_y = reach_y + f64::from(params.rows.saturating_sub(1)) * params.spacing_y.mm();
+  if let Some(maximum) = params.constrain_x {
+    if !(extent_x <= maximum.mm() + epsilon) {
+      return Err(GenerateError::PanelizeConstraintExceeded {
+        toolpath_id: toolpath_id.to_owned(),
+        axis: "width",
+        requested_mm: extent_x,
+        maximum_mm: maximum.mm(),
+      });
+    }
+  }
+  if let Some(maximum) = params.constrain_y {
+    if !(extent_y <= maximum.mm() + epsilon) {
+      return Err(GenerateError::PanelizeConstraintExceeded {
+        toolpath_id: toolpath_id.to_owned(),
+        axis: "height",
+        requested_mm: extent_y,
+        maximum_mm: maximum.mm(),
+      });
+    }
+  }
+  for row in 0..params.rows {
+    for column in 0..params.columns {
+      let offset = cam_geom::Vec2::new(
+        f64::from(column) * params.spacing_x.mm(),
+        f64::from(row) * params.spacing_y.mm(),
+      );
+      for contour in contours {
+        let copy = cam_geom::transform::translate(contour, offset).map_err(|source| {
+          GenerateError::Geometry {
+            toolpath_id: toolpath_id.to_owned(),
+            source,
+          }
+        })?;
+        moves.extend(
+          cam_ops::profile(&cam_ops::ProfileRequest {
+            contour: &copy,
+            params: &profile_params,
+            tool,
+            safe_z,
+            job,
+          })
+          .map_err(|source| GenerateError::Operation {
+            toolpath_id: toolpath_id.to_owned(),
+            source,
+          })?,
+        );
+      }
+    }
+  }
+  Ok(moves)
 }
 
 /// The `ToolSpec` the strategies take, built only from measured library data.

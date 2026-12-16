@@ -60,6 +60,7 @@ fn params(side: ProfileSide, cut_depth: f64, pass_depth: f64) -> ProfileParams {
     cut_depth: Length::from_mm(cut_depth),
     lead_in: Length::ZERO,
     lead_out: Length::ZERO,
+    extracut_length: Length::ZERO,
     tabs: Vec::new(),
   }
 }
@@ -69,6 +70,7 @@ fn run(contour: &Contour, params: &ProfileParams, job: &Job) -> Vec<Move> {
     contour,
     params,
     tool: &tool(),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
     job,
   })
   .expect("toolpath computes")
@@ -428,6 +430,7 @@ fn an_open_contour_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(matches!(error, ToolpathError::OpenContour), "{error:?}");
@@ -444,6 +447,7 @@ fn a_zero_diameter_tool_is_refused() {
     params: &request,
     tool: &bad_tool,
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -461,6 +465,7 @@ fn a_tool_too_big_for_the_feature_is_refused_not_silently_cut() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -478,6 +483,7 @@ fn a_non_positive_pass_depth_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -496,6 +502,7 @@ fn a_cut_depth_above_the_start_depth_is_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -518,6 +525,7 @@ fn out_of_range_tab_positions_are_refused() {
     params: &request,
     tool: &tool(),
     job: &job_with(OriginCorner::BottomLeft, 100.0),
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("must refuse");
   assert!(
@@ -540,6 +548,9 @@ fn cutout_params(
     pass_depth: Length::from_mm(pass_depth),
     cut_depth: Length::from_mm(cut_depth),
     cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
   }
 }
 
@@ -563,6 +574,7 @@ fn cutout_profiles_the_board_outline_on_the_outside() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   let points = cutting_points(&moves, -6.0);
@@ -584,6 +596,7 @@ fn cutout_applies_margin_outside_the_board_outline() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   let (min_x, _, max_x, _) = bounds_of(&cutting_points(&moves, -6.0));
@@ -602,6 +615,7 @@ fn cutout_with_zero_pass_depth_makes_a_single_pass() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   assert_eq!(plunge_depths(&moves), vec![-4.0]);
@@ -617,6 +631,7 @@ fn cutout_chunks_depth_into_passes() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   assert_eq!(plunge_depths(&moves), vec![-2.0, -4.0, -5.0]);
@@ -642,6 +657,7 @@ fn cutout_tabs_lift_to_keep_the_piece_held() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   // Passes at -3 and -6; the tab keeps material from -4 upwards, so the final pass lifts by 2 mm.
@@ -679,6 +695,7 @@ fn cutout_mouse_bite_tabs_cut_through_and_drill_perforations() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   };
   let moves = cutout(&request).expect("cutout computes");
   // The routing path cuts through at full depth: no lift over the tab span.
@@ -702,9 +719,11 @@ fn cutout_mouse_bite_tabs_cut_through_and_drill_perforations() {
     .iter()
     .filter(|movement| matches!(movement, Move::Feed { to } if (to.z.mm() - -6.0).abs() < 1.0e-9))
     .count();
-  assert!(
-    plunges >= 2,
-    "a 10 mm tab span should produce several perforation holes, got {plunges}"
+  // The tab's 10 mm span on the declared 0.8 mm / 1.6 mm defaults holds round(10 / 1.6) = 6
+  // perforations: exactly the count the defaults produce, not a lower bound (O17, S7).
+  assert_eq!(
+    plunges, 6,
+    "a 10 mm tab span holds round(10 / 1.6) = 6 perforations, got {plunges}"
   );
   for movement in &drills {
     if let Move::Rapid { to } = movement {
@@ -727,6 +746,7 @@ fn cutout_cuts_multiple_contours_in_sequence() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
   // Each contour produces its own pass cycle (one plunge at -2 mm).
@@ -760,6 +780,7 @@ fn cutout_with_tabs_simulates_without_collision() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
 
@@ -810,6 +831,7 @@ fn cutout_with_mouse_bite_tabs_simulates_without_collision() {
     params: &params,
     tool: &tool(),
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   };
   let moves = cutout(&request).expect("cutout computes");
   let drills = cam_ops::mouse_bite_drills(&request).expect("mouse-bite drills compute");
@@ -819,7 +841,7 @@ fn cutout_with_mouse_bite_tabs_simulates_without_collision() {
       cam_move::Segment {
         name: "mouse-bites".to_owned(),
         tool_number: 101,
-        tool: cam_move::ToolShape::cylinder(Length::from_mm(0.8)),
+        tool: cam_move::ToolShape::cylinder(params.mouse_bite_diameter),
         feed_rate: 100.0,
         plunge_rate: 30.0,
         spindle_speed: 18_000,
@@ -845,5 +867,130 @@ fn cutout_with_mouse_bite_tabs_simulates_without_collision() {
     removal.crashes.is_empty(),
     "a mouse-bite tab cutout with perforation drills must not rapid into the stock: {:?}",
     removal.crashes
+  );
+}
+
+#[test]
+fn cutout_with_extracut_length_extends_the_first_cut_over_the_closing_point() {
+  let job = small_board();
+  let outline = job.outline();
+  let mut params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
+  let contours = [outline];
+  let plain = cutout(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("cutout computes");
+  params.extracut_length = Length::from_mm(0.1);
+  let extended = cutout(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("cutout computes");
+
+  // The first cut now begins 0.1 mm before the closing point, so one lead move is added in front
+  // of the plain walk — one per pass, and never one lost (O17, S6).
+  assert_eq!(
+    extended.len(),
+    plain.len() + 1,
+    "the extracut adds the lead move, one per pass: {} plain, {} extended",
+    plain.len(),
+    extended.len()
+  );
+  // The lead move ends on the closing point, which the plain walk's last move ends on too: the
+  // point where the cut meets its own start still exists in the program.
+  let closing = plain
+    .last()
+    .map(|movement| movement.destination())
+    .expect("the plain walk ends");
+  let lead_to = extended[2].destination();
+  assert!(
+    (lead_to.z.mm() - -2.0).abs() < 1.0e-9,
+    "the lead cuts at depth: {:?}",
+    extended[2]
+  );
+  assert!(
+    (lead_to.x.mm() - closing.x.mm()).abs() < 1.0e-9
+      && (lead_to.y.mm() - closing.y.mm()).abs() < 1.0e-9,
+    "the lead ends on the closing point: {:?} vs {closing:?}",
+    extended[2]
+  );
+  // And it starts 0.1 mm before it: the plunge that opens the pass sits that far back.
+  let origin = extended[1].destination();
+  let distance = origin.xy().distance_to(closing.xy());
+  assert!(
+    (distance - 0.1).abs() < 1.0e-6,
+    "the pass starts 0.1 mm before the closing point: {origin:?} vs {closing:?}"
+  );
+  // Everything after the lead is the plain walk, move for move: the extracut only leads the cut.
+  assert_eq!(
+    &extended[3..],
+    &plain[2..],
+    "the contour walk is untouched behind the lead"
+  );
+}
+
+/// Every feed in a drill triplet list is one perforation's plunge: each hole is a rapid, a plunge
+/// and a retract, so the feeds count the holes.
+fn feed_moves(moves: &[Move]) -> usize {
+  moves
+    .iter()
+    .filter(|movement| matches!(movement, Move::Feed { .. }))
+    .count()
+}
+
+#[test]
+fn mouse_bite_holes_follow_the_declared_diameter_and_pitch() {
+  let job = small_board();
+  let outline = job.outline();
+  let mut params = cutout_params(
+    0.0,
+    1.6,
+    1.6,
+    vec![Tab {
+      position: 0.25,
+      width: Length::from_mm(10.0),
+      height: Length::from_mm(0.6),
+    }],
+    TabKind::MouseBites,
+  );
+  // The declared numbers here are the defaults: a 10 mm span holds round(10 / 1.6) = 6 holes, so
+  // an old document that declares nothing new is unchanged (O17, S7).
+  let contours = [outline];
+  let default_drills = cam_ops::mouse_bite_drills(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("mouse-bite drills compute");
+  assert_eq!(
+    feed_moves(&default_drills),
+    6,
+    "a 10 mm span on the 0.8 mm / 1.6 mm defaults holds six perforations"
+  );
+  // The criterion's numbers: a 0.4 mm hole on a 1.0 mm pitch is exactly
+  // max(2, round(span / 1.0)) holes in the span (O17, S7).
+  params.mouse_bite_diameter = Length::from_mm(0.4);
+  params.mouse_bite_pitch = Length::from_mm(1.0);
+  let drills = cam_ops::mouse_bite_drills(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("mouse-bite drills compute");
+  assert_eq!(
+    feed_moves(&drills),
+    10,
+    "a 10 mm span on a 1.0 mm pitch holds exactly max(2, round(10 / 1.0)) = 10 perforations"
   );
 }

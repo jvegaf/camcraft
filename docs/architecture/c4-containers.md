@@ -111,7 +111,7 @@ flowchart TB
 | Base | `cam-move` | `cam-units` (`cam-move/Cargo.toml:10`), `cam-geom` (`:11`) |
 | Modelo | `cam-model` | `cam-units` (`cam-model/Cargo.toml:10`), `cam-geom` (`:11`) |
 | Modelo | `cam-store` | `cam-units` (`cam-store/Cargo.toml:10`), `cam-geom` (`:11`), `cam-model` (`:12`); además `rusqlite` y `zip` (`:16-17`) |
-| Operaciones | `cam-ops` | `cam-units` (`:10`), `cam-geom` (`:11`), `cam-move` (`:12`), `cam-model` (`:13`), `cam-excellon` (`:14`), `rayon` (`:16`) |
+| Operaciones | `cam-ops` | `cam-units` (`cam-ops/Cargo.toml:10`), `cam-geom` (`cam-ops/Cargo.toml:11`), `cam-move` (`cam-ops/Cargo.toml:12`), `cam-model` (`cam-ops/Cargo.toml:13`), `cam-excellon` (`cam-ops/Cargo.toml:14`), `rayon` (`cam-ops/Cargo.toml:16`) |
 | Operaciones | `cam-post` | `cam-move` (`cam-post/Cargo.toml:10`), `cam-units` (`:11`), `cam-geom` (`:12`) |
 | Operaciones | `cam-sim` | `cam-units` (`cam-sim/Cargo.toml:10`), `cam-geom` (`:11`), `cam-move` (`:12`), `cam-model` (`:13`) |
 | E/S | `cam-gerber` | `cam-geom` (`cam-gerber/Cargo.toml:10`) |

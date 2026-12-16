@@ -129,7 +129,7 @@ canónica (`export.rs:24-28`, `:57-70`).
 
 - `TBD (owner: TBD)`: `cam-cli export` rechaza un `--format` desconocido con el mensaje «export writes
   dxf or svg, not …» y exige «--format dxf or svg» (`src-tauri/crates/cam-cli/src/commands/export.rs:27`,
-  `:50`), pero `Format::from_name` acepta los cuatro formatos (`src-tauri/crates/cam-export/src/lib.rs:72-78`),
+  `src-tauri/crates/cam-cli/src/commands/export.rs:50`), pero `Format::from_name` acepta los cuatro formatos (`src-tauri/crates/cam-export/src/lib.rs:72-78`),
   así que `--format gerber` y `--format excellon` pasan y funcionan. Ninguna fuente dice cuál de los dos
   es el contrato: el mensaje o el código.
 - `TBD (owner: TBD)`: el round-trip de SVG pierde la identidad de capa y el test lo lleva en el nombre

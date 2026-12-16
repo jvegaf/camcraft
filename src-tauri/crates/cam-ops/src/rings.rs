@@ -54,6 +54,9 @@ pub struct PocketRequest<'a> {
   pub tool: &'a ToolSpec,
   /// Job setup, used to map document coordinates onto machine coordinates.
   pub job: &'a Job,
+  /// Clearance height the approach rapids and the retracts between rings, rows and passes sit at:
+  /// the document's `setup.safe_z` (O16, S1).
+  pub safe_z: Length,
 }
 
 /// What a pocket produced, beyond the moves themselves.
@@ -140,7 +143,7 @@ pub fn pocket(request: &PocketRequest<'_>) -> Result<Pocketpath, ToolpathError> 
   )?;
   let mut moves = Vec::new();
   for depth in passes {
-    geometry.cut(&mut moves, request.job, -depth);
+    geometry.cut(&mut moves, request.job, request.safe_z, -depth);
   }
 
   Ok(Pocketpath {
@@ -185,11 +188,11 @@ impl Geometry {
   }
 
   /// Cut every ring or row once, at depth `z`, retracting to safe Z in between.
-  fn cut(&self, moves: &mut Vec<Move>, job: &Job, z: f64) {
+  fn cut(&self, moves: &mut Vec<Move>, job: &Job, safe_z: Length, z: f64) {
     match self {
       Self::Rings { contours, .. } => {
         for ring in contours {
-          cut_ring(moves, job, ring, z);
+          cut_ring(moves, job, safe_z, ring, z);
         }
       }
       Self::Rows { rows, .. } => {
@@ -198,11 +201,11 @@ impl Geometry {
           // the end it finished the previous one.
           if index % 2 == 1 {
             for (start, end) in row.iter().rev() {
-              cut_span(moves, job, *end, *start, z);
+              cut_span(moves, job, safe_z, *end, *start, z);
             }
           } else {
             for (start, end) in row {
-              cut_span(moves, job, *start, *end, z);
+              cut_span(moves, job, safe_z, *start, *end, z);
             }
           }
         }
@@ -398,18 +401,13 @@ fn region_bounds(region: &Region) -> Bounds {
 }
 
 /// Cut one closed ring, keeping its arcs as arcs (S8).
-fn cut_ring(moves: &mut Vec<Move>, job: &Job, ring: &Contour, z: f64) {
+fn cut_ring(moves: &mut Vec<Move>, job: &Job, safe_z: Length, ring: &Contour, z: f64) {
   let segments = ring.segments();
   let Some(first) = segments.first().copied() else {
     return;
   };
   let start = machine_point(job, first.start_point());
-  moves.push(Move::Rapid {
-    to: point3(
-      start,
-      cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    ),
-  });
+  moves.push(Move::Rapid { to: point3(start, safe_z) });
   moves.push(Move::Feed {
     to: point3(start, Length::from_mm(z)),
   });
@@ -431,33 +429,23 @@ fn cut_ring(moves: &mut Vec<Move>, job: &Job, ring: &Contour, z: f64) {
     to: Point3 {
       x: last.x,
       y: last.y,
-      z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+      z: safe_z,
     },
   });
 }
 
 /// Cut one straight raster span.
-fn cut_span(moves: &mut Vec<Move>, job: &Job, from: Point2, to: Point2, z: f64) {
+fn cut_span(moves: &mut Vec<Move>, job: &Job, safe_z: Length, from: Point2, to: Point2, z: f64) {
   let start = machine_point(job, from);
   let end = machine_point(job, to);
-  moves.push(Move::Rapid {
-    to: point3(
-      start,
-      cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    ),
-  });
+  moves.push(Move::Rapid { to: point3(start, safe_z) });
   moves.push(Move::Feed {
     to: point3(start, Length::from_mm(z)),
   });
   moves.push(Move::Feed {
     to: point3(end, Length::from_mm(z)),
   });
-  moves.push(Move::Retract {
-    to: point3(
-      end,
-      cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
-    ),
-  });
+  moves.push(Move::Retract { to: point3(end, safe_z) });
 }
 
 /// A machine position at `point` in XY and `z` in Z.

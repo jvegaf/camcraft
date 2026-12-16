@@ -29,6 +29,7 @@ impl ToolResolver for DiameterResolver {
         retract: RetractMode::Full,
         start_depth: Length::ZERO,
         cut_depth: Length::from_mm(self.cut_depth),
+        safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
         bank: None,
       },
     })
@@ -151,6 +152,7 @@ impl ToolResolver for AmountResolver {
         },
         start_depth: Length::ZERO,
         cut_depth: Length::from_mm(self.cut_depth),
+        safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
         bank: None,
       },
     })

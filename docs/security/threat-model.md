@@ -79,7 +79,7 @@ garantía.
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
 | **S** Spoofing | se presenta un fichero con extensión `.cmc` que no es un documento | el formato se comprueba al cargar: el ZIP tiene que abrirse, llevar `document.json` y pasar `Document::validate` (`cam-store/src/document.rs:29`–`83`) | ninguna sobre el nombre o la extensión: el contenido es lo que se valida, y eso es correcto pero no identifica al autor |
-| **T** Tampering | el fichero cambió entre que se eligió y se abrió | no aplica: se lee una vez y lo leído se valida antes de entrar en el documento | no hay verificación de integridad contra el `hash` de `Provenance` (`cam-model/src/lib.rs:277`), que hoy solo se guarda |
+| **T** Tampering | el fichero cambió entre que se eligió y se abrió | no aplica: se lee una vez y lo leído se valida antes de entrar en el documento | no hay verificación de integridad contra el `hash` de `Provenance` (`cam-model/src/lib.rs:330`), que hoy solo se guarda |
 | **R** Repudiation | quién guardó qué y cuándo | `recents.json` apunta la ruta y un `lastOpened` que se escribe **siempre vacío** (`lib.rs:80`–`96`) | no hay traza utilizable de aperturas ni de guardados |
 | **I** Information disclosure | el diálogo muestra contenido ajeno al elegir carpeta | el diálogo lo dibuja el sistema operativo; la app no lo filtra | nada que la app pueda hacer aquí |
 | **D** Denial of service | una carpeta enorme o un fichero enorme | ninguno en la elección | se lee entero (ver B6) |
@@ -115,7 +115,7 @@ los desarrolla; `update_settings` recibe un valor, pero lo que escribe es `setti
 | `open_board_sources` (`lib.rs:1106`) | `path: String` (carpeta) | `cam_import::import_folder` (`lib.rs:989`) |
 | `save_document` (`lib.rs:1114`) | `path: Option<String>` | `cam_store::document::save_document`; si falta, usa la ruta del documento abierto (`lib.rs:1026`–`1044`) |
 | `cam_program` (`lib.rs:1292`) | `post_path: Option<String>` | `fs::read_to_string` del post (`src-tauri/src/program.rs:143`) |
-| `cam_program_write` (`lib.rs:1301`) | `post_path` y `out_path: String` | emite y escribe en `out_path` (`program.rs:96`–`114`) |
+| `cam_program_write` (`lib.rs:1301`) | `post_path` y `out_path: String` | emite y escribe en `out_path` (`program.rs:107`–`114`) |
 | `board_geometry` (`lib.rs:294`) | ninguno: lee el documento del host | publica la geometría 2D del documento (`board_geometry.rs:97`) |
 | `tool_detail` (`lib.rs:1632`) | `id: String` | busca la herramienta en la biblioteca; no toca el sistema de archivos |
 | `tool_library_save` / `_create` / `_duplicate` (`lib.rs:1978`, `:1986`, `:1994`) | `id` y los campos de la herramienta | escriben en `tools.sqlite`, cuya ruta **no** viene del frontend (`lib.rs:1368`) |
@@ -126,13 +126,13 @@ los desarrolla; `update_settings` recibe un valor, pero lo que escribe es `setti
 El camino por el que la aplicación llega a estos comandos existe ya para diez de las once filas de
 la tabla: `open_document` se invoca desde `Open` y desde un reciente
 (`src/routes/workbench/+page.svelte:179`, `:207`), `open_board_sources` (`:225`), `save_document`
-(`:339`, `:362`) y `cam_program_write` (`:433`), que es el que dispara `Export G-code` (129 T6,
+(`src/routes/workbench/+page.svelte:339`, `src/routes/workbench/+page.svelte:362`) y `cam_program_write` (`src/routes/workbench/+page.svelte:433`), que es el que dispara `Export G-code` (129 T6,
 `handleExportGcode`, pasado a la cinta en `src/routes/workbench/+page.svelte:491`); `board_geometry` lo pide el
 lienzo (`src/lib/components/organisms/BoardCanvas.svelte:273`), y las cinco filas de la
 biblioteca de herramientas pasan por `src/lib/components/organisms/ToolLibraryPanel.svelte`
-(`tool_detail` `:119`, `tool_library_save` `:120`, `tool_library_create` `:121`,
-`tool_library_duplicate` `:123`, `tool_library_import` `:126`, `tool_library_export` `:136`,
-`tool_library_import_peek` `:138`). La fila que ninguna página recorre todavía es `cam_program`, la
+(`tool_detail` `src/lib/components/organisms/ToolLibraryPanel.svelte:119`, `tool_library_save` `src/lib/components/organisms/ToolLibraryPanel.svelte:120`, `tool_library_create` `src/lib/components/organisms/ToolLibraryPanel.svelte:121`,
+`tool_library_duplicate` `src/lib/components/organisms/ToolLibraryPanel.svelte:123`, `tool_library_import` `src/lib/components/organisms/ToolLibraryPanel.svelte:126`, `tool_library_export` `src/lib/components/organisms/ToolLibraryPanel.svelte:136`,
+`tool_library_import_peek` `src/lib/components/organisms/ToolLibraryPanel.svelte:138`). La fila que ninguna página recorre todavía es `cam_program`, la
 emisión en memoria: la interfaz solo escribe el programa, con el par de diálogos del host que
 alimenta `cam_program_write` —`post_path` filtrado a `.pp` y `out_path` a `.gcode`/`.nc`—, y no
 invoca nada si cualquiera de los dos se cancela. Que la ruta *venga* de un diálogo no lo puede
@@ -155,7 +155,7 @@ cambia porque la interfaz pase por diez de las once filas.
 `PathBuf::from(path)` para recordarla (`lib.rs:957`).
 `save_document_impl` (`lib.rs:1026`) hace lo mismo con `save_document`, y `write_atomically` **crea
 los directorios padre que falten** (`document.rs:176`–`186`) antes de escribir el temporal y
-renombrarlo. `program_write_impl` (`program.rs:96`) escribe con `write_whole` (`program.rs:181`),
+renombrarlo. `program_write_impl` (`program.rs:107`) escribe con `write_whole` (`program.rs:206`),
 que crea un temporal exclusivo junto al destino y renombra. `tool_export_impl` (`lib.rs:2181`) **no**
 hace nada de eso: `fs::write` sobre la ruta recibida, sin temporal, sin crear el directorio padre y
 truncando lo que hubiera (`lib.rs:2189`).
@@ -163,7 +163,7 @@ truncando lo que hubiera (`lib.rs:2189`).
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
 | **S** Spoofing | un path con `..` o un enlace simbólico que apunta a otro sitio | ninguna resolución de ruta canónica, ningún rechazo de `..` | el path se usa tal cual. *Es la decisión de diseño actual*, no un olvido: la ruta la elige la persona en el diálogo. Pero el código no puede distinguir una ruta del diálogo de una escrita por la página |
-| **T** Tampering | escritura parcial que deja un `.cmc` truncado | temporal hermano + `rename`, y borrado del temporal si el `rename` falla (`document.rs:176`–`203`); lo mismo para el G-code (`program.rs:181`–`194`) | el temporal es `.nombre.tmp` en el mismo directorio (`document.rs:206`–`212`): predecible, y en un directorio compartido otro usuario podría crearlo antes. La exportación de la biblioteca no es atómica en absoluto (`lib.rs:2189`) |
+| **T** Tampering | escritura parcial que deja un `.cmc` truncado | temporal hermano + `rename`, y borrado del temporal si el `rename` falla (`document.rs:176`–`202`); lo mismo para el G-code (`program.rs:206`–`217`) | el temporal es `.nombre.tmp` en el mismo directorio (`document.rs:206`–`212`): predecible, y en un directorio compartido otro usuario podría crearlo antes. La exportación de la biblioteca no es atómica en absoluto (`lib.rs:2189`) |
 | **R** Repudiation | — | — | no hay ninguno; la app no audita |
 | **I** Information disclosure | `cam_program` sobre un `.pp` ajeno; `open_board_sources` sobre una carpeta que no es de tableros | el post tiene que parsear como dialecto (`cam-post/src/parser.rs:13`) y el error nombra la ruta (`program.rs:144`); de la carpeta solo se leen ficheros que se reconocen por nombre o contenido (`cam-import/src/folder.rs:141`–`151`) | `import_folder` **lee el contenido de todos los ficheros de la carpeta** antes de decidir si los reconoce (`folder.rs:133`), y `path.is_file()` sigue enlaces simbólicos (`folder.rs:125`) |
 | **D** Denial of service | un fichero de varios GB | ninguno | sin límite de tamaño ni de tiempo en ninguna lectura |

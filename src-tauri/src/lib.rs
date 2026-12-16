@@ -485,7 +485,7 @@ pub struct CamContextLayerDto {
   /// Number of geometry entities the layer carries.
   pub entity_count: usize,
   /// Operations this layer can carry, in the authoring matrix's order and by the model's own serde
-  /// tags (`isolation`, `non_copper_clear`, `cutout`, `drilling`).
+  /// tags (`isolation`, `non_copper_clear`, `cutout`, `drilling`, `panelize`).
   ///
   /// Empty when the layer provides no geometry an authorable operation consumes, and present either
   /// way: an absent list would be indistinguishable from a payload that cannot say. The pairing is
@@ -3753,8 +3753,8 @@ mod tests {
 
     assert_eq!(
       published(0),
-      serde_json::json!(["isolation", "non_copper_clear", "cutout"]),
-      "a copper layer of closed contours carries the three operations that cut contours"
+      serde_json::json!(["isolation", "non_copper_clear", "cutout", "panelize"]),
+      "a copper layer of closed contours carries the four operations that cut contours"
     );
     assert_eq!(
       published(1),
@@ -3781,7 +3781,7 @@ mod tests {
     );
     assert_eq!(
       published(7),
-      serde_json::json!(["isolation", "non_copper_clear", "cutout"]),
+      serde_json::json!(["isolation", "non_copper_clear", "cutout", "panelize"]),
       "the outline stays a machining source: cutout follows the board edge to cut the board out"
     );
   }
@@ -4161,6 +4161,8 @@ mod tests {
       direction: cam_model::MillingDirection::Climb,
       kind: cam_model::IsolationKind::Full,
       cut_depth: cam_units::Length::from_mm(cut_depth_mm),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     })
   }
@@ -4170,6 +4172,7 @@ mod tests {
       cut_depth: cam_units::Length::from_mm(cut_depth_mm),
       peck_depth: cam_units::Length::from_mm(0.0),
       dwell: 0.0,
+      slot_mode: cam_model::SlotMode::Drill,
     })
   }
 
@@ -9558,6 +9561,8 @@ mod tests {
           direction: cam_model::MillingDirection::Climb,
           kind: cam_model::IsolationKind::Full,
           cut_depth: Length::from_mm(0.1),
+          pass_depth: Length::ZERO,
+          target_width: None,
           keep_pours: false,
         }),
       },

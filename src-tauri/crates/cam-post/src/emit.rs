@@ -3,20 +3,54 @@
 use std::collections::BTreeMap;
 
 use cam_move::{Move, MoveStream, Point3};
-use cam_units::{Format, MM_PER_INCH};
+use cam_units::{Format, Length, MM_PER_INCH};
 
-use crate::{BlockKind, EmissionMode, PostProcessor, PostUnits, ToolchangeStyle, VarSpec};
+use crate::{BlockKind, DwellUnit, EmissionMode, PostProcessor, PostUnits, ToolchangeStyle, VarSpec};
 
-/// Metadata a post-processor may reference in its text variables.
+/// Metadata the emitter reads alongside the program's motion.
 ///
-/// Nothing here is generated automatically: a timestamp in the output would break the guarantee
-/// that identical input produces identical G-code (A9).
+/// The naming fields are what a post-processor may reference in its text variables; the setup
+/// fields below them are what the emitter itself turns into program structure. Nothing here is
+/// generated automatically: a timestamp in the output would break the guarantee that identical
+/// input produces identical G-code (A9). Every setup field defaults to the value that keeps a
+/// default program's bytes unchanged (O16, S1–S4).
 #[derive(Clone, Debug, Default)]
 pub struct ProgramMeta {
   /// Name of the document being emitted.
   pub file_name: String,
   /// Full path of the document, when the caller wants it in the output.
   pub file_path: String,
+  /// Seconds to pause between the program's header and its first movement. `0.0` (the default)
+  /// emits no pause, so a program without a declared dwell is byte-identical to before.
+  pub dwell_s: f64,
+  /// The program's end park, when the document declares one; `None` (the default) emits nothing.
+  pub end: Option<EndPark>,
+  /// Whether the spindle turns counter-clockwise. `false` (the default) keeps the post's `M3`.
+  pub spindle_ccw: bool,
+}
+
+/// The program's end park (O16 S3, R1-002): where the final rapid before the footer goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EndPark {
+  /// One rapid to this position: a declared `end_xy`, at its `end_z` or the clearance height.
+  At(Point3),
+  /// One rapid to this Z at the current XY: a declared `end_z` without an `end_xy`.
+  ToZ(Length),
+}
+
+/// The end park a document's `end_xy`/`end_z` derive to: an XY parks at its Z or the clearance,
+/// a Z alone keeps the tool's XY; every mapping caller shares this derivation (O16 S3, R1-002).
+pub fn end_park(
+  end_xy: Option<cam_geom::Point2>,
+  end_z: Option<Length>,
+  safe_z: Length,
+) -> Option<EndPark> {
+  match (end_xy, end_z) {
+    (Some(xy), Some(z)) => Some(EndPark::At(Point3::new(xy.x, xy.y, z.mm()))),
+    (Some(xy), None) => Some(EndPark::At(Point3::new(xy.x, xy.y, safe_z.mm()))),
+    (None, Some(z)) => Some(EndPark::ToZ(z)),
+    (None, None) => None,
+  }
 }
 
 /// What emitting produced.
@@ -65,6 +99,30 @@ pub enum EmitError {
     /// The post-processor's display name.
     post_name: String,
   },
+  /// A CCW spindle is declared and the post cannot emit M4: its header writes the spindle start
+  /// literally, or it declares its own SPINDLE_ON variable that would shadow the built-in one.
+  #[error(
+    "post-processor {post_name:?} cannot emit a counter-clockwise spindle: its header must carry \
+     the built-in [SPINDLE_ON] variable and declare no SPINDLE_ON of its own, or declare CW"
+  )]
+  SpindleDirectionUnsupported {
+    /// The post-processor's display name.
+    post_name: String,
+  },
+  /// The post declares a rapid plunge (`RAPID_PLUNGE_TO_STARTZ`) but the rapid block the descent
+  /// would ride cannot express a Z, so emitting the plunge through it would drop the descent and
+  /// the tool would never reach depth while the run reported success. Refused by name instead of
+  /// approximating (the arc precedent).
+  #[error(
+    "post-processor {post_name:?} declares RAPID_PLUNGE_TO_STARTZ, but its {block:?} block carries \
+     no [Z], so a plunge emitted as a rapid would lose the descent"
+  )]
+  RapidPlungeUnsupported {
+    /// The post-processor's display name.
+    post_name: String,
+    /// The rapid block the plunge would have ridden.
+    block: BlockKind,
+  },
   /// A block line has an unterminated variable reference.
   #[error("block {block:?} has an unterminated variable reference in {line:?}")]
   UnterminatedReference {
@@ -81,7 +139,32 @@ pub fn emit(
   stream: &MoveStream,
   meta: &ProgramMeta,
 ) -> Result<Emitted, EmitError> {
-  let mut writer = Writer::new(post, stream, meta);
+  // A declared CCW spindle can only emit M4 through the built-in [SPINDLE_ON] variable: a
+  // literal-spindle header can only ever emit M3, and a post that declares its own SPINDLE_ON
+  // variable shadows the built-in and would emit its own word (R4-003, R4-001). Either way the
+  // emit refuses instead of silently running the spindle the wrong way.
+  if meta.spindle_ccw
+    && (!post
+      .block(BlockKind::Header)
+      .iter()
+      .any(|line| line.to_ascii_uppercase().contains("[SPINDLE_ON]"))
+      || post
+        .variables
+        .keys()
+        .any(|name| name.eq_ignore_ascii_case("SPINDLE_ON")))
+  {
+    return Err(EmitError::SpindleDirectionUnsupported {
+      post_name: post.post_name.clone(),
+    });
+  }
+  // Segments that share a tool are one tool block, whatever order the composer listed them in
+  // (O18, S9): the emitter's only tool key is `tool_number`, so a stream listed T1, T2, T1 would
+  // emit a second change back to T1 and split the T1 work across two blocks. The stream is
+  // stably grouped by tool before emitting — same tool keeps its listing order — so the only
+  // change between tools is emitted once, and a stream that is already grouped emits byte for
+  // byte what it always did.
+  let stream = stream.grouped_by_tool();
+  let mut writer = Writer::new(post, &stream, meta);
   writer.run()?;
   Ok(writer.finish())
 }
@@ -151,6 +234,28 @@ impl<'a> Writer<'a> {
       },
     )?;
 
+    // A declared dwell pauses once, between the program's start and its first movement (O16, S2).
+    // The dialect has no DWELL block, so the line is generated rather than templated, the way the
+    // style-specific tool changes are; `Header` is the block the pause belongs to, and it only
+    // surfaces in an error message this literal line cannot produce.
+    if self.meta.dwell_s > 0.0 {
+      self.blocks += 1;
+      // One second of waiting, in the post's own dwell unit (R3-002): a P read as milliseconds
+      // would otherwise wait a thousandth of the requested time.
+      let pause = match self.post.dwell_unit {
+        DwellUnit::Seconds => self.meta.dwell_s,
+        DwellUnit::Milliseconds => self.meta.dwell_s * 1000.0,
+      };
+      let site = Site {
+        segment: self.stream.segments.first().map(|_| 0),
+        from: self.previous,
+        to: self.previous,
+        arc_center: None,
+        arc_radius: None,
+      };
+      self.emit_generated_lines(BlockKind::Header, vec![format!("G4 P{pause}")], &site)?;
+    }
+
     let mut first_rapid_of_program = true;
     let mut previous_tool: Option<u32> = None;
 
@@ -203,20 +308,27 @@ impl<'a> Writer<'a> {
         let kind = match movement {
           Move::Retract { .. } => BlockKind::RetractMove,
           Move::Rapid { .. } => {
-            if first_rapid_of_program {
-              first_rapid_of_program = false;
-              first_rapid_of_segment = false;
-              BlockKind::InitialRapidMove
-            } else if first_rapid_of_segment {
-              first_rapid_of_segment = false;
-              BlockKind::FirstRapidMove
-            } else {
-              BlockKind::RapidMove
-            }
+            rapid_block_kind(&mut first_rapid_of_program, &mut first_rapid_of_segment)
           }
           Move::Feed { .. } => {
             if self.is_plunge(from, to) {
-              BlockKind::PlungeMove
+              if self.post.rapid_plunge_to_start_z {
+                // The post declares the descent at rapid rate (O17, S5): the plunge rides the
+                // rapid blocks — `G0`, no feed word — and nothing else in the program changes.
+                // A rapid block without a `[Z]` would drop the descent from the program, so the
+                // emit refuses rather than write one that looks like a run.
+                let kind =
+                  rapid_block_kind(&mut first_rapid_of_program, &mut first_rapid_of_segment);
+                if !self.rapid_block_descends(kind) {
+                  return Err(EmitError::RapidPlungeUnsupported {
+                    post_name: self.post.post_name.clone(),
+                    block: kind,
+                  });
+                }
+                kind
+              } else {
+                BlockKind::PlungeMove
+              }
             } else if first_feed_of_segment {
               first_feed_of_segment = false;
               BlockKind::FirstFeedMove
@@ -281,19 +393,47 @@ impl<'a> Writer<'a> {
       }
     }
 
+    // A declared end park emits one final rapid before the footer (O16, S3): to a declared
+    // position, or to a declared Z alone at the current XY (R1-002) — never silently dropped.
+    let last_segment = self.stream.segments.last().map(|_| self.stream.segments.len() - 1);
+    match self.meta.end {
+      Some(EndPark::At(end)) => self.emit_end(last_segment, end, BlockKind::RapidMove)?,
+      Some(EndPark::ToZ(z)) => {
+        let to = Point3 { x: self.previous.x, y: self.previous.y, z };
+        self.emit_end(last_segment, to, BlockKind::RetractMove)?
+      }
+      None => {}
+    }
+
     self.blocks += 1;
     let site = Site {
-      segment: self
-        .stream
-        .segments
-        .last()
-        .map(|_| self.stream.segments.len() - 1),
+      segment: last_segment,
       from: self.previous,
       to: self.previous,
       arc_center: None,
       arc_radius: None,
     };
     self.emit_block(BlockKind::Footer, &site)?;
+    Ok(())
+  }
+
+  /// Emit one rapid block to `to` (an end park) and move the head there.
+  fn emit_end(
+    &mut self,
+    segment: Option<usize>,
+    to: Point3,
+    kind: BlockKind,
+  ) -> Result<(), EmitError> {
+    self.blocks += 1;
+    let site = Site {
+      segment,
+      from: self.previous,
+      to,
+      arc_center: None,
+      arc_radius: None,
+    };
+    self.emit_block(kind, &site)?;
+    self.previous = to;
     Ok(())
   }
 
@@ -322,6 +462,16 @@ impl<'a> Writer<'a> {
     ]
     .iter()
     .any(|kind| !self.post.block(*kind).is_empty())
+  }
+
+  /// Whether a rapid block can express a descent: a plunge emitted as a rapid without a `[Z]`
+  /// would lose the descent from the program, and the tool would never reach depth.
+  fn rapid_block_descends(&self, kind: BlockKind) -> bool {
+    self
+      .post
+      .block(kind)
+      .iter()
+      .any(|line| line.to_ascii_uppercase().contains("[Z]"))
   }
 
   fn emit_toolchange(&mut self, site: &Site, segment: &cam_move::Segment) -> Result<(), EmitError> {
@@ -599,6 +749,17 @@ impl<'a> Writer<'a> {
       "FILE_NAME" | "TP_FILENAME" => Some(self.meta.file_name.clone()),
       "FILE_PATHNAME" => Some(self.meta.file_path.clone()),
       "TOOLNAME" => segment.map(|segment| format!("T{}", segment.tool_number)),
+      // The M-word that starts the spindle in the direction the program declares (O16, S4): the
+      // post writes it where its header used to spell `M3` literally, so a CCW spindle emits `M4`
+      // there and nothing else in the program changes.
+      "SPINDLE_ON" => Some(
+        if self.meta.spindle_ccw {
+          "M4"
+        } else {
+          "M3"
+        }
+        .to_owned(),
+      ),
       "DATE" | "TIME" => Some(String::new()),
       _ => None,
     }
@@ -651,6 +812,20 @@ impl<'a> Writer<'a> {
       lines: self.lines,
       blocks: self.blocks,
     }
+  }
+}
+
+/// The rapid block a rapid move gets, consuming the program's and the segment's first rapid.
+fn rapid_block_kind(first_of_program: &mut bool, first_of_segment: &mut bool) -> BlockKind {
+  if *first_of_program {
+    *first_of_program = false;
+    *first_of_segment = false;
+    BlockKind::InitialRapidMove
+  } else if *first_of_segment {
+    *first_of_segment = false;
+    BlockKind::FirstRapidMove
+  } else {
+    BlockKind::RapidMove
   }
 }
 
@@ -824,6 +999,127 @@ begin FOOTER
     assert!(
       line.contains("Z-1.0000"),
       "a move that does not descend keeps its own block, got {line}"
+    );
+  }
+
+  /// The test post with `RAPID_PLUNGE_TO_STARTZ` declared, and rapid blocks that can descend
+  /// unless `descending_rapids` is false: the flag routes the plunge through the rapid blocks, so
+  /// the happy path needs a `[Z]` there.
+  fn rapid_plunge_post(flag: &str, descending_rapids: bool) -> String {
+    let rapid_word = if descending_rapids {
+      "G00[X][Y][Z]"
+    } else {
+      "G00[X][Y]"
+    };
+    format!(
+      "\
+VAR X_POSITION = [X|C|X|1.4]
+VAR Y_POSITION = [Y|C|Y|1.4]
+VAR Z_POSITION = [Z|C|Z|1.4]
+VAR FEED_RATE = [F|C|F|1.1]
+VAR PLUNGE_RATE = [FP|C|F|1.1]
+RAPID_PLUNGE_TO_STARTZ = {flag}
+begin HEADER
+\"( test )\"
+begin INITIAL_RAPID_MOVE
+\"{rapid_word}\"
+begin FIRST_RAPID_MOVE
+\"{rapid_word}\"
+begin RAPID_MOVE
+\"{rapid_word}\"
+begin PLUNGE_MOVE
+\"G01[Z][FP]\"
+begin FIRST_FEED_MOVE
+\"G01[X][Y][Z][F]\"
+begin FEED_MOVE
+\"G01[X][Y][Z]\"
+begin RETRACT_MOVE
+\"G00[Z]\"
+begin FOOTER
+\"M30\"
+"
+    )
+  }
+
+  #[test]
+  fn a_post_declaring_rapid_plunging_emits_the_descent_at_g0_and_nothing_else_changes() {
+    // A post whose `RAPID_PLUNGE_TO_STARTZ` is YES gets the descent through its rapid blocks:
+    // `G0`, no feed word — the machine's own rapid rate drives the tool down (O17, S5). The same
+    // post with NO keeps the plunge block, and every other line of the program is byte for byte
+    // the same. Every shipped post declares NO and keeps today's bytes.
+    let moves = vec![
+      Move::Rapid {
+        to: Point3::new(10.0, 10.0, 5.0),
+      },
+      Move::Feed {
+        to: Point3::new(10.0, 10.0, -1.0),
+      },
+    ];
+    let rapid = program_with(&rapid_plunge_post("YES", true), moves.clone());
+    let feed = program_with(&rapid_plunge_post("NO", true), moves);
+    let descent = |text: &str| {
+      text
+        .lines()
+        .find(|line| line.contains("Z-1.0000"))
+        .expect("a descent line")
+        .to_owned()
+    };
+    assert_eq!(
+      descent(&rapid),
+      "G00Z-1.0000",
+      "the plunge rides the rapid blocks: G0, no feed word"
+    );
+    assert_eq!(
+      descent(&feed),
+      "G01Z-1.0000F30.0",
+      "without the flag the plunge block keeps its feed descent"
+    );
+    let without_descent = |text: &str| {
+      text
+        .lines()
+        .filter(|line| !line.contains("Z-1.0000"))
+        .collect::<Vec<&str>>()
+        .join("\n")
+    };
+    assert_eq!(
+      without_descent(&rapid),
+      without_descent(&feed),
+      "the rest of the program is identical"
+    );
+  }
+
+  #[test]
+  fn a_rapid_plunge_post_whose_rapid_block_cannot_descend_is_refused() {
+    // The plunge rides the rapid blocks, and a rapid block without `[Z]` would drop the descent
+    // from the program: the tool would never reach depth while the run reported success. The emit
+    // refuses by name instead of writing a program that looks like a run (the arc precedent).
+    let post = parse_post(&rapid_plunge_post("YES", false)).expect("the test post parses");
+    let mut stream = MoveStream::new(Length::from_mm(5.0), cam_geom::Point2::new(0.0, 0.0));
+    stream.segments.push(Segment {
+      name: "part".to_owned(),
+      tool_number: 1,
+      tool: ToolShape::cylinder(Length::from_mm(3.0)),
+      feed_rate: 100.0,
+      plunge_rate: 30.0,
+      spindle_speed: 12_000,
+      moves: vec![
+        Move::Rapid {
+          to: Point3::new(10.0, 10.0, 5.0),
+        },
+        Move::Feed {
+          to: Point3::new(10.0, 10.0, -1.0),
+        },
+      ],
+    });
+    let error = emit(&post, &stream, &ProgramMeta::default())
+      .expect_err("the descent cannot be emitted");
+    assert!(
+      matches!(error, EmitError::RapidPlungeUnsupported { .. }),
+      "{error:?}"
+    );
+    assert!(
+      error.to_string().contains("RAPID_PLUNGE_TO_STARTZ"),
+      "the refusal names the directive: {error}"
     );
   }
 }

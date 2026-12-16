@@ -72,6 +72,10 @@ pub struct DrillParams {
   pub start_depth: Length,
   /// Total cut depth below the stock surface.
   pub cut_depth: Length,
+  /// Clearance height the rapids between holes and the retracts out of them sit at. The document's
+  /// `setup.safe_z`, not a built-in default: the program's clearance is whatever the document says
+  /// (O16, S1).
+  pub safe_z: Length,
   /// The head's drill gang, when the machine has one.
   pub bank: Option<DrillBank>,
 }
@@ -105,6 +109,10 @@ pub struct ProfileParams {
   pub lead_in: Length,
   /// Straight lead-out length after the contour is complete.
   pub lead_out: Length,
+  /// How far the first cutting stretch runs past the cut's own start: the pass enters that far
+  /// before the closing point, along the first segment's direction of travel, and cuts over it
+  /// (O17, S6). Zero keeps the cut exactly on the contour.
+  pub extracut_length: Length,
   /// Holding tabs, empty for none.
   pub tabs: Vec<Tab>,
 }

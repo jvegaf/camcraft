@@ -104,6 +104,8 @@ fn profile_toolpath(id: &str, name: &str, entity_ids: &[&str], tool: u32) -> Too
       direction: MillingDirection::Climb,
       kind: IsolationKind::Full,
       cut_depth: Length::from_mm(0.1),
+      pass_depth: Length::ZERO,
+      target_width: None,
       keep_pours: false,
     }),
   }

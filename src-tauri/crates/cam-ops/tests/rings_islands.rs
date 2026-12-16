@@ -114,6 +114,7 @@ fn run(boundary: &Contour, islands: &[&Contour], stepover: f64) -> Pocketpath {
     params: &params,
     tool: &tool,
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("toolpath computes")
 }
@@ -133,6 +134,7 @@ fn run_error(
     params: &params,
     tool: &tool,
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("refused")
 }
@@ -593,6 +595,7 @@ fn an_open_island_is_refused_as_an_open_contour() {
     params: &params,
     tool: &tool,
     job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect_err("refused");
   assert_eq!(error, ToolpathError::OpenContour);

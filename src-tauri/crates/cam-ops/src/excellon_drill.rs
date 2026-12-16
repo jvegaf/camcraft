@@ -209,11 +209,15 @@ pub fn plan_excellon_drill<R: ToolResolver>(
   })
 }
 
+/// One slot to route as a trajectory along its length.
 #[derive(Clone, Debug, PartialEq)]
-struct SlotItem {
-  entity: String,
-  from: Point2,
-  to: Point2,
+pub struct SlotItem {
+  /// The entity or feature the slot belongs to, carried into the routing order.
+  pub entity: String,
+  /// The slot's start, in document coordinates.
+  pub from: Point2,
+  /// The slot's end, in document coordinates.
+  pub to: Point2,
 }
 
 fn feature_name(index: usize, feature: &Feature) -> String {
@@ -231,7 +235,16 @@ fn last_xy(moves: &[Move]) -> Option<Point2> {
   moves.last().map(|movement| movement.destination().xy())
 }
 
-fn route_slots(
+/// Route slot trajectories after the drilled holes.
+///
+/// Each slot is machined in the order the caller gives (its first tuple element breaks ties
+/// deterministically by entity name): a rapid to the slot's start at clearance, then per peck pass a
+/// plunge, a routed move along the slot's length to the pass depth, and a retract; between pecks the
+/// tool returns to the slot's start. `previous` is where the tool sits (the last drilled hole's XY,
+/// or the origin when nothing was drilled) so the travel between features is measured, not guessed.
+/// Used by the Excellon planner for `SlotMode::Trajectory` and by `cam-app`'s generator for a
+/// document drilling toolpath in the same mode (O21, S17).
+pub fn route_slots(
   slots: &[(usize, SlotItem)],
   tool: &ToolSpec,
   params: &DrillParams,
@@ -267,7 +280,8 @@ fn route_slots(
     pass_depths(params.start_depth.mm(), params.cut_depth.mm(), peck)?
   };
 
-  let safe_z = Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  // The document's clearance, carried on the drilling parameters every route here shares.
+  let safe_z = params.safe_z;
   let mut moves = Vec::new();
   let mut order = Vec::new();
   let mut travel = 0.0;
