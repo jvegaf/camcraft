@@ -187,9 +187,9 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `stockThicknessMm` del board del documento y `setupOrigin`/`setupSideUp`
   (`src-tauri/src/lib.rs:CamContextDto`, `:cam_context_impl`).
 - `authorableOperations` es la lista de operaciones que la capa puede llevar, en el orden de la matriz
-  y con los tags serde del modelo (`isolation`, `non_copper_clear`, `cutout`, `drilling`). No es una
-  regla nueva: la matriz vive junto a la guarda que rechaza al enviar
-  (`cam_app::authoring::OPERATION_REQUIREMENTS`) y el campo es su proyección sobre la capa
+  y con los tags serde del modelo (`isolation`, `non_copper_clear`, `cutout`, `drilling`, `panelize`;
+  desde el tramo 146, O21 S18). No es una regla nueva: la matriz vive junto a la guarda que rechaza
+  al enviar (`cam_app::authoring::OPERATION_REQUIREMENTS`) y el campo es su proyección sobre la capa
   (`authorable_operations_for_layer`). Una capa sin geometría que alguna operación consuma, con rol
   `keepout`, `silk` o `mask` —los tres que el modelo rechaza como fuente de mecanizado,
   `LayerRole::is_machinable`—, o que mezcla tipos de entidad, publica `[]`; el campo siempre está
@@ -226,9 +226,19 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `:cam_output_impl`). `CamStepStateDto` declara tres estados —`notAvailableInBuild`, `notRunYet` y
   `ran` con `summary`— pero solo el primero se produce hoy; los otros dos no tienen emisor
   (`src-tauri/src/lib.rs:CamStepStateDto`).
-- `cam_program` emite el documento completo y devuelve el texto (`ProgramDto`: `schema`
-  (`"cam-program@1"`), `text`, `lines`, `blocks`, `src-tauri/src/program.rs:ProgramDto`). No escribe
-  nada. `cam_program_write` emite el mismo texto y lo escribe entero o nada en `outPath`
+- `cam_program` emite el documento completo y devuelve el texto y las cifras del movimiento
+  (`ProgramDto`: `schema` (`"cam-program@2"`), `text`, `lines`, `blocks`, `totalTimeS`,
+  `travelMm`, `cutMm`; `src-tauri/src/program.rs:38-56`). No escribe nada. Las tres cifras son
+  del **mismo stream** del que salió el texto: `totalTimeS` es el tiempo de máquina que
+  `cam_move::MoveStream::seconds_for` calcula para él, y `travelMm`/`cutMm` son las dos mitades
+  de la distancia que recorre la herramienta —sin cortar y cortando— según
+  `MoveStream::travel_length` y `MoveStream::cut_length`
+  (`src-tauri/crates/cam-move/src/lib.rs:335`, `:371`, `:302`). El texto del programa lleva
+  además la parametría de nivel programa que el documento declara en `Document.setup`
+  (`cam_model::ProgramSetup`, `src-tauri/crates/cam-model/src/lib.rs:191-209`): la pausa
+  `dwell`, el aparcamiento final `end_xy`/`end_z`, el sentido `spindle` y el
+  `optimize_order` —nada de esto lo inventa el emisor.
+  `cam_program_write` emite el mismo texto y lo escribe entero o nada en `outPath`
   (`ProgramFileDto`: `schema` (`"cam-program-file@1"`), `path`, `lines`, `blocks`;
   `src-tauri/src/program.rs:ProgramWriteRequest`, `:write_whole`). Ambas piden `postPath` (la ruta
   del `.pp` que devolvió el diálogo del host) y el orden de rechazos es: biblioteca de herramientas
@@ -237,11 +247,21 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   inválido `post_invalid`, toolpath que no genera `toolpath_generate_failed`, dialecto que no puede
   emitir `program_emit_failed` (`src-tauri/src/program.rs:render`). `program_write_failed` solo
   aparece en la escritura, que ocurre después de que el programa exista como texto.
-- `cam_program_write` **es el único de los dos que el frontend invoca**: `Export G-code` (grupo `Job`
-  del ribbon) llama `handleExportGcode` (`src/routes/workbench/+page.svelte`), que toma `postPath` de
-  un diálogo de apertura filtrado a `.pp` y `outPath` de un diálogo de guardado filtrado a `.gcode` y
-  `.nc`, y sólo entonces invoca el comando con `{ request: { postPath, outPath } }`. Una cancelación
-  en cualquiera de los dos diálogos no invoca nada. `cam_program` sigue sin consumidor en `src/`.
+- `cam_program_write` **ya no es el único de los dos que el frontend invoca**: `Export G-code`
+  (grupo `Job` del ribbon) llama `handleExportGcode` (`src/routes/workbench/+page.svelte`),
+  que toma `postPath` de un diálogo de apertura filtrado a `.pp` y `outPath` de un diálogo de
+  guardado filtrado a `.gcode` y `.nc`, y sólo entonces invoca el comando con
+  `{ request: { postPath, outPath } }`. Una cancelación en cualquiera de los dos diálogos no
+  invoca nada. Y `cam_program` tiene consumidor desde el tramo 146 (O20, S15): la ventana de
+  código `ProgramWindow`, montada en el layout raíz y abierta por el comando `Code editor` del
+  ribbon (`Shift+E`, siempre disponible —un documento sin toolpath es una negativa que la
+  ventana dice, no un comando que se deshabilita—). La ventana invoca `cam_program` con la ruta
+  del `.pp` que los ajustes recordaron del último export, muestra el texto con sus tres cifras,
+  y relee a demanda con `Refresh`; cada apertura limpia lo que la sesión anterior dejó en
+  pantalla y cada lectura lleva una guardia de generación para que una respuesta en vuelo vieja
+  no pise una nueva (`src/lib/components/organisms/ProgramWindow.svelte:10-16`,
+  `src/lib/components/organisms/ProgramWindow.svelte:54-79`, `openProgram` en `src/lib/components/workbench/workbench.svelte.ts:385`,
+  `src/lib/components/organisms/RibbonToolbar.svelte:331`, `src/routes/+layout.svelte:29`).
 
 ## Mutaciones de autoría
 
@@ -468,7 +488,7 @@ no un registro adicional de la aplicación.
   un crate añade variantes. Falta una fuente única que los enumere.
 - `TBD (owner: TBD)`: el contrato de IPC no declara versionado de payloads más allá de las etiquetas
   `schema` de cada DTO (`cam-document-status@1`, `cam-board-sources@1`, `cam-context@2`,
-  `cam-operations@2`, `cam-geometry@1`, `cam-output@1`, `cam-program@1`, `cam-program-file@1`,
+  `cam-operations@2`, `cam-geometry@1`, `cam-output@1`, `cam-program@2`, `cam-program-file@1`,
   `cam-board-geometry@1`, `tool-tree@1`, `tool-detail@1`, `tool-kind@1`,
   `tool-library-import@1`, `tool-library-import-peek@1`, `tool-library-export@1`,
   `cam-import-progress@1`); no hay política

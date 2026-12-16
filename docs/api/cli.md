@@ -228,6 +228,10 @@ Programa completo del board: primero la perforación Excellon y después el cuto
 | `--plunge <mm/min>` | número | `30` | Avance de plunge |
 | `--spindle <rpm>` | entero | `18000` | Velocidad de husillo |
 
+La parametría de nivel programa no es de flags: el programa sale con el setup que el documento
+declara — `safe_z`, `dwell` (`G4` de arranque), aparcamiento `end_xy`/`end_z`, sentido de husillo
+y `optimize_order` — (`src-tauri/crates/cam-cli/src/commands/cutout.rs:609-619`, `:234`, `:340-342`).
+
 El reporte (hits, herramientas, cambios de herramienta, movimientos) va a stderr; el programa a
 stdout o al archivo (`src-tauri/crates/cam-cli/src/commands/cutout.rs:350-380`).
 

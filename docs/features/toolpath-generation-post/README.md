@@ -77,19 +77,21 @@ flowchart TB
 
 ### Qué operación llega a qué estrategia
 
-| Operación | Camino en `cam-ops` | Refusals propias |
+| Operación | Camino | Refusals propias |
 |---|---|---|
-| `Isolation` | `unite_copper` y luego `isolation_moves` | `GenerateError::Geometry`, `::Operation` |
-| `Cutout` | `cutout` y, para pestañas mouse-bite, `mouse_bite_drills` | `::Operation` |
-| `Drilling` | `drill` con `RetractMode::Full` | `::DwellUnsupported`, `::DrillDiameterMismatch`, `::DrillContourNotCircular` |
-| `NonCopperClear` | `cam_app::ncc::clear_non_copper`, que termina en `ncc_moves` | `::Clearing` |
-| `Paint`, `Panelize` | ninguna: se rechazan | `::UnsupportedOperation` |
+| `Isolation` | `unite_copper` y luego `isolation_moves`; con `pass_depth` corta en pasadas Z (`cut_depth` 0,6 con `pass_depth` 0,2 baja -0,2/-0,4/-0,6 por contorno), y con `target_width` más una herramienta de biblioteca con ángulo incluido y punta declarados la profundidad es la que da `vbit_isolation_depth_mm`, no el `cut_depth` nominal | `GenerateError::Geometry`, `::Operation` |
+| `Cutout` | `cutout` y, para pestañas mouse-bite, `mouse_bite_drills`; el taladro de cada perforación usa el diámetro y el paso de `CutoutParams::mouse_bite_diameter`/`mouse_bite_pitch` (⌀ 0,8 mm y 1,6 mm por defecto) y `extracut_length` alarga el primer tramo cortante hasta el punto de cierre | `::Operation` |
+| `Drilling` | `drill` con `RetractMode::Full` para los agujeros y, cuando la operación declara `slot_mode: Trajectory`, `route_slots` recorre cada ranura a lo largo de su longitud a la profundidad pedida; el modo por defecto `Drill` emite un golpe en el punto medio de la ranura | `::DwellUnsupported`, `::DrillDiameterMismatch` (también por el ancho de una ranura), `::DrillContourNotCircular` |
+| `NonCopperClear` | `cam_app::ncc::clear_non_copper`, que termina en `ncc_moves`; honra `direction` (`Conventional` invierte cada contorno del relleno), `contour` (una pasada más sobre el límite despejado) y `connect` (une islas seguidas sin retract intermedio), y con `rest` despeja sólo lo que pases previos de la misma capa no barrieron | `::Clearing` |
+| `Panelize` | `panelize_moves` en el propio generador: rejilla fila a fila por `column*spacing_x, row*spacing_y`, cada contorno traducido y cortado como un `profile` sin offsets ni pestañas, a la profundidad del espesor del stock; los topes `constrain_x`/`constrain_y` se miden antes de emitir y una rejilla que los pasa se rechaza sin encoger ni soltar copias | `::PanelizeConstraintExceeded`, `::Geometry` |
+| `Paint` | ninguna: se rechaza | `::UnsupportedOperation` |
 
-Fuente: `src-tauri/crates/cam-app/src/generate.rs:1-42` (doc de módulo) y `:308-398` (el `match`).
+Fuente: `src-tauri/crates/cam-app/src/generate.rs:1-42` (doc de módulo), `:366-510` (el `match`) y
+`generate.rs:792-860` (`panelize_moves`). |
 
 ## El segmento que se genera
 
-`generate` arma **un** `MoveStream` con un solo `Segment` (`generate.rs:400-412`) y después lo rutea
+`generate` arma **un** `MoveStream` con un solo `Segment` (`generate.rs:536-543`) y después lo rutea
 alrededor de las áreas de exclusión con `cam_ops::route_stream_around_exc_areas`. El segmento toma:
 
 - `name` del nombre del toolpath y `tool_number` del toolpath — el toolpath es quien nombra la palabra
@@ -127,9 +129,43 @@ pinneados por tests porque son fáciles de equivocar (`src-tauri/crates/cam-post
 - el modo `C` emite la variable solo cuando cambió; el modo `A` la emite siempre.
 
 El emisor rechaza por nombre lo que el dialecto no puede expresar: una variable desconocida en un
-bloque (`EmitError::UnknownVariable`), un arco sin bloque de arco (`::ArcsUnsupported`) y un
-`Move::Helix` sin bloque helicoidal (`::HelixUnsupported`), porque un bloque de arco no lleva `[Z]` y
-emitir una hélice por él cortaría un círculo plano (`emit.rs:35-77`).
+bloque (`EmitError::UnknownVariable`), un arco sin bloque de arco (`::ArcsUnsupported`), un
+`Move::Helix` sin bloque helicoidal (`::HelixUnsupported`) —porque un bloque de arco no lleva
+`[Z]` y emitir una hélice por él cortaría un círculo plano—, un post que no puede emitir un husillo
+antihorario (`::SpindleDirectionUnsupported`) y un post que declara el plunge en rápido pero cuyo
+bloque rápido no escribe `[Z]` (`::RapidPlungeUnsupported`), porque ambos correrían la máquina al
+revés de lo que el documento pidió sin avisar (`src-tauri/crates/cam-post/src/emit.rs:69-126`,
+`emit.rs:142-158`, `:310-328`).
+
+Además del movimiento, el emisor convierte en estructura del programa lo que el documento declara
+en su `ProgramSetup` (`src-tauri/crates/cam-model/src/lib.rs:191-209`), siempre con el valor por
+defecto que deja los bytes de un documento sin setup idénticos a los de antes:
+
+- **`safe_z`** (5,0 mm): la altura de clearance de todos los rápidos y retracts del programa; se
+  enhebra desde el documento hasta cada generador de `cam-ops` y al propio stream.
+- **`dwell`** (0 s): una pausa `G4 P<n>` generada —el dialecto no tiene bloque DWELL— justo
+  después de la cabecera, antes del primer movimiento, que añade un bloque. La unidad del `P` es
+  la del post, no la del documento: la directiva `DWELL_UNIT` declara si el controlador lee el
+  `G4 P` en `SECONDS` (la de GRBL, el default del dialecto) o en `MILLISECONDS` (Marlin y
+  Repetier), y sin ella un segundo pedido sería un milisegundo esperado
+  (`src-tauri/crates/cam-post/src/emit.rs:237-258`, `src-tauri/crates/cam-post/src/lib.rs:293-294`, `DwellUnit` en
+  `src-tauri/crates/cam-post/src/lib.rs:115-123`).
+- **`end_xy`/`end_z`**: un rápido final antes del `FOOTER` —un XY parks en su `end_z` o, si no lo
+  declara, en la `safe_z`; un `end_z` sin XY sube o baja a esa Z en el XY actual; nada de los dos
+  se descarta en silencio (`end_park`, `src-tauri/crates/cam-post/src/emit.rs:43-57`).
+- **`spindle`** (CW): el arranque de la cabecera sale de la variable `[SPINDLE_ON]` del post, así
+  que CW emite `M3 [S]` y CCW `M4 [S]`. Un post que escribe el `M3` literal en su cabecera o que
+  declara su propia variable `SPINDLE_ON` (que sombrearía la incorporada) no puede emitir CCW: el
+  emit se lo rechaza nombrándolo en vez de arrancar el husillo al revés
+  (`src-tauri/crates/cam-post/src/emit.rs:142-158`, `emit.rs:752-762`).
+- **`optimize_order`** (off): reordena los segmentos por cercanía de viaje antes de emitir; no
+  toca ningún move.
+
+Y el post puede pedir el descenso en rápido: con `RAPID_PLUNGE_TO_STARTZ` en `YES` el plunge va
+por los bloques rápidos —`G0`, sin palabra de avance— y el resto del programa es idéntico; si su
+bloque rápido no lleva `[Z]`, el emit se rechaza (`::RapidPlungeUnsupported`) en vez de perder la
+bajada (`src-tauri/crates/cam-post/src/emit.rs:310-328`). Todos los posts incluidos declaran
+`NO` y conservan sus bytes.
 
 Se incluyen tres dialectos como datos del proyecto, no vendorizados: `posts/grbl.pp`, `posts/marlin.pp`
 y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
@@ -144,7 +180,8 @@ y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
 - **Usa**: [documento y modelo](../../architecture/c4-containers.md), `cam-ops`, `cam-geom`,
   `cam-move`, `cam-store` (biblioteca de herramientas), `cam-units`.
 - **Lo usan**: el shell Tauri (`cam_program`, `cam_program_write`), la acción `Export G-code` del
-  workbench (`cam_program_write` con las rutas de los diálogos del host), la CLI headless
+  workbench (`cam_program_write` con las rutas de los diálogos del host), la ventana de código
+  `ProgramWindow` (`cam_program`, el texto y las tres cifras del stream), la CLI headless
   ([workflow](../../api/cli.md#flujo-headless-de-trabajo)) y la simulación, que consume el
   `MoveStream` que el emisor escribiría ([simulación](../simulation-preview/README.md)).
 - Las formas de los argumentos de los tres comandos IPC están en
@@ -165,9 +202,10 @@ y `posts/repetier.pp` (`cam-post/src/lib.rs:43-56`).
   `commands::ncc`, y `commands::drill` llama a `cam_post::emit` en línea; el propio módulo lo declara
   trabajo diferido (`src-tauri/crates/cam-cli/src/lib.rs:50-57`). No hay fuente que diga si se unifican
   o se quedan.
-- `TBD (owner: TBD)`: el rechazo de `Paint` y `Panelize` está justificado en el código (`Paint` no tiene
-  estrategia en `cam-ops`; `Panelize` queda fuera del flujo que este generador sirve,
-  `generate.rs:395-397`, `:421-445`), pero ninguna fuente dice si son rechazos permanentes o pendientes.
+- `TBD (owner: TBD)`: el rechazo de `Paint` está justificado en el código (`Paint` no tiene
+  estrategia en `cam-ops`, `generate.rs:595-599`), pero ninguna fuente dice si es un rechazo
+  permanente o pendiente. `Panelize` ya no es un rechazo: desde el tramo 146 (O21, S18) es una
+  estrategia real del generador (`panelize_moves`, `generate.rs:792`).
 
 ## Archivos opcionales que este feature no lleva
 

@@ -38,7 +38,7 @@ se aplicó el cambio.
 | `InvalidGeometry` (:795) | La geometría del documento no pasa la validación del kernel | `invalid geometry: …` (mensaje del kernel) | No: la geometría hay que rehacerla |
 | `InvalidExcArea` (:798) | Un área de exclusión está mal formada | `exc_areas[i] boundary j is invalid: …` | No: corregir el contorno |
 | `OpenContourNotCuttable` (:808) | Se asignó un contorno abierto a una herramienta que corta | `… needs closed geometry, entity "…" is open` | No: cerrar el contorno |
-| `DrillNotCuttable` (:825) | A una herramienta de taladro se le dio geometría de la que no sale un agujero | mensaje que nombra la entidad, lo encontrado y lo que el taladro necesita | No: elegir un taladro o un círculo |
+| `DrillNotCuttable` (:825) | A una herramienta de taladro se le dio geometría de la que no sale un agujero; desde el tramo 146 (O21 S17) una ranura sí es aceptada —se taladra en su punto medio o se recorre según `DrillingParams::slot_mode`— y queda el contorno abierto | mensaje que nombra la entidad, lo encontrado y lo que el taladro necesita | No: elegir un taladro, un círculo o una ranura |
 | `IsolationPassesTooSmall` (:835) | `passes` de aislamiento < 1 | `… isolation passes must be at least 1, got …` | No |
 | `IsolationOverlapOutOfRange` (:845) | `overlap` fuera de [0, 1] o no finito | `… isolation overlap must be a finite number between 0 and 1, got …` | No |
 | `IsolationCutDepthNotPositive` (:853) | Profundidad de aislamiento ≤ 0 | `… isolation cut depth must be positive, got … mm` | No |
@@ -107,10 +107,11 @@ movimiento (`GenerateError`) y lo que se rechaza al derivar el despeje de cobre 
 | `GenerateError::DrillDiameterMismatch` (:146) | El diámetro registrado del agujero no es el que corta la herramienta | mensaje con los dos diámetros | No: usar la herramienta del diámetro correcto |
 | `GenerateError::MissingCuttingData` (:163) | La biblioteca no registra un campo que la herramienta necesita (diámetro, avance, plunge o husillo) | `tool "…" has no {campo} in the tool library, and toolpath "…" cannot run without one: a substitute the generator invented would be a number nobody measured` | Sí, tras medir y guardar el dato en la biblioteca |
 | `GenerateError::DwellUnsupported` (:176) | La herramienta declara un dwell que el motor de movimiento no sabe expresar | `… declares a dwell of … s at the bottom of each hole, and the motion engine cannot express a dwell: the value would be dropped, so the toolpath is refused` | Sí, poniendo dwell en 0 |
-| `GenerateError::UnsupportedOperation` (:184) | La operación no tiene estrategia que este servicio alcance | `… uses {operación}, which this generator does not compute: {razón}` | No: la estrategia no existe |
+| `GenerateError::UnsupportedOperation` (:184) | La operación no tiene estrategia que este servicio alcance; desde el tramo 146 la única es `Paint` (`generate.rs:595-599`) | `… uses {operación}, which this generator does not compute: {razón}` | No: la estrategia no existe |
 | `GenerateError::Operation` (:194) | Una estrategia de `cam-ops` rechazó los parámetros de la herramienta | `… cannot be generated: {error de la estrategia}` | No |
 | `GenerateError::Clearing` (:203) | La derivación del despeje de cobre rechazó la herramienta | `… cannot be cleared: {error}` | No |
 | `GenerateError::Geometry` (:212) | El kernel rechazó la geometría de la herramienta | `… has unusable geometry: {error}` | No |
+| `GenerateError::PanelizeConstraintExceeded` (`generate.rs:229-239`) | La rejilla de un `Panelize` pasa un tope que el documento declaró (`constrain_x`/`constrain_y`), medido antes de emitir un solo move | `… declares a maximum panel {eje} of {tope} mm, and its grid spans {pedido} mm: the copies are not shrunk or dropped…` | No: ensanchar el tope o reducir la rejilla |
 | `NccError::UnknownEntity` (`ncc.rs:42`) | La herramienta cita una entidad que el documento no tiene | `toolpath "…" references unknown entity "…"` | No |
 | `NccError::NotAContour` (:50) | La entidad citada no es un contorno | `toolpath "…" entity "…" is not a contour` | No |
 | `NccError::Geometry` (:58) | El kernel rechazó la derivación del despeje | `toolpath "…" cannot be cleared: {error}` | No |
