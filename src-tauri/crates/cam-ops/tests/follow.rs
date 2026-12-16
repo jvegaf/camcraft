@@ -1062,3 +1062,36 @@ fn mouse_bite_holes_follow_the_declared_diameter_and_pitch() {
     "a 10 mm span on a 1.0 mm pitch holds exactly max(2, round(10 / 1.0)) = 10 perforations"
   );
 }
+
+#[test]
+fn mouse_bite_drills_refuse_a_pitch_that_asks_for_too_many_holes() {
+  let job = small_board();
+  let outline = job.outline();
+  let mut params = cutout_params(
+    0.0,
+    1.6,
+    1.6,
+    vec![Tab {
+      position: 0.25,
+      width: Length::from_mm(10.0),
+      height: Length::from_mm(0.6),
+    }],
+    TabKind::MouseBites,
+  );
+  // A pitch this small on the job's outline would ask for millions of perforations; the drills are
+  // refused by name, the same way an invalid diameter or pitch is (O17, S7).
+  params.mouse_bite_pitch = Length::from_mm(1.0e-6);
+  let contours = [outline];
+  let error = cam_ops::mouse_bite_drills(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect_err("a pitch below the hole-count bound must refuse");
+  assert!(
+    matches!(error, ToolpathError::MouseBiteTooManyHoles { .. }),
+    "{error:?}"
+  );
+}

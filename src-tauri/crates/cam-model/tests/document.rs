@@ -752,6 +752,73 @@ fn cutout_rejects_invalid_cut_depth_pass_depth_and_tabs() {
 }
 
 #[test]
+fn cutout_rejects_negative_extracut_length_and_undrillable_mouse_bite_pitch() {
+  // A negative extracut length backs the approach up past the cut's own start, so the pass can
+  // begin and cut on the wrong side of the seam. It is refused where the other cutout numbers are
+  // checked, matching the pass-depth rule next to it.
+  let document = document_with_operation(Operation::Cutout(CutoutParams {
+    margin: Length::from_mm(0.0),
+    tabs: Vec::new(),
+    tab_kind: TabKind::Straight,
+    pass_depth: Length::from_mm(0.5),
+    cut_depth: Length::from_mm(1.6),
+    cut_interiors: false,
+    extracut_length: Length::from_mm(-0.5),
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
+  }));
+  let error = document.validate().expect_err("must reject");
+  assert!(
+    matches!(error, ModelError::CutoutExtracutLengthNegative { .. }),
+    "{error:?}"
+  );
+  assert!(error.to_string().contains("-0.5"), "{error}");
+
+  // The default square contour is 400 mm around, so a 1.0e-6 mm pitch on a mouse-bite tab span
+  // would ask for millions of perforations; the document is refused instead of generated.
+  let document = document_with_operation(Operation::Cutout(CutoutParams {
+    margin: Length::from_mm(0.0),
+    tabs: vec![Tab {
+      position: 0.25,
+      width: Length::from_mm(10.0),
+      height: Length::from_mm(0.5),
+    }],
+    tab_kind: TabKind::MouseBites,
+    pass_depth: Length::from_mm(0.5),
+    cut_depth: Length::from_mm(1.6),
+    cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.0e-6),
+  }));
+  let error = document.validate().expect_err("must reject");
+  assert!(
+    matches!(error, ModelError::CutoutMouseBitePitchTooSmall { .. }),
+    "{error:?}"
+  );
+  assert!(error.to_string().contains("1"), "{error}");
+
+  // The declared defaults stay valid, so no document that was savable stops loading.
+  document_with_operation(Operation::Cutout(CutoutParams {
+    margin: Length::from_mm(0.0),
+    tabs: vec![Tab {
+      position: 0.25,
+      width: Length::from_mm(10.0),
+      height: Length::from_mm(0.5),
+    }],
+    tab_kind: TabKind::MouseBites,
+    pass_depth: Length::from_mm(0.5),
+    cut_depth: Length::from_mm(1.6),
+    cut_interiors: false,
+    extracut_length: Length::ZERO,
+    mouse_bite_diameter: Length::from_mm(0.8),
+    mouse_bite_pitch: Length::from_mm(1.6),
+  }))
+  .validate()
+  .expect("mouse-bite cutout with the declared pitch is valid");
+}
+
+#[test]
 fn paint_rejects_invalid_overlap_and_cut_depth() {
   document_with_operation(Operation::Paint(PaintParams {
     overlap: 0.5,

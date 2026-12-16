@@ -1,7 +1,7 @@
 //! Profile (follow) machining: cut along a contour with side offset, leads and tabs.
 
 use cam_geom::{Contour, LineSeg, Point2, Segment};
-use cam_model::{CutoutParams, Job, Tab, TabKind};
+use cam_model::{CutoutParams, Job, MAX_MOUSE_BITE_HOLES_PER_TAB, Tab, TabKind};
 
 use crate::params::{ProfileParams, ProfileSide};
 use cam_move::{Move, Point3};
@@ -128,7 +128,7 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
   let mut moves = Vec::new();
   for contour in request.contours {
     let cut = offset_cut(contour, lateral)?;
-    let centres = mouse_bite_centres(&cut, &params.tabs, diameter, pitch);
+    let centres = mouse_bite_centres(&cut, &params.tabs, diameter, pitch)?;
     for centre in centres {
       let at = machine_point(request.job, centre);
       moves.push(Move::Rapid {
@@ -187,18 +187,20 @@ fn lateral_offset_profile(side: ProfileSide, allowance: Length, tool: &ToolSpec)
 /// Hole centres along the cut contour for each tab span, in contour coordinates.
 ///
 /// The count is the document's own numbers: one hole when the span is no longer than the hole
-/// diameter, otherwise `max(2, round(span / pitch))` holes spread evenly over it (O17, S7).
+/// diameter, otherwise `max(2, round(span / pitch))` holes spread evenly over it (O17, S7). A pitch
+/// that would ask for more than [`cam_model::MAX_MOUSE_BITE_HOLES_PER_TAB`] holes on one span is
+/// refused by name instead of generating an unbounded count of holes and moves.
 fn mouse_bite_centres(
   contour: &Contour,
   tabs: &[Tab],
   hole_diameter: f64,
   hole_pitch: f64,
-) -> Vec<Point2> {
+) -> Result<Vec<Point2>, ToolpathError> {
   let segments = contour.segments();
   let lengths: Vec<f64> = segments.iter().map(|segment| segment.length()).collect();
   let total: f64 = lengths.iter().sum();
   if total <= 0.0 {
-    return Vec::new();
+    return Ok(Vec::new());
   }
   let spans = tab_spans(tabs, total);
   let mut centres = Vec::new();
@@ -212,6 +214,13 @@ fn mouse_bite_centres(
     } else {
       ((span_length / hole_pitch).round() as usize).max(2)
     };
+    if count > MAX_MOUSE_BITE_HOLES_PER_TAB {
+      return Err(ToolpathError::MouseBiteTooManyHoles {
+        span: span_length,
+        pitch: hole_pitch,
+        max_holes: MAX_MOUSE_BITE_HOLES_PER_TAB,
+      });
+    }
     for index in 0..count {
       let along = if count == 1 {
         (span.start + span.end) * 0.5
@@ -223,7 +232,7 @@ fn mouse_bite_centres(
       }
     }
   }
-  centres
+  Ok(centres)
 }
 
 fn point_along_contour(segments: &[Segment], lengths: &[f64], along: f64) -> Option<Point2> {
