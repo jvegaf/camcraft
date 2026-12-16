@@ -1,0 +1,72 @@
+# 148 — Tramo 5: exportación y automatización (O24–O30)
+
+Siete olas del roadmap de paridad (`docs/planning/flatcam-parity/07-roadmap-paridad.md` §3.6), **13 gaps
+`G-EXP-*`/`G-UI-01`**, declaradas 1.720–3.240 líneas en 12 slices. El tramo lleva la exportación de
+intercambio desde la ventana, el lenguaje de script con parámetros y control de flujo, las preferencias
+exportables, el Gerber de salida con aperturas y flashes, y abrir un G-code existente como job.
+
+## Surfaces
+
+- `src-tauri/crates/cam-export/` — DXF/SVG/Gerber, la imagen de la vista y el PDF
+- `src-tauri/crates/cam-post/` — el lector de G-code y el catálogo de `.pp`
+- `src-tauri/crates/cam-app/`, `cam-cli/`, `cam-store/`, `cam-model/` — el script, las preferencias, el
+  directorio de datos y lo que cada ola necesite
+- `src-tauri/src/` — registro IPC y DTOs (exportación, script, preferencias, PDF, G-code)
+- `src/` — diálogo de exportación, selector de post, ejecutor de script, preferencias, `Print (PDF)`,
+  `Open G-Code`
+- `fixtures/` — sólo lectura
+- `docs/`, `odd/tasks/148-*.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
+
+- **S1 · `G-EXP-02`** — «El diálogo de exportación del documento escribe `out.dxf` y `cam-cli export --format dxf` sobre el mismo `.cmc` produce los mismos bytes; con un documento que el formato no lleva, la ventana no escribe archivo y nombra el motivo.» (`07:526-541`)
+- **S2 · `G-EXP-03`** — «Guardar la vista produce un archivo que se abre fuera y cuyo encuadre coincide con la pantalla en el momento de guardar.» (`07:526-541`)
+- **S3 · `G-EXP-04`** — «Imprimir a PDF un documento con dos objetos produce un PDF de dos páginas cuya geometría coincide con los bounds de cada objeto dentro de 0,1 mm.» (`07:542-556`)
+- **S4 · `G-EXP-05`** — «Un `.pp` copiado al directorio de datos de la app aparece en el selector sin escribir su ruta, el archivo elegido se valida con `parse_post` antes de usarse y un `.pp` inválido se rechaza nombrando el archivo y sin cambiar el post vigente.» (`07:542-556`)
+- **S5 · `G-EXP-06`** — «La ventana ejecuta un `.cam` sobre el documento abierto y muestra el mismo reporte y el mismo diagnóstico `line L:C` que `cam-cli script` sobre el mismo archivo y documento.» (`07:557-570`)
+- **S6 · `G-EXP-07`** — «`cam-cli script` acepta al menos un parámetro nombrado que el script lee, y una referencia a un parámetro no provisto falla con código 2 nombrando el parámetro.» (`07:557-570`)
+- **S7 · `G-EXP-08`** — «Un script repite un bloque por cada fila de un archivo y el reporte nombra la iteración; el documento resultante es igual al de N invocaciones equivalentes.» (`07:571-584`)
+- **S8 · `G-EXP-10`** — «Un solo `cam-cli script` ejecuta import, isolate y export sobre el mismo documento y termina con el código del primer subcomando que falla, sin escribir el documento.» (`07:571-584`)
+- **S9 · `G-EXP-11`** — «Tras reiniciar, el diálogo de programa trae puestos el último diámetro, avance, plunge y husillo usados, y el valor escrito es el que `settings.json` guarda.» (`07:585-600`)
+- **S10 · `G-EXP-12`** — «Exportar las preferencias a un archivo y reimportarlas en una instalación nueva reproduce los mismos valores sin editar JSON a mano, y un archivo inválido se rechaza sin cambiar los vigentes.» (`07:585-600`)
+- **S11 · `G-EXP-13`** — «Arrancar el host con un directorio de datos alternativo escribe allí `settings.json`, `recents.json` y `tools.sqlite` y ninguno en el directorio por defecto.» (`07:585-600`)
+- **S12 · `G-EXP-14`** — «Exportar al Gerber un documento importado de un archivo con tres aperturas y doce flashes produce un archivo cuyo texto declara tres `%ADD` y doce `D03`, y cuyas regiones, imageadas, coinciden con las del original dentro de 1e-3 mm.» (`07:601-613`)
+- **S13 · `G-UI-01`** — «Abrir un `.gcode` de `fixtures/` produce un `MoveStream` del mismo número de movimientos y el mismo tiempo que su documento de origen; un archivo que el lector no entiende se rechaza nombrando la línea.» (`07:614-626`)
+
+## Tasks
+
+- **T1 · O24, S1–S2** — Exportación de intercambio desde la ventana (el mismo DXF que la CLI; el formato que
+  no lleva se rechaza nombrando el motivo) y guardar la vista. **Riesgo item 5** (dependencia nueva en el
+  binario). 2 slices. Route: writer. Commit: sí.
+- **T2 · O25, S3–S4** — PDF de dos páginas con la geometría de cada objeto dentro de 0,1 mm, y catálogo de
+  post-procesadores desde el directorio de datos (validado con `parse_post`, rechazo nombrando archivo sin
+  cambiar el post vigente). **Riesgo item 5** (`G-EXP-04`) y **item 2** (`G-EXP-05`, superficie de
+  seguridad). 2 slices. Route: writer. Commit: sí.
+- **T3 · O26, S5–S6** — Script desde la ventana con el mismo reporte y `line L:C` que `cam-cli script`, y
+  parámetros nombrados en la CLI (referencia no provista → código 2 nombrando el parámetro). **Riesgo
+  item 1** (`G-EXP-06` escribe datos del usuario). 2 slices. Route: writer. Commit: sí.
+- **T4 · O27, S7–S8** — Repetición de bloque por fila con reporte de iteración, y `script` que corre
+  import+isolate+export en una invocación terminando con el código del primer subcomando que falla, sin
+  escribir el documento. Depende de O3 (`import` en el lenguaje). Sin riesgo. 2 slices. Route: writer.
+  Commit: sí.
+- **T5 · O28, S9–S11** — Preferencias de mecanizado recordadas en el diálogo de programa, export/import de
+  preferencias, y directorio de datos alternativo que escribe los tres archivos ahí y no en el de defecto.
+  **Riesgo item 1** (`G-EXP-11`/`G-EXP-12` escriben datos). Depende de O10. 1 slice. Route: writer.
+  Commit: sí.
+- **T6 · O29, S12** — Gerber de salida que re-emite tabla de aperturas y flashes, con regiones imageadas
+  dentro de 1e-3 mm. Depende de O5 (`G-IMP-06`). Sin riesgo. 2 slices. Route: writer. Commit: sí.
+- **T7 · O30, S13** — Abrir un `.gcode` de `fixtures/` como job (mismo número de movimientos y tiempo que
+  su documento de origen; rechazo nombrando la línea). Sin riesgo. 2 slices. Route: writer. Commit: sí.
+
+## Log
+
+- **L1** — «arranca tramo 5» (2026-12-16), tras publicar y mergear el Tramo 4 en `master` (`6145c82`).
+  Autoriza ejecutar las olas O24–O30 del roadmap de paridad.
+- **L2** — Riesgos por ola leídos de §3.6: O24 item 5 (dependencia nueva en el binario), O25 item 5 y
+  item 2 (superficie de seguridad), O26 item 1 (escribe datos del usuario), O28 item 1 (escribe datos),
+  el resto sin riesgo. Las dependencias ya están en `master`: O10 (preferencias con versión), O5
+  (aperturas), O3 (`import` en el lenguaje). Se recorre en el orden de §3.6 (O24→O30).
+- **L3** — Rama `feat/148-tramo5-exportacion-automatizacion` sobre `origin/master` (`6145c82`); ficha 148 y
+  fila en `odd/tasks/INDEX.md`.
