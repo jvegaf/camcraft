@@ -49,3 +49,19 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   O12 y O9, ya en `master`).
 - **L3** — Rama `feat/147-tramo4-herramienta-diagnostico` sobre `origin/master` (`8097016`); ficha 147
   y fila en `odd/tasks/INDEX.md`.
+
+- **L4 — Cierre de O22 (`b759dbe`), S1–S3. Revisión nativa APROBADA en una ronda**
+  (`review-acf63f1613d0c3a4`). S1: `ToolShape` gana `BallNose` y `CornerRadius` junto a `Cylinder` y `VBit` y
+  `tool_shape` mapea los siete `ToolKind`; un kind sin su dato se rechaza nombrándolo en vez de barrerse como
+  cilindro; la ball-nose de 6 mm deja una semiesfera de 3 mm, probado en el mismo test que el rechazo. S2:
+  `tol_min`/`tol_max` opcionales en la ficha, columna SQLite con migración y `ToolEntry` del archivo, validados
+  `tol_min <= tol_max` y `tol_min >= 0` con frase propia para la ventana invertida, y round-trip export/import.
+  S3: `ToolDestination` de conjunto cerrado, opcional (ausente = ninguno, informado como tal); cambiarlo no
+  toca geometría ni avances; la biblioteca ordena por destino con los sin-destino al final.
+  **Nota de proceso**: el writer que lo implementó fue interrumpido antes de reportar; el árbol quedó completo y
+  verde (`cargo check` limpio, `cargo test --workspace` 0 fallos) y lo verificó y commiteó el padre.
+  **Avisos no bloqueantes de la revisión**: (a) la biblioteca ordena por el texto del slug y no por el orden
+  declarado de `ToolDestination::ALL` (el test usa Isolation/Paint cuyos órdenes coinciden); (b) el test e2e de
+  huella no prueba la huella de `CornerRadius` ni el rechazo de `Drill` sin ángulo incluido; (c) un slug de
+  destino persistido que esta build no conoce se decodifica como `None` en silencio y un guardar lo escribe
+  NULL — el import de archivo sí lo rechaza por nombre, la DB no.
