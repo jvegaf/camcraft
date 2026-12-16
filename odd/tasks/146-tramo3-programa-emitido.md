@@ -194,3 +194,15 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   enormes) y el chequeo de tope calcula `reach + (count-1)*spacing` sin magnitud de `spacing`, así que un
   `spacing` negativo puede dejar pasar una rejilla mayor que el tope. El aviso de ancho de ranura quedó
   repetido informativamente tras corregirse.
+
+- **L10 — Cierre documental del Tramo 3 y deuda pagada.** `d559383`: **DEBT-006 pagada** — 242 de las 243
+  citas desnudas ancladas a su archivo como `path:N` y las 44 citas de símbolo re-ancladas tras el
+  crecimiento del tramo; queda 1 bare a propósito (`GAPS_CAMCRAFT.md:691`, frase histórica) y 284
+  ambiguas rechazadas por el gate. `27c3d72`: **DEBT-005 pagada** (justfile sin `--exclude` de crates
+  retiradas; el commit sólo lleva esa línea, las recetas del humano quedan sin commitear). `bbe97bb`:
+  **DEBT-007 pagada** (e2e de `optimize_order` en el CLI y ordenador sin clones, con una línea de
+  adaptación de firma en `program.rs:172` ratificada por el padre). `9ef9806`: documentación del
+  `cam-program@2`, `ProgramSetup`, los parámetros de operación y las negativas nuevas del emisor.
+  Gates: citas strict 0 misses (360 matched, 2899 verificadas), docs 258 archivos, deuda 7 filas
+  (DEBT-004 abierta por bloqueo externo). Suites: `cargo test --workspace` 1590, `pnpm vitest` 603.
+  **Tramo 3 completo: código, revisiones, deuda pagada y documentación. Sin publicar.**
