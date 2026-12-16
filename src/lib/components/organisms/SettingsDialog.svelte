@@ -52,7 +52,14 @@ import {
 // `Import…` and `Export…` are drawn by artboard 05 (S12) but have no command behind them: the CAM
 // library has no import/export in `invoke_handler` (107 S13). They render disabled — no invented
 // dialog, no invented behaviour — and become enabled only when a real command exists.
-type SettingControl = 'theme' | 'autosave' | 'number' | 'units' | 'workspace' | 'language';
+type SettingControl =
+  | 'theme'
+  | 'autosave'
+  | 'number'
+  | 'grid-link'
+  | 'units'
+  | 'workspace'
+  | 'language';
 
 /** The draft field a numeric row edits; the draft keeps text until `Save changes` parses it. */
 type NumericField = 'gridX' | 'gridY' | 'snapMax' | 'unitsPrecision';
@@ -183,6 +190,15 @@ const SETTINGS_GROUPS: SettingsGroup[] = [
                 field: 'gridY'
               },
               {
+                // 147 T2 (S4): the linked grid axes. While it is on, typing X copies its value to
+                // Y; typing Y changes Y only. It is a dialog convenience, never a stored setting.
+                id: 'grid-link',
+                label: 'Link grid axes',
+                hint:
+                  'While on, typing X copies its value to Y. Typing Y changes Y only.',
+                control: 'grid-link'
+              },
+              {
                 id: 'snap-max',
                 label: 'Snap distance (mm)',
                 hint:
@@ -302,6 +318,9 @@ function draftOf(
 
 let stored = $state<Settings>({ ...DEFAULTS });
 let settings = $state<Settings>({ ...DEFAULTS });
+// 147 T2 (S4): the link between the grid axes, on only while the dialog drafts it. It is never
+// written to the settings file and it starts off with every open.
+let gridLink = $state(false);
 let error = $state('');
 let query = $state('');
 let activePageId = $state(FIRST_PAGE.id);
@@ -457,6 +476,16 @@ function selectWorkspace(workspace: 'A4' | null) {
 
 function setNumberField(field: NumericField, value: string) {
   settings = { ...settings, [field]: value };
+  // 147 T2 (S4): with the link on, an X edit copies the text the operator just typed into Y, so
+  // both axes carry the same step until the save parses it. A Y edit runs one way only: X stays.
+  if (field === 'gridX' && gridLink) {
+    settings = { ...settings, gridY: value };
+  }
+  error = '';
+}
+
+function selectGridLink(linked: boolean) {
+  gridLink = linked;
   error = '';
 }
 
@@ -492,6 +521,7 @@ $effect(() => {
     // A freshly opened dialog starts from the stored preference and an empty search.
     error = '';
     query = '';
+    gridLink = false;
     activePageId = FIRST_PAGE.id;
     stored = { ...DEFAULTS };
     settings = { ...DEFAULTS };
@@ -813,6 +843,29 @@ const noteText = css({
                             aria-pressed={settings.autosave}
                             aria-describedby={`${uid}-${row.id}-hint`}
                             onclick={() => selectAutosave(true)}
+                          >
+                            On
+                          </button>
+                        </div>
+                      {:else if row.control === 'grid-link'}
+                        <!-- 147 T2 (S4): the link is a draft-time convenience; it never reaches
+                             the settings file, so it is not part of the write payload. -->
+                        <div class={seg} role="group" aria-label={row.label}>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={!gridLink}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectGridLink(false)}
+                          >
+                            Off
+                          </button>
+                          <button
+                            type="button"
+                            class={segOption}
+                            aria-pressed={gridLink}
+                            aria-describedby={`${uid}-${row.id}-hint`}
+                            onclick={() => selectGridLink(true)}
                           >
                             On
                           </button>

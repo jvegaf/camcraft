@@ -575,6 +575,16 @@ describe('snapToGrid', () => {
   it('snaps to the nearest multiple, including below zero', () => {
     expect(snapToGrid(-0.97, -4.96, 1, 1, 0.05)).toEqual({ x: -1, y: -5 });
   });
+
+  // 147 T2 (S4): a zero step is the off switch for that axis' class of snap, and only for it: the
+  // other axis keeps snapping to its own step.
+  it('disables the X snap with a zero step and keeps Y snapping', () => {
+    expect(snapToGrid(1.03, 5.03, 0, 1, 0.05)).toEqual({ x: 1.03, y: 5 });
+  });
+
+  it('disables the Y snap with a zero step and keeps X snapping', () => {
+    expect(snapToGrid(1.03, 5.03, 1, 0, 0.05)).toEqual({ x: 1, y: 5.03 });
+  });
 });
 
 // 145 T6 (S17): the length readouts of the HUD and the status bar are formatted here, once, so the

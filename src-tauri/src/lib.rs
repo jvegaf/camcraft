@@ -578,6 +578,111 @@ fn board_geometry(
   })
 }
 
+/// One place where a contour crosses or touches itself, as the shell's diagnostics panel shows it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityIntersectionDto {
+  pub x: f64,
+  pub y: f64,
+  pub first: usize,
+  pub second: usize,
+}
+
+/// The diagnostics of one entity the shell selected (147 T2, S5).
+///
+/// The numbers are `cam_geom::validate::inspect`'s — the same call `cam-cli check` prints — so the
+/// panel and the CLI agree by construction on the same document: the same open gap in
+/// millimetres, the same intersection coordinate and segment pair, the same degenerate indices.
+/// The panel formats these numbers itself, to the decimals `check` prints; the command does not
+/// carry strings so the numbers cannot drift from the kernel's answer.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityCheckDto {
+  pub schema: String,
+  pub layer_id: String,
+  pub entity_id: String,
+  /// The gap between the ends of an open contour, in millimetres; `None` when it is closed.
+  pub open_gap_mm: Option<f64>,
+  pub intersections: Vec<EntityIntersectionDto>,
+  /// Indices of the segments shorter than the tolerance.
+  pub degenerate_segments: Vec<usize>,
+}
+
+/// Which entity the shell asked about: the layer and the entity the selection named, the same ids
+/// `board_geometry` publishes and a click selects by.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityCheckRequestDto {
+  pub layer_id: String,
+  pub entity_id: String,
+}
+
+fn entity_check_impl(
+  runtime: &AppRuntime,
+  request: EntityCheckRequestDto,
+) -> Result<EntityCheckDto, CommandErrorDto> {
+  let state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  let document = state.app.document();
+  let layer = document
+    .layers
+    .iter()
+    .find(|layer| layer.id == request.layer_id)
+    .ok_or_else(|| {
+      CommandErrorDto::new(
+        "entity_check_unknown_layer",
+        format!("layer \"{}\" is not in the document", request.layer_id),
+      )
+    })?;
+  let entity = layer
+    .entities
+    .iter()
+    .find(|entity| entity.id == request.entity_id)
+    .ok_or_else(|| {
+      CommandErrorDto::new(
+        "entity_check_unknown_entity",
+        format!("entity \"{}\" is not in the layer", request.entity_id),
+      )
+    })?;
+  let cam_model::EntityKind::Contour { contour } = &entity.kind else {
+    return Err(CommandErrorDto::new(
+      "entity_check_not_a_contour",
+      format!("entity \"{}\" has no contour to inspect", entity.id),
+    ));
+  };
+  // The standard policy is exactly what `cam-cli check` inspects under, so a clean panel and a
+  // clean CLI answer — and a flagged one — name the same problems with the same numbers.
+  let issues = cam_geom::validate::inspect(contour, cam_geom::TolerancePolicy::standard());
+  Ok(EntityCheckDto {
+    schema: "cam-entity-check@1".into(),
+    layer_id: request.layer_id,
+    entity_id: request.entity_id,
+    open_gap_mm: issues.open,
+    intersections: issues
+      .intersections
+      .into_iter()
+      .map(|intersection| EntityIntersectionDto {
+        x: intersection.point.x,
+        y: intersection.point.y,
+        first: intersection.first,
+        second: intersection.second,
+      })
+      .collect(),
+    degenerate_segments: issues.degenerate,
+  })
+}
+
+/// Diagnose one selected entity: open gap, self-intersections and degenerate segments.
+#[tauri::command]
+fn entity_check(
+  runtime: State<'_, AppRuntime>,
+  request: EntityCheckRequestDto,
+) -> Result<EntityCheckDto, CommandErrorDto> {
+  catch_command_panics(|| entity_check_impl(&runtime, request))
+}
+
 /// One toolpath of the open document, as the CAM browser lists it and the operation inspector shows
 /// it.
 ///
@@ -3099,6 +3204,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     update_settings,
     cam_context,
     board_geometry,
+    entity_check,
     cam_operations,
     toolpath_add,
     toolpath_set_selection,
@@ -4139,6 +4245,194 @@ mod tests {
     assert_eq!(answer["units"], serde_json::json!("mm"));
     assert_eq!(answer["layers"][0]["id"], serde_json::json!("top-copper"));
     assert_eq!(answer["layers"][0]["contours"][0]["closed"], serde_json::json!(false));
+  }
+
+  // 147 T2 (S5): the shell's per-entity diagnostics answer the same
+  // `cam_geom::validate::inspect` `cam-cli check` prints, so the numbers the panel shows are the
+  // ones the CLI writes for the same document — same gap in millimetres, same intersection
+  // coordinate and segment pair, same degenerate indices — by construction, never by a second
+  // implementation of the rules.
+
+  /// The crossing bow-tie the cam-cli check tests use: four sides that meet again at the centre,
+  /// so `check` prints `E1 self-intersection at 5.000, 5.000 (segments 0, 2)`.
+  fn figure_eight_contour() -> cam_geom::Contour {
+    cam_geom::Contour::from_points(
+      &[
+        cam_geom::Point2::new(0.0, 0.0),
+        cam_geom::Point2::new(10.0, 10.0),
+        cam_geom::Point2::new(10.0, 0.0),
+        cam_geom::Point2::new(0.0, 10.0),
+      ],
+      true,
+    )
+    .expect("figure eight")
+  }
+
+  fn entity_with_id(id: &str, contour: cam_geom::Contour) -> cam_model::Entity {
+    cam_model::Entity {
+      id: id.to_string(),
+      kind: cam_model::EntityKind::Contour { contour },
+      source: cam_model::Provenance::default(),
+    }
+  }
+
+  fn entity_check_request(layer_id: &str, entity_id: &str) -> EntityCheckRequestDto {
+    EntityCheckRequestDto {
+      layer_id: layer_id.to_string(),
+      entity_id: entity_id.to_string(),
+    }
+  }
+
+  #[test]
+  fn entity_check_reports_the_intersection_cam_cli_check_prints() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![entity_with_id("E1", figure_eight_contour())];
+    doc.layers = vec![copper];
+    let rt = runtime_with(doc);
+
+    let answer =
+      serde_json::to_value(entity_check_impl(&rt, entity_check_request("top-copper", "E1"))
+        .expect("entity_check answers"))
+      .expect("serialise");
+    assert_eq!(answer["schema"], serde_json::json!("cam-entity-check@1"));
+    // The contour is closed, so there is no gap; the panel's numbers are the ones `check` prints
+    // at three decimals for this exact contour.
+    assert_eq!(answer["openGapMm"], serde_json::json!(null));
+    assert_eq!(
+      answer["intersections"],
+      serde_json::json!([{ "x": 5.0, "y": 5.0, "first": 0, "second": 2 }])
+    );
+    assert_eq!(answer["degenerateSegments"], serde_json::json!([]));
+  }
+
+  #[test]
+  fn entity_check_reports_an_open_gap_in_the_millimetres_cam_cli_prints() {
+    // The open contour the cam-cli check test uses, whose gap `check` prints as
+    // `E1 open: gap 10.7703 mm` at four decimals.
+    let open = cam_geom::Contour::from_points(
+      &[
+        cam_geom::Point2::new(0.0, 0.0),
+        cam_geom::Point2::new(10.0, 0.0),
+        cam_geom::Point2::new(10.0, 4.0),
+      ],
+      false,
+    )
+    .expect("open contour");
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![entity_with_id("E1", open)];
+    doc.layers = vec![copper];
+    let rt = runtime_with(doc);
+
+    let answer = entity_check_impl(&rt, entity_check_request("top-copper", "E1"))
+      .expect("entity_check answers");
+    let gap = answer.open_gap_mm.expect("the contour is open");
+    // The panel formats the same f64 `check` prints, to the same four decimals.
+    assert_eq!(format!("{gap:.4}"), "10.7703");
+    assert!(answer.intersections.is_empty());
+    assert!(answer.degenerate_segments.is_empty());
+  }
+
+  #[test]
+  fn entity_check_answers_no_issues_for_a_valid_contour() {
+    let rectangle = cam_geom::Contour::from_points(
+      &[
+        cam_geom::Point2::new(0.0, 0.0),
+        cam_geom::Point2::new(10.0, 0.0),
+        cam_geom::Point2::new(10.0, 5.0),
+        cam_geom::Point2::new(0.0, 5.0),
+      ],
+      true,
+    )
+    .expect("a valid rectangle");
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![entity_with_id("E1", rectangle)];
+    doc.layers = vec![copper];
+    let rt = runtime_with(doc);
+
+    let answer = entity_check_impl(&rt, entity_check_request("top-copper", "E1"))
+      .expect("entity_check answers");
+    assert_eq!(answer.open_gap_mm, None);
+    assert!(answer.intersections.is_empty());
+    assert!(answer.degenerate_segments.is_empty());
+  }
+
+  #[test]
+  fn entity_check_refuses_an_unknown_layer_and_an_unknown_entity_by_name() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![entity_with_id("E1", figure_eight_contour())];
+    doc.layers = vec![copper];
+    let rt = runtime_with(doc);
+
+    let unknown_layer =
+      entity_check_impl(&rt, entity_check_request("bottom-copper", "E1"))
+        .expect_err("an unknown layer is refused");
+    assert_eq!(unknown_layer.code, "entity_check_unknown_layer");
+    assert_eq!(
+      unknown_layer.message,
+      "layer \"bottom-copper\" is not in the document"
+    );
+
+    let unknown_entity =
+      entity_check_impl(&rt, entity_check_request("top-copper", "E9"))
+        .expect_err("an unknown entity is refused");
+    assert_eq!(unknown_entity.code, "entity_check_unknown_entity");
+    assert_eq!(
+      unknown_entity.message,
+      "entity \"E9\" is not in the layer"
+    );
+  }
+
+  #[test]
+  fn entity_check_says_when_the_entity_has_no_contour_to_inspect() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![cam_model::Entity {
+      id: "E1".to_string(),
+      kind: cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(0.0, 0.0),
+        diameter: cam_units::Length::from_mm(2.0),
+      },
+      source: cam_model::Provenance::default(),
+    }];
+    doc.layers = vec![copper];
+    let rt = runtime_with(doc);
+
+    let refusal = entity_check_impl(&rt, entity_check_request("top-copper", "E1"))
+      .expect_err("a drill has no contour");
+    assert_eq!(refusal.code, "entity_check_not_a_contour");
+    assert_eq!(
+      refusal.message,
+      "entity \"E1\" has no contour to inspect"
+    );
+  }
+
+  #[test]
+  fn entity_check_is_registered_and_answers_over_ipc() {
+    let mut doc = Document::new(Board::default_board());
+    let mut copper = layer("top-copper", cam_model::LayerRole::CopperTop);
+    copper.entities = vec![entity_with_id("E1", figure_eight_contour())];
+    doc.layers = vec![copper];
+    let app = toolpath_app(runtime_with(doc));
+    let webview = mock_webview(&app);
+
+    let answer = invoke(
+      &webview,
+      "entity_check",
+      request_body(serde_json::json!({
+        "layerId": "top-copper",
+        "entityId": "E1"
+      })),
+    )
+    .expect("the registered command answers");
+    assert_eq!(answer["schema"], serde_json::json!("cam-entity-check@1"));
+    assert_eq!(
+      answer["intersections"][0]["second"],
+      serde_json::json!(2)
+    );
   }
 
   fn toolpath(

@@ -7,6 +7,7 @@ import {
   setStatus,
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
+import { workbenchView } from '$lib/components/workbench/workbenchView.svelte';
 import WorkbenchPage from './+page.svelte';
 
 // Page contract (101 T2, S2): `WorkbenchShell` stopped being a component and became the body of
@@ -128,6 +129,99 @@ describe('workbench page', () => {
     expect(screen.getByLabelText('Inspector')).toBeTruthy();
     expect(screen.getByLabelText('Status bar')).toBeTruthy();
     expect(screen.getByText('Camcraft')).toBeTruthy();
+  });
+
+  // 147 T2 (S5): the selected entity's diagnostics take the inspector slot, because the entity the
+  // canvas click named is the selection context the shell already shows there; with no entity
+  // selected the operation inspector is back. The numbers the panel shows are the backend's own,
+  // so they are the ones `cam-cli check` prints for the same entity.
+  it('shows the entity diagnostics in the inspector slot while an entity is selected', async () => {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'board_geometry':
+          // The canvas self-heals the selection against the payload it draws (pruneEntitySelection),
+          // so the board has to publish the layer and the entity the selection names for the
+          // diagnostics panel to stay on screen.
+          return Promise.resolve({
+            schema: 'cam-board-geometry@1',
+            units: 'mm',
+            bounds: { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+            layers: [
+              {
+                id: 'layer-fcu',
+                name: 'F.Cu',
+                role: 'copper_top',
+                side: 'top',
+                visible: true,
+                color: '#dc5a5a',
+                bounds: { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+                contours: [
+                  {
+                    id: 'E1',
+                    points: [0, 0, 10, 0, 10, 10, 0, 10],
+                    closed: true
+                  }
+                ],
+                drills: [],
+                slots: []
+              }
+            ]
+          });
+        case 'entity_check':
+          return Promise.resolve({
+            schema: 'cam-entity-check@1',
+            layerId: 'layer-fcu',
+            entityId: 'E1',
+            openGapMm: null,
+            intersections: [{ x: 5, y: 5, first: 0, second: 2 }],
+            degenerateSegments: []
+          });
+        default:
+          // `board_geometry` lands here: the shell mounts without a board, as above.
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    workbenchView.entitySelection = { layerId: 'layer-fcu', entityId: 'E1' };
+    // jsdom has no `Path2D`, and this test is the one that hands the canvas a real payload: a
+    // minimal stub keeps `buildLayerPaths` off the `Path2D is not defined` failure the other
+    // mounts avoid by having no board at all.
+    class MinimalPath2D {
+      moveTo() {}
+      lineTo() {}
+      arc() {}
+      closePath() {}
+    }
+    vi.stubGlobal('Path2D', MinimalPath2D);
+    try {
+      render(WorkbenchPage, {});
+
+      // The canvas self-heals the selection against the payload it draws, so the selection is set
+      // the way a click would: after the board the entity belongs to is on screen.
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('board_geometry')
+      );
+      workbenchView.entitySelection = { layerId: 'layer-fcu', entityId: 'E1' };
+
+      expect(
+        await screen.findByText(
+          'Self-intersection at 5.000, 5.000 (segments 0, 2)'
+        )
+      ).toBeTruthy();
+      expect(screen.getByLabelText('Entity diagnostics')).toBeTruthy();
+      // The swap: with an entity selected the operation inspector is not on screen.
+      expect(screen.queryByLabelText('Inspector')).toBeNull();
+    } finally {
+      workbenchView.entitySelection = null;
+      vi.unstubAllGlobals();
+    }
   });
 
   it('asks the bridge for document status on mount', async () => {

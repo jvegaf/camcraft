@@ -63,6 +63,15 @@ let selectionDepthLabel = $derived(
 // 145 T6 (S18): the bar copy follows the stored interface language through the store, like the
 // units do; the catalogue falls back to English for anything it does not declare.
 const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
+
+// 147 T2 (S4): the chip shows the grid step it always showed, and says `Grid —` when that step is
+// zero — a zero step switches that class of snap off, so there is no grid step to name. `null` is
+// the catalogue's "say Grid — instead of a number" value.
+const gridChip = $derived(
+  displaySettings.gridX > 0 && Number.isFinite(displaySettings.gridX)
+    ? String(displaySettings.gridX)
+    : null
+);
 </script>
 
 <footer class={statusBar} aria-label={copy.statusBarAriaLabel}>
@@ -70,7 +79,7 @@ const copy = $derived(catalogueFor(workbenchState.displaySettings.language));
   <span class={mono}>Y {coordinate(workbenchState.pointer?.y)}</span>
   <span class={mono}>Z {coordinate(workbenchState.pointer?.z)}</span>
   <span class={sep} aria-hidden="true"></span>
-  <span>{copy.statusBarUnitsBlock(displaySettings.units, String(displaySettings.gridX))}</span>
+  <span>{copy.statusBarUnitsBlock(displaySettings.units, gridChip)}</span>
   {#if workbenchState.selection}
     <span class={sep} aria-hidden="true"></span>
     <span class={mono}>{copy.statusBarTri(workbenchState.selection.index)}</span>

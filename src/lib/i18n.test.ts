@@ -25,6 +25,9 @@ describe('i18n catalogue (145 T6, S18)', () => {
     expect(en.hudDistance('5.00', 'mm')).toBe('Distance 5.00 mm');
     expect(en.statusBarAriaLabel).toBe('Status bar');
     expect(en.statusBarUnitsBlock('mm', '1')).toBe('mm · Grid 1 mm · GRBL');
+    // 147 T2 (S4): a zero grid step switches that class of snap off, and the chip says so with
+    // `Grid —` instead of a number — no "mm" after the dash, because no step is shown.
+    expect(en.statusBarUnitsBlock('mm', null)).toBe('mm · Grid — · GRBL');
     expect(en.statusBarTri(3)).toBe('Tri 3');
     expect(en.statusBarNoErrors).toBe('● No errors');
   });
@@ -37,6 +40,8 @@ describe('i18n catalogue (145 T6, S18)', () => {
     expect(es.hudDistance('5.00', 'mm')).toBe('Distancia 5.00 mm');
     expect(es.statusBarAriaLabel).toBe('Barra de estado');
     expect(es.statusBarUnitsBlock('mm', '1')).toBe('mm · Rejilla 1 mm · GRBL');
+    // 147 T2 (S4): the zero step is said the same way in Spanish.
+    expect(es.statusBarUnitsBlock('mm', null)).toBe('mm · Rejilla — · GRBL');
     expect(es.statusBarNoErrors).toBe('● Sin errores');
   });
 

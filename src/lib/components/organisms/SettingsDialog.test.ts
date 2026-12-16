@@ -830,6 +830,72 @@ describe('SettingsDialog', () => {
     );
   });
 
+  // 147 T2 (S4): the linked grid axes. While the link is on, typing X copies its value to Y, so
+  // the two axes are edited in one move; typing Y changes Y only and leaves X as it is. The link
+  // is a dialog convenience, not a stored setting: it starts off and is never written to the file.
+  it('copies the typed X step into Y while the grid link is on', async () => {
+    bridge(async (command, args) => {
+      if (command === 'get_settings') return { theme: 'light' };
+      if (command === 'update_settings') {
+        return (args as { settings?: unknown })?.settings;
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const { user, dialog } = await openViewPage();
+
+    const link = within(dialog).getByRole('group', { name: 'Link grid axes' });
+    await user.click(within(link).getByRole('button', { name: 'On' }));
+
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    await user.clear(gridX);
+    await user.type(gridX, '0.25');
+
+    const gridY = within(dialog).getByRole('spinbutton', {
+      name: 'Grid Y step (mm)'
+    }) as HTMLInputElement;
+    expect(gridY.value).toBe('0.25');
+
+    await user.click(footerButton(dialog, 'Save changes'));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          ...FULL_DEFAULT_SETTINGS,
+          theme: 'light',
+          gridX: 0.25,
+          gridY: 0.25
+        }
+      })
+    );
+  });
+
+  it('leaves the X step unchanged when Y is typed while the link is on', async () => {
+    bridge(async (command, args) => {
+      if (command === 'get_settings') return { theme: 'light' };
+      if (command === 'update_settings') {
+        return (args as { settings?: unknown })?.settings;
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const { user, dialog } = await openViewPage();
+
+    const link = within(dialog).getByRole('group', { name: 'Link grid axes' });
+    await user.click(within(link).getByRole('button', { name: 'On' }));
+
+    const gridY = within(dialog).getByRole('spinbutton', {
+      name: 'Grid Y step (mm)'
+    }) as HTMLInputElement;
+    await user.clear(gridY);
+    await user.type(gridY, '2');
+
+    // Typing Y is a Y-only edit even with the link on: the copy runs one way, X → Y.
+    const gridX = within(dialog).getByRole('spinbutton', {
+      name: 'Grid X step (mm)'
+    }) as HTMLInputElement;
+    expect(gridX.value).toBe('1');
+  });
+
   it('keeps the dialog open with an error and writes nothing when a number is not a number', async () => {
     const { user, dialog } = await openViewPage();
 
