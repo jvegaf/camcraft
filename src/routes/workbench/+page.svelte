@@ -6,6 +6,7 @@ import {
   BoardCanvas,
   BoardEmptyState,
   CamObjectBrowser,
+  EntityDiagnostics,
   OperationInspector,
   RibbonToolbar,
   StatusBar,
@@ -28,6 +29,7 @@ import {
   setStatus,
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
+import { workbenchView } from '$lib/components/workbench/workbenchView.svelte';
 
 // Workbench page (101 T2, S2): the body of the old `WorkbenchShell` component, now the route screen
 // the `atomic-design` skill asks for ("Route screen wiring data/actions → Page in `src/routes/`").
@@ -501,7 +503,14 @@ function handleBack() {
       <CamObjectBrowser />
     {/snippet}
     {#snippet inspector()}
-      <OperationInspector />
+      <!-- 147 T2 (S5): the selected entity's diagnostics take the inspector slot — the selection
+           context the shell already shows there — and the operation inspector is back the moment
+           the canvas click that names no entity clears the selection. -->
+      {#if workbenchView.entitySelection}
+        <EntityDiagnostics />
+      {:else}
+        <OperationInspector />
+      {/if}
     {/snippet}
     {#snippet statusBar()}
       <StatusBar />

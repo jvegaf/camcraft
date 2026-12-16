@@ -26,6 +26,9 @@ fn sound(number: u32) -> StoredTool {
       shank_diameter: Some(Length::from_mm(6.0)),
       overall_length: Some(Length::from_mm(60.0)),
       custom_attributes: None,
+      tol_min: None,
+      tol_max: None,
+      destination: None,
     },
     cutting: CuttingData {
       id: format!("G{number}-cut"),
@@ -523,4 +526,52 @@ fn partitioning_an_import_keeps_only_what_is_not_a_duplicate_in_order() {
   assert_eq!(skipped, 1);
   assert_eq!(added.len(), 1);
   assert_eq!(added[0].geometry.id, fresh.geometry.id);
+}
+
+// --- G-GEO-08: the tolerance window ---
+
+#[test]
+fn an_inverted_tolerance_window_is_refused_with_its_own_sentence() {
+  let mut tool = sound(1);
+  tool.geometry.tol_min = Some(Length::from_mm(0.2));
+  tool.geometry.tol_max = Some(Length::from_mm(0.1));
+  let error = validate_tool(&tool).expect_err("an inverted window is refused");
+  assert_eq!(
+    error,
+    ToolProblem::TolWindowInverted { min: 0.2, max: 0.1 }
+  );
+  let sentence = error.sentence();
+  assert!(sentence.contains("inverted"), "{sentence}");
+  assert!(sentence.contains("0.2") && sentence.contains("0.1"), "{sentence}");
+}
+
+#[test]
+fn a_negative_tolerance_minimum_is_refused_with_its_own_sentence() {
+  let mut tool = sound(1);
+  tool.geometry.tol_min = Some(Length::from_mm(-0.1));
+  let error = validate_tool(&tool).expect_err("a negative tolerance minimum is refused");
+  assert_eq!(error, ToolProblem::TolMinNegative(-0.1));
+  let sentence = error.sentence();
+  assert!(sentence.contains("minimum") && sentence.contains("negative"), "{sentence}");
+  assert!(sentence.contains("0.1"), "{sentence}");
+}
+
+#[test]
+fn a_negative_tolerance_maximum_is_refused_with_its_own_sentence() {
+  let mut tool = sound(1);
+  tool.geometry.tol_max = Some(Length::from_mm(-0.1));
+  let error = validate_tool(&tool).expect_err("a negative tolerance maximum is refused");
+  assert_eq!(error, ToolProblem::TolMaxNegative(-0.1));
+  let sentence = error.sentence();
+  assert!(sentence.contains("maximum") && sentence.contains("negative"), "{sentence}");
+  assert!(sentence.contains("0.1"), "{sentence}");
+}
+
+#[test]
+fn a_tolerance_window_that_is_well_formed_is_kept_and_its_absence_is_fine() {
+  let mut tool = sound(1);
+  tool.geometry.tol_min = Some(Length::from_mm(0.0));
+  tool.geometry.tol_max = Some(Length::from_mm(0.0));
+  validate_tool(&tool).expect("a zero-width window is still a window, min <= max and min >= 0");
+  validate_tool(&sound(2)).expect("no window at all is not an error");
 }

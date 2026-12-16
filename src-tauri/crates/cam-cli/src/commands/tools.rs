@@ -220,6 +220,9 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
           shank_diameter,
           overall_length,
           custom_attributes: None,
+          tol_min: None,
+          tol_max: None,
+          destination: None,
         },
         cutting: CuttingData {
           id: format!("{id}-cut"),

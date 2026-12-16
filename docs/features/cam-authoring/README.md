@@ -79,16 +79,16 @@ qué hacía falta, en vez de la queja genérica del modelo (`authoring.rs:10-25`
 
 | Guarda | Cuándo | Error / código IPC | Código |
 |---|---|---|---|
-| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` (`src-tauri/src/lib.rs:1140`) | `authoring.rs:358` |
-| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous` (`src-tauri/src/lib.rs:1141`); `MissingSelection` / `toolpath_selection_missing` (`src-tauri/src/lib.rs:1142`) | `authoring.rs:232-246` |
-| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` (`src-tauri/src/lib.rs:1143`) | `authoring.rs:251` |
-| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` (`src-tauri/src/lib.rs:1144`) | `authoring.rs:416` |
+| El toolpath existe | el id del toolpath no está en el documento | `UnknownToolpath` / `toolpath_unknown` (`src-tauri/src/lib.rs:1245`) | `authoring.rs:358` |
+| Una sola forma de selección | se pasan entidades y capa, o ninguna de las dos | `AmbiguousSelection` / `toolpath_selection_ambiguous` (`src-tauri/src/lib.rs:1246`); `MissingSelection` / `toolpath_selection_missing` (`src-tauri/src/lib.rs:1247`) | `authoring.rs:232-246` |
+| La capa existe | `layer_id` no está en el documento | `UnknownLayer` / `toolpath_layer_unknown` (`src-tauri/src/lib.rs:1248`) | `authoring.rs:251` |
+| La selección no está vacía | cero entidades (una capa vacía también resuelve a cero) | `EmptySelection` / `toolpath_selection_empty` (`src-tauri/src/lib.rs:1249`) | `authoring.rs:416` |
 | La entidad existe | un id de la selección no está en el documento | `UnknownEntity` / `toolpath_entity_unknown` | `authoring.rs:424`, `:449` |
 | El tipo encaja con la operación | `Isolation`, `NonCopperClear`, `Cutout` y `Panelize` consumen contornos; `Drilling` consume agujeros | `WrongEntityKind` / `toolpath_entity_kind_mismatch` | `authoring.rs:439`, `:487-499` |
-| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` (`src-tauri/src/lib.rs:1147`) | `authoring.rs:434` |
-| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` (`src-tauri/src/lib.rs:1148`) | `authoring.rs:455`, `cam-model/src/lib.rs:241` |
+| El contorno está cerrado | una operación de corte sobre un contorno abierto | `OpenContourNotCuttable` / `toolpath_entity_open_contour` (`src-tauri/src/lib.rs:1252`) | `authoring.rs:434` |
+| La capa es mecanizable | el rol de la capa dueña de la entidad no lo permite | `UnmachinableLayer` / `toolpath_layer_unmachinable` (`src-tauri/src/lib.rs:1253`) | `authoring.rs:455`, `cam-model/src/lib.rs:241` |
 | La operación tiene estrategia | `Paint`, la única sin estrategia desde que `Panelize` es autorizable (tramo 146, O21 S18) | `UnsupportedOperation` / `toolpath_operation_unsupported` | `authoring.rs:409`, `:487-499` |
-| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` (`src-tauri/src/lib.rs:1150`) | `authoring.rs:212-214`, `command.rs:891` |
+| El nombre no está en blanco | añadir o renombrar con nombre vacío | `EmptyToolpathName` / `toolpath_command_refused` (`src-tauri/src/lib.rs:1255`) | `authoring.rs:212-214`, `command.rs:891` |
 
 La regla del rol la decide el modelo y la guarda la consulta, no la reimplementa: `keepout`, `silk`
 y `mask` son los roles que el modelo marca como no mecanizables (`cam-model/src/lib.rs:241`).
@@ -104,7 +104,7 @@ Cada mutación que sobrevive a la validación se aplica a la copia del documento
 instantánea en el historial (`AppState::execute_with_outcome`, `cam-app/src/lib.rs:210`); el historial
 retiene como máximo `MAX_HISTORY` = `128` pasos y descarta los más viejos al crecer
 (`cam-app/src/lib.rs:39`, `:82`). `can_undo`, `can_redo` y `history_depth` se publican en el payload de
-geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:840-850`).
+geometría y visibilidad de capa (`GeometryEditDto`, `src-tauri/src/lib.rs:945-955`).
 
 La ventana Svelte **no** expone hoy ningún control de deshacer o rehacer: la búsqueda de `undo` en
 `src/` no devuelve más que comentarios (`workbench.svelte.ts:525`, `SettingsDialog.svelte:114`,

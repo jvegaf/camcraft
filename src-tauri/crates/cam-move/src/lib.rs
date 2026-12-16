@@ -134,6 +134,22 @@ pub enum ToolShape {
     /// Width of the flat at the tip; zero for a sharp point.
     flat_diameter: Length,
   },
+  /// A ball-nose cutter: a hemisphere whose radius is half the cutting diameter, so the footprint
+  /// grows with depth below the tip until it reaches the full radius at the hemisphere's equator.
+  BallNose {
+    /// Cutting diameter, whose half is the hemisphere's radius.
+    diameter: Length,
+  },
+  /// A corner-radius (bull-nose) cutter: a flat bottom with a rounded corner of `tip_radius`.
+  ///
+  /// The footprint is flat out to `diameter/2 − tip_radius`, then rounds along the fillet up to
+  /// the full radius; a `tip_radius` of zero degenerates to the cylinder it is.
+  CornerRadius {
+    /// Cutting diameter.
+    diameter: Length,
+    /// The fillet's radius, never wider than half the diameter.
+    tip_radius: Length,
+  },
 }
 
 impl ToolShape {
@@ -150,10 +166,25 @@ impl ToolShape {
     }
   }
 
-  /// Half the included angle of a cone, in radians. Zero for a cylinder, whose radius never grows.
+  /// A ball-nose cutter of `diameter`, whose hemisphere's radius is `diameter/2`.
+  pub const fn ball_nose(diameter: Length) -> Self {
+    Self::BallNose { diameter }
+  }
+
+  /// A corner-radius cutter of `diameter` with a `tip_radius` fillet.
+  pub const fn corner_radius(diameter: Length, tip_radius: Length) -> Self {
+    Self::CornerRadius {
+      diameter,
+      tip_radius,
+    }
+  }
+
+  /// Half the included angle of a cone, in radians. Zero for a cutter whose radius never grows
+  /// with a cone's slope — a cylinder, a ball nose and a corner radius all answer zero, because
+  /// none of them is a cone; their footprints are their own arms of [`ToolShape::radius_at`].
   pub fn half_angle(self) -> f64 {
     match self {
-      Self::Cylinder { .. } => 0.0,
+      Self::Cylinder { .. } | Self::BallNose { .. } | Self::CornerRadius { .. } => 0.0,
       Self::VBit { included_angle, .. } => (included_angle.radians() / 2.0).max(0.0),
     }
   }
@@ -172,6 +203,36 @@ impl ToolShape {
       Self::Cylinder { diameter } => (diameter.mm() / 2.0).max(0.0),
       Self::VBit { flat_diameter, .. } => {
         (flat_diameter.mm() / 2.0).max(0.0) + depth * self.half_angle().tan()
+      }
+      Self::BallNose { diameter } => {
+        // A sphere of radius r: the cross-section at depth d below the tip is a circle of
+        // radius sqrt(r² − (r−d)²), growing until it reaches r at the equator (d = r) and
+        // staying there, because above the hemisphere the tool's shank is the cylinder of the
+        // same radius.
+        let radius = (diameter.mm() / 2.0).max(0.0);
+        if depth >= radius {
+          radius
+        } else {
+          (radius * radius - (radius - depth) * (radius - depth))
+            .max(0.0)
+            .sqrt()
+        }
+      }
+      Self::CornerRadius {
+        diameter,
+        tip_radius,
+      } => {
+        // Flat out to the fillet's shoulder, then the fillet's own circle up to the full radius.
+        let radius = (diameter.mm() / 2.0).max(0.0);
+        let fillet = tip_radius.mm().min(radius).max(0.0);
+        let flat = radius - fillet;
+        if depth >= fillet {
+          radius
+        } else {
+          flat + (fillet * fillet - (fillet - depth) * (fillet - depth))
+            .max(0.0)
+            .sqrt()
+        }
       }
     }
   }
@@ -194,6 +255,37 @@ impl ToolShape {
           return f64::INFINITY;
         }
         ((radius - (flat_diameter.mm() / 2.0).max(0.0)) / slope).max(0.0)
+      }
+      Self::BallNose { diameter } => {
+        // The sphere's own inverse: the surface first reaches `radius` at
+        // d = r − sqrt(r² − radius²); beyond the full radius it reaches nothing at all.
+        let sphere = (diameter.mm() / 2.0).max(0.0);
+        if radius <= 0.0 {
+          0.0
+        } else if radius >= sphere {
+          f64::INFINITY
+        } else {
+          sphere - (sphere * sphere - radius * radius).max(0.0).sqrt()
+        }
+      }
+      Self::CornerRadius {
+        diameter,
+        tip_radius,
+      } => {
+        // Flat across the bottom (rise zero), then the fillet's inverse, and nothing at all
+        // reaches past the full radius.
+        let full = (diameter.mm() / 2.0).max(0.0);
+        let fillet = tip_radius.mm().min(full).max(0.0);
+        let flat = full - fillet;
+        if radius <= flat {
+          0.0
+        } else if radius >= full {
+          f64::INFINITY
+        } else {
+          fillet - (fillet * fillet - (radius - flat) * (radius - flat))
+            .max(0.0)
+            .sqrt()
+        }
       }
     }
   }

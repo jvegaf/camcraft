@@ -21,6 +21,9 @@ fn end_mill() -> ToolGeometry {
     shank_diameter: None,
     overall_length: None,
     custom_attributes: None,
+    tol_min: None,
+    tol_max: None,
+    destination: None,
   }
 }
 
@@ -438,4 +441,97 @@ fn a_read_only_open_accepts_an_empty_wal_beside_a_non_wal_header_and_creates_not
   assert_eq!(library.tools().expect("tools").len(), 0);
   assert_eq!(listing(&directory), before);
   std::fs::remove_dir_all(&directory).ok();
+}
+
+// --- G-GEO-09: the destination ---
+
+fn stored_tool(id: &str, destination: Option<cam_store::tools::ToolDestination>) -> StoredTool {
+  StoredTool {
+    geometry: ToolGeometry {
+      id: id.to_owned(),
+      name_format: "{Tool Type} ({Diameter|F}{Units Short})".to_owned(),
+      tool_type: 0,
+      units: UnitSystem::Mm,
+      diameter: Some(Length::from_mm(6.35)),
+      included_angle: None,
+      flat_diameter: None,
+      num_flutes: Some(2),
+      flute_length: Some(Length::from_mm(20.0)),
+      tip_radius: None,
+      shank_diameter: None,
+      overall_length: None,
+      custom_attributes: None,
+      tol_min: None,
+      tol_max: None,
+      destination,
+    },
+    cutting: cutting(&format!("{id}-cut"), 100.0, 1.5),
+  }
+}
+
+#[test]
+fn a_destination_is_stored_read_back_and_its_absence_reads_as_none() {
+  let library = ToolLibrary::open_in_memory().expect("opens");
+  let tool = stored_tool("G1", Some(cam_store::tools::ToolDestination::Paint));
+  library.save_tool(&tool).expect("saves");
+  let read = library.geometry("G1").expect("reads").expect("present");
+  assert_eq!(read.destination, Some(cam_store::tools::ToolDestination::Paint));
+
+  let plain = stored_tool("G2", None);
+  library.save_tool(&plain).expect("saves");
+  let read = library.geometry("G2").expect("reads").expect("present");
+  assert_eq!(
+    read.destination, None,
+    "a tool without a destination reads as none, never a silent default"
+  );
+}
+
+#[test]
+fn changing_a_destination_touches_neither_geometry_nor_feeds() {
+  let library = ToolLibrary::open_in_memory().expect("opens");
+  let mut tool = stored_tool("G1", Some(cam_store::tools::ToolDestination::Isolation));
+  library.save_tool(&tool).expect("saves");
+  let before = library.geometry("G1").expect("reads").expect("present");
+
+  tool.geometry.destination = Some(cam_store::tools::ToolDestination::Cutout);
+  library.save_tool(&tool).expect("saves");
+  let after = library.geometry("G1").expect("reads").expect("present");
+
+  assert_eq!(after.destination, Some(cam_store::tools::ToolDestination::Cutout));
+  assert_eq!(after.diameter, before.diameter);
+  assert_eq!(after.num_flutes, before.num_flutes);
+  assert_eq!(after.tip_radius, before.tip_radius);
+  assert_eq!(after.included_angle, before.included_angle);
+  let feeds_before = library.cutting_data(&format!("G1-cut")).expect("reads").expect("present");
+  let feeds_after = library.cutting_data("G1-cut").expect("reads").expect("present");
+  assert_eq!(feeds_after, feeds_before, "the feeds are untouched");
+}
+
+#[test]
+fn the_library_orders_by_destination_with_the_destinationless_last() {
+  let library = ToolLibrary::open_in_memory().expect("opens");
+  // The ids deliberately disagree with the destination order, so id order cannot pass by accident.
+  for (id, destination) in [
+    ("A", None),
+    ("B", Some(cam_store::tools::ToolDestination::Paint)),
+    ("C", Some(cam_store::tools::ToolDestination::Isolation)),
+    ("D", Some(cam_store::tools::ToolDestination::Paint)),
+  ] {
+    library.save_tool(&stored_tool(id, destination)).expect("saves");
+  }
+  let tools = library.tools().expect("reads");
+  let order: Vec<(String, Option<cam_store::tools::ToolDestination>)> = tools
+    .iter()
+    .map(|tool| (tool.geometry.id.clone(), tool.geometry.destination))
+    .collect();
+  assert_eq!(
+    order,
+    vec![
+      ("C".to_owned(), Some(cam_store::tools::ToolDestination::Isolation)),
+      ("B".to_owned(), Some(cam_store::tools::ToolDestination::Paint)),
+      ("D".to_owned(), Some(cam_store::tools::ToolDestination::Paint)),
+      ("A".to_owned(), None),
+    ],
+    "the library groups by destination, and a tool without one is reported last as such"
+  );
 }

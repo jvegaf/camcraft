@@ -21,6 +21,9 @@ fn inch_library_tool() -> StoredTool {
       shank_diameter: Some(Length::from_mm(6.0)),
       overall_length: Some(Length::from_mm(60.0)),
       custom_attributes: None,
+      tol_min: None,
+      tol_max: None,
+      destination: None,
     },
     cutting: CuttingData {
       id: "G1-cut".to_owned(),
@@ -165,4 +168,96 @@ fn an_isolation_mill_stays_a_real_type_through_a_file() {
     Some(Angle::from_degrees(30.0))
   );
   assert_eq!(read[0].geometry.flat_diameter, Some(Length::from_mm(0.1)));
+}
+
+// --- G-GEO-08: the tolerance window through a file ---
+
+#[test]
+fn the_tolerance_window_round_trips_through_a_file() {
+  let mut tool = factory_tools()[0].clone();
+  tool.geometry.tol_min = Some(Length::from_mm(0.05));
+  tool.geometry.tol_max = Some(Length::from_mm(0.15));
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  assert!(
+    text.contains("\"tol_min_mm\"") && text.contains("\"tol_max_mm\""),
+    "the file carries the window: {text}"
+  );
+  let read = from_json(&text).expect("reads");
+  assert_eq!(read[0].geometry.tol_min, Some(Length::from_mm(0.05)));
+  assert_eq!(read[0].geometry.tol_max, Some(Length::from_mm(0.15)));
+}
+
+#[test]
+fn a_tool_without_a_window_round_trips_as_absent() {
+  let tool = factory_tools()[0].clone();
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  assert!(
+    text.contains("\"tol_min_mm\": null") && text.contains("\"tol_max_mm\": null"),
+    "an absent window is written as an absence, never a zero: {text}"
+  );
+  let read = from_json(&text).expect("reads");
+  assert_eq!(read[0].geometry.tol_min, None);
+  assert_eq!(read[0].geometry.tol_max, None);
+}
+
+#[test]
+fn an_inverted_window_in_a_file_is_refused_with_its_own_sentence() {
+  let mut tool = factory_tools()[0].clone();
+  tool.geometry.tol_min = Some(Length::from_mm(0.2));
+  tool.geometry.tol_max = Some(Length::from_mm(0.1));
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  match from_json(&text) {
+    Err(ToolFileError::Invalid { problem, .. }) => {
+      assert!(
+        problem.sentence().contains("inverted"),
+        "the file carries the store's own refusal: {problem}"
+      );
+    }
+    other => panic!("expected an inverted-window refusal, got {other:?}"),
+  }
+}
+
+// --- G-GEO-09: the destination through a file ---
+
+#[test]
+fn the_destination_round_trips_through_a_file() {
+  let mut tool = factory_tools()[0].clone();
+  tool.geometry.destination = Some(cam_store::tools::ToolDestination::NonCopperClear);
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  assert!(
+    text.contains("\"destination\": \"non-copper-clear\""),
+    "the file names the destination by its stable slug: {text}"
+  );
+  let read = from_json(&text).expect("reads");
+  assert_eq!(
+    read[0].geometry.destination,
+    Some(cam_store::tools::ToolDestination::NonCopperClear)
+  );
+}
+
+#[test]
+fn a_tool_without_a_destination_round_trips_as_absent() {
+  let tool = factory_tools()[0].clone();
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  assert!(
+    text.contains("\"destination\": null"),
+    "an absent destination is written as an absence, never a default: {text}"
+  );
+  let read = from_json(&text).expect("reads");
+  assert_eq!(read[0].geometry.destination, None);
+}
+
+#[test]
+fn a_file_naming_an_unknown_destination_is_refused_by_name() {
+  let mut tool = factory_tools()[0].clone();
+  tool.geometry.destination = Some(cam_store::tools::ToolDestination::Paint);
+  let text = to_json(std::slice::from_ref(&tool)).expect("writes");
+  let text = text.replace("\"destination\": \"paint\"", "\"destination\": \"wood-carving\"");
+  match from_json(&text) {
+    Err(ToolFileError::UnknownDestination { tool, destination }) => {
+      assert_eq!(destination, "wood-carving");
+      assert!(!tool.is_empty(), "the refusal names the tool");
+    }
+    other => panic!("expected an unknown-destination refusal, got {other:?}"),
+  }
 }

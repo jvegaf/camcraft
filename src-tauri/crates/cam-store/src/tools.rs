@@ -122,6 +122,15 @@ pub const MIGRATIONS: &[Migration] = &[
       ALTER TABLE tool_geometry ADD COLUMN overall_length REAL;
     ",
   },
+  Migration {
+    version: 4,
+    name: "tolerance window and destination",
+    sql: "
+      ALTER TABLE tool_geometry ADD COLUMN tol_min REAL;
+      ALTER TABLE tool_geometry ADD COLUMN tol_max REAL;
+      ALTER TABLE tool_geometry ADD COLUMN destination TEXT;
+    ",
+  },
 ];
 
 /// The schema version this build writes.
@@ -268,6 +277,80 @@ impl ToolKind {
   }
 }
 
+/// The operation a tool is proposed for, from a closed set.
+///
+/// The set is the operations this build computes toolpaths for, and nothing else: a destination is
+/// not a free-text tag but one of these, so a proposal can name a tool by what it is for. It is
+/// **optional** — a library may hold a tool for no operation yet — and the absence is read as
+/// [`Option::None`] everywhere, never as one of the variants: a tool without a destination is
+/// reported as holding none, not silently filed under a default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ToolDestination {
+  /// Milling isolation paths on a PCB's copper.
+  Isolation,
+  /// Clearing the copper an isolation pass left.
+  NonCopperClear,
+  /// Milling the board's outline.
+  Cutout,
+  /// Spreading flux or paint.
+  Paint,
+  /// Drilling holes.
+  Drilling,
+  /// Assembling panels of copies.
+  Panelize,
+}
+
+impl ToolDestination {
+  /// Every destination, in the order the operations are offered.
+  pub const ALL: [ToolDestination; 6] = [
+    ToolDestination::Isolation,
+    ToolDestination::NonCopperClear,
+    ToolDestination::Cutout,
+    ToolDestination::Paint,
+    ToolDestination::Drilling,
+    ToolDestination::Panelize,
+  ];
+
+  /// The word the UI carries for the destination.
+  pub fn label(self) -> &'static str {
+    match self {
+      ToolDestination::Isolation => "Isolation",
+      ToolDestination::NonCopperClear => "Non-copper clear",
+      ToolDestination::Cutout => "Cutout",
+      ToolDestination::Paint => "Paint",
+      ToolDestination::Drilling => "Drilling",
+      ToolDestination::Panelize => "Panelize",
+    }
+  }
+
+  /// The stable slug a file and the library column carry.
+  pub fn slug(self) -> &'static str {
+    match self {
+      ToolDestination::Isolation => "isolation",
+      ToolDestination::NonCopperClear => "non-copper-clear",
+      ToolDestination::Cutout => "cutout",
+      ToolDestination::Paint => "paint",
+      ToolDestination::Drilling => "drilling",
+      ToolDestination::Panelize => "panelize",
+    }
+  }
+
+  /// The destination a slug names, or `None` for a slug this build does not know.
+  pub fn from_slug(slug: &str) -> Option<ToolDestination> {
+    ToolDestination::ALL.into_iter().find(|d| d.slug() == slug)
+  }
+
+  /// The stored text for the destination column, or `None` for an absent one.
+  pub(crate) fn encode(destination: Option<ToolDestination>) -> Option<&'static str> {
+    destination.map(ToolDestination::slug)
+  }
+
+  /// The destination a stored text names, or `None` for an absent (or unreadable) one.
+  pub(crate) fn decode(text: Option<String>) -> Option<ToolDestination> {
+    text.and_then(|slug| ToolDestination::from_slug(&slug))
+  }
+}
+
 /// A tool's geometric definition.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolGeometry {
@@ -299,6 +382,15 @@ pub struct ToolGeometry {
   pub shank_diameter: Option<Length>,
   /// The whole tool's length, shank included, when the record carries one.
   pub overall_length: Option<Length>,
+  /// The tolerance window's lower bound, when the record carries one. The window's rules
+  /// (`tol_min <= tol_max`, `tol_min >= 0`) are [`crate::tool_edit::validate_tool`]'s, so no caller
+  /// can store a window that breaks them.
+  pub tol_min: Option<Length>,
+  /// The tolerance window's upper bound, when the record carries one.
+  pub tol_max: Option<Length>,
+  /// The operation this tool is proposed for, from a closed set. `None` means the library holds
+  /// the tool without a destination, which readers report as such — never a default variant.
+  pub destination: Option<ToolDestination>,
   /// Free-form extra attributes, reserved for callers.
   pub custom_attributes: Option<String>,
 }
@@ -668,15 +760,17 @@ impl ToolLibrary {
       .execute(
         "INSERT INTO tool_geometry
            (id, name_format, notes, tool_type, units, diameter, included_angle, flat_diameter,
-            num_flutes, flute_length, tip_radius, shank_diameter, overall_length, custom_attributes)
-         VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            num_flutes, flute_length, tip_radius, shank_diameter, overall_length, tol_min, tol_max,
+            destination, custom_attributes)
+         VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET
            name_format = excluded.name_format, tool_type = excluded.tool_type,
            units = excluded.units, diameter = excluded.diameter,
            included_angle = excluded.included_angle, flat_diameter = excluded.flat_diameter,
            num_flutes = excluded.num_flutes, flute_length = excluded.flute_length,
            tip_radius = excluded.tip_radius, shank_diameter = excluded.shank_diameter,
-           overall_length = excluded.overall_length,
+           overall_length = excluded.overall_length, tol_min = excluded.tol_min,
+           tol_max = excluded.tol_max, destination = excluded.destination,
            custom_attributes = excluded.custom_attributes",
         params![
           geometry.id,
@@ -691,6 +785,9 @@ impl ToolLibrary {
           geometry.tip_radius.map(Length::mm),
           geometry.shank_diameter.map(Length::mm),
           geometry.overall_length.map(Length::mm),
+          geometry.tol_min.map(Length::mm),
+          geometry.tol_max.map(Length::mm),
+          ToolDestination::encode(geometry.destination),
           geometry.custom_attributes,
         ],
       )
@@ -705,7 +802,7 @@ impl ToolLibrary {
       .query_row(
         "SELECT id, name_format, tool_type, units, diameter, included_angle, flat_diameter,
                 num_flutes, flute_length, tip_radius, shank_diameter, overall_length,
-                custom_attributes
+                tol_min, tol_max, destination, custom_attributes
          FROM tool_geometry WHERE id = ?1",
         params![id],
         |row| {
@@ -722,7 +819,10 @@ impl ToolLibrary {
             tip_radius: row.get::<_, Option<f64>>(9)?.map(Length::from_mm),
             shank_diameter: row.get::<_, Option<f64>>(10)?.map(Length::from_mm),
             overall_length: row.get::<_, Option<f64>>(11)?.map(Length::from_mm),
-            custom_attributes: row.get(12)?,
+            tol_min: row.get::<_, Option<f64>>(12)?.map(Length::from_mm),
+            tol_max: row.get::<_, Option<f64>>(13)?.map(Length::from_mm),
+            destination: ToolDestination::decode(row.get(14)?),
+            custom_attributes: row.get(15)?,
           })
         },
       )
@@ -842,7 +942,15 @@ impl ToolLibrary {
   pub fn tools(&self) -> Result<Vec<StoredTool>, StoreError> {
     let mut statement = self
       .connection
-      .prepare("SELECT tool_geometry_id, tool_cutting_data_id FROM tool_entity ORDER BY id")
+      .prepare(
+        // Grouped by destination, destinationless last (G-GEO-09): the order the library reads in
+        // is the order the page shows. A library whose rows all carry no destination reads in its
+        // old `id` order exactly, so nothing that declares nothing new moves.
+        "SELECT e.tool_geometry_id, e.tool_cutting_data_id
+         FROM tool_entity e
+         JOIN tool_geometry g ON g.id = e.tool_geometry_id
+         ORDER BY g.destination IS NULL, g.destination, e.id",
+      )
       .map_err(|source| StoreError::ToolLibrary {
         path: self.path.clone(),
         reason: source.to_string(),
@@ -1170,6 +1278,9 @@ mod tests {
         shank_diameter: None,
         overall_length: None,
         custom_attributes: None,
+        tol_min: None,
+        tol_max: None,
+        destination: None,
       },
       cutting: CuttingData {
         id: format!("{id}-cutting"),

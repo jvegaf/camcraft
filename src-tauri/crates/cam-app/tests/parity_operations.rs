@@ -97,7 +97,7 @@ use cam_model::{
 };
 use cam_move::{Move, MoveStream, Point3};
 use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
-use cam_units::{Length, UnitSystem};
+use cam_units::{Angle, Length, UnitSystem};
 use serde_json::Value;
 
 /// The fixed corpus of E0.5: a board directory appearing or vanishing is a diff to argue with, exactly
@@ -583,14 +583,19 @@ fn tool(diameter_mm: f64, kind: ToolKind, feed_rate: f64, plunge_rate: f64, numb
       tool_type: kind.raw(),
       units: UnitSystem::Mm,
       diameter: Some(Length::from_mm(diameter_mm)),
-      included_angle: None,
+      // A drill's footprint is its point's cone, so the harness declares one; the four metrics are
+      // move counts and lengths, which no shape changes.
+      included_angle: Some(Angle::from_degrees(118.0)),
       flat_diameter: None,
       num_flutes: Some(1),
       flute_length: Some(Length::from_mm(5.0)),
       tip_radius: None,
       shank_diameter: Some(Length::from_mm(3.175)),
       overall_length: Some(Length::from_mm(20.0)),
-      custom_attributes: None,
+       custom_attributes: None,
+      tol_min: None,
+      tol_max: None,
+      destination: None,
     },
     cutting: CuttingData {
       id: format!("C{number}"),

@@ -40,7 +40,7 @@ Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
 | Entrada | Tipo | Significado | Valores válidos | Quién la escribe |
 |---|---|---|---|---|
 | `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`); la ventana la escribe con `DocumentFile::save` (`document.rs:90`), la CLI con `save_document` (`document.rs:156`) |
-| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:1369`) las guarda en `RuntimeState` y `save_document_impl` (`:1542`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
+| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:1474`) las guarda en `RuntimeState` y `save_document_impl` (`:1647`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
 
 Un ciclo de carga y guardado conserva esas entradas en el camino que atiende la ventana: `document_open`
 abre con `DocumentFile::load` (`document.rs:29`) y guarda el documento junto con sus entradas en el campo
@@ -54,7 +54,7 @@ juntas (`src-tauri/src/lib.rs:944`, `:953`) y un import sobre un documento en bl
 
 La regla la fijan `opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret`
 (`src-tauri/src/lib.rs:3478`) —el ciclo completo por los comandos, guardado en el sitio y guardado como— y
-`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:4773`): un documento que el modelo
+`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:5071`): un documento que el modelo
 rechaza no escribe nada, ni las entradas. Además, `unknown_archive_entries_survive_a_load_and_save_cycle`
 cubre el round trip del propio store (`src-tauri/crates/cam-store/tests/document.rs:142-160`).
 
@@ -124,8 +124,8 @@ falla (`src-tauri/src/lib.rs:65-81`). La lista se persiste al abrir o guardar un
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1621`) |
-| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:433`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1621`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1726`) |
+| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:435`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1726`) |
 
 El DTO lleva once campos de preferencias —los dos de la tabla y, añadidos por el tramo 145,
 `window`, `autosave`, `gridX`, `gridY`, `snapMax`, `workspace`, `units`, `unitsPrecision` y

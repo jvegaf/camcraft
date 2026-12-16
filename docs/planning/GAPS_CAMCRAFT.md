@@ -301,7 +301,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   `flat_diameter` y `tip_radius` (`src-tauri/crates/cam-store/src/tools.rs:44-63`, más `shank_diameter`/`overall_length` en la migración 3),
   `ToolKind::{VBit, Drill, IsolationMill}` los clasifica (`src-tauri/crates/cam-store/src/tools.rs:148-162`) y `ToolShape::VBit`
   (`src-tauri/crates/cam-move/src/lib.rs:124`) deriva el radio a cada profundidad con `radius_at`
-  (`src-tauri/crates/cam-move/src/lib.rs:165`) y `rise_at_radius` (`src-tauri/crates/cam-move/src/lib.rs:185`), que es lo que barre la simulación—. **Perfil de broca: no
+  (`src-tauri/crates/cam-move/src/lib.rs:165`) y `rise_at_radius` (`src-tauri/crates/cam-move/src/lib.rs:246`), que es lo que barre la simulación—. **Perfil de broca: no
   verificado como relación** —el ángulo de punta de una broca se guarda igual que el de un V
   (`src-tauri/crates/cam-store/src/tool_edit.rs:171`), pero `DrillingParams`
   (`src-tauri/crates/cam-model/src/lib.rs:494`) sólo lleva `cut_depth`, `peck_depth` y `dwell`: no hay
@@ -380,7 +380,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   (`src-tauri/crates/cam-post/tests/emit.rs`). El plan pide "portar los preprocesadores de FlatCAM al
   dialecto `.pp` como datos": la infraestructura ya está y los datos empezaron (G4.4).
 - **G4.1 — Autolevelling. Estado: «sigue siendo cierto».** `Move` lleva Z por move y `Arc` es de Z
-  constante (`src-tauri/crates/cam-move/src/lib.rs:53`); ni `Segment` (`:204`) ni `MoveStream` (`:227`)
+  constante (`src-tauri/crates/cam-move/src/lib.rs:53`); ni `Segment` (`:296`) ni `MoveStream` (`:319`)
   tienen mapa de alturas —sus campos son nombre, herramienta, tasas y `safe_z`/`home`—, y
   `grep -rn 'autolevel' src-tauri/crates src-tauri/src` → **cero coincidencias**. El contrato da forma
   para la transformación, pero la segmentación de arcos y movimientos largos hay que escribirla.
@@ -550,7 +550,7 @@ medición de hoy contradice.
    constante **por contrato escrito** y no por costumbre (`src-tauri/crates/cam-move/src/lib.rs:64-69`: el bloque de arco de un post-procesador
    no lleva `[Z]`), y un arco que baja es otra variante, `Move::Helix` (`src-tauri/crates/cam-move/src/lib.rs:88`, `7063fb3`, 2026-10-31).
    Lo que sigue siendo cierto es la segunda mitad: autolevelling obliga a segmentar el stream y hoy no
-   hay dónde guardar el mapa de alturas —`Segment` (`src-tauri/crates/cam-move/src/lib.rs:204`) y `MoveStream` (`src-tauri/crates/cam-move/src/lib.rs:227`) no tienen uno— ni
+   hay dónde guardar el mapa de alturas —`Segment` (`src-tauri/crates/cam-move/src/lib.rs:296`) y `MoveStream` (`src-tauri/crates/cam-move/src/lib.rs:319`) no tienen uno— ni
    código que lo intente (`grep -rn -i 'autolevel' src-tauri/crates src-tauri/src` → cero
    coincidencias; G4.1). El retrofit que el riesgo predice es de segmentación, no de Z.
    **Estado:** «cambió de forma».
@@ -686,8 +686,8 @@ cita hoy lo que el árbol tiene, y ninguno se retira porque hoy no se use (S7).
   fija los `.pp` de `fixtures/`; los commits por dialecto están en §3, G4.4). **Estado:** «sigue
   siendo cierto».
 - **Contrato `MoveStream`:** `Move::{Rapid,Feed,Arc,Helix,Retract}`
-  (`src-tauri/crates/cam-move/src/lib.rs:53`), `Segment` con forma de herramienta y tasas (`src-tauri/crates/cam-move/src/lib.rs:204`) y
-  `MoveStream` con `safe_z`/`home` (`src-tauri/crates/cam-move/src/lib.rs:227`) siguen siendo el punto de extensión limpio para
+  (`src-tauri/crates/cam-move/src/lib.rs:53`), `Segment` con forma de herramienta y tasas (`src-tauri/crates/cam-move/src/lib.rs:296`) y
+  `MoveStream` con `safe_z`/`home` (`src-tauri/crates/cam-move/src/lib.rs:319`) siguen siendo el punto de extensión limpio para
   autolevelling y el aislante entre las estrategias y el emisor. La cita vieja, `:42-324`, apuntaba a
   un archivo que hoy tiene 311 líneas; los símbolos son los de arriba. **Estado:** «sigue siendo
   cierto».

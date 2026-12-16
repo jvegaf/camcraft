@@ -22,7 +22,9 @@ pub fn route_stream_around_exc_areas(
   let mut current = Point3::new(stream.home.x, stream.home.y, stream.safe_z.mm());
   for seg in &mut out.segments {
     let clearance = match seg.tool {
-      cam_move::ToolShape::Cylinder { diameter } => diameter.mm(),
+      cam_move::ToolShape::Cylinder { diameter }
+      | cam_move::ToolShape::BallNose { diameter }
+      | cam_move::ToolShape::CornerRadius { diameter, .. } => diameter.mm(),
       cam_move::ToolShape::VBit { flat_diameter, .. } => flat_diameter.mm(),
     }
     .max(0.0);

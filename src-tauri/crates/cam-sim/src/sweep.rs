@@ -78,7 +78,10 @@ pub fn apply_with_exc_areas(
         let z = origin.z.mm().max(movement.destination().z.mm()).max(0.0);
         let radius = match tool {
           ToolShape::Cylinder { diameter } => diameter.mm() / 2.0,
-          ToolShape::VBit { .. } => tool.radius_at(z),
+          // The cone shapes' radius grows with depth, so it is read at the travel Z like the V-bit's.
+          ToolShape::BallNose { .. } | ToolShape::CornerRadius { .. } | ToolShape::VBit { .. } => {
+            tool.radius_at(z)
+          }
         };
         if travel_crosses_exc_areas(
           origin,

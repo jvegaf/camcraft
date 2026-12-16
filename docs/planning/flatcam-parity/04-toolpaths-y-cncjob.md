@@ -115,12 +115,12 @@ trayectoria de slots (`crates/cam-ops/src/excellon_drill.rs:267`). `Isolation` y
 **Z de seguridad y viajes.** El nivel de seguridad es la constante `DEFAULT_SAFE_Z_MM = 5.0`
 (`crates/cam-model/src/lib.rs:169`), usada literalmente por cada estrategia
 (`crates/cam-ops/src/isolation.rs:731`, `crates/cam-ops/src/ncc.rs:567`); el `MoveStream` lleva `safe_z`
-y `home` (`crates/cam-move/src/lib.rs:227-234`). El viaje de exclusión se reescribe con
+y `home` (`crates/cam-move/src/lib.rs:319-326`). El viaje de exclusión se reescribe con
 `route_stream_around_exc_areas` y `route_travel_around_exc_areas_with_tool`
 (`crates/cam-ops/src/exc_travel.rs:13`, `:58`).
 
 **Herramienta y post.** Cada `Segment` nombra herramienta, forma, `feed_rate`, `plunge_rate` y
-`spindle_speed` (`crates/cam-move/src/lib.rs:204-223`). El emisor inserta un bloque `TOOLCHANGE` cuando
+`spindle_speed` (`crates/cam-move/src/lib.rs:296-315`). El emisor inserta un bloque `TOOLCHANGE` cuando
 el número de herramienta cambia entre segmentos (`crates/cam-post/src/emit.rs:155-182`), con tres estilos
 —estándar, Marlin M6 y Repetier pause— (`crates/cam-post/src/lib.rs:91-118`); el dialecto tiene 20
 bloques y ninguna ranura para dwell (`crates/cam-post/src/lib.rs:192-213`). Los tres `.pp` incluidos son
@@ -182,7 +182,7 @@ de contorno de cobre (`src-tauri/crates/cam-ops/tests/isolation.rs:202`).
 | C-JOB-20 | Dwell tras el arranque del husillo (G4 P) | cncjob/data.md:122 | `crates/cam-post/src/lib.rs:192-213`, `crates/cam-app/src/generate.rs:358-363` | ausente | El dialecto no tiene bloque de dwell y el generador lo rechaza por nombre |
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
 | C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:632-674` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
-| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:433`) |
+| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:435`) |
 | C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | Ninguna superficie: la proyección y el reloj vivían en el shell retirado | ausente | Sin proyección ni reloj en la ventana; DIV-JOB-1 quedó resuelta al retirarse la tarjeta que los prometía (143). G-JOB-15 |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
 | C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | Ninguna superficie: el recorrido sólo se dibujaba en el shell retirado | ausente | Sólo existía en el shell egui, y sólo en 3D (143). G-DOC-11 lo cubre sólo en parte (§8.4 de `07`) |
@@ -260,4 +260,4 @@ parámetros ⇒ mismo programa en los conteos del baseline comprometido (`fixtur
 | G-JOB-17 | Revisar el programa en la ventana antes de exportar | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` para el mismo documento | `src-tauri/src/lib.rs:1330` | S | none |
 | G-JOB-18 | Oráculo de paridad de operaciones contra el baseline | Los seis boards del corpus comparan `moves`, `cut_moves`, `travel_moves` y `path_mm` de aislamiento y taladrado contra `fixtures/baseline/*.json`, y una divergencia nombra board, operación y métrica | `fixtures/baseline`, `scripts/baseline/flatcam_measure.py` | M | Task Size item 6 |
 | G-JOB-19 | Sentido de giro del husillo declarable por herramienta | Un husillo declarado CCW emite `M4 [S]` en la cabecera y CW emite `M3 [S]`; el resto del programa no cambia | `crates/cam-post/posts/grbl.pp:22` | S | Task Size item 3 |
-| G-JOB-20 | Sentido de fresado del relleno de NCC: `NonCopperClearParams.direction` no lo lee nadie | Con `direction: Conventional` cada contorno del relleno de NCC sale con el sentido inverso al de `Climb` y el resto de moves y de bloques del programa no cambia; hoy los dos valores producen el mismo `MoveStream` (`crates/cam-move/src/lib.rs:227`) | `crates/cam-app/src/ncc.rs:150-160` | S | Task Size item 3 |
+| G-JOB-20 | Sentido de fresado del relleno de NCC: `NonCopperClearParams.direction` no lo lee nadie | Con `direction: Conventional` cada contorno del relleno de NCC sale con el sentido inverso al de `Climb` y el resto de moves y de bloques del programa no cambia; hoy los dos valores producen el mismo `MoveStream` (`crates/cam-move/src/lib.rs:319`) | `crates/cam-app/src/ncc.rs:150-160` | S | Task Size item 3 |

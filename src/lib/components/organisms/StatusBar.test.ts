@@ -53,6 +53,16 @@ describe('StatusBar', () => {
     expect(screen.getByText('● No errors')).toBeTruthy();
   });
 
+  // 147 T2 (S4): a zero grid step switches that class of snap off, and the chip says so with
+  // `Grid —` instead of showing a zero as if the grid were still there.
+  it('says Grid — in the units block when the grid step is zero', () => {
+    setDisplaySettings({ ...DISPLAY_SETTINGS_DEFAULTS, gridX: 0 });
+    render(StatusBar, {});
+
+    expect(screen.getByText('mm · Grid — · GRBL')).toBeTruthy();
+    expect(screen.queryByText('mm · Grid 0 mm · GRBL')).toBeNull();
+  });
+
   it('reads out the selected triangle index and its average depth', () => {
     setSelection({ kind: 'triangle', index: 3, avgDepthMm: 0.4 });
     render(StatusBar, {});

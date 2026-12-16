@@ -51,7 +51,9 @@ use cam_ops::{
   cutout, isolation_moves, unite_copper, DrillHole, DrillParams, DrillRequest, CutoutRequest,
   RetractMode, ToolSpec, ToolpathError,
 };
-use cam_store::tools::{stored_tool_for_toolpath, stored_tools_for_number, StoredTool};
+use cam_store::tools::{
+  stored_tool_for_toolpath, stored_tools_for_number, StoredTool, ToolKind,
+};
 use cam_units::Length;
 
 /// One request to generate a toolpath's motion.
@@ -220,6 +222,22 @@ pub enum GenerateError {
     #[source]
     source: GeomError,
   },
+  /// The library's record does not hold the geometry the declared kind's footprint needs.
+  #[error(
+    "tool {tool:?} is a {kind}, and the tool library records no {field} for it: toolpath \
+     {toolpath_id:?} cannot be generated without one, because the footprint a tool of this kind \
+     sweeps is not a guess"
+  )]
+  ToolShapeIncomplete {
+    /// The toolpath whose tool cannot be swept.
+    toolpath_id: String,
+    /// The tool, by its stable library identity.
+    tool: String,
+    /// The kind the record declares, as the message names it.
+    kind: &'static str,
+    /// The missing field, as the message names it.
+    field: &'static str,
+  },
   /// A panelize toolpath's grid exceeds a constraint the document declared.
   #[error(
     "toolpath {toolpath_id:?} declares a maximum panel {axis} of {maximum_mm} mm, and its grid \
@@ -327,7 +345,7 @@ pub fn generate_with_history(
       },
     })?;
   let tool = tool_spec(stored, toolpath)?;
-  let shape = tool_shape(stored, tool.diameter);
+  let shape = tool_shape(stored, tool.diameter, &toolpath.id)?;
   let tolerance = TolerancePolicy::default();
 
   // A hole's recorded diameter — a legacy circle's, a `Drill` entity's own, or a slot's width —
@@ -912,16 +930,48 @@ fn tool_spec(
   })
 }
 
-/// The footprint a segment reports: a cone when the library records an angle, a cylinder otherwise.
-fn tool_shape(stored: &StoredTool, diameter: Length) -> ToolShape {
-  match stored.geometry.included_angle {
-    Some(angle) => ToolShape::v_bit(
-      angle,
-      stored
-        .geometry
-        .flat_diameter
-        .unwrap_or_else(|| Length::from_mm(0.0)),
-    ),
-    None => ToolShape::cylinder(diameter),
-  }
+/// The footprint the tool sweeps, mapped from the kind the record declares, never guessed.
+///
+/// Every kind maps to the shape its own footprint is (G-GEO-07): a ball nose is a hemisphere, a
+/// corner radius is a flat bottom with a fillet, a V-bit and a drill are cones, and the flat-ended
+/// kinds are cylinders. A kind whose row does not carry the number its shape needs is **refused**,
+/// naming the kind and the missing field — treating it as a cylinder would sweep a footprint
+/// nobody measured.
+fn tool_shape(
+  stored: &StoredTool,
+  diameter: Length,
+  toolpath_id: &str,
+) -> Result<ToolShape, GenerateError> {
+  let geometry = &stored.geometry;
+  let kind = ToolKind::of(geometry);
+  let missing = |field| GenerateError::ToolShapeIncomplete {
+    toolpath_id: toolpath_id.to_owned(),
+    tool: geometry.id.clone(),
+    kind: kind.label(),
+    field,
+  };
+  Ok(match kind {
+    ToolKind::FlatEndMill | ToolKind::Engraving | ToolKind::IsolationMill => {
+      ToolShape::cylinder(diameter)
+    }
+    // A ball nose's tip radius is its diameter's half by definition, so the record's diameter is
+    // all the shape needs — and `diameter` is already guaranteed present by `tool_spec`.
+    ToolKind::BallNose => ToolShape::ball_nose(diameter),
+    ToolKind::CornerRadius => {
+      let tip_radius = geometry.tip_radius.ok_or_else(|| missing("tip radius"))?;
+      ToolShape::corner_radius(diameter, tip_radius)
+    }
+    ToolKind::VBit => {
+      let angle = geometry.included_angle.ok_or_else(|| missing("included angle"))?;
+      ToolShape::v_bit(
+        angle,
+        geometry.flat_diameter.unwrap_or_else(|| Length::from_mm(0.0)),
+      )
+    }
+    // A drill's point is a cone ending in a point: the same footprint a zero-width flat makes.
+    ToolKind::Drill => {
+      let angle = geometry.included_angle.ok_or_else(|| missing("included angle"))?;
+      ToolShape::v_bit(angle, Length::from_mm(0.0))
+    }
+  })
 }

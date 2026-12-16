@@ -27,7 +27,12 @@ export type Catalogue = {
   hudDistance: (distance: string, unit: string) => string;
   // Status bar (`StatusBar.svelte`).
   statusBarAriaLabel: string;
-  statusBarUnitsBlock: (unit: string, gridMm: string) => string;
+  /**
+   * The units block of the status bar. `gridMm` is the grid step the chip shows as text, or `null`
+   * when the step is zero: a zero step switches that class of snap off and the chip says `Grid —`
+   * instead of a number (147 S4).
+   */
+  statusBarUnitsBlock: (unit: string, gridMm: string | null) => string;
   statusBarTri: (index: number) => string;
   statusBarNoErrors: string;
 };
@@ -49,7 +54,10 @@ export const en: Catalogue = {
   hudZoom: zoom => `Zoom ${zoom} px/mm`,
   hudDistance: (distance, unit) => `Distance ${distance} ${unit}`,
   statusBarAriaLabel: 'Status bar',
-  statusBarUnitsBlock: (unit, gridMm) => `${unit} · Grid ${gridMm} mm · GRBL`,
+  statusBarUnitsBlock: (unit, gridMm) =>
+    gridMm === null
+      ? `${unit} · Grid — · GRBL`
+      : `${unit} · Grid ${gridMm} mm · GRBL`,
   statusBarTri: index => `Tri ${index}`,
   statusBarNoErrors: '● No errors'
 };
@@ -72,7 +80,9 @@ export const es: Catalogue = {
   hudDistance: (distance, unit) => `Distancia ${distance} ${unit}`,
   statusBarAriaLabel: 'Barra de estado',
   statusBarUnitsBlock: (unit, gridMm) =>
-    `${unit} · Rejilla ${gridMm} mm · GRBL`,
+    gridMm === null
+      ? `${unit} · Rejilla — · GRBL`
+      : `${unit} · Rejilla ${gridMm} mm · GRBL`,
   statusBarTri: index => `Tri ${index}`,
   statusBarNoErrors: '● Sin errores'
 };
