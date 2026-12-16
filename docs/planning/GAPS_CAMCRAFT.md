@@ -560,7 +560,7 @@ medición de hoy contradice.
    otra superficie: `Frame` (`src-tauri/crates/cam-model/src/lib.rs:63`) mapea ese único tablero al origen de máquina con tres esquinas de
    origen (`OriginCorner`, `src-tauri/crates/cam-model/src/lib.rs:32`) y un espejo de Y (`is_reflection`, `src-tauri/crates/cam-model/src/lib.rs:110`), así que «múltiples
    orígenes» es hoy tres casos y no un contrato; panelizar vive sólo como parámetros
-   (`Operation::Panelize`, `src-tauri/crates/cam-model/src/lib.rs:783`, validado en `check_panelize`, `src-tauri/crates/cam-model/src/lib.rs:2332`) sin ejecutor (§3, G3.7), y la
+   (`Operation::Panelize`, `src-tauri/crates/cam-model/src/lib.rs:783`, validado en `check_panelize`, `src-tauri/crates/cam-model/src/lib.rs:2414`) sin ejecutor (§3, G3.7), y la
    sección `Nesting` del documento (`src-tauri/crates/cam-model/src/lib.rs:828`) es dato: no hay nester en el árbol
    (`find src-tauri -name '*nest*'` → vacío; `17b9c44` retiró `nest`/`nest_profile`). **INFERIDO**
    sigue siendo el costo, no la existencia del límite. **Estado:** «cambió de forma».
