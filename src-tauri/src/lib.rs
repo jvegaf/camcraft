@@ -2762,6 +2762,10 @@ fn tool_import_parse_error(err: cam_store::tool_file::ToolFileError) -> CommandE
       "tool_import_invalid_tool",
       format!("the tool library file contains an invalid tool: {err}"),
     ),
+    ToolFileError::UnknownDestination { .. } => (
+      "tool_import_unknown_destination",
+      format!("the tool library file contains an unknown tool destination: {err}"),
+    ),
   };
   CommandErrorDto::new(code, message)
 }
@@ -6301,6 +6305,9 @@ mod tests {
         shank_diameter: None,
         overall_length: None,
         custom_attributes: None,
+       tol_min: None,
+       tol_max: None,
+       destination: None,
       },
       cutting: cam_store::tools::CuttingData {
         id: format!("{id}-cut"),

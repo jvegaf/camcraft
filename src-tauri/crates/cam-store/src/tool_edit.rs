@@ -69,6 +69,17 @@ pub enum ToolProblem {
   MissingKindDefault(&'static str),
   /// A kind-dependent value is incompatible with the tool's geometry.
   IncompatibleKindDefault(&'static str),
+  /// A tolerance minimum is negative, so no measured error can sit inside it.
+  TolMinNegative(f64),
+  /// A tolerance maximum is negative, so no measured error can sit inside it.
+  TolMaxNegative(f64),
+  /// The tolerance window is inverted: its minimum is greater than its maximum.
+  TolWindowInverted {
+    /// The minimum the record asks for.
+    min: f64,
+    /// The maximum the record asks for.
+    max: f64,
+  },
 }
 
 impl ToolProblem {
@@ -125,6 +136,20 @@ impl ToolProblem {
         format!("Changing to this tool type needs a {field}, but none is available for this tool.")
       }
       ToolProblem::IncompatibleKindDefault(message) => (*message).to_owned(),
+      ToolProblem::TolMinNegative(minimum) => {
+        format!(
+          "A tolerance minimum cannot be negative, and this one is {minimum} mm."
+        )
+      }
+      ToolProblem::TolMaxNegative(maximum) => {
+        format!(
+          "A tolerance maximum cannot be negative, and this one is {maximum} mm."
+        )
+      }
+      ToolProblem::TolWindowInverted { min, max } => format!(
+        "The tolerance window is inverted: its minimum ({min} mm) cannot be greater than its \
+         maximum ({max} mm)."
+      ),
 
     }
   }
@@ -208,6 +233,29 @@ pub fn validate_tool(tool: &StoredTool) -> Result<(), ToolProblem> {
     }
     if stepover > diameter {
       return Err(ToolProblem::StepoverWiderThanDiameter { stepover, diameter });
+    }
+  }
+  // The tolerance window's two rules, each with its own sentence: neither bound may be negative,
+  // and the window may not face backwards. A bound the record does not carry is no error — it is
+  // a window that is not there.
+  if let Some(minimum) = geometry.tol_min {
+    let minimum = minimum.mm();
+    if !(minimum.is_finite() && minimum >= 0.0) {
+      return Err(ToolProblem::TolMinNegative(minimum));
+    }
+  }
+  if let Some(maximum) = geometry.tol_max {
+    let maximum = maximum.mm();
+    if !(maximum.is_finite() && maximum >= 0.0) {
+      return Err(ToolProblem::TolMaxNegative(maximum));
+    }
+  }
+  if let (Some(minimum), Some(maximum)) = (geometry.tol_min, geometry.tol_max) {
+    if minimum.mm() > maximum.mm() {
+      return Err(ToolProblem::TolWindowInverted {
+        min: minimum.mm(),
+        max: maximum.mm(),
+      });
     }
   }
   if let Some(feed) = cutting.feed_rate {
@@ -342,15 +390,18 @@ fn write_tool(
   transaction.execute(
     "INSERT INTO tool_geometry
          (id, name_format, notes, tool_type, units, diameter, included_angle, flat_diameter,
-          num_flutes, flute_length, tip_radius, shank_diameter, overall_length, custom_attributes)
-       VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+          num_flutes, flute_length, tip_radius, shank_diameter, overall_length, tol_min, tol_max,
+          destination, custom_attributes)
+       VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
        ON CONFLICT(id) DO UPDATE SET
          name_format = excluded.name_format, tool_type = excluded.tool_type,
          units = excluded.units, diameter = excluded.diameter,
          included_angle = excluded.included_angle, flat_diameter = excluded.flat_diameter,
          num_flutes = excluded.num_flutes, flute_length = excluded.flute_length,
          tip_radius = excluded.tip_radius, shank_diameter = excluded.shank_diameter,
-         overall_length = excluded.overall_length, custom_attributes = excluded.custom_attributes",
+         overall_length = excluded.overall_length, tol_min = excluded.tol_min,
+         tol_max = excluded.tol_max, destination = excluded.destination,
+         custom_attributes = excluded.custom_attributes",
     rusqlite::params![
       geometry.id,
       geometry.name_format,
@@ -364,6 +415,9 @@ fn write_tool(
       geometry.tip_radius.map(Length::mm),
       geometry.shank_diameter.map(Length::mm),
       geometry.overall_length.map(Length::mm),
+      geometry.tol_min.map(Length::mm),
+      geometry.tol_max.map(Length::mm),
+      crate::tools::ToolDestination::encode(geometry.destination),
       geometry.custom_attributes,
     ],
   )?;
@@ -749,6 +803,9 @@ fn cam_store_geometry(
     shank_diameter: None,
     overall_length: None,
     custom_attributes: None,
+    tol_min: None,
+    tol_max: None,
+    destination: None,
   }
 }
 
@@ -1001,6 +1058,9 @@ mod tests {
         shank_diameter: None,
         overall_length: None,
         custom_attributes: None,
+        tol_min: None,
+        tol_max: None,
+        destination: None,
       },
       cutting: CuttingData {
         id: "c1".to_owned(),

@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::tool_edit::{validate_tool, ToolProblem};
-use crate::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
+use crate::tools::{CuttingData, StoredTool, ToolDestination, ToolGeometry, ToolKind};
 use cam_units::{Angle, Length, UnitSystem};
 
 /// The `format` field every file carries, so a wrong file is refused by name rather than by parse error.
@@ -61,6 +61,14 @@ pub enum ToolFileError {
     tool: String,
     /// What is wrong with it.
     problem: ToolProblem,
+  },
+  /// A tool names a destination this build does not know.
+  #[error("the tool {tool:?} names a destination {destination:?}, which this build does not know")]
+  UnknownDestination {
+    /// The tool's own name.
+    tool: String,
+    /// The slug the file used.
+    destination: String,
   },
 }
 
@@ -104,6 +112,13 @@ pub struct ToolEntry {
   pub shank_diameter_mm: Option<f64>,
   /// The whole tool's length.
   pub overall_length_mm: Option<f64>,
+  /// The tolerance window's lower bound.
+  pub tol_min_mm: Option<f64>,
+  /// The tolerance window's upper bound.
+  pub tol_max_mm: Option<f64>,
+  /// The operation the tool is proposed for, as [`ToolDestination::slug`]; absent when the tool
+  /// holds no destination.
+  pub destination: Option<String>,
   /// Feed rate along the cut.
   pub feed_mm_per_min: Option<f64>,
   /// Plunge rate.
@@ -149,7 +164,14 @@ pub fn from_json(text: &str) -> Result<Vec<StoredTool>, ToolFileError> {
       tool: entry.name.clone(),
       kind: entry.kind.clone(),
     })?;
-    let tool = tool_of(entry, kind);
+    let mut tool = tool_of(entry, kind);
+    if let Some(slug) = &entry.destination {
+      tool.geometry.destination =
+        Some(ToolDestination::from_slug(slug).ok_or_else(|| ToolFileError::UnknownDestination {
+          tool: entry.name.clone(),
+          destination: slug.clone(),
+        })?);
+    }
     validate_tool(&tool).map_err(|problem| ToolFileError::Invalid {
       tool: entry.name.clone(),
       problem,
@@ -175,6 +197,9 @@ fn entry_of(tool: &StoredTool) -> ToolEntry {
     tip_radius_mm: geometry.tip_radius.map(|value| value.mm()),
     shank_diameter_mm: geometry.shank_diameter.map(|value| value.mm()),
     overall_length_mm: geometry.overall_length.map(|value| value.mm()),
+    tol_min_mm: geometry.tol_min.map(|value| value.mm()),
+    tol_max_mm: geometry.tol_max.map(|value| value.mm()),
+    destination: geometry.destination.map(|d| d.slug().to_owned()),
     feed_mm_per_min: cutting.feed_rate,
     plunge_mm_per_min: cutting.plunge_rate,
     spindle_rpm: cutting.spindle_speed,
@@ -200,6 +225,9 @@ fn tool_of(entry: &ToolEntry, kind: ToolKind) -> StoredTool {
       tip_radius: entry.tip_radius_mm.map(Length::from_mm),
       shank_diameter: entry.shank_diameter_mm.map(Length::from_mm),
       overall_length: entry.overall_length_mm.map(Length::from_mm),
+      tol_min: entry.tol_min_mm.map(Length::from_mm),
+      tol_max: entry.tol_max_mm.map(Length::from_mm),
+      destination: None,
       custom_attributes: None,
     },
     cutting: CuttingData {

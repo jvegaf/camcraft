@@ -414,6 +414,9 @@ mod tests {
         shank_diameter: Some(Length::from_mm(3.175)),
         overall_length: Some(Length::from_mm(20.0)),
         custom_attributes: None,
+       tol_min: None,
+       tol_max: None,
+       destination: None,
       },
       cutting: CuttingData {
         id: "C1".into(),
