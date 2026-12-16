@@ -469,71 +469,78 @@ fn segment_end(segment: &Segment) -> Option<Point2> {
 /// segment's moves: the move count is a property of the segments, not of the order they are cut
 /// in. A segment with no moves has no geometry to order by: it costs no travel, so it keeps its
 /// listing place at the front, in input order.
-pub fn ordered_by_proximity(segments: &[Segment]) -> Vec<Segment> {
+pub fn ordered_by_proximity(segments: Vec<Segment>) -> Vec<Segment> {
   if segments.len() < 2 {
-    return segments.to_vec();
+    return segments;
   }
   let starts: Vec<Option<Point2>> = segments.iter().map(segment_start).collect();
   let ends: Vec<Option<Point2>> = segments.iter().map(segment_end).collect();
-  let mut ordered: Vec<Segment> = Vec::with_capacity(segments.len());
+
+  // The order is decided entirely on indices: no `Segment` is cloned, moved or touched while the
+  // tour is walked, whatever its length.
+  let mut order: Vec<usize> = Vec::with_capacity(segments.len());
   let mut visited = vec![false; segments.len()];
 
   // Segments without moves are placed first, in input order, and never enter the tour.
   let mut tour: Vec<usize> = Vec::new();
   for (index, start) in starts.iter().enumerate() {
     if start.is_none() {
-      visited[index] = true;
-      ordered.push(segments[index].clone());
+      order.push(index);
     } else {
       tour.push(index);
     }
   }
-  if tour.is_empty() {
-    return ordered;
-  }
-
-  // Seed: the lowest-Y-then-lowest-X start point among the tour, ties by input index.
-  let mut current = tour[0];
-  for &index in &tour {
-    let candidate = starts[index].expect("a tour segment has a start");
-    let best = starts[current].expect("a tour segment has a start");
-    let lower_y = candidate.y < best.y - ORDERING_TIE;
-    let same_y = (candidate.y - best.y).abs() <= ORDERING_TIE;
-    let lower_x = candidate.x < best.x - ORDERING_TIE;
-    let same_x = (candidate.x - best.x).abs() <= ORDERING_TIE;
-    if lower_y || (same_y && lower_x) || (same_y && same_x && index < current) {
-      current = index;
-    }
-  }
-  visited[current] = true;
-  ordered.push(segments[current].clone());
-
-  for _ in 1..tour.len() {
-    let from = ends[current].expect("a tour segment has an end");
-    let mut nearest: Option<usize> = None;
-    let mut distance = f64::INFINITY;
+  if !tour.is_empty() {
+    // Seed: the lowest-Y-then-lowest-X start point among the tour, ties by input index.
+    let mut current = tour[0];
     for &index in &tour {
-      if visited[index] {
-        continue;
-      }
-      let candidate = from.distance_to(starts[index].expect("a tour segment has a start"));
-      let replace = match nearest {
-        None => true,
-        Some(existing) => {
-          candidate < distance - ORDERING_TIE
-            || ((candidate - distance).abs() <= ORDERING_TIE && index < existing)
-        }
-      };
-      if replace {
-        nearest = Some(index);
-        distance = candidate;
+      let candidate = starts[index].expect("a tour segment has a start");
+      let best = starts[current].expect("a tour segment has a start");
+      let lower_y = candidate.y < best.y - ORDERING_TIE;
+      let same_y = (candidate.y - best.y).abs() <= ORDERING_TIE;
+      let lower_x = candidate.x < best.x - ORDERING_TIE;
+      let same_x = (candidate.x - best.x).abs() <= ORDERING_TIE;
+      if lower_y || (same_y && lower_x) || (same_y && same_x && index < current) {
+        current = index;
       }
     }
-    current = nearest.expect("the tour is left to visit inside the loop");
     visited[current] = true;
-    ordered.push(segments[current].clone());
+    order.push(current);
+
+    for _ in 1..tour.len() {
+      let from = ends[current].expect("a tour segment has an end");
+      let mut nearest: Option<usize> = None;
+      let mut distance = f64::INFINITY;
+      for &index in &tour {
+        if visited[index] {
+          continue;
+        }
+        let candidate = from.distance_to(starts[index].expect("a tour segment has a start"));
+        let replace = match nearest {
+          None => true,
+          Some(existing) => {
+            candidate < distance - ORDERING_TIE
+              || ((candidate - distance).abs() <= ORDERING_TIE && index < existing)
+          }
+        };
+        if replace {
+          nearest = Some(index);
+          distance = candidate;
+        }
+      }
+      current = nearest.expect("the tour is left to visit inside the loop");
+      visited[current] = true;
+      order.push(current);
+    }
   }
-  ordered
+
+  // The permutation is applied once, at the end, by moving each segment out of its slot: no
+  // `Segment` is cloned, whatever the tour's length.
+  let mut slots: Vec<Option<Segment>> = segments.into_iter().map(Some).collect();
+  order
+    .into_iter()
+    .map(|index| slots[index].take().expect("every index is placed exactly once"))
+    .collect()
 }
 
 /// The signed angle a circular move sweeps from `from` to `to` about `center`.

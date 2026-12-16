@@ -341,7 +341,7 @@ pub fn program(rest: &[String]) -> Result<(), Failure> {
     let document_segments: Vec<Segment> = stream.segments.drain(drill_segments..).collect();
     stream
       .segments
-      .extend(ordered_by_proximity(&document_segments));
+      .extend(ordered_by_proximity(document_segments));
   }
   let stream = cam_ops::route_stream_around_exc_areas(
     &stream,

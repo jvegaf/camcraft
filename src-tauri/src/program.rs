@@ -169,7 +169,7 @@ fn render(
   // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
   // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
   if document.setup.optimize_order {
-    stream.segments = cam_move::ordered_by_proximity(&stream.segments);
+    stream.segments = cam_move::ordered_by_proximity(stream.segments);
   }
 
   // The header names nothing: a document carries no name of its own in the model, and the runtime's

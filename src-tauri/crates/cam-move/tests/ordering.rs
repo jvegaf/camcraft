@@ -65,7 +65,7 @@ fn the_optimizer_shortens_the_second_rapid_without_changing_the_move_count() {
   let document_rapids = entering_rapids(&document);
 
   let optimized = MoveStream {
-    segments: ordered_by_proximity(&document.segments),
+    segments: ordered_by_proximity(document.segments.clone()),
     safe_z: document.safe_z,
     home: document.home,
   };
@@ -88,12 +88,12 @@ fn the_optimizer_shortens_the_second_rapid_without_changing_the_move_count() {
 fn two_runs_of_the_optimizer_produce_the_same_move_stream() {
   let document = document_stream();
   let first = MoveStream {
-    segments: ordered_by_proximity(&document.segments),
+    segments: ordered_by_proximity(document.segments.clone()),
     safe_z: document.safe_z,
     home: document.home,
   };
   let second = MoveStream {
-    segments: ordered_by_proximity(&document.segments),
+    segments: ordered_by_proximity(document.segments.clone()),
     safe_z: document.safe_z,
     home: document.home,
   };
@@ -156,7 +156,7 @@ fn a_segment_without_moves_stays_in_input_order_before_the_tour() {
     contour("Near origin", 1, (9.0, 9.0), (10.0, 10.0)),
   ];
 
-  let ordered = ordered_by_proximity(&stream.segments);
+  let ordered = ordered_by_proximity(stream.segments.clone());
 
   let names: Vec<&str> = ordered.iter().map(|s| s.name.as_str()).collect();
   assert_eq!(
