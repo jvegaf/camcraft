@@ -274,7 +274,7 @@ pub fn generate_with_history(
     Contours(Vec<Contour>),
     Drilling {
       holes: Vec<ResolvedHole>,
-      slots: Vec<(usize, cam_ops::SlotItem)>,
+      slots: Vec<ResolvedSlot>,
     },
     None,
   }
@@ -330,10 +330,10 @@ pub fn generate_with_history(
   let shape = tool_shape(stored, tool.diameter);
   let tolerance = TolerancePolicy::default();
 
-  // A hole's recorded diameter — a legacy circle's, or a `Drill` entity's own — decides here. One
-  // plunge with one tool produces one diameter, so a hole the bound tool cannot cut is refused with
-  // both diameters named instead of being bored at the tool's diameter.
-  if let Geometry::Drilling { holes, .. } = &geometry {
+  // A hole's recorded diameter — a legacy circle's, a `Drill` entity's own, or a slot's width —
+  // decides here. One plunge with one tool produces one diameter, so a hole or slot the bound tool
+  // cannot cut is refused with both diameters named instead of being cut at the tool's diameter.
+  if let Geometry::Drilling { holes, slots } = &geometry {
     for hole in holes {
       if (hole.diameter.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
         return Err(GenerateError::DrillDiameterMismatch {
@@ -341,6 +341,19 @@ pub fn generate_with_history(
           entity_id: hole.hole.entity.clone(),
           found: hole.found,
           hole_diameter: hole.diameter.mm(),
+          tool_diameter: tool.diameter.mm(),
+        });
+      }
+    }
+    // A trajectory slot cuts a groove the size of the bound tool, so its recorded width is held to
+    // the tool's diameter by the same refusal Drill mode answers its midpoint hit with (R4-001).
+    for slot in slots {
+      if (slot.width.mm() - tool.diameter.mm()).abs() > tolerance.epsilon {
+        return Err(GenerateError::DrillDiameterMismatch {
+          toolpath_id: toolpath.id.clone(),
+          entity_id: slot.item.1.entity.clone(),
+          found: "a slot",
+          hole_diameter: slot.width.mm(),
           tool_diameter: tool.diameter.mm(),
         });
       }
@@ -460,8 +473,10 @@ pub fn generate_with_history(
           .last()
           .map(|movement| movement.destination().xy())
           .unwrap_or(Point2::new(0.0, 0.0));
+        let items: Vec<(usize, cam_ops::SlotItem)> =
+          slots.iter().map(|slot| slot.item.clone()).collect();
         let (slot_moves, _, _) =
-          cam_ops::route_slots(&slots, &tool, &drill_params, &document.board, previous).map_err(
+          cam_ops::route_slots(&items, &tool, &drill_params, &document.board, previous).map_err(
             |source| GenerateError::Operation {
               toolpath_id: toolpath.id.clone(),
               source,
@@ -651,6 +666,20 @@ struct ResolvedHole {
   found: &'static str,
 }
 
+/// A resolved slot trajectory and the width the document records for it.
+///
+/// [`cam_ops::SlotItem`] carries the slot's path only — the strategy routes where the slot lies and
+/// the tool's own diameter is what the machine cuts — so the recorded width travels here alongside
+/// the item, where the same [`GenerateError::DrillDiameterMismatch`] guard that holds the holes
+/// checks it against the bound tool before a single move exists. Dropping it would mean routing a
+/// groove the tool's size through a slot the document drew or recorded wider (R4-001).
+struct ResolvedSlot {
+  /// The slot as `cam-ops` takes it, with its document-order index for deterministic routing.
+  item: (usize, cam_ops::SlotItem),
+  /// The width the document records, held to the bound tool's diameter.
+  width: Length,
+}
+
 /// Resolve a toolpath's cited entities as drill holes and slot trajectories, in document order.
 ///
 /// A `Drill` entity carries its own centre and finished diameter. A closed circular contour is a
@@ -666,10 +695,10 @@ fn resolve_drilling(
   document: &Document,
   toolpath: &cam_model::Toolpath,
   slot_mode: cam_model::SlotMode,
-) -> Result<(Vec<ResolvedHole>, Vec<(usize, cam_ops::SlotItem)>), GenerateError> {
+) -> Result<(Vec<ResolvedHole>, Vec<ResolvedSlot>), GenerateError> {
   let tolerance = TolerancePolicy::default();
   let mut holes = Vec::new();
-  let mut slots = Vec::new();
+  let mut slots: Vec<ResolvedSlot> = Vec::new();
   for (index, entity_id) in toolpath.entity_ids.iter().enumerate() {
     let entity =
       document
@@ -711,14 +740,17 @@ fn resolve_drilling(
           diameter: width,
           found: "a slot",
         }),
-        cam_model::SlotMode::Trajectory => slots.push((
-          index,
-          cam_ops::SlotItem {
-            entity: entity_id.clone(),
-            from: start,
-            to: end,
-          },
-        )),
+        cam_model::SlotMode::Trajectory => slots.push(ResolvedSlot {
+          item: (
+            index,
+            cam_ops::SlotItem {
+              entity: entity_id.clone(),
+              from: start,
+              to: end,
+            },
+          ),
+          width,
+        }),
       }
       continue;
     }

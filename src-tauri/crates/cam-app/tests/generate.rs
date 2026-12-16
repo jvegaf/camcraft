@@ -1031,6 +1031,42 @@ fn a_panelize_grid_emits_one_copy_of_the_contour_per_grid_position() {
   );
 }
 
+/// R4-001: a slot routed as a trajectory cuts a groove the size of the bound tool, so the tool's
+/// diameter is held to the slot's recorded width exactly as Drill mode holds it for its hit: one
+/// mismatched pair is refused naming both diameters, never silently cut at the tool's size.
+#[test]
+fn a_trajectory_slot_whose_width_the_bound_tool_cannot_cut_is_refused() {
+  let mut document = document_with_slot(SlotMode::Trajectory);
+  if let EntityKind::Slot { width, .. } = &mut document.layers[0].entities[0].kind {
+    *width = Length::from_mm(0.5);
+  }
+  let tools = vec![tool()];
+  let error = generate(GenerateRequest {
+    document: &document,
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a 0.5 mm slot under a 0.2 mm tool is a refusal, not an over-cut groove");
+  assert_eq!(
+    error,
+    GenerateError::DrillDiameterMismatch {
+      toolpath_id: "TP1".into(),
+      entity_id: "S1".into(),
+      found: "a slot",
+      hole_diameter: 0.5,
+      tool_diameter: 0.2,
+    },
+    "{error:?}"
+  );
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" cites entity \"S1\", a slot of diameter 0.5 mm, and the tool it is bound \
+     to cuts 0.2 mm: one plunge with one tool produces one diameter, so the hole is refused rather \
+     than bored at the tool's diameter",
+    "the refusal names both diameters"
+  );
+}
+
 /// O21, S18: a constrained panel is held to its declared cap, never silently ignored. A grid whose
 /// extent exceeds the cap is refused naming the constraint; one that fits is emitted.
 #[test]
