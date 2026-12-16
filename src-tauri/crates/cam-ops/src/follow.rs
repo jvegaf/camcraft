@@ -451,8 +451,11 @@ fn tangent_of(segment: Segment) -> cam_geom::Vec2 {
 /// point, starting that far before it along the first segment's direction of travel: the cut runs
 /// over the point where it meets its own start, cleaning the seam (O17, S6). The closing point
 /// stays a destination — the lead ends on it and the walk ends on it again — and no move of the
-/// plain walk is lost, so the move count never drops. Under tabs the lead sits at the lift the
-/// closing tail would get, exactly as a walk window over that stretch would.
+/// plain walk is lost, so the move count never drops. Under tabs the lead obeys the same window
+/// rule the walk applies to the closing stretch: it is split at every tab boundary inside
+/// `[total - extracut, total]` and each piece sits at the lift a walk window over that piece
+/// would get — the lift inside a tab, full depth outside one. One single-z lead is only the case
+/// where the whole stretch carries one uniform lift.
 ///
 /// Shared with `chamfer`, which has no tabs: with an empty `tabs` the split is the whole contour, so a
 /// one-pass strategy gets the same arc-preserving walk a profile pass does instead of a second
@@ -486,15 +489,59 @@ pub(crate) fn walk_contour(
   // Boundaries along the whole contour: 0, each tab edge, each tab start, and the total.
   let spans = tab_spans(tabs, total);
   if extracut > 0.0 {
-    let lead_z = z
-      + spans
+    // The lead is the closing stretch's own walk window: cut at every tab boundary inside
+    // `[total - extracut, total]`, each piece at the lift a walk window over that piece gets.
+    let lead_start = total - extracut;
+    let Some(first) = segments.first() else {
+      return moves;
+    };
+    let tangent = tangent_of(*first);
+    let start = first.start_point();
+    // Arc position `arc` of the closing stretch sits `total - arc` behind the closing point along
+    // the lead: the lead is the tangent's own extension, as `push_extracut_lead` draws it.
+    let lead_point = |arc: f64| start - tangent * (total - arc);
+    let mut cuts: Vec<f64> = vec![lead_start];
+    for span in &spans {
+      for boundary in [span.start, span.end] {
+        if boundary > lead_start + 1.0e-9 && boundary < total - 1.0e-9 {
+          cuts.push(boundary);
+        }
+      }
+    }
+    cuts.push(total);
+    cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1.0e-9);
+    for window in cuts.windows(2) {
+      let (from_along, to_along) = (window[0], window[1]);
+      let lift = spans
         .iter()
-        .find(|span| span.start <= total - extracut + 1.0e-9 && span.end >= total - 1.0e-9)
+        .find(|span| span.start <= from_along + 1.0e-9 && span.end >= to_along - 1.0e-9)
         .and_then(|span| lift_for(&tabs[span.tab_index]))
         .map(Length::mm)
         .unwrap_or(0.0);
-    push_extracut_lead(&mut moves, job, &segments, extracut, lead_z);
-    current_z = lead_z;
+      let target_z = z + lift;
+      let from = lead_point(from_along);
+      if (target_z - current_z).abs() > 1.0e-9 {
+        let boundary = machine_point(job, from);
+        moves.push(Move::Feed {
+          to: Point3 {
+            x: Length::from_mm(boundary.x),
+            y: Length::from_mm(boundary.y),
+            z: Length::from_mm(target_z),
+          },
+        });
+        current_z = target_z;
+      }
+      let to = lead_point(to_along);
+      push_horizontal(
+        &mut moves,
+        job,
+        Segment::Line(LineSeg::new(from, to)),
+        from,
+        to,
+        target_z,
+      );
+    }
   }
   for (index, segment) in segments.iter().enumerate() {
     let segment_start: f64 = lengths[..index].iter().sum();

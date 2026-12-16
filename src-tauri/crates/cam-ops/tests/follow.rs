@@ -352,6 +352,74 @@ fn a_tab_straddling_the_start_of_the_contour_is_handled() {
 }
 
 #[test]
+fn the_extracut_lead_lifts_over_a_tab_that_only_partly_covers_the_closing_stretch() {
+  let contour = rectangle(100.0, 50.0);
+  let job = job_with(OriginCorner::BottomLeft, 100.0);
+  let mut params = params(ProfileSide::Outside, 6.0, 6.0);
+  // Horizontal cutting segments: every feed or arc that actually travels, with the position the
+  // move starts from. Vertical plunges and tab lifts are left out, but they still update the
+  // position the next cutting move starts from.
+  let cutting_segments = |moves: &[Move]| -> Vec<(Point3, Point3)> {
+    let mut segments = Vec::new();
+    let mut previous: Option<Point3> = None;
+    for movement in moves {
+      let destination = movement.destination();
+      if let Some(from) = previous {
+        if matches!(movement, Move::Feed { .. } | Move::Arc { .. })
+          && from.xy().distance_to(destination.xy()) > 1.0e-9
+        {
+          segments.push((from, destination));
+        }
+      }
+      previous = Some(destination);
+    }
+    segments
+  };
+
+  // The plain single pass covers the offset contour exactly once, move for move, so its cutting
+  // segments chain into the whole perimeter and the first one starts on the closing point.
+  let plain = run(&contour, &params, &job);
+  let plain_segments = cutting_segments(&plain);
+  let total: f64 = plain_segments
+    .iter()
+    .map(|(from, to)| from.xy().distance_to(to.xy()))
+    .sum();
+  let closing = plain_segments[0].0;
+
+  // A tab centred 1 mm before the closing point splits into a span `[total - 5, total]`, which
+  // only partly covers the stretch `[total - 6, total]` the extracut lead travels. The lead has
+  // to break at the tab edge and rise to the tab lift inside the span, not cut through it at
+  // full depth (O17 review, R3-002).
+  params.tabs = vec![Tab {
+    position: (total - 1.0) / total,
+    width: Length::from_mm(8.0),
+    height: Length::from_mm(2.0),
+  }];
+  params.extracut_length = Length::from_mm(6.0);
+  let extended = run(&contour, &params, &job);
+  let lead_segments = cutting_segments(&extended);
+
+  // The stretch before the tab is not lifted: the lead's first piece still cuts at full depth.
+  assert!(
+    (lead_segments[0].0.z.mm() - -6.0).abs() < 1.0e-9
+      && (lead_segments[0].1.z.mm() - -6.0).abs() < 1.0e-9,
+    "the lead cuts at depth before the tab: {:?}",
+    lead_segments[0]
+  );
+  // And the piece that ends on the closing point sits at the tab lift, not at full depth: the
+  // lead does not cut through the tab span on its way in.
+  let lead_end = lead_segments
+    .iter()
+    .find(|(_, to)| to.xy().distance_to(closing.xy()) < 1.0e-6)
+    .expect("the lead still ends on the closing point")
+    .1;
+  assert!(
+    (lead_end.z.mm() - -4.0).abs() < 1.0e-9,
+    "the lead rises to the tab lift inside the span instead of cutting through it: {lead_end:?}"
+  );
+}
+
+#[test]
 fn leads_run_along_the_start_tangent_and_out_again() {
   let contour = rectangle(100.0, 50.0);
   let mut request = params(ProfileSide::Outside, 6.0, 6.0);
