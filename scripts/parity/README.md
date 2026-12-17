@@ -323,8 +323,10 @@ Two consequences worth keeping in view:
   `cargo clippy`/`cargo test --workspace` never touched it; a tolerance type change (`f64` →
   `TolerancePolicy`) compiled fine locally and failed only in the CI `parity` job. It used to be built
   by `scripts/check.sh`, and that step was dropped when the gate moved to the root `justfile`
-  (`63bf811`); neither `just check` nor `scripts/check.sh` builds it today, and the CI `parity` job is
-  the migration placeholder in `.github/workflows/ci.yml`, which only prints a message. The one build is
+  (`63bf811`); it is back today: `scripts/check.sh` runs `scripts/parity/run.sh` (`scripts/check.sh:79`),
+  because the corpus measurement is part of the gate and not optional, and `just check` is that same
+  script (`justfile:11-12`). The CI `parity` job is still the migration placeholder in
+  `.github/workflows/ci.yml`, which only prints a message. The one build remains
   `scripts/parity/run.sh` (`cargo build --locked --release`), so run it before landing a change to
   `cam-geom`'s public tolerance API.
 

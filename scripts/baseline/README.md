@@ -94,8 +94,10 @@ Never checked, on purpose:
 ## Why it is not in CI
 
 CI has no FlatCAM: it would need Python 3.14 with PyQt6, Qt's runtime and a full GUI stack, for a job
-whose useful half is wall time on one machine. `scripts/check.sh` and the `parity` and `bench` jobs do not
-call it. What CI does guarantee is that the goldens stay committed and that nothing else rewrites them.
+whose useful half is wall time on one machine. `scripts/check.sh` calls it only when `FLATCAM_PYTHON`
+names an executable interpreter (`scripts/check.sh:85-90`), so in CI it is skipped, and the `parity` and
+`bench` jobs do not call it. What CI does guarantee is that the goldens stay committed and that nothing
+else rewrites them.
 
 ## What this is not
 
