@@ -94,7 +94,7 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   número commiteado de FlatCAM se queda sobre el artefacto del corpus que sí lo tiene. Se descartaron
   agregar el fixture y re-medir (este host no tiene FlatCAM-Plus 1.3.6 sobre Python 3.14.4, así que su
   número sería otro baseline, que es lo que el propio README de baselines prohíbe) y diferir el inciso.
-  Hallazgo abierto para el dueño del corpus: falta un artefacto `%ADD10P` en `fixtures/corpus/`.
+  Hallazgo abierto para el dueño del corpus: falta un artefacto `%ADD10P` en `fixtures/corpus/`. **Pagado en la ficha 150 (Tramo 7)** (DEBT-004): el host de referencia sí existe (`/tmp/flatcam-3144/bin/python`), el artefacto vive en `fixtures/gerber/polygon-aperture.gbr` porque el corpus está fijo en seis tableros y cada uno promete ocho roles y procedencia `kicad-cli`, y su medición de FlatCAM (`contour_area_mm2` = 7.794228634059946 mm²) quedó en `fixtures/gerber/polygon-aperture.flatcam.json`; el test del tercer inciso está en `src-tauri/crates/cam-import/tests/artifact.rs`.
 - **L6** — Corrección de documentación en la misma unidad, por la misma regla que el código: la página de
   `board-import` describe sólo la entrada por carpeta y las filas C-IMP-04/05/06/08 de `02` subestiman
   el lector después de O3 (`%FSTAX`, `G70`/`G71`, bloque FS/MO combinado, apertura `P`).

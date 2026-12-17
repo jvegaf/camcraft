@@ -1,0 +1,10 @@
+%FSLAX24Y24*%
+%MOMM*%
+%TF.FileFunction,Soldermask,Top*%
+%ADD10P,2.0X6X30X0*%
+D10*
+%LPD*%
+X0Y0D03*
+X50000Y0D03*
+X0Y50000D03*
+M02*
