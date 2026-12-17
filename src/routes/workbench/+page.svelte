@@ -18,7 +18,9 @@ import {
   AUTOSAVE_INTERVAL_MS,
   bumpBoardRevision,
   clearProject,
+  type GcodeFileSummary,
   normalizeCommandRefusal,
+  openProgram,
   openSettings,
   openToolLibrary,
   refreshCamContext,
@@ -27,6 +29,7 @@ import {
   refreshRecents,
   runAutosave,
   setDocument,
+  setGcodeFile,
   setStatus,
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
@@ -568,6 +571,34 @@ async function handleSaveView() {
   }
 }
 
+// 148 T7 (S13 · G-UI-01): open an existing G-code program. The backend reads it through the
+// reader and answers the summary of the move stream it rebuilt; the open document is not
+// touched, so the summary is shown in the code editor window, not in the board.
+async function handleOpenGcode() {
+  try {
+    const target = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'G-code program', extensions: ['gcode', 'nc', 'tap'] }]
+    });
+    if (!target) return;
+    const path = Array.isArray(target) ? target[0] : target;
+    const summary = await invoke<GcodeFileSummary>('open_gcode', {
+      request: { path }
+    });
+    setGcodeFile(summary);
+    openProgram();
+    setStatus(
+      `G-code opened: ${summary.path} · ${summary.moves} moves · ${summary.seconds.toFixed(1)} s`,
+      'ok'
+    );
+  } catch (e) {
+    // The reader's own refusal: it names the line it stopped at, and no partial program is shown.
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
 function handleSettings() {
   openSettings();
 }
@@ -614,6 +645,7 @@ function handleBack() {
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
         onExportGcode={handleExportGcode}
+        onOpenGcode={handleOpenGcode}
         onExportDocument={handleExportDocument}
         onPrintPdf={handlePrintPdf}
         onRunScript={handleRunScript}

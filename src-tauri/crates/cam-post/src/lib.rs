@@ -34,11 +34,13 @@
 
 mod emit;
 mod parser;
+mod reader;
 
 use std::collections::BTreeMap;
 
 pub use emit::{emit, end_park, EmitError, Emitted, EndPark, ProgramMeta};
 pub use parser::parse_post;
+pub use reader::{read_gcode, ReadError};
 
 /// Built-in GRBL post-processor (millimetres), authored for this project.
 ///

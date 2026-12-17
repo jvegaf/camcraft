@@ -264,6 +264,27 @@ describe('RibbonToolbar', () => {
     expect(onExportDocument).toHaveBeenCalledTimes(1);
   });
 
+  // 148 T7 (S13 · G-UI-01): a G-code program is opened as a job, not as a document: the action
+  // reads it through the reader and shows its summary in the code editor window, so it sits
+  // beside `Open` in the File group and reaches the page's handler.
+  it('renders Open G-Code in the File group next to Open and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onOpenGcode = vi.fn();
+    render(RibbonToolbar, { onOpenGcode });
+
+    const file = screen.getByRole('group', { name: 'File' });
+    expect(
+      within(file)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['New', 'Open', 'Open G-Code', 'Save']);
+
+    const button = within(file).getByRole('button', { name: 'Open G-Code' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onOpenGcode).toHaveBeenCalledTimes(1);
+  });
+
   // 148 T2 (S3 · G-EXP-04): the print is a File action like the document export — one save dialog,
   // one command — so it rides the same group and reaches the page's handler the same way.
   it('renders Print (PDF) in the File group next to Export DXF and calls its handler', async () => {

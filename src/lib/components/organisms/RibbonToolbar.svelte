@@ -50,6 +50,8 @@ interface Props {
   onSaveAs?: () => void;
   onImport?: () => void;
   onExportGcode?: () => void;
+  /** 148 T7 (S13 · G-UI-01): open an existing G-code program and show its summary. */
+  onOpenGcode?: () => void;
   /** 148 T1 (S1): the document export, a File action like Save as. */
   onExportDocument?: () => void;
   /** 148 T2 (S3 · G-EXP-04): the PDF print, a File action like the document export. */
@@ -73,6 +75,7 @@ let {
   onSaveAs,
   onImport,
   onExportGcode,
+  onOpenGcode,
   onExportDocument,
   onPrintPdf,
   onRunScript,
@@ -456,6 +459,14 @@ async function handleTheme() {
         <div class={miniRow} role="group" aria-label="Home commands, collapsed">
           <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
           <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
+          {#if onOpenGcode}
+            <RibbonCommand
+              icon="import"
+              label="Open G-Code"
+              size="mini"
+              onclick={onOpenGcode}
+            />
+          {/if}
           <RibbonCommand icon="save" label="Save" size="mini" onclick={onSave} />
           {#if onSaveAs}
             <RibbonCommand
@@ -613,6 +624,16 @@ async function handleTheme() {
         <RibbonGroup label="File">
           <RibbonCommand icon="plus" label="New" onclick={onNew} />
           <RibbonCommand icon="folder" label="Open" onclick={onOpen} />
+          <!-- 148 T7 (S13 · G-UI-01): a G-code program is not a document, so this opens the code
+               editor window with the reader's summary instead of replacing the open document.
+               The reader's refusal (naming the line) is the command's, not this button's. -->
+          {#if onOpenGcode}
+            <RibbonCommand
+              icon="import"
+              label="Open G-Code"
+              onclick={onOpenGcode}
+            />
+          {/if}
           <RibbonCommand icon="save" label="Save" onclick={onSave} />
           {#if onSaveAs}
             <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />

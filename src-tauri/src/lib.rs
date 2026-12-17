@@ -16,6 +16,7 @@ use tauri::{Manager, State};
 
 mod board_geometry;
 mod export;
+mod gcode;
 mod pdf;
 mod posts;
 mod program;
@@ -2233,6 +2234,17 @@ fn cam_program_write(
   catch_command_panics(|| program::program_write_impl(&runtime, request))
 }
 
+/// Read an existing G-code program and answer its move count and machine time (148 T7, S13).
+///
+/// This is not `open_document`: the reader answers a `MoveStream`, not a document, so the command
+/// never replaces the open document, and the summary is what the code editor window shows.
+#[tauri::command]
+fn open_gcode(
+  request: gcode::GcodeOpenRequest,
+) -> Result<gcode::GcodeSummaryDto, CommandErrorDto> {
+  catch_command_panics(|| gcode::open_gcode_impl(request))
+}
+
 /// Export the open document as the DXF `cam-cli export --format dxf` writes, into the path the
 /// host's save dialog returned (148 T1, S1).
 ///
@@ -3476,6 +3488,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_output,
     cam_program,
     cam_program_write,
+    open_gcode,
     document_export_write,
     view_image_write,
     script_run,

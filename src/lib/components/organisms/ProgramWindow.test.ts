@@ -2,7 +2,11 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyTheme } from '$lib/ds/theme';
-import { closeProgram, openProgram } from '../workbench/workbench.svelte';
+import {
+  closeProgram,
+  openProgram,
+  setGcodeFile
+} from '../workbench/workbench.svelte';
 import ProgramWindow from './ProgramWindow.svelte';
 
 // O20, S15 (G-JOB-17): the code editor window. The bridge is mocked at `@tauri-apps/api/core` —
@@ -80,6 +84,25 @@ describe('ProgramWindow', () => {
     expect(screen.getByTestId('program-text').textContent).toBe(
       programText.text
     );
+
+    closeProgram();
+  });
+
+  // 148 T7 (S13 · G-UI-01): a G-code file opened as a job is not a document, so its summary is
+  // shown here, above the document's program, exactly as the command answered it.
+  it('shows the summary of the G-code file opened as a job', async () => {
+    setGcodeFile({
+      path: '/tmp/part.gcode',
+      moves: 42,
+      seconds: 12.5
+    });
+    openProgram();
+    render(ProgramWindow);
+
+    const summary = await screen.findByTestId('gcode-summary');
+    expect(summary.textContent).toContain('/tmp/part.gcode');
+    expect(summary.textContent).toContain('42 moves');
+    expect(summary.textContent).toContain('12.5 s');
 
     closeProgram();
   });

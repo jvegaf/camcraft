@@ -364,6 +364,41 @@ const editor = css({
   color: 'text',
   whiteSpace: 'pre'
 });
+// 148 T7 (S13 · G-UI-01): the summary of a G-code file opened as a job. It sits above the
+// document's program because it describes another file: opening a program never replaces the
+// document, so both can be read side by side and neither is presented as the other.
+const gcodeSummary = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '10px',
+  px: '16px',
+  py: '8px',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderColor: 'hairline',
+  bg: 'cutSoft'
+});
+const gcodeLabel = css({
+  textStyle: 'small',
+  color: 'cut',
+  fontWeight: '600',
+  flex: 'none'
+});
+const gcodePath = css({
+  textStyle: 'mono',
+  fontSize: '11px',
+  color: 'text',
+  minW: '0',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap'
+});
+const gcodeFigures = css({
+  textStyle: 'small',
+  color: 'textDim',
+  whiteSpace: 'nowrap',
+  ml: 'auto'
+});
 const message = css({
   m: '0',
   p: '16px',
@@ -552,6 +587,21 @@ const machiningRefusal = css({
       </div>
 
       <div class={body}>
+        {#if workbenchState.gcodeFile}
+          <!-- The command's own figures for the file it read: its move count and the machine time
+               those moves cost, never a number recomputed here. -->
+          <div class={gcodeSummary} data-testid="gcode-summary" role="status">
+            <span class={gcodeLabel}>Opened G-code</span>
+            <span class={gcodePath} title={workbenchState.gcodeFile.path}
+              >{workbenchState.gcodeFile.path}</span
+            >
+            <span class={gcodeFigures}>
+              {workbenchState.gcodeFile.moves} moves · {workbenchState.gcodeFile.seconds.toFixed(
+                1
+              )} s
+            </span>
+          </div>
+        {/if}
         {#if program}
           <pre class={editor} data-testid="program-text">{program.text}</pre>
         {:else if loading}
