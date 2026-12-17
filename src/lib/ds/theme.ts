@@ -17,6 +17,12 @@ export type Theme = 'dark' | 'light';
 type ThemeSettings = { theme: string };
 
 /**
+ * The preference last handed to `applyTheme`. It is not the applied palette: `system` and the
+ * default `dark` both render without the attribute, so the DOM alone cannot tell them apart.
+ */
+let appliedPreference: string = readTheme();
+
+/**
  * Write the preference to the document element. An explicit `dark`/`light` becomes `data-theme`;
  * anything else (`system`) removes the attribute so the default dark palette applies.
  */
@@ -24,6 +30,7 @@ export function applyTheme(
   theme: string,
   root: HTMLElement = document.documentElement
 ): void {
+  appliedPreference = theme;
   if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
   else root.removeAttribute('data-theme');
 }
@@ -31,6 +38,14 @@ export function applyTheme(
 /** The theme currently applied. Without the attribute the app renders the default dark palette. */
 export function readTheme(root: HTMLElement = document.documentElement): Theme {
   return root.dataset.theme === 'light' ? 'light' : 'dark';
+}
+
+/**
+ * The preference last applied, which `readTheme` cannot answer: a stored `system` renders as the
+ * default dark palette but must be written back as `system`, never as an explicit `dark`/`light`.
+ */
+export function readThemePreference(): string {
+  return appliedPreference;
 }
 
 /** Flip between the two explicit themes and return the one now applied. */

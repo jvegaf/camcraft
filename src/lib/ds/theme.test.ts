@@ -3,6 +3,7 @@ import {
   applyTheme,
   loadThemePreference,
   readTheme,
+  readThemePreference,
   saveThemePreference,
   toggleTheme
 } from './theme';
@@ -37,6 +38,21 @@ describe('shared theme mechanism', () => {
     applyTheme('system');
 
     expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
+  // DEBT-011: the preference is what is stored, and `system` is a real value of it. The applied
+  // palette cannot stand in for it: with no attribute the app renders the default dark palette
+  // whether the preference is `system` or `dark`.
+  it('reads the stored preference, including "system", beside the applied palette', () => {
+    applyTheme('system');
+
+    expect(readTheme()).toBe('dark');
+    expect(readThemePreference()).toBe('system');
+
+    applyTheme('light');
+
+    expect(readTheme()).toBe('light');
+    expect(readThemePreference()).toBe('light');
   });
 
   it('reads dark as the default and flips between dark and light', () => {

@@ -2,7 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { css } from 'styled-system/css';
 import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
-import { readTheme } from '$lib/ds/theme';
+import { readThemePreference } from '$lib/ds/theme';
 import { Glyph, Icon } from '../atoms';
 import Button from '../atoms/Button.svelte';
 import {
@@ -153,9 +153,10 @@ function machiningValue(raw: string, label: string): number | null {
 // Write the whole set the dialog shows through the one settings command, so the value on screen
 // after the answer is the value `settings.json` keeps.
 //
-// R4-001: `update_settings` requires `theme`, but this window is not the theme's owner. It reads
-// the theme applied at write time (`readTheme`), never the copy it saw when it opened, so a theme
-// the ribbon or the settings dialog changed meanwhile is not reverted by a machining write.
+// R4-001: `update_settings` requires `theme`, but this window is not the theme's owner. It sends
+// the stored preference in effect at write time (`readThemePreference`), never the copy it saw
+// when it opened and never the resolved palette: `system` and the default `dark` both render
+// without the attribute, so deriving it from the DOM would rewrite a stored `system` as `dark`.
 //
 // Writes are serialized and stamped with a generation, like the program read above: an older
 // in-flight answer is discarded instead of applied over a newer edit, and the failure path's
@@ -183,7 +184,7 @@ async function persistMachining() {
     if (mine !== machiningGeneration) return;
     try {
       const saved = await invoke<SettingsAnswer>('update_settings', {
-        settings: { theme: readTheme(), machining: payload }
+        settings: { theme: readThemePreference(), machining: payload }
       });
       if (mine !== machiningGeneration) return;
       applyMachining(saved.machining ?? null);
