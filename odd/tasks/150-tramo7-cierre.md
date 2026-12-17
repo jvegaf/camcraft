@@ -38,3 +38,30 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   programa sin condición y `G-DOC-11` se cierra enlazando `cam-view` y `cam-sim` en el host.
 - **L3** — Rama `feat/150-tramo7-cierre` sobre `origin/master` (`c96fec6`); ficha 150 y fila en
   `odd/tasks/INDEX.md`.
+
+- **L4 — Cierre de O34 (`e96908d`), S1–S2. ROADMAP COMPLETO EN CÓDIGO: 34 olas.**
+  S1: `assembled_stream` es el recorrido de generación existente extraído, así el emisor del programa y la
+  simulación comparten **un** `MoveStream`; un test cambia un avance en el documento y prueba que el tiempo
+  publicado del programa y el de la simulación se mueven en la misma proporción. S2: el crate de escritorio
+  enlaza `cam-sim` y `cam-view`, barre ese stream sobre el stock del documento abierto, lo proyecta a malla y
+  la publica por IPC como DTO serializable (vértices con posición de pantalla y profundidad, triángulos,
+  conteos); `cam_output` deja de responder `NotAvailableInBuild` para simulación (`NotRunYet` sin documento,
+  `Ran` con el resumen de la malla) y su pin se actualizó deliberadamente. La ventana lo muestra: `3D Area`
+  en la pestaña View abre la ventana de simulación que invoca el comando, muestra conteos y tiempo y pinta
+  los triángulos proyectados, con rechazo, refresco y cierre. Con `fixtures/corpus/kicad-2l-simple`
+  importado, la malla tiene más de cero triángulos, **aserción** y no impresión.
+  **La revisión nativa encontró dos críticos, ambos reales y corregidos**: (1) la simulación sostenía el
+  mutex global durante generación, barrido, mallado y proyección (ahora clona el documento bajo el lock, lo
+  suelta, y trabaja fuera; test con `try_lock()`); (2) la ventana no secuenciaba peticiones y una respuesta
+  vieja podía pisar una nueva (ahora guardia de generación; test con respuestas fuera de orden).
+  `cargo test --workspace` verde (234 en el host), `pnpm vitest` 669, lint y check limpios.
+  **El linaje `review-5681981ad69cdeea` queda en `correction_required`**: el validador dirigido se reofrece
+  por STATUS pero el binding que envío se rechaza por desajuste de hash, y tras varios intentos el padre
+  deja de adivinar el byte en vez de forzar un veredicto. Código y corrección commiteados; autoridad pendiente
+  del mantenedor, como O17.
+- **L5 — Cierre documental del Tramo 7.** 89 citas de símbolo re-ancladas (sólo los números; el gate estricto
+  vuelve a 0 misses con 371 matched). Documentados `cam_simulation` y su DTO, los estados nuevos de
+  `cam_output` en `docs/api/tauri-ipc.md`, la superficie real de simulación en las páginas de simulation-preview
+  (se quitaron las afirmaciones de que la ventana no simulaba), las dependencias nuevas del host en la página
+  de contenedores, y la fila `Experimental > 3D Area` como `parcial` (cámara fija, sin órbita). Gates: citas
+  strict 0 misses, docs 262 archivos, deuda 11 filas. **Tramo 7 completo en código y documentado; sin publicar.**
