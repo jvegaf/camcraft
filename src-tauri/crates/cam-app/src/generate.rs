@@ -254,6 +254,30 @@ pub enum GenerateError {
     /// The declared maximum, in millimetres.
     maximum_mm: f64,
   },
+  /// A panelize toolpath's grid is larger than the generator will attempt.
+  #[error(
+    "toolpath {toolpath_id:?} asks for a {rows} x {columns} panel of {contours} contour(s): \
+     {cells} cells and {copies} copies, over the {max_cells} cell / {max_copies} copy cap; the \
+     panel is refused rather than attempted"
+  )]
+  PanelizeGridTooLarge {
+    /// The toolpath whose grid exceeds the absolute cap.
+    toolpath_id: String,
+    /// Rows the document asked for.
+    rows: u32,
+    /// Columns the document asked for.
+    columns: u32,
+    /// Contours each cell copies.
+    contours: usize,
+    /// `rows * columns`.
+    cells: u64,
+    /// `rows * columns * contours`, saturated.
+    copies: u64,
+    /// The cell cap it exceeded or was checked against.
+    max_cells: u64,
+    /// The copy cap it exceeded or was checked against.
+    max_copies: u64,
+  },
 }
 
 /// Generate one toolpath's motion as a single-segment [`MoveStream`].
@@ -794,6 +818,22 @@ fn resolve_drilling(
   Ok((holes, slots))
 }
 
+/// The most grid cells a panelize toolpath may walk.
+///
+/// The nested loop visits every cell even when a document cites no contour, so cells are bounded on
+/// their own and not only through the copy count. A million cells is four orders of magnitude past
+/// a real panel (a few dozen boards) and is a short, allocation-free walk; the memory bound is
+/// [`MAX_PANEL_COPIES`].
+const MAX_PANEL_CELLS: u64 = 1_000_000;
+
+/// The most copies (`rows * columns * contours`) a panelize toolpath may emit.
+///
+/// Every copy is a full `profile` call and all its moves are retained in one `Vec`, so this is the
+/// memory bound the grid needs. A real panel is tens of copies; ten thousand is a hundredfold
+/// margin that still keeps the retained moves to the low millions for ordinary contours. Past it
+/// the document is refused, never shrunk or dropped.
+const MAX_PANEL_COPIES: u64 = 10_000;
+
 /// Route one copy of every cited contour per grid cell of the panel (O21, S18).
 ///
 /// Cell (row, column) sits at `(column * spacing_x, row * spacing_y)` from the cited contour's own
@@ -804,9 +844,16 @@ fn resolve_drilling(
 ///
 /// The caps `constrain_x`/`constrain_y` declare maximum panel extents, so the requested grid's own
 /// extent — one spacing step per neighbouring pair plus the contours' own reach — is checked against
-/// them before any move exists. A grid that exceeds a declared cap is refused naming the cap and
-/// both numbers; the copies are never shrunk, dropped or re-laid-out to fit, because that would be a
-/// different panel than the document asked for.
+/// them before any move exists. The step's magnitude counts, not its sign: a negative spacing walks
+/// the copies the other way but reaches just as far, so `-20` mm is as wide as `20` mm. A grid that
+/// exceeds a declared cap is refused naming the cap and both numbers; the copies are never shrunk,
+/// dropped or re-laid-out to fit, because that would be a different panel than the document asked
+/// for.
+///
+/// Independently of any declared cap, the grid itself is bounded absolutely by
+/// [`MAX_PANEL_CELLS`] and [`MAX_PANEL_COPIES`] before the nested loop runs: the loop walks every
+/// cell even when no contour is cited, and every copy is a full profile whose moves are all
+/// retained.
 fn panelize_moves(
   toolpath_id: &str,
   contours: &[Contour],
@@ -828,10 +875,28 @@ fn panelize_moves(
     tabs: Vec::new(),
   };
   let mut moves = Vec::new();
+  // Bound the grid absolutely before anything is enqueued. Rows and columns are `u32`, so their
+  // product fits `u64` exactly; copies saturates instead of overflowing on a huge contour count.
+  let cells = u64::from(params.rows) * u64::from(params.columns);
+  let contours_count = u64::try_from(contours.len()).unwrap_or(u64::MAX);
+  let copies = cells.saturating_mul(contours_count);
+  if cells > MAX_PANEL_CELLS || copies > MAX_PANEL_COPIES {
+    return Err(GenerateError::PanelizeGridTooLarge {
+      toolpath_id: toolpath_id.to_owned(),
+      rows: params.rows,
+      columns: params.columns,
+      contours: contours.len(),
+      cells,
+      copies,
+      max_cells: MAX_PANEL_CELLS,
+      max_copies: MAX_PANEL_COPIES,
+    });
+  }
   // The extents are measured, not assumed: the contours' union bounds give their own reach, and
-  // every neighbouring pair adds one spacing step. A cap that the extent does not provably fit
-  // under (the negated comparison also refuses a cap that is not a finite length) stops the panel
-  // here, before a single move exists.
+  // every neighbouring pair adds one spacing step. The step's magnitude counts, never its sign: a
+  // negative spacing moves the grid the other way, it does not shrink it. A cap that the extent
+  // does not provably fit under (the negated comparison also refuses a cap that is not a finite
+  // length) stops the panel here, before a single move exists.
   let bounds = contours
     .iter()
     .fold(cam_geom::Bounds::empty(), |bounds, contour| {
@@ -839,8 +904,8 @@ fn panelize_moves(
     });
   let reach_x = bounds.max.x - bounds.min.x;
   let reach_y = bounds.max.y - bounds.min.y;
-  let extent_x = reach_x + f64::from(params.columns.saturating_sub(1)) * params.spacing_x.mm();
-  let extent_y = reach_y + f64::from(params.rows.saturating_sub(1)) * params.spacing_y.mm();
+  let extent_x = reach_x + f64::from(params.columns.saturating_sub(1)) * params.spacing_x.mm().abs();
+  let extent_y = reach_y + f64::from(params.rows.saturating_sub(1)) * params.spacing_y.mm().abs();
   if let Some(maximum) = params.constrain_x {
     if !(extent_x <= maximum.mm() + epsilon) {
       return Err(GenerateError::PanelizeConstraintExceeded {
