@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { onMount } from 'svelte';
 import '../app.css';
 import {
+  CalculatorsDialog,
   ProgramWindow,
   SettingsDialog,
   ToolLibraryWindow
@@ -27,3 +28,4 @@ onMount(async () => {
 <SettingsDialog />
 <ToolLibraryWindow />
 <ProgramWindow />
+<CalculatorsDialog />

@@ -5,6 +5,7 @@ import {
   addToolpath,
   applyCamContext,
   clearProject,
+  closeCalculators,
   closeToolLibrary,
   DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
@@ -12,6 +13,7 @@ import {
   normalizeCommandRefusal,
   normalizeDisplaySettings,
   normalizeOperationsPayload,
+  openCalculators,
   openToolLibrary,
   refreshCamContext,
   refreshDisplaySettings,
@@ -164,6 +166,24 @@ describe('workbench tool library window state', () => {
 
     closeToolLibrary();
     expect(workbenchState.toolLibraryOpen).toBe(false);
+  });
+});
+
+// The calculators dialog is the same kind of state: the layout mounts it once and the ribbon
+// opens it, so no route owns it.
+describe('workbench calculators dialog state', () => {
+  beforeEach(() => {
+    closeCalculators();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.calculatorsOpen).toBe(false);
+
+    openCalculators();
+    expect(workbenchState.calculatorsOpen).toBe(true);
+
+    closeCalculators();
+    expect(workbenchState.calculatorsOpen).toBe(false);
   });
 });
 

@@ -115,6 +115,7 @@ describe('Icon', () => {
     expect(names.sort()).toEqual(
       [
         'arrow-right',
+        'calculator',
         'code',
         'export-file',
         'folder',

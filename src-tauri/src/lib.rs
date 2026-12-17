@@ -3505,6 +3505,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_export,
     tool_kinds,
     window_set_fullscreen,
+    vbit_isolation_depth,
     layer_rename,
     autosave_document,
     layer_set_role,
@@ -3512,6 +3513,31 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     layer_set_color,
     import_progress
   ]
+}
+
+/// Depth a V-bit must cut for a requested isolation width (149 T1, S1 · G-UI-22).
+///
+/// The number is the CLI's own derivation, [`cam_cli::vbit_isolation_depth_mm`] — the function
+/// `cam-cli isolate` applies to `--diameter` with `--vbit-angle`/`--vbit-tip` (O19, `G-JOB-12`) —
+/// never a second formula in the window. A refusal is the operation's sentence, unchanged.
+#[tauri::command]
+fn vbit_isolation_depth(
+  target_diameter_mm: f64,
+  included_angle_deg: f64,
+  tip_diameter_mm: f64,
+) -> Result<f64, CommandErrorDto> {
+  catch_command_panics(|| {
+    vbit_isolation_depth_impl(target_diameter_mm, included_angle_deg, tip_diameter_mm)
+  })
+}
+
+fn vbit_isolation_depth_impl(
+  target_diameter_mm: f64,
+  included_angle_deg: f64,
+  tip_diameter_mm: f64,
+) -> Result<f64, CommandErrorDto> {
+  cam_cli::vbit_isolation_depth_mm(target_diameter_mm, included_angle_deg, tip_diameter_mm)
+    .map_err(|error| CommandErrorDto::new("vbit_depth_refused", error.to_string()))
 }
 
 /// Enter or leave fullscreen (145 T2, S7).
@@ -12172,5 +12198,170 @@ mod tests {
     let bytes = fs::read(&out).expect("the print wrote the file");
     assert!(bytes.starts_with(b"%PDF"), "the file is a real PDF");
     let _ = fs::remove_file(&out);
+  }
+
+  // 149 T1 (S1 · G-UI-22): the V-bit depth calculator. Its number is the CLI's derivation, so the
+  // tests below prove two things: the command crosses the boundary with that one number (or the
+  // operation's refusal), and the number is what `cam-cli isolate` derives from the same data.
+
+  /// A document with one copper square and one Isolation toolpath: the fixture the CLI derives
+  /// from below, so both routes are given identical numbers.
+  fn vbit_isolation_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E1", true)],
+    )];
+    doc.toolpaths.push(cam_model::Toolpath {
+      id: "TP1".to_string(),
+      name: "Top isolation".to_string(),
+      entity_ids: vec!["E1".to_string()],
+      tool_id: None,
+      tool_number: 1,
+      operation: cam_model::Operation::Isolation(cam_model::IsolationParams {
+        passes: 1,
+        overlap: 0.5,
+        direction: cam_model::MillingDirection::Climb,
+        kind: cam_model::IsolationKind::Full,
+        cut_depth: Length::from_mm(0.1),
+        pass_depth: Length::ZERO,
+        target_width: None,
+        keep_pours: false,
+      }),
+    });
+    doc
+  }
+
+  /// A fresh scratch directory under the system temp dir, unique to this run.
+  fn unique_temporary_dir(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!(
+      "camcraft-vbit-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    fs::create_dir_all(&path).expect("the scratch directory is created");
+    path
+  }
+
+  /// The deepest Z a program descends to, as a positive depth in millimetres.
+  fn deepest_z(program: &str) -> f64 {
+    program
+      .lines()
+      .flat_map(|line| line.split('Z').skip(1))
+      .filter_map(|tail| {
+        let number: String = tail
+          .chars()
+          .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+          .collect();
+        number.parse::<f64>().ok()
+      })
+      .fold(0.0_f64, |deepest, z| deepest.max(-z))
+  }
+
+  #[test]
+  fn vbit_isolation_depth_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let answer = invoke(
+      &webview,
+      "vbit_isolation_depth",
+      serde_json::json!({
+        "targetDiameterMm": 1.0,
+        "includedAngleDeg": 30.0,
+        "tipDiameterMm": 0.2,
+      }),
+    )
+    .expect("the registered calculator answers");
+    let depth = answer.as_f64().expect("the answer is a number");
+    // The value `cam-cli isolate` prints for the same data at four decimals (cam-cli/tests/isolate.rs).
+    assert_eq!(format!("{depth:.4}"), "1.4928", "depth {depth}");
+
+    // A refusal crosses the boundary with the operation's own code and sentence.
+    let refusal = invoke(
+      &webview,
+      "vbit_isolation_depth",
+      serde_json::json!({
+        "targetDiameterMm": 1.0,
+        "includedAngleDeg": 180.0,
+        "tipDiameterMm": 0.2,
+      }),
+    )
+    .expect_err("an angle outside (0, 180) is refused");
+    assert_eq!(
+      refusal,
+      serde_json::json!({
+        "code": "vbit_depth_refused",
+        "message": "edit refused: a V-bit isolation depth needs an included angle in (0, 180) degrees",
+      })
+    );
+
+    // Nothing is defaulted: a missing argument is refused at the boundary, never read as zero.
+    assert!(
+      invoke(
+        &webview,
+        "vbit_isolation_depth",
+        serde_json::json!({ "targetDiameterMm": 1.0, "includedAngleDeg": 30.0 }),
+      )
+      .is_err()
+    );
+  }
+
+  #[test]
+  fn vbit_isolation_depth_refuses_a_non_finite_input() {
+    let err = vbit_isolation_depth_impl(f64::NAN, 30.0, 0.2).expect_err("NaN is refused");
+    assert_eq!(err.code, "vbit_depth_refused");
+    assert!(err.message.contains("finite"), "message: {}", err.message);
+
+    let err = vbit_isolation_depth_impl(1.0, f64::INFINITY, 0.2).expect_err("infinity is refused");
+    assert_eq!(err.code, "vbit_depth_refused");
+    assert!(err.message.contains("finite"), "message: {}", err.message);
+  }
+
+  /// The criterion of S1: for the same diameter, angle and tip, the number the calculator command
+  /// answers is the number `cam-cli isolate` derives. Both are driven through their public entries
+  /// here: the command over IPC and the CLI through `cam_cli::run`, whose emitted program carries
+  /// the derived depth.
+  #[test]
+  fn calculator_depth_matches_the_depth_cam_cli_isolate_derives() {
+    let directory = unique_temporary_dir("depth");
+    let document_path = directory.join("board.cmc");
+    cam_store::document::save_document(&document_path, &vbit_isolation_document())
+      .expect("the isolation document saves");
+    let post_path = directory.join("grbl.pp");
+    fs::write(&post_path, cam_post::GRBL_POST).expect("the post writes");
+    let out_path = directory.join("vbit.nc");
+
+    cam_cli::run(&[
+      "isolate".to_string(),
+      document_path.to_string_lossy().into_owned(),
+      "--diameter".to_string(),
+      "1.0".to_string(),
+      "--post".to_string(),
+      post_path.to_string_lossy().into_owned(),
+      "--out".to_string(),
+      out_path.to_string_lossy().into_owned(),
+      "--vbit-angle".to_string(),
+      "30".to_string(),
+      "--vbit-tip".to_string(),
+      "0.2".to_string(),
+    ])
+    .expect("cam-cli isolate derives the V-bit depth and emits the program");
+
+    let program = fs::read_to_string(&out_path).expect("the program is written");
+    let derived = deepest_z(&program);
+    let answered = vbit_isolation_depth_impl(1.0, 30.0, 0.2).expect("the calculator answers");
+
+    // The program prints Z with the post's three decimals, so half of the last digit is the most
+    // the two can differ and still be the same number.
+    assert!(
+      (derived - answered).abs() <= 0.0005,
+      "cam-cli derived Z-{derived}, the calculator answered {answered}"
+    );
+    let _ = fs::remove_dir_all(&directory);
   }
 }

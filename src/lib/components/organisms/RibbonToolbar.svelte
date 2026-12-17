@@ -5,6 +5,7 @@ import { Button, Icon, IconButton } from '../atoms';
 import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import {
+  openCalculators,
   openProgram,
   setStatus,
   workbenchState
@@ -552,6 +553,12 @@ async function handleTheme() {
             />
           {/if}
           <RibbonCommand
+            icon="calculator"
+            label="Calculators"
+            size="mini"
+            onclick={openCalculators}
+          />
+          <RibbonCommand
             icon="settings"
             label="Settings"
             size="mini"
@@ -714,6 +721,13 @@ async function handleTheme() {
               onclick={onToolLibrary}
             />
           {/if}
+          <!-- 149 T1 (S1 · G-UI-22): the Calculators row of the command surface. It opens the
+               V-bit depth dialog through the store, like the code editor, so no route owns it. -->
+          <RibbonCommand
+            icon="calculator"
+            label="Calculators"
+            onclick={openCalculators}
+          />
           <RibbonCommand
             icon="settings"
             label="Settings"

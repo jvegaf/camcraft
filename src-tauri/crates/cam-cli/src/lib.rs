@@ -25,6 +25,14 @@ pub mod script;
 // binary. Command implementations moved to `commands/*`; shared helpers remain here.
 pub use commands::validate::report as validate_report;
 
+/// Depth a V-bit cuts for a requested isolation width, the derivation `cam-cli isolate` applies to
+/// `--diameter` with `--vbit-angle` and `--vbit-tip` (O19, `G-JOB-12`).
+///
+/// It is `cam-ops`'s one function, re-exported rather than restated: the window's calculator calls
+/// it through this crate so the number it shows is the number the CLI derives, not a second formula
+/// that happens to agree today.
+pub use cam_ops::vbit_isolation_depth_mm;
+
 /// Emit a `cam_move::MoveStream` as G-code through the post-processor at `post_path`, to `out` or to
 /// stdout.
 ///

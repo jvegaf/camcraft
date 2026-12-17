@@ -7,6 +7,7 @@
 // because a manifest claims it (S3).
 export { default as BoardCanvas } from './BoardCanvas.svelte';
 export { default as BoardEmptyState } from './BoardEmptyState.svelte';
+export { default as CalculatorsDialog } from './CalculatorsDialog.svelte';
 export { default as CamObjectBrowser } from './CamObjectBrowser.svelte';
 export { default as EntityDiagnostics } from './EntityDiagnostics.svelte';
 export { default as OperationInspector } from './OperationInspector.svelte';

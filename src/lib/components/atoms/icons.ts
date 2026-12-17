@@ -6,6 +6,7 @@
 // just renders them.
 export type IconName =
   | 'arrow-right'
+  | 'calculator'
   | 'export-file'
   | 'folder'
   | 'import'
@@ -48,6 +49,18 @@ export const ICONS: Record<IconName, IconDef> = {
       {
         tag: 'path',
         d: 'M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z'
+      }
+    ]
+  },
+  // 149 T1 (S1): the calculator the App group opens. Drawn here in the same solid language as the
+  // vendored set (a body with the display and keypad as holes), because the pictogram artboard has
+  // no calculator and a command with no drawing would be the affordance lie the ribbon forbids.
+  calculator: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM64,48H192V88H64ZM64,112H96V144H64ZM112,112H144V144H112ZM160,112H192V144H160ZM64,168H96V200H64ZM112,168H144V200H112ZM160,168H192V200H160Z'
       }
     ]
   },
