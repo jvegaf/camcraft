@@ -62,3 +62,13 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   liso y la acción del opener está ausente; con log, `Open log location` lo revela por el plugin ya registrado
   y un fallo se muestra verbatim. El texto es un bloque seleccionable para copiar el reporte. Assess:
   `medium`, `reviewDue: false`. Suites: `--workspace` verde, `pnpm vitest` 665, lint y check limpios.
+
+- **L7 — Cierre documental del Tramo 6.** 96 citas de símbolo re-ancladas (sólo los números; el gate estricto
+  vuelve a 0 misses con 369 matched) y, en los casos donde el gate no juzga un extremo de la misma cita, se
+  corrigieron también esos extremos pareados. Documentado en `docs/api/tauri-ipc.md` la sección nueva de la
+  calculadora y la información de la app (`app_info`, `bug_report_info`, `vbit_isolation_depth`, sus DTOs,
+  `logPath` nulo sin log y el código `vbit_depth_refused`, con el reconteo de comandos), en
+  `08-superficie-de-comandos.md` las tres ventanas del grupo `App` y el estado de `G-UI-17/18/22`, en la
+  página de toolpaths que la calculadora lee la misma ley de punta en V, y en `errors.md` que nunca se
+  inventa la ruta de un log. Gates: citas strict 0 misses, docs 261 archivos, deuda 7 filas.
+  **Tramo 6 completo en código y documentado; sin publicar.**

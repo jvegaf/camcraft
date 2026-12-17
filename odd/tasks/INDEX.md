@@ -146,4 +146,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 146 | [tramo3-programa-emitido](146-tramo3-programa-emitido.md)                          | delivered (T1-T6; O16-O21; O17 con revisión detenida)                        | 2026-12-16 | `4a1fc04`     |
 | 147 | [tramo4-herramienta-diagnostico](147-tramo4-herramienta-diagnostico.md)                    | delivered (T1-T2; O22-O23; O22 revisión aprobada)                            | 2026-12-16 | `cd31ae3`     |
 | 148 | [tramo5-exportacion-automatizacion](148-tramo5-exportacion-automatizacion.md)            | delivered (T1-T7; O24-O30)                                                    | 2026-12-16 | `96b8d7d`     |
-| 149 | [tramo6-distribucion](149-tramo6-distribucion.md)                                      | open (T1-T3; O31-O33)                                                        | 2026-12-17 | —            |
+| 149 | [tramo6-distribucion](149-tramo6-distribucion.md)                                      | delivered (T1-T3; O31-O33)                                                    | 2026-12-17 | `ccc08fb`     |
