@@ -120,3 +120,13 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   paridad a nivel motor); (b) el test de paridad hosted sólo afirma que el anidado existe después, no los
   valores mutados; (c) el handler puede reportar fallo después de que el backend ya commiteó el documento
   cambiado, lo que invita a reintentar un script que muta.
+
+- **L7 — Regla de verificación acelerada (pedido del humano, 2026-12-16).** La suite completa del
+  workspace tarda ~8 minutos caliente (15 crates, ~1.590 tests de Rust; `cam-app --test parity_operations`
+  solo pesa ~300 s), y un writer que corre varios ciclos puede pasar 15–25 minutos sólo en tests. Regla
+  para los próximos handoff: **mientras se itera, sólo los crates tocados** (`cargo test -p <crate>…`);
+  **el workspace completo una única vez al final**, antes de reportar. Si una corrección sólo toca tests,
+  cadenas o docs de un crate que ya estaba verde, **se vuelve a correr sólo ese crate**, no el workspace.
+  El test de paridad no se corre aparte: viaja con la corrida del workspace.
+  Los cuelgues de arranque observados en O22/O26/O27 eran del transporte del proveedor y el humano los
+  resolvió cambiando de provider; no son latencia de tests.
