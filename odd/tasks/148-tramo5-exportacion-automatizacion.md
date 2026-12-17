@@ -175,3 +175,24 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   1e-3 mm. `cargo test --workspace` 1649. **Aviso no bloqueante**: los flashes importados de Gerber se
   exportan dos veces como imagen (el contorno imageado ya está en el documento y además sale el `D03`),
   lo que añade N comandos de imagen en tableros con muchos flashes.
+
+- **L11 — Cierre de O30 (`96b8d7d`), S13. TRAMO 5 COMPLETO EN CÓDIGO: O24–O30. Revisión nativa APROBADA**
+  (`review-e5f995f120ed8464`). No existía lector de G-code, ni `.gcode` en `fixtures/`, ni documento de
+  origen pareado, y `MoveStream` no tenía constructor desde texto. Se construyó el lector en `cam-post`
+  (`read_gcode`, el inverso del emisor para el dialecto propio: posición modal absoluta en mm,
+  `G0/G1/G2/G3` con `X/Y/Z/I/J/F`, `Z` en un arco → `Helix`, `G0` con XY → `Rapid` y con sólo Z →
+  `Retract`, plunge con su tasa, cambios de herramienta y el marcador de segmento del emisor delimitando
+  segmentos, bloques que no son moves salteados). Responde el programa entero o nada, y una línea que no
+  entiende se rechaza **por número y texto**. `open_gcode` es comando IPC y `Open G-Code` acción de la
+  ribbon; la ventana del editor de código muestra el resumen (`path`, moves, seconds) del `MoveStream`
+  devuelto sobre el programa del documento — **el documento nunca se reemplaza**. El test de round-trip
+  prueba mismo `move_count()` y `seconds_for()` exactamente iguales sobre un stream emitido de dos
+  segmentos, más un hélice y un rechazo nombrando la línea 3.
+  **Sustitución deliberada**: el criterio dice «un `.gcode` de `fixtures/`», pero ese archivo y su
+  documento de origen no existen en el árbol y `fixtures/` es de sólo lectura, así que el test genera el
+  par inline y compara la lectura de vuelta contra el stream que lo emitió.
+  `cargo test --workspace` **1655**. **Avisos**: (a) el round-trip vale desde el punto de entrada del
+  lector (`home (0,0)`, `Z0`) porque el texto no lleva dónde estaba la máquina antes del primer move;
+  (b) la igualdad exacta de tiempo vale cuando el post escribe los valores exactos (el test usa 3
+  decimales); (c) R4-001 informativo: un segmento con varios plunge de tasas distintas registra sólo la
+  última, así que `seconds` puede desviarse.
