@@ -24,7 +24,7 @@ tiene superficie en la aplicación:
 
 La ventana Tauri **no simula**: no enlaza `cam-sim` ni `cam-view` (`src-tauri/Cargo.toml:29-36`) y su
 comando de estado de la simulación contesta siempre `NotAvailableInBuild`
-(`CamOutputDto`, `src-tauri/src/lib.rs:1452-1471`). El visor 3D con `three.js` y la escena fija de
+(`CamOutputDto`, `src-tauri/src/lib.rs:1505-1511`). El visor 3D con `three.js` y la escena fija de
 `scene_snapshot` ya no existen: esa escena era de `cam-view`, y con ella se fue el comando
 (`grep scene_snapshot` sobre `src/` y `src-tauri/src/` no devuelve nada).
 
@@ -35,7 +35,7 @@ verificar no es un oráculo (`src-tauri/crates/cam-sim/src/lib.rs:1-7`).
 Casos de uso, uno por línea:
 
 - **Ver el tablero importado** capa por capa, en milímetros y con rejilla, en la ventana Tauri
-  (`board_geometry`, `src-tauri/src/lib.rs:638-648`; `BoardCanvas.svelte:197-244`).
+  (`board_geometry`, `src-tauri/src/lib.rs:691-701`; `BoardCanvas.svelte:197-244`).
 
 ## Componentes (C4 nivel 3)
 
@@ -117,7 +117,7 @@ Leído del código, no supuesto:
 - **La ventana Tauri no simula.** Dibuja contornos, taladros como círculos de su diámetro y ranuras
   como líneas de extremos redondeados (`BoardCanvas.svelte:229-241`), todo en el plano del tablero.
   No hay campo de alturas, ni reproducción, ni desvíos, y `cam_output` declara ambos pasos
-  `NotAvailableInBuild` (`src-tauri/src/lib.rs:1433`).
+  `NotAvailableInBuild` (`src-tauri/src/lib.rs:1486`).
 - **La vista 2D ignora el stock y la profundidad.** El payload `cam-board-geometry@1` no lleva
   espesor ni Z de ningún tipo (`BoardGeometryDto`, `src-tauri/src/board_geometry.rs:87-95`), así que
   el cursor publica `x`/`y` y no una altura (`PointerPosition`, `workbench.svelte.ts:5-14`).
@@ -165,7 +165,7 @@ Leído del código, no supuesto:
 
 `data.md` no existe aquí: la simulación no persiste nada — el campo de alturas vive en memoria y
 `Document` no guarda resultado de simulación, que es exactamente lo que publica `cam_output` como
-`NotAvailableInBuild` (`src-tauri/src/lib.rs:1433`); la vista 2D tampoco persiste: su payload se
+`NotAvailableInBuild` (`src-tauri/src/lib.rs:1486`); la vista 2D tampoco persiste: su payload se
 deriva del documento en cada lectura. `states.md` tampoco: la reproducción tiene un cursor y una
 velocidad, no una máquina de estados con transiciones que documentar, y la vista 2D tiene una
 transformación de vista (escala y desplazamiento), no estados.
