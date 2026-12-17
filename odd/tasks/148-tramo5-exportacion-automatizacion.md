@@ -146,3 +146,18 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   (camino de merge de cam-import), no lo reemplaza como el `--out` del subcomando; y los archivos que
   escriben `--out` de `isolate`/`export` **persisten** aunque una línea posterior falle (sólo el documento
   es transaccional), igual que los subcomandos.
+
+- **L9 — O28 (`85ea09a`), S9–S11: revisión nativa ESCALONADA (`review-994a89a75158d5e4`), hallazgo corroborado corregido.**
+  La revisión terminó en `escalated` (causalidad desconocida, R3-001) con **R4-001 corroborado** en
+  `ProgramWindow.svelte:155-193` y `lib.rs:1844-1852`. Sin el texto del hallazgo, el padre lo leyó en el
+  código y encontró los dos defectos reales: `persistMachining` mandaba el **`theme` del componente**
+  (leído al abrir la ventana), así que guardar un valor de mecanizado podía **revertir** un tema cambiado
+  en otro lado; y corría **sin guarda en cada tecla**, así que respuestas tardías de `update_settings` o
+  el refetch del camino de fallo podían pisar lo que el operador escribía. Corregidos: el payload lee el
+  tema **en el momento de escribir** (`readTheme()`) y las escrituras van serializadas en una cadena con
+  **guardia de generación** (respuestas viejas descartadas, incluido el refetch). Tres tests de regresión
+  con RED observado (`3 failed | 9 passed` → `12 passed`); `pnpm vitest` 641, lint y check limpios.
+  El linaje quedó terminal para el mantenedor (contrato: inspección del mantenedor o desactivar el switch),
+  así que la corrección no se validó por esa autoridad. Aviso del writer: `readTheme()` reporta la paleta
+  aplicada, no la preferencia guardada, así que una preferencia `system` se reescribe como `dark`/`light`
+  explícito en el próximo cambio de mecanizado (el tema visible no cambia).
