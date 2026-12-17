@@ -1,9 +1,12 @@
 //! The command language (M10 T1): a line-oriented script that reads and mutates one document.
 //!
 //! The language is deliberately **not** a programming language (S1: "DSL de comandos, sin motor"): one
-//! command per line, a command word and its arguments, `#` comments, blank lines ignored — and no
+//! command per line, a command word and its arguments, `#` comments, blank lines ignored, no
 //! variables, no conditionals and no loops, because the document is the state (S2) and every command is
-//! one of the subcommands `cam-cli` already offers.
+//! one of the subcommands `cam-cli` already offers. Its two extensions keep that shape: `$NAME`
+//! parameters (S6) are substituted into argument positions, and the one block construct,
+//! `repeat <file>` … `end` (S7), runs a block once per row of a CSV file with that row's columns
+//! available as `$COLUMN` — repetition over data, not a control-flow language.
 //!
 //! Two laws hold this file together:
 //!
@@ -110,6 +113,26 @@ const COMMANDS: &[Command] = &[
     word: "cutlist",
     usage: "[--out <path>]",
     run: command_cutlist,
+  },
+  // `cam-cli import`: `import_args` for the flags, then `cam_import`'s own document assembly,
+  // appended to the document the script holds.
+  Command {
+    word: "import",
+    usage: "<input> [--layer <name>] [--role <role>] [--side <side>] [--tolerance <mm>]",
+    run: command_import,
+  },
+  // `cam-cli isolate`: `isolate_args` for the flags, `isolate_document` for the program.
+  Command {
+    word: "isolate",
+    usage: "[--diameter <mm>] [--post <file>] [--out <path>] [--tool <n>] [--feed <mm/min>] \
+            [--plunge <mm/min>] [--spindle <rpm>] [--vbit-angle <deg>] [--vbit-tip <mm>]",
+    run: command_isolate,
+  },
+  // `cam-cli export`: `export_args` for the flags, `export_document` for the bytes.
+  Command {
+    word: "export",
+    usage: "--format <name> [--out <path>]",
+    run: command_export,
   },
 ];
 
@@ -256,6 +279,7 @@ pub fn run_script_to_with_params(
     mode: RunMode::File,
     hosted_open_seen: false,
     params: params.to_vec(),
+    scopes: Vec::new(),
     out: reports,
     notices,
   };
@@ -304,6 +328,7 @@ pub fn run_script_on_with_params(
     mode: RunMode::InMemory,
     hosted_open_seen: false,
     params: params.to_vec(),
+    scopes: Vec::new(),
     out: reports,
     notices,
   };
@@ -348,6 +373,7 @@ pub fn run_script_on_open_with_params(
     mode: RunMode::Hosted,
     hosted_open_seen: false,
     params: params.to_vec(),
+    scopes: Vec::new(),
     out: reports,
     notices,
   };
@@ -366,23 +392,258 @@ fn read_script(path: &Path) -> Result<String, Failure> {
 }
 
 /// Run every line of `text`, in order, and stop at the first refusal.
+///
+/// The lines are lexed once, and `repeat` blocks are expanded as they are reached: the block between
+/// `repeat <file>` and its `end` runs once per row of the file, with that row's columns in scope.
 fn run_lines(text: &str, session: &mut Session<'_>) -> Result<(), Failure> {
+  let mut lines = Vec::new();
   for (index, raw) in text.lines().enumerate() {
-    let mut line = lex(index + 1, raw)?;
-    if line.tokens.is_empty() {
-      continue;
+    let line = lex(index + 1, raw)?;
+    if !line.tokens.is_empty() {
+      lines.push(line);
     }
-    substitute_params(&mut line, &session.params)?;
-    session.execute(&line)?;
+  }
+  run_range(&lines, 0, lines.len(), session)
+}
+
+/// Run `lines[start..end]`, expanding the `repeat` blocks it holds.
+///
+/// `repeat` and `end` are structural: they are never dispatched through [`COMMANDS`], so they cannot
+/// be run as a command by accident. A nested `repeat` is matched to its own `end` by
+/// [`matching_end`], which is what makes a block run in a block work.
+fn run_range(
+  lines: &[ScriptLine],
+  start: usize,
+  end: usize,
+  session: &mut Session<'_>,
+) -> Result<(), Failure> {
+  let mut index = start;
+  while index < end {
+    let line = &lines[index];
+    match line.word().text.as_str() {
+      "repeat" => {
+        let close = matching_end(lines, index, end)?;
+        run_repeat(line, &lines[index + 1..close], session)?;
+        index = close + 1;
+      }
+      "end" => {
+        if let Some(extra) = line.arguments().first() {
+          return Err(line.fail_at(
+            extra,
+            "end takes no arguments: it closes the repeat it is in",
+          ));
+        }
+        return Err(line.fail(
+          line.word().column,
+          "`end` without a `repeat`: a block ends the one it closes",
+        ));
+      }
+      _ => {
+        let mut line = line.clone();
+        substitute_params(&mut line, &session.params, &session.scopes)?;
+        session.execute(&line)?;
+        index += 1;
+      }
+    }
   }
   Ok(())
 }
 
-/// Substitute `$NAME` tokens in argument positions with the provided named parameters (S6).
+/// The index of the `end` that closes the `repeat` at `start`, counting nested blocks.
+///
+/// A block left open is refused at **its own** line: the innermost `repeat` that has no `end` is the
+/// one the script has to fix, not the outermost one the scan started from.
+fn matching_end(lines: &[ScriptLine], start: usize, end: usize) -> Result<usize, Failure> {
+  let mut open = vec![start];
+  for (index, line) in lines.iter().enumerate().take(end).skip(start + 1) {
+    match line.word().text.as_str() {
+      "repeat" => open.push(index),
+      "end" => {
+        if let Some(extra) = line.arguments().first() {
+          return Err(line.fail_at(
+            extra,
+            "end takes no arguments: it closes the repeat it is in",
+          ));
+        }
+        open.pop();
+        if open.is_empty() {
+          return Ok(index);
+        }
+      }
+      _ => {}
+    }
+  }
+  let unclosed = open.last().copied().unwrap_or(start);
+  Err(lines[unclosed].fail(
+    lines[unclosed].word().column,
+    "`repeat` is never closed: it needs an `end`",
+  ))
+}
+
+/// Run one `repeat` block once per row of its file, reporting each iteration.
+///
+/// The row's columns are pushed as a scope for the block's lines, so `$COLUMN` resolves from the
+/// file's header row exactly the way `$NAME` resolves from `--param`: same token position, same
+/// malformed-reference refusal, same located code-2 diagnostic. The scope is popped even when the
+/// body refuses, so a failed iteration leaves the run in the state a fresh line would find.
+fn run_repeat(
+  line: &ScriptLine,
+  body: &[ScriptLine],
+  session: &mut Session<'_>,
+) -> Result<(), Failure> {
+  let mut line = line.clone();
+  substitute_params(&mut line, &session.params, &session.scopes)?;
+  let arguments = line.arguments();
+  let token = match arguments {
+    [token] => token,
+    [] => return Err(line.fail(line.end_column, "repeat expects <file>, got 0 argument(s)")),
+    [_, extra, ..] => {
+      return Err(line.fail_at(
+        extra,
+        format!("repeat expects <file>, got {} argument(s)", arguments.len()),
+      ))
+    }
+  };
+  let path = PathBuf::from(&token.text);
+  let rows = read_rows(&path).map_err(|failure| failure.at(line.number, token.column))?;
+  let total = rows.rows.len();
+  for (index, row) in rows.rows.iter().enumerate() {
+    session.say(&format!(
+      "iteration {} of {} (row {})\n",
+      index + 1,
+      total,
+      row.line
+    ))?;
+    session.scopes.push(RowScope {
+      file: path.clone(),
+      columns: rows
+        .columns
+        .iter()
+        .cloned()
+        .zip(row.values.iter().cloned())
+        .collect(),
+    });
+    let outcome = run_range(body, 0, body.len(), session);
+    session.scopes.pop();
+    outcome?;
+  }
+  Ok(())
+}
+
+/// One iteration's column values, in scope while its block runs.
+struct RowScope {
+  file: PathBuf,
+  columns: Vec<(String, String)>,
+}
+
+/// A repeated file, read: its column names and its rows.
+struct RowSet {
+  columns: Vec<String>,
+  rows: Vec<Row>,
+}
+
+/// One row of a repeated file and the 1-based file line it came from.
+struct Row {
+  line: usize,
+  values: Vec<String>,
+}
+
+/// Read a `repeat` file: a header row of comma-separated column names, then one row per line.
+///
+/// The dialect is the one the script language and the CSV part list already use: comma-separated
+/// fields trimmed of surrounding spaces, blank lines and `#` comments skipped anywhere, no quoting,
+/// and a byte order mark or CRLF line ends tolerated. The header is required, because a column is
+/// named and never guessed by position; every row must have exactly as many fields as the header, so
+/// a short row is refused at its own line instead of quietly shifting the values it did carry.
+fn read_rows(path: &Path) -> Result<RowSet, Failure> {
+  let text = std::fs::read_to_string(path)
+    .map_err(|error| Failure::input(format!("{}: {error}", path.display())))?;
+  let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+  let mut columns: Option<Vec<String>> = None;
+  let mut rows: Vec<Row> = Vec::new();
+  for (index, raw) in text.lines().enumerate() {
+    let number = index + 1;
+    let line = raw.trim();
+    if line.is_empty() || line.starts_with('#') {
+      continue;
+    }
+    let fields: Vec<String> = line
+      .split(',')
+      .map(|field| field.trim().to_owned())
+      .collect();
+    if let Some((_, field)) = fields
+      .iter()
+      .enumerate()
+      .find(|(_, field)| field.contains('"'))
+    {
+      return Err(Failure::input(format!(
+        "{}: line {number}: quoted fields are not supported; found '\"' in {field:?}",
+        path.display()
+      )));
+    }
+    match &columns {
+      None => {
+        if let Some(empty) = fields.iter().position(|name| name.is_empty()) {
+          return Err(Failure::input(format!(
+            "{}: line {number}: column {} has no name: a header row names every column",
+            path.display(),
+            empty + 1
+          )));
+        }
+        for (position, name) in fields.iter().enumerate() {
+          if fields[..position].contains(name) {
+            return Err(Failure::input(format!(
+              "{}: line {number}: duplicate column {name:?}: a header row names each column once",
+              path.display()
+            )));
+          }
+        }
+        columns = Some(fields);
+      }
+      Some(columns) => {
+        if fields.len() != columns.len() {
+          return Err(Failure::input(format!(
+            "{}: line {number}: expected {} field(s) ({}), found {}",
+            path.display(),
+            columns.len(),
+            columns.join(","),
+            fields.len()
+          )));
+        }
+        rows.push(Row {
+          line: number,
+          values: fields,
+        });
+      }
+    }
+  }
+  let columns = columns.ok_or_else(|| {
+    Failure::input(format!(
+      "{}: no header row: every line was blank or a comment",
+      path.display()
+    ))
+  })?;
+  if rows.is_empty() {
+    return Err(Failure::input(format!(
+      "{}: the header row is not followed by any row",
+      path.display()
+    )));
+  }
+  Ok(RowSet { columns, rows })
+}
+
+/// Substitute `$NAME` tokens in argument positions with the provided named parameters (S6) or, inside
+/// a `repeat` block, with the current row's column (S7).
 ///
 /// Only argument positions are substituted (the command word is never a parameter). A `$NAME` token
-/// whose name was not provided fails with code 2 naming the parameter at its source location.
-fn substitute_params(line: &mut ScriptLine, params: &[(String, String)]) -> Result<(), Failure> {
+/// whose name was not provided fails with code 2 naming it at its source location: the row's columns
+/// are the innermost scope, then the enclosing rows, then `--param`; the refusal names the file when a
+/// row scope was in effect, because that is where the missing column would have come from.
+fn substitute_params(
+  line: &mut ScriptLine,
+  params: &[(String, String)],
+  scopes: &[RowScope],
+) -> Result<(), Failure> {
   for token in line.tokens.iter_mut().skip(1) {
     if !token.text.starts_with('$') {
       continue;
@@ -398,14 +659,28 @@ fn substitute_params(line: &mut ScriptLine, params: &[(String, String)]) -> Resu
         ),
       ));
     }
-    let Some((_, value)) = params.iter().find(|(param_name, _)| param_name == name) else {
-      return Err(line_at(
-        line.number,
-        token.column,
-        format!("unbound script parameter {name:?}: no --param {name}=VALUE was provided"),
-      ));
+    let from_row = scopes
+      .iter()
+      .rev()
+      .flat_map(|scope| scope.columns.iter())
+      .find(|(column, _)| column == name)
+      .map(|(_, value)| value);
+    if let Some(value) = from_row {
+      token.text = value.clone();
+      continue;
+    }
+    if let Some((_, value)) = params.iter().find(|(param_name, _)| param_name == name) {
+      token.text = value.clone();
+      continue;
+    }
+    let message = match scopes.last() {
+      Some(scope) => format!(
+        "unbound script parameter {name:?}: no --param {name}=VALUE was provided and {} has no column {name:?}",
+        scope.file.display()
+      ),
+      None => format!("unbound script parameter {name:?}: no --param {name}=VALUE was provided"),
     };
-    token.text = value.clone();
+    return Err(line_at(line.number, token.column, message));
   }
   Ok(())
 }
@@ -441,6 +716,8 @@ struct Session<'sink> {
   hosted_open_seen: bool,
   /// Named parameters (`--param NAME=VALUE`) substituted for `$NAME` in argument positions.
   params: Vec<(String, String)>,
+  /// The `repeat` rows in scope, innermost last: each one's columns substitute before `params`.
+  scopes: Vec<RowScope>,
   /// The `Write` the caller of [`run_script_to`] chose for reports.
   out: &'sink mut dyn Write,
   /// The `Write` the caller of [`run_script_to`] chose for notices.
@@ -535,6 +812,7 @@ impl Session<'_> {
 }
 
 /// One token of a line: its text and the 1-based byte column it starts at.
+#[derive(Clone)]
 struct Token {
   text: String,
   column: usize,
@@ -545,6 +823,7 @@ struct Token {
 /// Every refusal is built through the line, so no command can forget where it was: the diagnostic is
 /// `line {line}:{column}: {message}`, which is what `cam-post`'s parser prints for its own dialect (M10
 /// invariant 2).
+#[derive(Clone)]
 struct ScriptLine {
   number: usize,
   tokens: Vec<Token>,
@@ -969,4 +1248,106 @@ fn refuse_document_destination(
     ));
   }
   Ok(())
+}
+
+/// `import <input> [--layer …] [--role …] [--side …] [--tolerance …]`: import DXF/SVG geometry into
+/// the open document.
+///
+/// The tokens go to `import`'s own parser and the file is read by its own reader, then `cam_import`
+/// appends the imported layers to the document this script holds (M10 invariant 1). `--out` is
+/// refused because a script writes its document with `save`, and the document destination is the
+/// script's own open document.
+fn command_import(session: &mut Session, line: &ScriptLine) -> Result<(), Failure> {
+  session.the_document(line)?;
+  let tokens = line.tokens_as_strings();
+  let args =
+    crate::commands::import::import_args(&tokens).map_err(|failure| line.locate(failure))?;
+  if args.out.is_some() {
+    return Err(line.fail_at(line.token_for("--out"), format!("import {NO_OUT}")));
+  }
+  let imported =
+    crate::commands::import::read_import(&args).map_err(|failure| line.locate(failure))?;
+  let input = args
+    .input
+    .clone()
+    .expect("read_import required the input path");
+  let report = imported.report.render();
+  let (layer, role, side) = (args.layer.clone(), args.role, args.side);
+  session.mutate(line, move |document| {
+    cam_import::import_into_document_with(document, &imported, layer.as_deref(), role, side)
+      .map_err(|error| Failure::input(format!("{}: {error}", input.display())))
+  })?;
+  session.say(&report)
+}
+
+/// `isolate [--diameter …] [--post …] [--out …] …`: route the open document's isolation toolpaths.
+///
+/// The tokens go to `isolate`'s own parser and the work to `isolate_document`, the function the
+/// subcommand calls (M10 invariant 1), over this script's document instead of a freshly opened one.
+/// Its report or program goes to the script's report sink, and `--out` writes the program file the
+/// subcommand writes.
+fn command_isolate(session: &mut Session, line: &ScriptLine) -> Result<(), Failure> {
+  let tokens = line.tokens_as_strings();
+  let flags =
+    crate::commands::isolate::isolate_args(&tokens).map_err(|failure| line.locate(failure))?;
+  if let Some(path) = &flags.document {
+    return Err(line.fail_at(
+      line.token_for(&path.to_string_lossy()),
+      format!("isolate {NO_POSITIONAL}"),
+    ));
+  }
+  let Session {
+    document,
+    path,
+    out,
+    notices,
+    ..
+  } = session;
+  let document = document
+    .as_ref()
+    .ok_or_else(|| line.fail(line.word().column, NO_DOCUMENT))?;
+  crate::commands::isolate::isolate_document(
+    document,
+    path.as_deref(),
+    &flags,
+    &mut **out,
+    &mut **notices,
+  )
+  .map_err(|failure| line.locate(failure))
+}
+
+/// `export --format <name> [--out <path>]`: write the open document's geometry back out.
+///
+/// The tokens go to `export`'s own parser and the bytes to `export_document`, the function the
+/// subcommand calls (M10 invariant 1), over this script's document instead of a freshly opened one.
+/// Without `--out` the bytes go to the script's report sink, exactly as they go to stdout on the
+/// command line; with it the file is written whole, and never over the document the script opened.
+fn command_export(session: &mut Session, line: &ScriptLine) -> Result<(), Failure> {
+  let tokens = line.tokens_as_strings();
+  let args =
+    crate::commands::export::export_args(&tokens).map_err(|failure| line.locate(failure))?;
+  if let Some(path) = &args.document {
+    return Err(line.fail_at(
+      line.token_for(&path.to_string_lossy()),
+      format!("export {NO_POSITIONAL}"),
+    ));
+  }
+  let Session {
+    document,
+    path,
+    out,
+    notices,
+    ..
+  } = session;
+  let document = document
+    .as_ref()
+    .ok_or_else(|| line.fail(line.word().column, NO_DOCUMENT))?;
+  crate::commands::export::export_document(
+    document,
+    path.as_deref(),
+    &args,
+    &mut **out,
+    &mut **notices,
+  )
+  .map_err(|failure| line.locate(failure))
 }

@@ -147,9 +147,14 @@ COMMANDS:
                               --param NAME=VALUE (repeatable) binds a named parameter; a $NAME token in
                               an argument position is substituted with its value, and a reference to a
                               parameter not provided is code 2 naming the parameter.
-                              It reads the sheet, part, parts and cutlist commands, and the same report
-                              every command prints on the command line. A refusal names the line and the
-                              column, and the document is left exactly as the file held it
+                              `repeat <file>` ... `end` runs the block once per CSV row of the file,
+                              with that row's header columns as $NAME; the report names each
+                              iteration.
+                              It reads the open, sheet, part, parts, cutlist, import, isolate and
+                              export commands, and the same report every command prints on the
+                              command line. A refusal names the line and the column, the script
+                              stops at the first one, and the document is left exactly as the file
+                              held it
 
 EXIT CODES:
     0   success

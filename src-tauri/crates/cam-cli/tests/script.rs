@@ -14,6 +14,9 @@ use cam_model::{
 use cam_store::document::save_document;
 use cam_units::Length;
 
+/// A post-processor that parses, so `isolate` can emit a program.
+const POST: &str = include_str!("../../cam-post/tests/fixtures/post_mm.pp");
+
 fn binary() -> &'static str {
   env!("CARGO_BIN_EXE_cam-cli")
 }
@@ -571,6 +574,285 @@ fn a_malformed_or_duplicate_param_is_refused_with_code_2() {
 
   let bad_name = run(&["script", "--param", "=1", script_path]);
   assert_eq!(bad_name.code, 2, "{}", bad_name.stderr);
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S7 (G-EXP-08): a `repeat` block runs once per row of a file, the report names each iteration,
+/// and the document it builds equals the one the same commands written by hand build.
+#[test]
+fn a_repeat_block_runs_once_per_row_and_builds_the_same_document_as_by_hand() {
+  let directory = scratch("repeat");
+  let document = write_document(&directory, &[]);
+  let rows = directory.join("rows.csv");
+  std::fs::write(&rows, "width,height\n100,80\n120,90\n").expect("rows written");
+  let repeated_out = directory.join("repeated.cmc");
+  let manual_out = directory.join("manual.cmc");
+
+  let repeated = write_script(
+    &directory,
+    "repeat.cam",
+    &format!(
+      "\
+open {document}
+repeat {rows}
+sheet $width $height
+end
+validate
+save {out}
+",
+      document = document.display(),
+      rows = rows.display(),
+      out = repeated_out.display()
+    ),
+  );
+  let manual = write_script(
+    &directory,
+    "manual.cam",
+    &format!(
+      "\
+open {document}
+sheet 100 80
+sheet 120 90
+validate
+save {out}
+",
+      document = document.display(),
+      out = manual_out.display()
+    ),
+  );
+
+  let from_repeat = script_outcome(&repeated);
+  assert_eq!(from_repeat.code, 0, "{}", from_repeat.stderr);
+  assert!(
+    from_repeat.stdout.contains("iteration 1 of 2 (row 2)\n"),
+    "the report names the first iteration: {}",
+    from_repeat.stdout
+  );
+  assert!(
+    from_repeat.stdout.contains("iteration 2 of 2 (row 3)\n"),
+    "the report names the second iteration: {}",
+    from_repeat.stdout
+  );
+
+  let from_manual = script_outcome(&manual);
+  assert_eq!(from_manual.code, 0, "{}", from_manual.stderr);
+
+  let repeated_document =
+    cam_store::document::load_document(&repeated_out).expect("the repeated document saves");
+  let manual_document =
+    cam_store::document::load_document(&manual_out).expect("the manual document saves");
+  assert_eq!(
+    repeated_document, manual_document,
+    "the repeated block builds exactly the document the same commands by hand build"
+  );
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S7: a `$NAME` inside a block that the row does not carry is refused by name, at its token.
+#[test]
+fn a_repeat_row_reference_to_a_column_the_file_lacks_is_refused_by_name() {
+  let directory = scratch("repeat-missing-column");
+  let document = write_document(&directory, &[]);
+  let rows = directory.join("rows.csv");
+  std::fs::write(&rows, "width,height\n100,80\n").expect("rows written");
+  let script = write_script(
+    &directory,
+    "missing-column.cam",
+    &format!(
+      "\
+open {document}
+repeat {rows}
+sheet $width $depth
+end
+",
+      document = document.display(),
+      rows = rows.display()
+    ),
+  );
+
+  let outcome = script_outcome(&script);
+  assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+  assert!(
+    outcome.stderr.contains("line 3:14:"),
+    "the refusal names the line and column of the token: {}",
+    outcome.stderr
+  );
+  assert!(
+    outcome.stderr.contains("depth"),
+    "the refusal names the column it could not find: {}",
+    outcome.stderr
+  );
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S7: a block that is never closed, and an `end` with nothing to close, are both located refusals.
+#[test]
+fn an_unclosed_repeat_and_a_stray_end_are_refused() {
+  let directory = scratch("repeat-blocks");
+  let document = write_document(&directory, &[]);
+  let rows = directory.join("rows.csv");
+  std::fs::write(&rows, "x\n1\n").expect("rows written");
+
+  let unclosed = write_script(
+    &directory,
+    "unclosed.cam",
+    &format!(
+      "open {document}\nrepeat {rows}\nsheet 100 100\n",
+      document = document.display(),
+      rows = rows.display()
+    ),
+  );
+  let outcome = script_outcome(&unclosed);
+  assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+  assert!(
+    outcome.stderr.contains("line 2:1:") && outcome.stderr.contains("end"),
+    "the refusal names the repeat line and what it needs: {}",
+    outcome.stderr
+  );
+
+  let stray = write_script(
+    &directory,
+    "stray.cam",
+    &format!("open {document}\nend\n", document = document.display()),
+  );
+  let outcome = script_outcome(&stray);
+  assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+  assert!(
+    outcome.stderr.contains("line 2:1:") && outcome.stderr.contains("repeat"),
+    "the refusal names the stray end: {}",
+    outcome.stderr
+  );
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S8 (G-EXP-10): one `cam-cli script` runs `import`, `isolate` and `export` over the same
+/// document, and the document they produced is the one `save` writes.
+#[test]
+fn one_script_runs_import_isolate_and_export_over_the_same_document() {
+  let directory = scratch("trio");
+  let document = write_document(&directory, &[]);
+  let svg = directory.join("extra.svg");
+  std::fs::write(
+    &svg,
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"20mm\" \
+     viewBox=\"0 0 20 20\"><rect x=\"1\" y=\"1\" width=\"10\" height=\"10\"/></svg>\n",
+  )
+  .expect("svg written");
+  let post = directory.join("post.pp");
+  std::fs::write(&post, POST).expect("post written");
+  let program = directory.join("program.nc");
+  let drawing = directory.join("out.dxf");
+  let saved = directory.join("trio.cmc");
+
+  let script = write_script(
+    &directory,
+    "trio.cam",
+    &format!(
+      "\
+open {document}
+import {svg} --layer extra --role keepout
+isolate --diameter 0.2 --post {post} --out {program}
+export --format dxf --out {drawing}
+save {saved}
+",
+      document = document.display(),
+      svg = svg.display(),
+      post = post.display(),
+      program = program.display(),
+      drawing = drawing.display(),
+      saved = saved.display()
+    ),
+  );
+
+  let outcome = script_outcome(&script);
+  assert_eq!(
+    outcome.code, 0,
+    "stderr: {} stdout: {}",
+    outcome.stderr, outcome.stdout
+  );
+  assert!(
+    std::fs::metadata(&program)
+      .map(|meta| meta.len() > 0)
+      .unwrap_or(false),
+    "isolate wrote the program it computed"
+  );
+  let written = std::fs::read_to_string(&drawing).expect("export wrote the drawing");
+  assert!(written.contains("LWPOLYLINE"), "{written}");
+
+  let loaded = cam_store::document::load_document(&saved).expect("the saved document loads");
+  assert!(
+    loaded.layers.iter().any(|layer| layer.name == "extra"),
+    "the layer `import` added is in the document `save` wrote: {:?}",
+    loaded
+      .layers
+      .iter()
+      .map(|layer| &layer.name)
+      .collect::<Vec<_>>()
+  );
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S8: when a subcommand fails, the script stops there, returns **that** subcommand's code, and
+/// writes no document.
+#[test]
+fn a_script_stops_at_the_first_failing_subcommand_and_persists_nothing() {
+  let directory = scratch("trio-failure");
+  let document = write_document(&directory, &[]);
+  let svg = directory.join("extra.svg");
+  std::fs::write(
+    &svg,
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"20mm\" \
+     viewBox=\"0 0 20 20\"><rect x=\"1\" y=\"1\" width=\"10\" height=\"10\"/></svg>\n",
+  )
+  .expect("svg written");
+  let bad_post = directory.join("bad.pp");
+  std::fs::write(&bad_post, "this is not a post-processor\n").expect("bad post written");
+  let drawing = directory.join("out.dxf");
+  let never = directory.join("never.cmc");
+
+  let script = write_script(
+    &directory,
+    "fail.cam",
+    &format!(
+      "\
+open {document}
+import {svg} --layer extra --role keepout
+export --format dxf --out {drawing}
+isolate --diameter 0.2 --post {bad_post}
+save {never}
+",
+      document = document.display(),
+      svg = svg.display(),
+      drawing = drawing.display(),
+      bad_post = bad_post.display(),
+      never = never.display()
+    ),
+  );
+
+  let outcome = script_outcome(&script);
+  assert_eq!(
+    outcome.code, 4,
+    "the third command's own code (a post-processor error), not a generic 2: {}",
+    outcome.stderr
+  );
+  assert!(
+    outcome.stderr.contains("error: line 4:1:"),
+    "the refusal names the line of the command that failed: {}",
+    outcome.stderr
+  );
+  assert!(
+    drawing.exists(),
+    "the first two commands ran before the third failed"
+  );
+  assert!(
+    !never.exists(),
+    "the save after the failure never ran: nothing was persisted"
+  );
 
   std::fs::remove_dir_all(&directory).ok();
 }
