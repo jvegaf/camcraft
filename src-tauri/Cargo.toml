@@ -27,6 +27,10 @@ tauri-plugin-log = "2"
 
 # Dominio CAM
 cam-app = { workspace = true }
+# The interchange writers (DXF, and later the rest of `cam_export::Format`): the window's document
+# export calls the same producer `cam-cli export` calls, so the two writes cannot disagree (148 T1,
+# S1). Workspace crate, no new external dependency.
+cam-export = { workspace = true }
 cam-import = { workspace = true }
 cam-model = { workspace = true }
 cam-post = { workspace = true }

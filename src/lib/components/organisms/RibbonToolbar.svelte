@@ -50,6 +50,10 @@ interface Props {
   onSaveAs?: () => void;
   onImport?: () => void;
   onExportGcode?: () => void;
+  /** 148 T1 (S1): the document export, a File action like Save as. */
+  onExportDocument?: () => void;
+  /** 148 T1 (S2): the view capture, a command on the mounted canvas like the zoom commands. */
+  onSaveView?: () => void;
   onSettings?: () => void;
   onToolLibrary?: () => void;
   onBack?: () => void;
@@ -65,6 +69,8 @@ let {
   onSaveAs,
   onImport,
   onExportGcode,
+  onExportDocument,
+  onSaveView,
   onSettings,
   onToolLibrary,
   onBack,
@@ -345,6 +351,20 @@ async function handleTheme() {
       onclick={() => toggleFullscreen()}
     />
   {/snippet}
+  <!-- 148 T1 (S2 · G-EXP-03): the view capture. It acts on the mounted canvas like the zoom
+       commands, so it rides the View tab and is dead without a board, with the same reason. -->
+  {#snippet captureCommands(size: 'big' | 'mini')}
+    {#if onSaveView}
+      <RibbonCommand
+        icon="save"
+        label="Save view"
+        {size}
+        disabled={!hasBoardView}
+        reason={hasBoardView ? undefined : NO_BOARD_REASON}
+        onclick={onSaveView}
+      />
+    {/if}
+  {/snippet}
   {#snippet jumpField()}
     <div class={jumpForm}>
       <input
@@ -423,6 +443,8 @@ async function handleTheme() {
           {@render codeCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render displayCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render captureCommands('mini')}
         </div>
       {:else}
         <div class={miniRow} role="group" aria-label="Home commands, collapsed">
@@ -435,6 +457,14 @@ async function handleTheme() {
               label="Save as"
               size="mini"
               onclick={onSaveAs}
+            />
+          {/if}
+          {#if onExportDocument}
+            <RibbonCommand
+              icon="export-file"
+              label="Export DXF"
+              size="mini"
+              onclick={onExportDocument}
             />
           {/if}
           <div class={miniSep} aria-hidden="true"></div>
@@ -549,6 +579,9 @@ async function handleTheme() {
         <RibbonGroup label="Display">
           {@render displayCommands('big')}
         </RibbonGroup>
+        <RibbonGroup label="Capture">
+          {@render captureCommands('big')}
+        </RibbonGroup>
         {@render bandTail()}
       </div>
     {:else}
@@ -559,6 +592,16 @@ async function handleTheme() {
           <RibbonCommand icon="save" label="Save" onclick={onSave} />
           {#if onSaveAs}
             <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
+          {/if}
+          <!-- 148 T1 (S1 · G-EXP-02): the document export beside Save as — the drawing goes out the
+               way the document went in. The refusal rules (`export_refused` naming the format's
+               reason) are the command's, not this button's, so it stays enabled. -->
+          {#if onExportDocument}
+            <RibbonCommand
+              icon="export-file"
+              label="Export DXF"
+              onclick={onExportDocument}
+            />
           {/if}
         </RibbonGroup>
         <RibbonGroup label="Board">

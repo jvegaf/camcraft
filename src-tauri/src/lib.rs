@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 mod board_geometry;
+mod export;
 mod program;
+mod view;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2077,6 +2079,32 @@ fn cam_program_write(
   catch_command_panics(|| program::program_write_impl(&runtime, request))
 }
 
+/// Export the open document as the DXF `cam-cli export --format dxf` writes, into the path the
+/// host's save dialog returned (148 T1, S1).
+///
+/// One producer for both writers: the bytes are [`cam_export::export_bytes`]' own, so the file the
+/// window writes and the file the CLI writes over the same document are the same. A document the
+/// format does not carry is refused with the CLI's message form, and the destination is untouched.
+#[tauri::command]
+fn document_export_write(
+  runtime: State<'_, AppRuntime>,
+  request: export::ExportWriteRequest,
+) -> Result<export::ExportFileDto, CommandErrorDto> {
+  catch_command_panics(|| export::export_write_impl(&runtime, request))
+}
+
+/// Write the view the webview encoded — the canvas's own pixels, no re-render — to the path the
+/// host's save dialog returned (148 T1, S2).
+///
+/// The bytes are checked for the PNG signature before the destination is touched, so a capture that
+/// is not a PNG never replaces the file the operator chose.
+#[tauri::command]
+fn view_image_write(
+  request: view::ViewImageWriteRequest,
+) -> Result<view::ViewImageDto, CommandErrorDto> {
+  catch_command_panics(|| view::view_image_write_impl(request))
+}
+
 /// The file the application's tool library lives in, inside its own data directory.
 ///
 /// A library belongs to the application and not to any document (the shell already keeps one
@@ -3222,6 +3250,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_output,
     cam_program,
     cam_program_write,
+    document_export_write,
+    view_image_write,
     tool_library_tree,
     tool_detail,
     tool_library_save,
@@ -11125,5 +11155,177 @@ mod tests {
 
     drop(restore);
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // 148 T1 (S1 · G-EXP-02 + S2 · G-EXP-03): the document export and the view capture the window
+  // reaches over IPC. The export writes the same bytes `cam-cli export --format dxf` writes over
+  // the same document — both call the one producer, `cam_export::export_bytes`
+  // (`cam-cli/src/commands/export.rs`) — and the capture writes the PNG bytes the webview encoded.
+  // -------------------------------------------------------------------------------------------
+
+  /// A real 1×1 RGBA PNG: the smallest file an image reader opens, so the write test is about the
+  /// bytes crossing the boundary, not about the encoder.
+  const ONE_BY_ONE_PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, // signature
+    0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, // IHDR
+    0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15, 0, 2, 135, 1, 128, 235, 71,
+    186, 146, // IDAT
+    0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130, // IEND
+  ];
+
+  fn unique_temporary(extension: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .expect("time")
+      .as_nanos();
+    std::env::temp_dir().join(format!(
+      "camcraft-148-{extension}-{}-{nanos}.{extension}",
+      std::process::id()
+    ))
+  }
+
+  #[test]
+  fn document_export_write_is_registered_and_writes_the_cli_dxf_bytes_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("dxf");
+
+    let answer = invoke(
+      &webview,
+      "document_export_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect("the registered export command answers");
+
+    let expected = cam_export::export_bytes(&authoring_document(), cam_export::Format::Dxf)
+      .expect("the document exports");
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-export-file@1",
+        "path": out.to_string_lossy(),
+        "bytes": expected.len(),
+      })
+    );
+    // The file the window wrote is byte for byte the file the CLI writes over the same document:
+    // one producer, so a diff between the two exports means the document changed, never the writer.
+    assert_eq!(
+      fs::read(&out).expect("the export wrote the file"),
+      expected,
+      "the window's DXF is the CLI's DXF"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn document_export_write_refuses_by_code_names_the_reason_and_writes_nothing_over_ipc() {
+    // A layer id the DXF reader would silently alter: the control character the format's writer
+    // refuses (`cam-export/src/dxf.rs`), the same refusal the CLI prints for the same document.
+    let mut document = authoring_document();
+    document.layers[0].id = "top\u{7}".into();
+    let app = toolpath_app(runtime_with(document));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("dxf");
+    // A file already sitting at the destination the operator chose: a refusal is before the write,
+    // so what the window refuses must never cost that file one byte.
+    std::fs::write(&out, b"not a drawing\n").expect("the sentinel writes");
+
+    let refused = {
+      let mut document = authoring_document();
+      document.layers[0].id = "top\u{7}".into();
+      cam_export::export_bytes(&document, cam_export::Format::Dxf)
+        .expect_err("the document should be refused")
+        .to_string()
+    };
+    let rejection = invoke(
+      &webview,
+      "document_export_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect_err("a document the format does not carry is refused");
+
+    assert_eq!(
+      rejection,
+      serde_json::json!({
+        "code": "export_refused",
+        // The message is the CLI's own form for the same refusal, verbatim.
+        "message": refused,
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the sentinel survives"),
+      b"not a drawing\n",
+      "a refused export writes no file"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn view_image_write_is_registered_and_writes_the_captured_png_bytes_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let out = unique_temporary("png");
+
+    let answer = invoke(
+      &webview,
+      "view_image_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+        "bytes": ONE_BY_ONE_PNG.to_vec(),
+      })),
+    )
+    .expect("the registered view-capture command answers");
+
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-view-image@1",
+        "path": out.to_string_lossy(),
+        "bytes": ONE_BY_ONE_PNG.len(),
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the capture wrote the file"),
+      ONE_BY_ONE_PNG,
+      "the file holds the PNG the webview encoded, byte for byte"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn view_image_write_refuses_bytes_that_are_not_a_png_and_writes_nothing() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let out = unique_temporary("png");
+    std::fs::write(&out, b"not an image\n").expect("the sentinel writes");
+
+    let rejection = invoke(
+      &webview,
+      "view_image_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+        "bytes": [1, 2, 3],
+      })),
+    )
+    .expect_err("payload that is not a PNG is refused");
+
+    assert_eq!(
+      rejection,
+      serde_json::json!({
+        "code": "view_bytes_invalid",
+        "message": "the captured view is not a PNG image, so no file was written",
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the sentinel survives"),
+      b"not an image\n",
+      "a refused capture writes no file"
+    );
+    let _ = fs::remove_file(&out);
   }
 }

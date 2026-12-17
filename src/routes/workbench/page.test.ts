@@ -859,6 +859,115 @@ describe('workbench page', () => {
     ).toBeTruthy();
   });
 
+  // 148 T1 (S1 · G-EXP-02): the document export the ribbon's File group reaches. One save dialog
+  // (defaulting to `out.dxf`), one command — the same producer `cam-cli export --format dxf` calls —
+  // and the page repeats the refusal the command answers with instead of restating its rules.
+  const exportFile = {
+    schema: 'cam-export-file@1',
+    path: '/tmp/out.dxf',
+    bytes: 412
+  };
+
+  function bridgeWithExportFile() {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'document_export_write':
+          return Promise.resolve(exportFile);
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+  }
+
+  it('exports the document through the save dialog and reports the write', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/out.dxf');
+    bridgeWithExportFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export DXF' }));
+
+    // The dialog starts at the name the criterion names and offers the one format this command
+    // writes; a cancelled dialog invokes nothing and changes nothing.
+    await waitFor(() =>
+      expect(dialog.save).toHaveBeenCalledWith({
+        defaultPath: 'out.dxf',
+        filters: [{ name: 'DXF drawing', extensions: ['dxf'] }]
+      })
+    );
+    // The request shape is the Rust `ExportWriteRequest`:
+    // `{ request: { outPath } }`, camelCase by its `serde(rename_all = "camelCase")`.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('document_export_write', {
+        request: { outPath: '/tmp/out.dxf' }
+      })
+    );
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/out\.dxf/)).toBeTruthy());
+    expect(status.getByText(/412 bytes/)).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('names the export refusal verbatim and invokes the write only through the command', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/out.dxf');
+    const refusal = {
+      code: 'export_refused',
+      message:
+        'dxf refused: the layer id "top\\u{7}" carries a control character, which would break the group-code stream'
+    };
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'document_export_write') return Promise.reject(refusal);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export DXF' }));
+
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+    // The reason the format refused, verbatim: the page never re-words it.
+    expect(workbenchState.statusMessage).toContain(refusal.message);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /dxf refused: the layer id/
+      )
+    ).toBeTruthy();
+  });
+
+  it('does nothing at all when the export dialog is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue(null);
+    bridgeWithExportFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Export DXF' }));
+    await waitFor(() => expect(dialog.save).toHaveBeenCalled());
+
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'document_export_write'
+    );
+    expect(workbenchState.statusMessage).toBe('Ready');
+  });
+
   // 131 T1 (S2): `New project` no longer creates an empty document that the viewport answers with a
   // made-up scene. It asks for the Gerber/Excellon folder and imports it, exactly like the ribbon's
   // folder action.

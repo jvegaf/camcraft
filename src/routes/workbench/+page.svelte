@@ -12,6 +12,7 @@ import {
   StatusBar,
   ViewportHud
 } from '$lib/components/organisms';
+import { captureViewPng } from '$lib/components/organisms/boardViewCommands';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   AUTOSAVE_INTERVAL_MS,
@@ -445,6 +446,68 @@ async function handleExportGcode() {
   }
 }
 
+// 148 T1 (S1 · G-EXP-02): the document export. One save dialog — defaulting to the name the
+// criterion names — and one command: the same producer `cam-cli export --format dxf` calls, so the
+// bytes the window writes are the CLI's by construction. The page repeats the code and the message
+// the command answered with (`dxf refused: <reason>`), never its own re-wording, and a cancelled
+// dialog invokes nothing and changes nothing.
+type ExportFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handleExportDocument() {
+  try {
+    const target = await save({
+      defaultPath: 'out.dxf',
+      filters: [{ name: 'DXF drawing', extensions: ['dxf'] }]
+    });
+    if (!target) return;
+    const written = await invoke<ExportFile>('document_export_write', {
+      request: { outPath: target }
+    });
+    setStatus(
+      `Document exported: ${written.path} · ${written.bytes} bytes`,
+      'ok'
+    );
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
+// 148 T1 (S2 · G-EXP-03): the view capture. The bytes are the canvas's own `toDataURL` payload —
+// no re-render — decoded to what the host command writes, captured only after the save dialog
+// returns, so the framing inside the file is the framing on screen at the moment of saving. A
+// capture with no view behind it is a refusal on the status line, not a file of nothing.
+type ViewImageFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handleSaveView() {
+  try {
+    const target = await save({
+      filters: [{ name: 'PNG image', extensions: ['png'] }]
+    });
+    if (!target) return;
+    const bytes = captureViewPng();
+    if (!bytes) {
+      setStatus('Error: no board is open to save the view of', 'error');
+      return;
+    }
+    const written = await invoke<ViewImageFile>('view_image_write', {
+      request: { outPath: target, bytes }
+    });
+    setStatus(`View saved: ${written.path} · ${written.bytes} bytes`, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
 function handleSettings() {
   openSettings();
 }
@@ -491,6 +554,8 @@ function handleBack() {
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
         onExportGcode={handleExportGcode}
+        onExportDocument={handleExportDocument}
+        onSaveView={handleSaveView}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}
         onBack={handleBack}

@@ -39,6 +39,8 @@ const handlers = () => ({
   onSaveAs: vi.fn(),
   onImport: vi.fn(),
   onExportGcode: vi.fn(),
+  // 148 T1 (S1): the document export rides both states like every other File action.
+  onExportDocument: vi.fn(),
   onSettings: vi.fn(),
   onToolLibrary: vi.fn()
 });
@@ -137,6 +139,8 @@ describe('RibbonToolbar parity', () => {
     // 129 T6: the equality above holds even when both states drop a command, so the export command
     // entering the set is named here instead of being inferred from it.
     expect(expanded).toContain('Export G-code');
+    // 148 T1 (S1): the document export is in both states too.
+    expect(expanded).toContain('Export DXF');
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {
