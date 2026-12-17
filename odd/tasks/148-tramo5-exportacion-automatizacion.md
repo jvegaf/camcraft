@@ -85,3 +85,23 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   firma+sólido se acepta y reemplaza el destino (R1-001 fue refutado; R3-001/R4-001 informativos del mismo
   punto); (b) el PNG se decodifica a un array de números por IPC sin tope de tamaño — una captura muy grande
   puede asignar cientos de MB en el hilo de UI (R4-002).
+
+- **L5 — Cierre de O25 (`511453c`), S3–S4. Revisión nativa APROBADA** (`review-db745dc8b6cf849b`).
+  S3: `Print (PDF)` escribe un PDF a mano (sin crate externa, lo que **retira** el riesgo item 5 que el
+  roadmap preveía para `G-EXP-04`): una página por toolpath, con la geometría teselada del toolpath y el
+  `MediaBox` igual a sus bounds en puntos (1 mm = 72/25,4 pt), dentro de 0,1 mm; PDF 1.4 completo,
+  determinista, con rechazo que nombra toolpath/entidad/capa cuando no hay nada que dibujar. S4: un
+  comando lista el catálogo de posts (los embebidos como ids `builtin:*` más todo `.pp` del directorio de
+  datos, ordenados por nombre, los inválidos incluidos y nombrados); elegir uno lo valida con
+  `parse_post` **antes** de guardarlo, y uno inválido o ilegible responde `post_invalid`/`post_unreadable`
+  nombrando el archivo **sin** cambiar el post del runtime ni el archivo de ajustes. El selector vive en
+  la ventana del editor de código y preselecciona el post guardado. RED **no observado**: la
+  implementación ya estaba en el árbol al retomar la sesión (el writer anterior se cortó) y el writer lo
+  dijo en vez de fabricarlo; lo que queda firme es el GREEN (`cargo test --workspace` verde, `pnpm vitest`
+  634 en 50 archivos, lint y check limpios) con tests de criterio.
+  **Avisos no bloqueantes de la revisión**: (a) `select_post` muta el runtime antes de escribir el archivo
+  — si la persistencia falla, la sesión queda cambiada aunque el comando reporte error (R3-001; R4-001
+  fue refutado); (b) `list_posts` descarta en silencio errores de `read_dir`, así que un `.pp` ilegible
+  se omite sin señal (R3-002/R4-003); (c) la impresión PDF sostiene el mutex global durante toda la
+  teselación (R4-002); (d) `select_post` acepta cualquier ruta que el caller mande y la parsea (R1-001, el
+  baseline ya tenía el mismo patrón en el comando del programa).
