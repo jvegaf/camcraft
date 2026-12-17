@@ -22,7 +22,7 @@ el operador ve como «generar el programa».
 Casos de uso, uno por línea:
 
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
-  `cam_program` (`src-tauri/src/lib.rs:2221-2226`).
+  `cam_program` (`src-tauri/src/lib.rs:2301-2306`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
   (`src-tauri/src/lib.rs:1328-1334`).
 - Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`
@@ -85,6 +85,12 @@ flowchart TB
 | `NonCopperClear` | `cam_app::ncc::clear_non_copper`, que termina en `ncc_moves`; honra `direction` (`Conventional` invierte cada contorno del relleno), `contour` (una pasada más sobre el límite despejado) y `connect` (une islas seguidas sin retract intermedio), y con `rest` despeja sólo lo que pases previos de la misma capa no barrieron | `::Clearing` |
 | `Panelize` | `panelize_moves` en el propio generador: rejilla fila a fila por `column*spacing_x, row*spacing_y`, cada contorno traducido y cortado como un `profile` sin offsets ni pestañas, a la profundidad del espesor del stock; los topes `constrain_x`/`constrain_y` se miden antes de emitir y una rejilla que los pasa se rechaza sin encoger ni soltar copias | `::PanelizeConstraintExceeded`, `::Geometry` |
 | `Paint` | ninguna: se rechaza | `::UnsupportedOperation` |
+
+La ley de la punta en V tiene un solo dueño: `cam_ops::vbit_isolation_depth_mm`
+(`src-tauri/crates/cam-ops/src/isolation.rs:602`). La aplica el generador para el aislamiento de ancho
+objetivo y la lee la calculadora de la ventana: el comando `vbit_isolation_depth` llama a
+`cam_cli::vbit_isolation_depth_mm`, que es el reexport de esa misma función, así que el número del
+diálogo y el del G-code no pueden separarse.
 
 Fuente: `src-tauri/crates/cam-app/src/generate.rs:1-42` (doc de módulo), `:366-510` (el `match`) y
 `generate.rs:792-860` (`panelize_moves`). |

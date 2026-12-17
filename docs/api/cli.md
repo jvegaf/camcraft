@@ -64,14 +64,14 @@ código de proceso y escribe `error: {mensaje}` en stderr cuando hay fallo
 | Código | Significado | Fuente |
 |---|---|---|
 | `0` | Éxito | `src-tauri/crates/cam-cli/src/main.rs:10` |
-| `2` | Entrada inválida, opción desconocida o documento que el comando no puede leer (`Failure::input`) | `src-tauri/crates/cam-cli/src/lib.rs:185-189` |
+| `2` | Entrada inválida, opción desconocida o documento que el comando no puede leer (`Failure::input`) | `src-tauri/crates/cam-cli/src/lib.rs:193-197` |
 | `3` | Esquema de documento no soportado (`Failure::schema`, usado por `classify_invalid` cuando el mensaje del store dice `unsupported document schema`) | `src-tauri/crates/cam-cli/src/lib.rs:183-187`, `:300-308` |
-| `4` | Error del post-procesador: `.pp` ilegible o inválido, o emisión que el dialecto no puede expresar (`Failure::post`) | `src-tauri/crates/cam-cli/src/lib.rs:199-203` |
-| `5` | `check` encontró problemas de vectores (`Failure::vectors`) | `src-tauri/crates/cam-cli/src/lib.rs:206-210`, `src-tauri/crates/cam-cli/src/commands/check.rs:58-61` |
+| `4` | Error del post-procesador: `.pp` ilegible o inválido, o emisión que el dialecto no puede expresar (`Failure::post`) | `src-tauri/crates/cam-cli/src/lib.rs:207-211` |
+| `5` | `check` encontró problemas de vectores (`Failure::vectors`) | `src-tauri/crates/cam-cli/src/lib.rs:214-218`, `src-tauri/crates/cam-cli/src/commands/check.rs:58-61` |
 | `7` | Documentado en el doc de módulo como «una anidación que no pudo colocar cada instancia», pero **ningún constructor de `Failure` lo produce hoy** y el texto de `--help` no lo lista | `src-tauri/crates/cam-cli/src/lib.rs:9` (promesa) frente a `:150-155` (texto real) |
 
 Un script propaga el código de su subcomando y reescribe el mensaje como
-`line {line}:{column}: {message}` (`Failure::at`, `src-tauri/crates/cam-cli/src/lib.rs:210-217`).
+`line {line}:{column}: {message}` (`Failure::at`, `src-tauri/crates/cam-cli/src/lib.rs:227-232`).
 Cualquier código no listado aquí no existe en el binario: `main` convierte `Failure::code` sin
 traducirlo (`src-tauri/crates/cam-cli/src/main.rs:13`).
 
@@ -335,7 +335,7 @@ programación:
 
 Los reportes van a stdout y los avisos (la línea de `save`) a stderr (`src-tauri/crates/cam-cli/src/script.rs:270-320`). Un rechazo nombra
 línea y columna: `line {line}:{column}: {message}`, conservando el código del subcomando
-equivalente (`src-tauri/crates/cam-cli/src/script.rs:20-28`, `src-tauri/crates/cam-cli/src/lib.rs:210-217`).
+equivalente (`src-tauri/crates/cam-cli/src/script.rs:20-28`, `src-tauri/crates/cam-cli/src/lib.rs:227-232`).
 
 ## Flujo headless de trabajo
 

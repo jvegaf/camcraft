@@ -13,7 +13,7 @@ status: current
 
 > **Documento mantenido a mano.** No lo genera ninguna herramienta: no hay OpenAPI, AsyncAPI ni
 > esquema de IPC que generar. Su fuente real es el registro de handlers de
-> `src-tauri/src/lib.rs:invoke_handler` (líneas 3458-3515) y el cuerpo de cada `#[tauri::command]`
+> `src-tauri/src/lib.rs:invoke_handler` (líneas 3549-3609) y el cuerpo de cada `#[tauri::command]`
 > con los DTO que declara. Si el registro cambia y este documento no, este documento está obsoleto.
 
 ## Cómo se publica una respuesta
@@ -33,7 +33,7 @@ invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés d
 String`, `#[serde(rename_all = "camelCase")]`). El código es estable y el mensaje es la
 frase propia del crate que rechazó la operación, sin parafrasear (por ejemplo
 `src-tauri/src/lib.rs:authoring_error`, `:geometry_error`). Desde el tramo 145 (T9, S21) todo
-comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3339`): un pánico no se
+comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3430`): un pánico no se
 come — se escribe una entrada con su mensaje en el archivo de log del directorio de datos y la
 ventana ve el texto — y cruza la frontera como un `Err` con el código `command_panicked`, cuyo
 mensaje nombra la ruta del log.
@@ -73,6 +73,43 @@ etapa publicada junto al lock, sin tomarlo.
 |---|---|---|---|---|
 | `window_set_fullscreen` | `fullscreen: bool` | `bool` | `window_fullscreen_failed` | `src-tauri/src/lib.rs:window_set_fullscreen` |
 | `import_progress` | — | `ImportProgressDto` | `state_poisoned` | `src-tauri/src/lib.rs:import_progress` |
+
+## Información de la app y calculadora
+
+Tres comandos del tramo 6 (ficha 149) tampoco tocan el documento: dos publican datos de la app y uno
+hace aritmética pura. Ninguno toma `AppRuntime`, así que ninguno puede responder `state_poisoned`; el
+único error que les queda es el `command_panicked` con que se envuelve todo comando.
+
+| Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
+|---|---|---|---|---|
+| `app_info` | — | `AppInfoDto` | `command_panicked` | `src-tauri/src/lib.rs:app_info` |
+| `bug_report_info` | — | `BugReportInfoDto` | `command_panicked` | `src-tauri/src/lib.rs:bug_report_info` |
+| `vbit_isolation_depth` | `target_diameter_mm: f64`, `included_angle_deg: f64`, `tip_diameter_mm: f64` | `f64` | `vbit_depth_refused`, `command_panicked` | `src-tauri/src/lib.rs:vbit_isolation_depth` |
+
+Forma de las respuestas (`src-tauri/src/lib.rs`):
+
+| DTO | Campos | Línea |
+|---|---|---|
+| `AppInfoDto` | `schema` (`"cam-app-info@1"`), `version`, `documentSchema` | 519 |
+| `BugReportInfoDto` | `schema` (`"bug-report-info@1"`), `version`, `system`, `logPath` (`null` cuando no hay log escrito) | 534 |
+
+Notas de comportamiento, leídas del cuerpo de cada impl:
+
+- `app_info` responde la versión del manifiesto de Tauri y el esquema del documento que este build lee
+  y escribe. Ninguna de las dos se teclea: `tauri_manifest_version` parsea
+  `src-tauri/tauri.conf.json`, embebido en el binario con `include_str!`, y `documentSchema` es
+  `cam_model::DOCUMENT_SCHEMA`.
+- `bug_report_info` responde la misma versión, el sistema del binario que corre (`{OS} ({ARCH})`, de
+  `std::env::consts`, nunca de la página) y `logPath` **sólo cuando el archivo de log existe**:
+  `written_log_path` filtra con `is_file`, así que antes del primer pánico es `null` y la ventana lo
+  dice en vez de enseñar una ruta que no lleva a nada. El log es `camcraft.log` dentro del
+  directorio de datos.
+- `vbit_isolation_depth` no lleva fórmula propia: llama a `cam_cli::vbit_isolation_depth_mm`, el
+  reexport de `cam_ops::vbit_isolation_depth_mm`, que es exactamente la ley que `cam-cli isolate`
+  aplica a `--diameter` con `--vbit-angle` y `--vbit-tip` (la de `G-JOB-12`). Así la ventana y la CLI
+  no pueden discrepar. Un rechazo llega con el código `vbit_depth_refused` y la frase del
+  `GeomError`: entradas no finitas, ángulo fuera de (0, 180)°, diámetros negativos, o ancho objetivo
+  menor que la punta.
 
 ## Documento y archivos
 
@@ -383,7 +420,7 @@ mismo payload que publica `cam_operations` (la lista entera de toolpaths,
 `geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `layer_set_visible`,
 `layer_rename`, `layer_set_role`, `layer_set_side`, `layer_set_color`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:1312`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:1365`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -460,7 +497,7 @@ color que no es `#RRGGBB` (`layer_color_error`); todo lo demás cae en el mapa d
 ninguna de las cuatro escribe nada antes de un rechazo: sin paso de historial, sin flag de
 modificación.
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:1030`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:1083`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -470,14 +507,14 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1169`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1222`).
 
 ## Biblioteca de herramientas
 
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
 directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1982`). Las escrituras pasan por un
 lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`, tomado por
-`with_tool_library_write`, `src-tauri/src/lib.rs:2374`).
+`with_tool_library_write`, `src-tauri/src/lib.rs:2454`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -572,10 +609,10 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3458-3515) enumera
-**53** comandos, y hay exactamente 53 entradas — y 54 atributos `#[tauri::command]` en el archivo:
-el quincuagésimo cuarto es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:11568`), nunca la aplicación. Por grupos:
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3549-3609) enumera
+**56** comandos, y hay exactamente 56 entradas — y 57 atributos `#[tauri::command]` en el archivo:
+el quincuagésimo séptimo es `panic_probe`, que sólo registra el arnés de prueba de pánicos
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:11749`), nunca la aplicación. Por grupos:
 
 - Documento y archivos: 11 (los 9 anteriores más `settings_export` y `settings_import`).
 - Estado CAM: 7.
@@ -585,8 +622,9 @@ el quincuagésimo cuarto es `panic_probe`, que sólo registra el arnés de prueb
 - Biblioteca de herramientas: 9.
 - Ventana: 1 (`window_set_fullscreen`).
 - Importación: 1 (`import_progress`).
+- Información y calculadora: 3 (`app_info`, `bug_report_info`, `vbit_isolation_depth`).
 
-Total: **53**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **56**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:toolpath_app`).
 
@@ -604,8 +642,9 @@ no un registro adicional de la aplicación.
   `cam-operations@2`, `cam-geometry@1`, `cam-output@1`, `cam-program@2`, `cam-program-file@1`,
   `cam-board-geometry@1`, `cam-entity-check@1`, `tool-tree@1`, `tool-detail@1`, `tool-kind@1`,
   `tool-library-import@1`, `tool-library-import-peek@1`, `tool-library-export@1`,
-  `cam-import-progress@1`, `cam-export-file@1`, `cam-view-image@1`, `cam-pdf-file@1`,
-  `cam-script-run@1`, `cam-post-catalog@1`, `cam-gcode@1`); no hay política
+  `cam-import-progress@1`, `cam-app-info@1`, `bug-report-info@1`, `cam-export-file@1`,
+  `cam-view-image@1`, `cam-pdf-file@1`, `cam-script-run@1`, `cam-post-catalog@1`, `cam-gcode@1`); no
+  hay política escrita de compatibilidad.
   escrita de compatibilidad.
 - `TBD (owner: TBD)`: `CamStepStateDto` declara `notRunYet` y `ran` sin productor; no hay fuente que
   diga si la simulación y el export llegarán a emitirlos o si esos estados se retiran.

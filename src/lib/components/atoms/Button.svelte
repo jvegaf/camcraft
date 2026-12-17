@@ -13,6 +13,8 @@ interface Props {
   variant?: 'primary' | 'secondary' | 'ghost';
   size?: 'sm' | 'md';
   type?: 'button' | 'submit' | 'reset';
+  /** Accessible name when the visible text is not the whole name (e.g. a compact row). */
+  ariaLabel?: string;
   disabled?: boolean;
   onclick?: (event: MouseEvent) => void;
   class?: string;
@@ -23,6 +25,7 @@ let {
   variant = 'secondary',
   size = 'md',
   type = 'button',
+  ariaLabel,
   disabled = false,
   onclick,
   class: className = '',
@@ -33,6 +36,7 @@ let {
 <button
   class={cx(atomButtonRecipe({ variant, size }), className)}
   type={type}
+  aria-label={ariaLabel}
   disabled={disabled}
   data-variant={variant}
   data-size={size}

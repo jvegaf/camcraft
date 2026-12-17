@@ -228,6 +228,12 @@ export type WorkbenchState = {
   recents: RecentProject[];
   settingsOpen: boolean;
   toolLibraryOpen: boolean;
+  /** 149 T1 (S1 · G-UI-22): whether the V-bit depth calculator is showing. */
+  calculatorsOpen: boolean;
+  /** 149 T2 (S2 · G-UI-18): whether the About dialog is showing. */
+  aboutOpen: boolean;
+  /** 149 T3 (S3 · G-UI-17): whether the Report a bug dialog is showing. */
+  bugReportOpen: boolean;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
   /**
@@ -267,6 +273,9 @@ export const workbenchState: WorkbenchState = $state({
   recents: [],
   settingsOpen: false,
   toolLibraryOpen: false,
+  calculatorsOpen: false,
+  aboutOpen: false,
+  bugReportOpen: false,
   programOpen: false,
   gcodeFile: null,
   operations: [],
@@ -393,6 +402,42 @@ export function openToolLibrary() {
 
 export function closeToolLibrary() {
   workbenchState.toolLibraryOpen = false;
+}
+
+/**
+ * 149 T1 (S1 · G-UI-22): the V-bit depth calculator. Like the settings and tool library windows it
+ * is a boolean in the store, so the layout mounts it once and the ribbon opens it from any route.
+ */
+export function openCalculators() {
+  workbenchState.calculatorsOpen = true;
+}
+
+export function closeCalculators() {
+  workbenchState.calculatorsOpen = false;
+}
+
+/**
+ * 149 T2 (S2 · G-UI-18): the About dialog. Like the other windows it is a boolean in the store, so
+ * the layout mounts it once and the ribbon opens it from any route.
+ */
+export function openAbout() {
+  workbenchState.aboutOpen = true;
+}
+
+export function closeAbout() {
+  workbenchState.aboutOpen = false;
+}
+
+/**
+ * 149 T3 (S3 · G-UI-17): the Report a bug dialog. Like the other windows it is a boolean in the
+ * store, so the layout mounts it once and the ribbon opens it from any route.
+ */
+export function openBugReport() {
+  workbenchState.bugReportOpen = true;
+}
+
+export function closeBugReport() {
+  workbenchState.bugReportOpen = false;
 }
 
 /**

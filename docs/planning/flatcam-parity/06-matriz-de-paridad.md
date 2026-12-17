@@ -435,7 +435,7 @@ dueño del comportamiento es `01` y `C-EXP-03` apunta a ese gap desde T11 (§7, 
 | G-DOC-12 | Un pánico en un comando deja su mensaje en el log del directorio de datos y la ventana muestra el texto con la ruta del log | — | S | none |
 | G-GEO-15 | La shell muestra por entidad seleccionada cerrado o hueco en mm, auto-intersecciones con coordenada y par de segmentos, y degenerados, iguales a `cam-cli check` | — | S | none |
 | G-JOB-15 | Un documento con un toolpath publica tiempo total y distancia de viaje y de corte; el tiempo coincide con `seconds_for` dentro de 1 ms | `src-tauri/src/lib.rs:911-912` | M | none |
-| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:2230` | S | none |
+| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:2310` | S | none |
 
 ### 5.3 El kernel sabe más de lo que el producto deja invocar
 

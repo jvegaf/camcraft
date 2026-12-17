@@ -5,6 +5,9 @@ import {
   addToolpath,
   applyCamContext,
   clearProject,
+  closeAbout,
+  closeBugReport,
+  closeCalculators,
   closeToolLibrary,
   DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
@@ -12,6 +15,9 @@ import {
   normalizeCommandRefusal,
   normalizeDisplaySettings,
   normalizeOperationsPayload,
+  openAbout,
+  openBugReport,
+  openCalculators,
   openToolLibrary,
   refreshCamContext,
   refreshDisplaySettings,
@@ -164,6 +170,60 @@ describe('workbench tool library window state', () => {
 
     closeToolLibrary();
     expect(workbenchState.toolLibraryOpen).toBe(false);
+  });
+});
+
+// The calculators dialog is the same kind of state: the layout mounts it once and the ribbon
+// opens it, so no route owns it.
+describe('workbench calculators dialog state', () => {
+  beforeEach(() => {
+    closeCalculators();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.calculatorsOpen).toBe(false);
+
+    openCalculators();
+    expect(workbenchState.calculatorsOpen).toBe(true);
+
+    closeCalculators();
+    expect(workbenchState.calculatorsOpen).toBe(false);
+  });
+});
+
+// The About dialog is the same kind of state: the layout mounts it once and the ribbon opens it,
+// so no route owns it.
+describe('workbench about dialog state', () => {
+  beforeEach(() => {
+    closeAbout();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.aboutOpen).toBe(false);
+
+    openAbout();
+    expect(workbenchState.aboutOpen).toBe(true);
+
+    closeAbout();
+    expect(workbenchState.aboutOpen).toBe(false);
+  });
+});
+
+// The bug report dialog is the same kind of state: the layout mounts it once and the ribbon opens
+// it, so no route owns it.
+describe('workbench bug report dialog state', () => {
+  beforeEach(() => {
+    closeBugReport();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.bugReportOpen).toBe(false);
+
+    openBugReport();
+    expect(workbenchState.bugReportOpen).toBe(true);
+
+    closeBugReport();
+    expect(workbenchState.bugReportOpen).toBe(false);
   });
 });
 

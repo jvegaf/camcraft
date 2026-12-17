@@ -6,6 +6,7 @@
 // just renders them.
 export type IconName =
   | 'arrow-right'
+  | 'calculator'
   | 'export-file'
   | 'folder'
   | 'import'
@@ -18,6 +19,7 @@ export type IconName =
   | 'hud'
   | 'fullscreen'
   | 'code'
+  | 'info'
   | 'origin'
   | 'plus'
   | 'save'
@@ -48,6 +50,18 @@ export const ICONS: Record<IconName, IconDef> = {
       {
         tag: 'path',
         d: 'M221.66,133.66l-72,72A8,8,0,0,1,136,200V136H40a8,8,0,0,1,0-16h96V56a8,8,0,0,1,13.66-5.66l72,72A8,8,0,0,1,221.66,133.66Z'
+      }
+    ]
+  },
+  // 149 T1 (S1): the calculator the App group opens. Drawn here in the same solid language as the
+  // vendored set (a body with the display and keypad as holes), because the pictogram artboard has
+  // no calculator and a command with no drawing would be the affordance lie the ribbon forbids.
+  calculator: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M200,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V40A16,16,0,0,0,200,24ZM64,48H192V88H64ZM64,112H96V144H64ZM112,112H144V144H112ZM160,112H192V144H160ZM64,168H96V200H64ZM112,168H144V200H112ZM160,168H192V200H160Z'
       }
     ]
   },
@@ -147,6 +161,17 @@ export const ICONS: Record<IconName, IconDef> = {
       {
         tag: 'path',
         d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      }
+    ]
+  },
+  // 149 T2 (S2): the About mark. The pictogram artboard has no information glyph, so it is drawn
+  // here in the same solid language: a disc with the lowercase i cut out of it as a hole.
+  info: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M128,24a104,104,0,1,0,0,208a104,104,0,1,0,0-208ZM112,112h32v72h-32ZM128,72a16,16,0,1,1,0,32a16,16,0,1,1,0-32Z'
       }
     ]
   },

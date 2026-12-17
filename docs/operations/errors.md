@@ -157,6 +157,10 @@ El repositorio prefiere rechazar antes que inventar un valor, y lo dice en el c�
   (`cam-store/src/tool_file.rs:12-14`).
 - **Nunca se adivina un centro.** Un contorno cerrado que no es un círculo se rechaza porque "has no
   one centre to drill" (`cam-model/src/lib.rs:813-823`).
+- **Nunca se inventa la ruta de un log.** `bug_report_info` publica `logPath` sólo cuando el archivo
+  existe: `written_log_path` filtra con `is_file` y devuelve `null` mientras el pánico no haya
+  escrito nada, así que el informe de un fallo dice que no hay log en vez de enseñar una ruta que no
+  lleva a nada (`src-tauri/src/lib.rs:written_log_path`).
 
 ## Preguntas abiertas
 

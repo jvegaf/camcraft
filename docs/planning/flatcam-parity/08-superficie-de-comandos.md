@@ -365,10 +365,10 @@ toolpaths (`src/lib/components/workbench/workbench.svelte.ts:751`, `:769`, `:813
 herramientas hace el CRUD de la biblioteca (`src/lib/components/organisms/ToolLibraryPanel.svelte:118`) y
 los ajustes escriben preferencias (`src/lib/components/organisms/SettingsDialog.svelte:430`).
 
-**Los comandos IPC registrados son más que los invocables.** `invoke_handler()` registra 35 comandos
-(`src-tauri/src/lib.rs:2311-2348`). De ellos, seis de geometría (`geometry_move`, `geometry_delete`,
-`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2112-2144`) y
-`cam_program` (`src-tauri/src/lib.rs:2221`) **no tienen una sola invocación en `src/`**: existen, están
+**Los comandos IPC registrados son más que los invocables.** `invoke_handler()` registra 56 comandos
+(`src-tauri/src/lib.rs:3549-3609`). De ellos, seis de geometría (`geometry_move`, `geometry_delete`,
+`geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `src-tauri/src/lib.rs:2174-2226`) y
+`cam_program` (`src-tauri/src/lib.rs:2301`) **no tienen una sola invocación en `src/`**: existen, están
 probados y la ventana no los llama. La capacidad está en el motor y la superficie no la publica.
 
 **La otra shell.** `cam-ui` (la shell egui anterior) ya no existe en el workspace: sus acciones se
@@ -396,6 +396,25 @@ desfasado, no que el código esté mal.
 
 De las tres, sólo la primera es deuda: las otras dos se comprobaron para no confundir «el documento no lo
 cuenta» con «el código no lo hace».
+
+### 4.4 Las ventanas del grupo `App`
+
+La ribbon monta un solo diálogo por comando y todos se abren desde el store
+(`src/lib/components/workbench/workbench.svelte.ts:411`), no desde una ruta: el layout raíz los
+monta una vez (`src/routes/+layout.svelte:33`–`35`) y el comando sólo cambia el estado. Los tres del
+tramo 6 (ficha 149):
+
+| Ventana | Qué muestra | De dónde lo lee | Cómo se cierra |
+|---|---|---|---|
+| `Calculators` (V-bit depth) | La profundidad a la que baja una punta en V para un ancho de corte pedido, desde el diámetro, el ángulo incluido y el diámetro de la punta | `vbit_isolation_depth` (`src/lib/components/organisms/CalculatorsDialog.svelte:50`), la misma ley que aplica `cam-cli isolate` | `Esc`, el botón de cerrar o un clic en el fondo |
+| `About` | La versión del manifiesto de Tauri y la del esquema del documento | `app_info` (`src/lib/components/organisms/AboutDialog.svelte:26`) | Ídem |
+| `Report a bug` | Un texto listo para copiar con la versión, el sistema y la ruta del log, y un botón que abre la carpeta del log | `bug_report_info` (`src/lib/components/organisms/BugReportDialog.svelte:46`) | Ídem |
+
+La calculadora no re-deriva nada: pide los tres números al comando y enseña la respuesta con cuatro
+decimales; un campo vacío o no numérico se rechaza en la ventana sin invocar, y el rechazo del comando
+se muestra tal cual. El informe de fallo no inventa la ruta: sin log escrito el texto dice que
+todavía no hay log y el botón de abrir la carpeta no aparece; con log, el botón revela el archivo en
+su carpeta.
 
 ## 5. Registro de comandos
 
@@ -477,7 +496,7 @@ Orden de las filas: el de §3. `Camcraft` es la evidencia más corta que decide 
 | — | Flip on X / Y axis | `Options` | `Transform::Mirror` (`src-tauri/crates/cam-app/src/command.rs:56`) sin superficie en el host | fuera-de-alcance | descartar | S6: espejar la geometría es autoría (`G-UI-10` retirado); `Transform::Mirror` sigue en el motor |
 | — | View source | `Options`, menú contextual | El documento guarda nombre, formato, fecha y hash del origen, no el texto: `src-tauri/crates/cam-model/src/lib.rs:277` | ausente | descartar | §6 |
 | — | Tools Database | `Options` | `Tool library` → panel → `tools.sqlite`: `src/lib/components/organisms/RibbonToolbar.svelte:339`, `src-tauri/crates/cam-store/src/tools.rs:378` | paridad | imprescindible | C-GEO-29 |
-| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:1470-1471`) | ausente | deseable | C-DOC-34 |
+| → G-DOC-11 | Experimental > 3D Area | `Options > Experimental` | El host responde `NotAvailableInBuild` (`src-tauri/src/lib.rs:1486`) | ausente | deseable | C-DOC-34 |
 
 ### 5.4 `View`
 
@@ -519,14 +538,14 @@ que ya nombran este menú en su columna `Dónde vive`. Repetirlas aquí contarí
 |---|---|---|---|---|---|---|
 | — | Obsolete Online Help | `Help` | No hay ayuda en línea; la del producto es `docs/` | fuera-de-alcance | descartar | Su propia etiqueta la declara obsoleta |
 | — | Bookmarks Manager | `Help > Bookmarks` | Sin navegador embebido | fuera-de-alcance | descartar | §6 |
-| G-UI-17 | Report a bug | `Help` | No hay destino de reporte: `src-tauri/src/lib.rs:2293` sólo escribe el log | ausente | imprescindible | Un informe de fallo con la versión y la ruta del log es barato y útil |
+| G-UI-17 | Report a bug | `Help` | `Report a bug` de la ribbon → diálogo → `bug_report_info`: `src/lib/components/organisms/RibbonToolbar.svelte:747`, `src/lib/components/organisms/BugReportDialog.svelte:46`, `src-tauri/src/lib.rs:2011` | parcial | imprescindible | El diálogo compone el texto con versión, sistema y ruta del log, y abre la carpeta del log sólo cuando existe; no abre un gestor de incidencias |
 | — | Excellon Specification | `Help` | Sin enlaces externos en la interfaz | fuera-de-alcance | descartar | §6 |
 | — | Gerber Specification | `Help` | Ídem | fuera-de-alcance | descartar | §6 |
 | — | Shortcuts List | `Help` | No hay atajos que listar: `src/lib/components/organisms/SettingsDialog.svelte:416` es el único `keydown` del árbol | ausente | descartar | §6: la lista saldría vacía |
 | — | YouTube Channel | `Help` | Sin enlaces externos | fuera-de-alcance | descartar | §6 |
 | — | Donate | `Help` | Sin enlaces externos | fuera-de-alcance | descartar | §6 |
 | — | How To | `Help` | La documentación es el repositorio | sustituido | descartar | `docs/` |
-| G-UI-18 | About | `Help` | No hay diálogo de «acerca de»: `src/lib/components/organisms/RibbonToolbar.svelte:345` abre ajustes y nada más | ausente | imprescindible | Versión y build son el dato que falta en un informe de fallo |
+| G-UI-18 | About | `Help` | `About` de la ribbon → diálogo → `app_info`: `src/lib/components/organisms/RibbonToolbar.svelte:744`, `src/lib/components/organisms/AboutDialog.svelte:26`, `src-tauri/src/lib.rs:2006` | paridad | imprescindible | Versión del manifiesto de Tauri y esquema del documento, los dos del backend |
 
 ### 5.8 Las barras de herramienta: los comandos que no están en un menú
 
@@ -550,7 +569,7 @@ que ya nombran este menú en su columna `Dónde vive`. Repetirlas aquí contarí
 | — | Thieving | barra `Plugin` | No existe | ausente | descartar | §6: parches de cobre para baños; nicho de fabricación química |
 | — | Markers | barra `Plugin` | No existe | ausente | descartar | §6 |
 | — | Punch | barra `Plugin` | No existe | ausente | descartar | §6: punzonar un Gerber es un artefacto de FlatCAM |
-| G-UI-22 | Calculators | barra `Plugin` | No existe; `cam-cli` no tiene calculadora (`src-tauri/crates/cam-cli/src/lib.rs:57`) y los parámetros de corte viven en la biblioteca (`src-tauri/crates/cam-store/src/tools.rs:286`) | ausente | imprescindible | La de V-bit y avances se usa a diario en un banco |
+| G-UI-22 | Calculators | barra `Plugin` | `Calculators` de la ribbon → diálogo → `vbit_isolation_depth`: `src/lib/components/organisms/RibbonToolbar.svelte:739`, `src/lib/components/organisms/CalculatorsDialog.svelte:50`, `src-tauri/src/lib.rs:3617` | parcial | imprescindible | Cubre la profundidad de la punta en V con la misma ley de `cam-cli isolate` (`vbit_isolation_depth_mm`); no hay conversión de unidades ni de avances |
 
 ### 5.9 Los tres menús de editor
 

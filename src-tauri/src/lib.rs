@@ -508,6 +508,59 @@ pub struct DocumentStatusDto {
   pub board_thickness_mm: f64,
 }
 
+/// What the About dialog shows (149 T2, S2 · G-UI-18): the Tauri manifest's version and the
+/// document schema this build reads and writes.
+///
+/// Both are answered from their owner instead of being typed in the page: [`tauri_manifest_version`]
+/// parses the manifest embedded at build time, and `document_schema` is `cam_model::DOCUMENT_SCHEMA`
+/// itself. The frontend never hard-codes either string.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfoDto {
+  pub schema: String,
+  pub version: String,
+  pub document_schema: String,
+}
+
+/// What the Report a bug dialog shows (149 T3, S3 · G-UI-17): the version the About dialog
+/// already shows, the platform this binary runs on, and the panic log file only when it exists.
+///
+/// The version comes from the same owner as [`AppInfoDto`]'s ([`tauri_manifest_version`]), the
+/// platform from the Rust target that compiled this binary (`std::env::consts`), never from the
+/// page. `log_path` is `None` when no log has been written, so the page can say that plainly
+/// instead of printing a path that would lead nowhere.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BugReportInfoDto {
+  pub schema: String,
+  pub version: String,
+  pub system: String,
+  pub log_path: Option<String>,
+}
+
+/// The version declared by `src-tauri/tauri.conf.json`, read from the manifest itself.
+///
+/// `include_str!` embeds the manifest in the binary at build time, so the running app cannot show a
+/// version other than the one it was built from. `env!("CARGO_PKG_VERSION")` would answer the crate
+/// package version instead: today the two agree, but they are separate sources that can drift, and
+/// the criterion names the Tauri manifest. The parse cannot fail in a tested build (the test reads
+/// the same file), and a malformed manifest reaches the dialog as a caught command panic rather
+/// than as a wrong number.
+fn tauri_manifest_version() -> &'static str {
+  static VERSION: OnceLock<String> = OnceLock::new();
+  VERSION
+    .get_or_init(|| {
+      let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json"))
+          .expect("tauri.conf.json is valid JSON");
+      manifest["version"]
+        .as_str()
+        .expect("tauri.conf.json declares a string version")
+        .to_owned()
+    })
+    .as_str()
+}
+
 /// What opening a fabrication folder produced, and what the operator has to be told about it.
 ///
 /// A folder import is not silent: the files it could not recognize and the warnings it raised are
@@ -1498,6 +1551,23 @@ fn document_status_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, Comma
   Ok(snapshot(&state))
 }
 
+fn app_info_impl() -> Result<AppInfoDto, CommandErrorDto> {
+  Ok(AppInfoDto {
+    schema: "cam-app-info@1".into(),
+    version: tauri_manifest_version().to_owned(),
+    document_schema: cam_model::DOCUMENT_SCHEMA.to_owned(),
+  })
+}
+
+fn bug_report_info_impl() -> Result<BugReportInfoDto, CommandErrorDto> {
+  Ok(BugReportInfoDto {
+    schema: "bug-report-info@1".into(),
+    version: tauri_manifest_version().to_owned(),
+    system: format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
+    log_path: written_log_path(PANIC_LOG_PATH.get().map(PathBuf::as_path)),
+  })
+}
+
 // The discard barrier (145 T5, S14): the three commands that replace the open document —
 // `new_document`, `open_document` and `open_board_sources` — refuse while it has unsaved changes
 // and the request did not explicitly confirm the discard. The barrier lives at the command
@@ -1930,6 +2000,16 @@ fn settings_import_impl(
 #[tauri::command]
 fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
   catch_command_panics(|| document_status_impl(&runtime))
+}
+
+#[tauri::command]
+fn app_info() -> Result<AppInfoDto, CommandErrorDto> {
+  catch_command_panics(app_info_impl)
+}
+
+#[tauri::command]
+fn bug_report_info() -> Result<BugReportInfoDto, CommandErrorDto> {
+  catch_command_panics(bug_report_info_impl)
 }
 
 #[tauri::command]
@@ -3265,6 +3345,17 @@ fn log_file(data_dir: &Path) -> PathBuf {
 /// which file to name. The hook reads the same value, so both always name one file.
 static PANIC_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
+/// The panic log file as a path worth showing: only when it was actually written.
+///
+/// The path is resolved at startup, but the hook creates the file on the first entry, so before
+/// any panic the path exists while the file does not. Reporting it then would send the operator to
+/// nothing; `is_file` (not `exists`) also rejects a directory that happens to carry the name.
+fn written_log_path(path: Option<&Path>) -> Option<String> {
+  path
+    .filter(|path| path.is_file())
+    .map(|path| path.to_string_lossy().into_owned())
+}
+
 /// The panic payload's own text: the message a `panic!` carried, or a sentence saying the payload
 /// was not text, so an entry is never empty and a refusal never says nothing.
 fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -3459,6 +3550,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
 {
   tauri::generate_handler![
     document_status,
+    app_info,
+    bug_report_info,
     new_document,
     open_document,
     open_board_sources,
@@ -3505,6 +3598,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     tool_library_export,
     tool_kinds,
     window_set_fullscreen,
+    vbit_isolation_depth,
     layer_rename,
     autosave_document,
     layer_set_role,
@@ -3512,6 +3606,31 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     layer_set_color,
     import_progress
   ]
+}
+
+/// Depth a V-bit must cut for a requested isolation width (149 T1, S1 · G-UI-22).
+///
+/// The number is the CLI's own derivation, [`cam_cli::vbit_isolation_depth_mm`] — the function
+/// `cam-cli isolate` applies to `--diameter` with `--vbit-angle`/`--vbit-tip` (O19, `G-JOB-12`) —
+/// never a second formula in the window. A refusal is the operation's sentence, unchanged.
+#[tauri::command]
+fn vbit_isolation_depth(
+  target_diameter_mm: f64,
+  included_angle_deg: f64,
+  tip_diameter_mm: f64,
+) -> Result<f64, CommandErrorDto> {
+  catch_command_panics(|| {
+    vbit_isolation_depth_impl(target_diameter_mm, included_angle_deg, tip_diameter_mm)
+  })
+}
+
+fn vbit_isolation_depth_impl(
+  target_diameter_mm: f64,
+  included_angle_deg: f64,
+  tip_diameter_mm: f64,
+) -> Result<f64, CommandErrorDto> {
+  cam_cli::vbit_isolation_depth_mm(target_diameter_mm, included_angle_deg, tip_diameter_mm)
+    .map_err(|error| CommandErrorDto::new("vbit_depth_refused", error.to_string()))
 }
 
 /// Enter or leave fullscreen (145 T2, S7).
@@ -3766,6 +3885,68 @@ mod tests {
     assert_eq!(dto.layer_count, 0);
     assert_eq!(dto.toolpath_count, 0);
     assert!(dto.board_width_mm > 0.0);
+  }
+
+  // 149 T2 (S2 · G-UI-18): both About values come from their owners, never from a literal in this
+  // file. The version is read from the Tauri manifest itself and the schema from the model
+  // constant, so a hand-typed string would fail here.
+  #[test]
+  fn app_info_reports_the_manifest_version_and_the_model_schema() {
+    let dto = app_info_impl().expect("app info");
+    let manifest: serde_json::Value = serde_json::from_str(
+      &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+        .expect("read the Tauri manifest"),
+    )
+    .expect("the Tauri manifest is JSON");
+    assert_eq!(dto.schema, "cam-app-info@1");
+    assert_eq!(
+      dto.version,
+      manifest["version"]
+        .as_str()
+        .expect("the manifest declares a version")
+    );
+    assert_eq!(dto.document_schema, cam_model::DOCUMENT_SCHEMA);
+  }
+
+  // 149 T3 (S3 · G-UI-17): the report carries the version from the same owner the About dialog
+  // reads, the platform this binary actually runs on, and the log path only when the file exists.
+  #[test]
+  fn bug_report_info_reports_the_manifest_version_and_the_platform() {
+    let dto = bug_report_info_impl().expect("bug report info");
+    let manifest: serde_json::Value = serde_json::from_str(
+      &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+        .expect("read the Tauri manifest"),
+    )
+    .expect("the Tauri manifest is JSON");
+    assert_eq!(dto.schema, "bug-report-info@1");
+    assert_eq!(
+      dto.version,
+      manifest["version"]
+        .as_str()
+        .expect("the manifest declares a version")
+    );
+    assert_eq!(
+      dto.system,
+      format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+    );
+  }
+
+  #[test]
+  fn written_log_path_names_only_a_file_that_exists() {
+    let dir = archive_dir("bug-report-log");
+    let path = dir.join("camcraft.log");
+    assert_eq!(written_log_path(None), None);
+    assert_eq!(
+      written_log_path(Some(path.as_path())),
+      None,
+      "a path nobody wrote to is not a log to open"
+    );
+    fs::write(&path, "panic entry\n").expect("write the log");
+    assert_eq!(
+      written_log_path(Some(path.as_path())),
+      Some(path.to_string_lossy().into_owned())
+    );
+    let _ = fs::remove_dir_all(&dir);
   }
 
   fn layer(id: &str, role: cam_model::LayerRole) -> cam_model::Layer {
@@ -12172,5 +12353,170 @@ mod tests {
     let bytes = fs::read(&out).expect("the print wrote the file");
     assert!(bytes.starts_with(b"%PDF"), "the file is a real PDF");
     let _ = fs::remove_file(&out);
+  }
+
+  // 149 T1 (S1 · G-UI-22): the V-bit depth calculator. Its number is the CLI's derivation, so the
+  // tests below prove two things: the command crosses the boundary with that one number (or the
+  // operation's refusal), and the number is what `cam-cli isolate` derives from the same data.
+
+  /// A document with one copper square and one Isolation toolpath: the fixture the CLI derives
+  /// from below, so both routes are given identical numbers.
+  fn vbit_isolation_document() -> Document {
+    let mut doc = Document::new(Board::default_board());
+    doc.layers = vec![layer_with(
+      "top",
+      cam_model::LayerRole::CopperTop,
+      vec![contour_entity("E1", true)],
+    )];
+    doc.toolpaths.push(cam_model::Toolpath {
+      id: "TP1".to_string(),
+      name: "Top isolation".to_string(),
+      entity_ids: vec!["E1".to_string()],
+      tool_id: None,
+      tool_number: 1,
+      operation: cam_model::Operation::Isolation(cam_model::IsolationParams {
+        passes: 1,
+        overlap: 0.5,
+        direction: cam_model::MillingDirection::Climb,
+        kind: cam_model::IsolationKind::Full,
+        cut_depth: Length::from_mm(0.1),
+        pass_depth: Length::ZERO,
+        target_width: None,
+        keep_pours: false,
+      }),
+    });
+    doc
+  }
+
+  /// A fresh scratch directory under the system temp dir, unique to this run.
+  fn unique_temporary_dir(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!(
+      "camcraft-vbit-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    fs::create_dir_all(&path).expect("the scratch directory is created");
+    path
+  }
+
+  /// The deepest Z a program descends to, as a positive depth in millimetres.
+  fn deepest_z(program: &str) -> f64 {
+    program
+      .lines()
+      .flat_map(|line| line.split('Z').skip(1))
+      .filter_map(|tail| {
+        let number: String = tail
+          .chars()
+          .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
+          .collect();
+        number.parse::<f64>().ok()
+      })
+      .fold(0.0_f64, |deepest, z| deepest.max(-z))
+  }
+
+  #[test]
+  fn vbit_isolation_depth_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let answer = invoke(
+      &webview,
+      "vbit_isolation_depth",
+      serde_json::json!({
+        "targetDiameterMm": 1.0,
+        "includedAngleDeg": 30.0,
+        "tipDiameterMm": 0.2,
+      }),
+    )
+    .expect("the registered calculator answers");
+    let depth = answer.as_f64().expect("the answer is a number");
+    // The value `cam-cli isolate` prints for the same data at four decimals (cam-cli/tests/isolate.rs).
+    assert_eq!(format!("{depth:.4}"), "1.4928", "depth {depth}");
+
+    // A refusal crosses the boundary with the operation's own code and sentence.
+    let refusal = invoke(
+      &webview,
+      "vbit_isolation_depth",
+      serde_json::json!({
+        "targetDiameterMm": 1.0,
+        "includedAngleDeg": 180.0,
+        "tipDiameterMm": 0.2,
+      }),
+    )
+    .expect_err("an angle outside (0, 180) is refused");
+    assert_eq!(
+      refusal,
+      serde_json::json!({
+        "code": "vbit_depth_refused",
+        "message": "edit refused: a V-bit isolation depth needs an included angle in (0, 180) degrees",
+      })
+    );
+
+    // Nothing is defaulted: a missing argument is refused at the boundary, never read as zero.
+    assert!(
+      invoke(
+        &webview,
+        "vbit_isolation_depth",
+        serde_json::json!({ "targetDiameterMm": 1.0, "includedAngleDeg": 30.0 }),
+      )
+      .is_err()
+    );
+  }
+
+  #[test]
+  fn vbit_isolation_depth_refuses_a_non_finite_input() {
+    let err = vbit_isolation_depth_impl(f64::NAN, 30.0, 0.2).expect_err("NaN is refused");
+    assert_eq!(err.code, "vbit_depth_refused");
+    assert!(err.message.contains("finite"), "message: {}", err.message);
+
+    let err = vbit_isolation_depth_impl(1.0, f64::INFINITY, 0.2).expect_err("infinity is refused");
+    assert_eq!(err.code, "vbit_depth_refused");
+    assert!(err.message.contains("finite"), "message: {}", err.message);
+  }
+
+  /// The criterion of S1: for the same diameter, angle and tip, the number the calculator command
+  /// answers is the number `cam-cli isolate` derives. Both are driven through their public entries
+  /// here: the command over IPC and the CLI through `cam_cli::run`, whose emitted program carries
+  /// the derived depth.
+  #[test]
+  fn calculator_depth_matches_the_depth_cam_cli_isolate_derives() {
+    let directory = unique_temporary_dir("depth");
+    let document_path = directory.join("board.cmc");
+    cam_store::document::save_document(&document_path, &vbit_isolation_document())
+      .expect("the isolation document saves");
+    let post_path = directory.join("grbl.pp");
+    fs::write(&post_path, cam_post::GRBL_POST).expect("the post writes");
+    let out_path = directory.join("vbit.nc");
+
+    cam_cli::run(&[
+      "isolate".to_string(),
+      document_path.to_string_lossy().into_owned(),
+      "--diameter".to_string(),
+      "1.0".to_string(),
+      "--post".to_string(),
+      post_path.to_string_lossy().into_owned(),
+      "--out".to_string(),
+      out_path.to_string_lossy().into_owned(),
+      "--vbit-angle".to_string(),
+      "30".to_string(),
+      "--vbit-tip".to_string(),
+      "0.2".to_string(),
+    ])
+    .expect("cam-cli isolate derives the V-bit depth and emits the program");
+
+    let program = fs::read_to_string(&out_path).expect("the program is written");
+    let derived = deepest_z(&program);
+    let answered = vbit_isolation_depth_impl(1.0, 30.0, 0.2).expect("the calculator answers");
+
+    // The program prints Z with the post's three decimals, so half of the last digit is the most
+    // the two can differ and still be the same number.
+    assert!(
+      (derived - answered).abs() <= 0.0005,
+      "cam-cli derived Z-{derived}, the calculator answered {answered}"
+    );
+    let _ = fs::remove_dir_all(&directory);
   }
 }

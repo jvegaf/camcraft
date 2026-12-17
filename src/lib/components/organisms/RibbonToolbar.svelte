@@ -5,6 +5,9 @@ import { Button, Icon, IconButton } from '../atoms';
 import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import {
+  openAbout,
+  openBugReport,
+  openCalculators,
   openProgram,
   setStatus,
   workbenchState
@@ -552,6 +555,21 @@ async function handleTheme() {
             />
           {/if}
           <RibbonCommand
+            icon="calculator"
+            label="Calculators"
+            size="mini"
+            onclick={openCalculators}
+          />
+          <RibbonCommand
+            icon="info"
+            label="About"
+            size="mini"
+            onclick={openAbout}
+          />
+          <Button size="sm" ariaLabel="Report a bug" onclick={openBugReport}>
+            Report a bug
+          </Button>
+          <RibbonCommand
             icon="settings"
             label="Settings"
             size="mini"
@@ -714,6 +732,21 @@ async function handleTheme() {
               onclick={onToolLibrary}
             />
           {/if}
+          <!-- 149 T1 (S1 · G-UI-22): the Calculators row of the command surface. It opens the
+               V-bit depth dialog through the store, like the code editor, so no route owns it. -->
+          <RibbonCommand
+            icon="calculator"
+            label="Calculators"
+            onclick={openCalculators}
+          />
+          <!-- 149 T2 (S2 · G-UI-18): the About row, beside the other windows. Both values it
+               shows come from the backend, never from this bundle. -->
+          <RibbonCommand icon="info" label="About" onclick={openAbout} />
+          <!-- 149 T3 (S3 · G-UI-17): the bug report, beside About. The icon set has no bug
+               glyph, so it is a labelled command like `Delete selection` in the View band. -->
+          <Button size="sm" ariaLabel="Report a bug" onclick={openBugReport}>
+            Report a bug
+          </Button>
           <RibbonCommand
             icon="settings"
             label="Settings"

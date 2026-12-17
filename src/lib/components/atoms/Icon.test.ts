@@ -115,12 +115,14 @@ describe('Icon', () => {
     expect(names.sort()).toEqual(
       [
         'arrow-right',
+        'calculator',
         'code',
         'export-file',
         'folder',
         'fullscreen',
         'hud',
         'import',
+        'info',
         'layers',
         'layers-all',
         'layers-none',
