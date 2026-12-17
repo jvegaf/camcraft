@@ -40,11 +40,11 @@ Un `.cmc` es un ZIP (`src-tauri/crates/cam-store/src/document.rs:1`).
 | Entrada | Tipo | Significado | Valores válidos | Quién la escribe |
 |---|---|---|---|---|
 | `document.json` | JSON, comprimido `Deflated` | El documento completo; nombre fijo en `DOCUMENT_ENTRY` (`document.rs:13`) | obligatoria; su ausencia es `StoreError::MissingEntry` (`document.rs:69`) | `DocumentFile::to_bytes` (`document.rs:106`); la ventana la escribe con `DocumentFile::save` (`document.rs:90`), la CLI con `save_document` (`document.rs:156`) |
-| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:1613`) las guarda en `RuntimeState` y `save_document_impl` (`:1786`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
+| cualquier otra | bytes | Entradas que este build no interpreta; `DocumentFile::load` las lee en `DocumentFile::extras` (`document.rs:24`) y `to_bytes` las reescribe con su nombre y sus bytes (`document.rs:136`), ordenadas por nombre (`BTreeMap`) | cualquiera; los directorios se ignoran (`document.rs:52`) | la ventana, que las conserva entre abrir y guardar: `open_document_impl` (`src-tauri/src/lib.rs:1623`) las guarda en `RuntimeState` y `save_document_impl` (`:1796`) las reescribe; `save_document` (`document.rs:156`) escribe el mapa vacío a propósito y no la usa la ventana |
 
 Un ciclo de carga y guardado conserva esas entradas en el camino que atiende la ventana: `document_open`
 abre con `DocumentFile::load` (`document.rs:29`) y guarda el documento junto con sus entradas en el campo
-`extras` de `RuntimeState` (`src-tauri/src/lib.rs:475`, `:415`, `:1365`), y `document_save` —también el
+`extras` de `RuntimeState` (`src-tauri/src/lib.rs:476`, `:415`, `:1365`), y `document_save` —también el
 guardado como, que es el mismo comando con una ruta— escribe con `DocumentFile::save`
 (`document.rs:90`) desde ese estado (`src-tauri/src/lib.rs:1065`), así que `assets/logo.png` vuelve al ZIP
 con los mismos bytes bajo el mismo nombre y ninguna otra entrada se reinterpreta. Las entradas solo
@@ -54,7 +54,7 @@ juntas (`src-tauri/src/lib.rs:944`, `:953`) y un import sobre un documento en bl
 
 La regla la fijan `opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret`
 (`src-tauri/src/lib.rs:3478`) —el ciclo completo por los comandos, guardado en el sitio y guardado como— y
-`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:5526`): un documento que el modelo
+`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:5641`): un documento que el modelo
 rechaza no escribe nada, ni las entradas. Además, `unknown_archive_entries_survive_a_load_and_save_cycle`
 cubre el round trip del propio store (`src-tauri/crates/cam-store/tests/document.rs:142-160`).
 
@@ -110,7 +110,7 @@ Lista de proyectos recientes que ofrece el estado vacío del visor
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:88`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
+| `name` | string | Nombre visible, el *file stem* de la ruta (`push_recent`, `src-tauri/src/lib.rs:89`) | no vacío en la práctica; cae a la ruta completa si no hay *stem* | `push_recent` |
 | `path` | string | Ruta del `.cmc`; es la clave de unicidad: se borra la entrada previa con la misma ruta antes de insertar al frente | cualquiera | `push_recent` |
 | `lastOpened` | string | Marca temporal de la última apertura | **siempre vacía**: `push_recent` escribe `String::new()` y nada la rellena (`src-tauri/src/lib.rs:93`) | `push_recent` |
 
@@ -124,7 +124,7 @@ falla (`src-tauri/src/lib.rs:65-81`). La lista se persiste al abrir o guardar un
 
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
-| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1865`) |
+| `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1875`) |
 | `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:439`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1726`) |
 | `machining` | objeto \| ausente | Valores que el diálogo de programa recuerda entre sesiones: diámetro, avance, plunge y husillo | `diameterMm`, `feedMmPerMin`, `plungeMmPerMin`, `spindleRpm`, cada uno opcional; ausente significa «no enviado» | el diálogo de programa, vía `update_settings`; una escritura que no lo trae conserva el guardado (`src-tauri/src/lib.rs:1848-1852`) |
 

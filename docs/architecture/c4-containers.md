@@ -45,7 +45,7 @@ flowchart LR
 
 | Contenedor | Tecnología | Responsabilidad | Código | Desplegado como |
 |---|---|---|---|---|
-| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa) y `program` (G-code) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2266`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/Cargo.toml:20-36` | Proceso del bundle `pnpm tauri build` |
+| Host Tauri | Rust, `tauri` 2 | Ventana, ciclo de vida, comandos IPC (`#[tauri::command]`), plugins `opener`/`dialog`/`log`; módulos propios `board_geometry` (placa 2D por capa), `program` (G-code) y `simulation` (superficie simulada del documento) | `src-tauri/src/main.rs:4-6`, `src-tauri/src/lib.rs:2266`, `src-tauri/src/board_geometry.rs`, `src-tauri/src/program.rs`, `src-tauri/src/simulation.rs`, `src-tauri/Cargo.toml:20-48` | Proceso del bundle `pnpm tauri build` |
 | SPA SvelteKit | Svelte 5, SvelteKit, adapter-static, Panda CSS | Interfaz: workbench (`/`, `/workbench`, `/workspace`), ajustes (`/settings`), librería de herramientas (`/tool-library`) y catálogo del design system (`/ds`, sólo desarrollo); `ToolLibraryWindow` y `SettingsDialog` se montan una vez en el layout | `src/routes/**`, `src/routes/+layout.svelte:22-24`, `svelte.config.js:11-19` | Estático embebido en el bundle (`frontendDist: "../build"`, `src-tauri/tauri.conf.json:10`) |
 | CLI headless | Rust, `cam-cli` | Pipeline sin ventana: `validate`, `inspect`, `import`, `export`, `check`, `drill`, `cutout`, `program`, `isolate`, `ncc`, `postp validate`, `tools`, `parts`, `cutlist`, `report` y `script` | `src-tauri/crates/cam-cli/src/lib.rs:240-268` (despacho), `:7-9` (códigos de salida), `src-tauri/crates/cam-cli/src/main.rs:8-15` | Binario del workspace |
 | Servidor de desarrollo Vite | Vite + plugin SvelteKit | Sirve la SPA con HMR en el puerto 1420; sólo desarrollo, `devUrl: http://localhost:1420` | `vite.config.js:17-35`, `src-tauri/tauri.conf.json:8` | Proceso local (`pnpm dev`), nunca empaquetado |
@@ -121,7 +121,7 @@ flowchart TB
 | Aplicación | `cam-app` | `cam-units` (`cam-app/Cargo.toml:10`), `cam-geom` (`:11`), `cam-model` (`:12`), `cam-move` (`:13`), `cam-ops` (`:14`), `cam-store` (`:15`) |
 | Aplicación | `cam-view` | `cam-units` (`cam-view/Cargo.toml:10`), `cam-geom` (`:11`), `cam-model` (`:12`), `cam-move` (`:13`), `cam-sim` (`:14`), `cam-app` (`:15`) |
 | Aplicación | `cam-cli` | `cam-units` (`cam-cli/Cargo.toml:10`), `cam-geom` (`:11`), `cam-move` (`:12`), `cam-model` (`:13`), `cam-store` (`:14`), `cam-post` (`:15`), `cam-import` (`:16`), `cam-export` (`:17`), `cam-excellon` (`:18`), `cam-ops` (`:19`), `cam-app` (`:21`) |
-| Host | `camcraft` | `cam-app` (`src-tauri/Cargo.toml:29`), `cam-import` (`:30`), `cam-model` (`:31`), `cam-post` (`:32`), `cam-store` (`:33`), `cam-units` (`:34`), `cam-geom` (`:35`), `cam-move` (`:36`). El host **no** enlaza `cam-view` ni `cam-sim` (`:29-36`): `cam-view` no tiene consumidor en el workspace y `cam-sim` aparece sólo como `dev-dependency` de `cam-cli` (`cam-cli/Cargo.toml:27`) y `cam-ops` (`cam-ops/Cargo.toml:20`) |
+| Host | `camcraft` | `cam-app` (`src-tauri/Cargo.toml:29`), `cam-cli` (`:33`), `cam-export` (`:37`), `cam-import` (`:38`), `cam-model` (`:39`), `cam-post` (`:40`), `cam-store` (`:41`), `cam-units` (`:42`), `cam-geom` (`:43`), `cam-move` (`:44`), `cam-sim` (`:47`), `cam-view` (`:48`). El host enlaza `cam-view` y `cam-sim` para la simulación del documento abierto: `cam-view` ya tiene consumidor en el workspace y `cam-sim` deja de ser sólo `dev-dependency` de `cam-cli` (`cam-cli/Cargo.toml:27`) y `cam-ops` (`cam-ops/Cargo.toml:20`) |
 
 > Inferred: que `cam-ops` dependa de `cam-excellon` parece deliberado — las operaciones de taladrado
 > necesitan el modelo de agujeros del lector en vez de una copia propia —, pero ningún comentario del
@@ -129,6 +129,7 @@ flowchart TB
 
 ## Open questions
 
-- El host del producto no enlaza `cam-view` ni `cam-sim` y contesta `NotAvailableInBuild` para
-  simulación y export (`src-tauri/src/lib.rs:911-912`). Si eso cambia es decisión del owner.
-  `TBD (owner: TBD)`.
+- El host del producto enlaza `cam-view` y `cam-sim` y publica `cam_simulation`; `cam_output` ya
+  no contesta `NotAvailableInBuild` para simulación (sólo para exportación)
+  (`src-tauri/src/lib.rs:1485-1536`). La elección del motor de lienzo 2D/3D por preferencia
+  (`C-DOC-29`) sigue siendo decisión del owner. `TBD (owner: TBD)`.

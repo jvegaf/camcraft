@@ -183,7 +183,7 @@ escribe siempre vacío (`src-tauri/src/lib.rs:93`) y la fila lo pinta igual.
 
 `AppState` es la única fuente de verdad en memoria: documento, cámara, selección, historial de
 instantáneas y bandera `dirty` (`src-tauri/crates/cam-app/src/lib.rs:113`). La ruta del archivo **no**
-está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:475`).
+está ahí: vive en `RuntimeState` (`src-tauri/src/lib.rs:476`).
 
 - **Nuevo.** `new_document_impl` sustituye el documento por el tablero por defecto y borra la ruta
   (`src-tauri/src/lib.rs:944`), y está registrado en IPC, pero ninguna pantalla lo invoca: el `New` del

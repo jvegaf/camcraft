@@ -4,6 +4,7 @@ owner: TBD
 sources:
   - src-tauri/src/lib.rs
   - src-tauri/src/program.rs
+  - src-tauri/src/simulation.rs
   - src-tauri/src/board_geometry.rs
 verified: e7138a6
 status: current
@@ -13,14 +14,14 @@ status: current
 
 > **Documento mantenido a mano.** No lo genera ninguna herramienta: no hay OpenAPI, AsyncAPI ni
 > esquema de IPC que generar. Su fuente real es el registro de handlers de
-> `src-tauri/src/lib.rs:invoke_handler` (líneas 3549-3609) y el cuerpo de cada `#[tauri::command]`
+> `src-tauri/src/lib.rs:invoke_handler` (líneas 3570-3630) y el cuerpo de cada `#[tauri::command]`
 > con los DTO que declara. Si el registro cambia y este documento no, este documento está obsoleto.
 
 ## Cómo se publica una respuesta
 
 Cada comando devuelve `Result<T, CommandErrorDto>` —salvo `tool_kinds`, que devuelve el valor
 directo (`src-tauri/src/lib.rs:tool_kinds`)— y vive en un `invoke_handler` único
-(`src-tauri/src/lib.rs:3458`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
+(`src-tauri/src/lib.rs:3570`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
 invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés de prueba está en
 `src-tauri/src/lib.rs:toolpath_app`, línea 8672). Un `Ok` llega al frontend como el valor de `T`; un
 `Err` rechaza la promesa con el objeto serializado de `CommandErrorDto`:
@@ -33,7 +34,7 @@ invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés d
 String`, `#[serde(rename_all = "camelCase")]`). El código es estable y el mensaje es la
 frase propia del crate que rechazó la operación, sin parafrasear (por ejemplo
 `src-tauri/src/lib.rs:authoring_error`, `:geometry_error`). Desde el tramo 145 (T9, S21) todo
-comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3430`): un pánico no se
+comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3451`): un pánico no se
 come — se escribe una entrada con su mensaje en el archivo de log del directorio de datos y la
 ventana ve el texto — y cruza la frontera como un `Err` con el código `command_panicked`, cuyo
 mensaje nombra la ruta del log.
@@ -236,6 +237,7 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
 | `entity_check` | `request: EntityCheckRequestDto` | `EntityCheckDto` | `entity_check_unknown_layer`, `entity_check_unknown_entity`, `entity_check_not_a_contour`, `state_poisoned` | `src-tauri/src/lib.rs:entity_check` |
 | `cam_operations` | — | `CamOperationsDto` | `state_poisoned`, `operation_type_missing` | `src-tauri/src/lib.rs:cam_operations` |
 | `cam_output` | — | `CamOutputDto` | `state_poisoned` | `src-tauri/src/lib.rs:cam_output` |
+| `cam_simulation` | — | `simulation::SimulationDto` | `no_document`, `simulation_grid_refused`, `tool_library_path_missing`, `tool_library_unreadable`, `toolpath_generate_failed`, `state_poisoned` | `src-tauri/src/lib.rs:cam_simulation` |
 | `cam_program` | `request: program::ProgramRequest` | `program::ProgramDto` | `tool_library_path_missing`, `tool_library_unreadable`, `state_poisoned`, `no_toolpaths`, `post_not_selected`, `post_unreadable`, `post_invalid`, `toolpath_generate_failed`, `program_emit_failed` | `src-tauri/src/lib.rs:cam_program` |
 | `cam_program_write` | `request: program::ProgramWriteRequest` | `program::ProgramFileDto` | los de `cam_program` más `program_write_failed` | `src-tauri/src/lib.rs:cam_program_write` |
 
@@ -298,12 +300,28 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `:operations`). `operation_type_missing` solo puede salir del invariante roto de una operación sin
   tag `kind` (`src-tauri/src/lib.rs:operation_type_missing`).
 - `cam_output` publica `schema: "cam-output@1"`, `postProcessor` (el nombre configurado en el
-  documento, no una corrida) y `simulation`/`export` como `{ "state": "notAvailableInBuild" }`:
-  `AppState` y `Document` no almacenan resultado de simulación ni registro de export, y el build de
-  escritorio no enlaza `cam-export` ni `cam-post` (`src-tauri/src/lib.rs:CamOutputDto`,
-  `:cam_output_impl`). `CamStepStateDto` declara tres estados —`notAvailableInBuild`, `notRunYet` y
-  `ran` con `summary`— pero solo el primero se produce hoy; los otros dos no tienen emisor
+  documento, no una corrida) y `simulation`/`export`. `simulation` es `{ "state": "ran", "summary":
+  "<n> triangles" }` cuando el documento abierto se simula, y `{ "state": "notRunYet" }` cuando no
+  hay documento abierto o el barrido no pudo terminar; `export` sigue siendo `{ "state":
+  "notAvailableInBuild" }` porque `Document` no guarda registro de exportación y el build de
+  escritorio no enlaza `cam-export` (`src-tauri/src/lib.rs:CamOutputDto`, `:cam_output_impl`).
+  `CamStepStateDto` declara tres estados —`notAvailableInBuild`, `notRunYet` y `ran` con
+  `summary`—; `simulation` produce `notRunYet` o `ran` y `export` sólo el primero
   (`src-tauri/src/lib.rs:CamStepStateDto`).
+- `cam_simulation` publica la superficie simulada del documento abierto, ya proyectada para el
+  preview 3D: `schema: "cam-simulation@1"`, `triangleCount` (la cifra que resume `cam_output`),
+  `streamTimeS` (el tiempo de máquina del mismo stream que publica `cam_program`, de
+  `MoveStream::seconds_for`), `moves` (movimientos que barrió), `crashes` (rápidos que terminaron
+  por debajo del material), `vertices` y `triangles` (`src-tauri/src/simulation.rs:SimulationDto`).
+  Cada vértice es `{ x, y, depth }` (`SimulationVertexDto`): píxeles desde el borde izquierdo y
+  superior del área fija de 800×600, y profundidad en milímetros a lo largo del eje de vista, mayor
+  cuanto más lejos del ojo; `triangles` son índices a `vertices`, del más lejano a la cámara primero.
+  No es un segundo camino de autoría: barre el mismo `MoveStream` que emite `cam_program`
+  (`assembled_stream`) sobre el stock del documento, con la celda por defecto de `cam-sim`, y la
+  malla la construye y proyecta `cam-view`. Rechaza `no_document` cuando no hay documento abierto,
+  `simulation_grid_refused` cuando la retícula no cubre el stock, y propaga
+  `tool_library_path_missing`, `tool_library_unreadable`, `toolpath_generate_failed` y
+  `state_poisoned`.
 - `cam_program` emite el documento completo y devuelve el texto y las cifras del movimiento
   (`ProgramDto`: `schema` (`"cam-program@2"`), `text`, `lines`, `blocks`, `totalTimeS`,
   `travelMm`, `cutMm`; `src-tauri/src/program.rs:38-56`). No escribe nada. Las tres cifras son
@@ -420,7 +438,7 @@ mismo payload que publica `cam_operations` (la lista entera de toolpaths,
 `geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `layer_set_visible`,
 `layer_rename`, `layer_set_role`, `layer_set_side`, `layer_set_color`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:1365`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:1366`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -497,7 +515,7 @@ color que no es `#RRGGBB` (`layer_color_error`); todo lo demás cae en el mapa d
 ninguna de las cuatro escribe nada antes de un rechazo: sin paso de historial, sin flag de
 modificación.
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:1083`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:1084`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -507,14 +525,14 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1222`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1223`).
 
 ## Biblioteca de herramientas
 
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
 directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1982`). Las escrituras pasan por un
 lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`, tomado por
-`with_tool_library_write`, `src-tauri/src/lib.rs:2454`).
+`with_tool_library_write`, `src-tauri/src/lib.rs:2475`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -609,13 +627,13 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3549-3609) enumera
-**56** comandos, y hay exactamente 56 entradas — y 57 atributos `#[tauri::command]` en el archivo:
-el quincuagésimo séptimo es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:11749`), nunca la aplicación. Por grupos:
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3570-3630) enumera
+**57** comandos, y hay exactamente 57 entradas — y 58 atributos `#[tauri::command]` en el archivo:
+el que no está en el registro es `panic_probe`, que sólo registra el arnés de prueba de pánicos
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:11864`), nunca la aplicación. Por grupos:
 
 - Documento y archivos: 11 (los 9 anteriores más `settings_export` y `settings_import`).
-- Estado CAM: 7.
+- Estado CAM: 8.
 - Exportación, script y posts: 7 (`document_export_write`, `view_image_write`, `pdf_print_write`,
   `script_run`, `list_posts`, `select_post`, `open_gcode`).
 - Mutaciones de autoría: 17.
@@ -624,7 +642,7 @@ el quincuagésimo séptimo es `panic_probe`, que sólo registra el arnés de pru
 - Importación: 1 (`import_progress`).
 - Información y calculadora: 3 (`app_info`, `bug_report_info`, `vbit_isolation_depth`).
 
-Total: **56**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **57**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:toolpath_app`).
 

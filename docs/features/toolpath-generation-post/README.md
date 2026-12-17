@@ -22,11 +22,13 @@ el operador ve como «generar el programa».
 Casos de uso, uno por línea:
 
 - Emitir el documento abierto como programa y **verlo** sin escribir nada:
-  `cam_program` (`src-tauri/src/lib.rs:2301-2306`).
+  `cam_program` (`src-tauri/src/lib.rs:2322-2327`).
 - Emitir y **guardar** en la ruta que devolvió el diálogo del host: `cam_program_write`
   (`src-tauri/src/lib.rs:1328-1334`).
-- Publicar qué post-procesador referencia el documento y si se simuló o exportó: `cam_output`
-  (`src-tauri/src/lib.rs:1311-1313`).
+- Publicar qué post-procesador referencia el documento y el estado de la simulación y del export:
+  `cam_output` (`src-tauri/src/lib.rs:2302-2304`). La simulación ya se produce: `notRunYet` sin
+  documento abierto (o si el barrido no termina) y `ran` con el número de triángulos cuando lo hay;
+  el export sigue contestando `notAvailableInBuild`.
 - Emitir el mismo movimiento desde la CLI (`cam-cli cutout`, `isolate`, `ncc`, `drill`, `program`),
   que llama al **mismo** emisor (`src-tauri/crates/cam-post/src/emit.rs:79`).
 

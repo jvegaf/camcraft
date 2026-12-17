@@ -127,7 +127,7 @@ Lo que la creación **no** decide: la forma, el diámetro y los filos salen de
 `cam_store::tool_edit::new_tool` —una fresa plana de 6 mm y dos filos, sin avances— (`tool_edit.rs:421`),
 y el nombre del placeholder de la página (`NEW_TOOL_NAME`, `ToolLibraryPanel.svelte:220`). Ningún número
 lo inventa el comando: `next_tool_number` (`tool_edit.rs:905`) devuelve el hueco más bajo, y
-`free_tool_number` (`src-tauri/src/lib.rs:2897`) lo verifica contra la instantánea con la que se escribe.
+`free_tool_number` (`src-tauri/src/lib.rs:2918`) lo verifica contra la instantánea con la que se escribe.
 
 ## Duplicar una herramienta
 
@@ -233,19 +233,19 @@ Qué distingue a los dos modos, ambos dentro del cerrojo:
 - **`add`** lee la biblioteca, recorre el archivo en su orden y descarta como duplicada toda herramienta
   que colisione por id, nombre (recortado, sin distinguir mayúsculas) o número
   (`is_duplicate_import`, `tool_edit.rs:950`). El resultado lleva `added` y `skipped`, y `replaced` es
-  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:3206`).
+  `0` (`tool_import_impl`, `src-tauri/src/lib.rs:3227`).
 - **`replace`** valida **todo** el archivo antes de borrar nada y escribe el conjunto en una sola
   transacción que empieza vaciando `tool_entity`, `tool_cutting_data` y `tool_geometry`
   (`replace_tools`, `tool_edit.rs:310`). El resultado trae `added` = tamaño del archivo, `skipped` = `0`
   y `replaced` = herramientas que había antes.
 - **La confirmación se ata a los bytes revisados**: `import_peek` devuelve un FNV-1a de 64 bits del
-  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:3151`) y el import lo compara antes de
+  contenido (`tool_file_fingerprint`, `src-tauri/src/lib.rs:3172`) y el import lo compara antes de
   escribir, de modo que un reemplazo destructivo no puede aplicarse a un archivo que cambió después de
   la confirmación.
 - **La huella no es opcional cuando hay algo que perder**: si el reemplazo destruiría herramientas
   (la biblioteca ya tiene al menos una), un request sin `expectedFingerprint` se rechaza con
   `tool_import_fingerprint_required` sin tocar ninguna herramienta, y el conteo se lee dentro del
-  mismo cerrojo que hace el reemplazo (`tool_import_impl`, `src-tauri/src/lib.rs:3206`–`src-tauri/src/lib.rs:2955`). La confirmación deja de
+  mismo cerrojo que hace el reemplazo (`tool_import_impl`, `src-tauri/src/lib.rs:3227`–`src-tauri/src/lib.rs:2955`). La confirmación deja de
   depender solo de la interfaz: un llamante que se saltea el `ask` ya no vacía por olvido la
   biblioteca que nadie revisó. Lo que la guarda no hace es probar que una persona confirmó —quien
   puede nombrar el archivo pide el `peek` y usa la misma huella—. `mode: "add"` no cambia, y un
@@ -287,23 +287,23 @@ y el `fs::write`, el archivo exportado es la instantánea que se leyó, no una m
 
 | Situación | Código | Dónde nace |
 |---|---|---|
-| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:2461` |
-| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:2429` |
-| el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:2926`; `duplicate_tool_under_write_lock`, `src-tauri/src/lib.rs:3051` |
-| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:2926` |
-| la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `src-tauri/src/lib.rs:2791`; `apply_kind_change` (`src-tauri/src/lib.rs:2958`)/`check_kind_invariants` (`src-tauri/src/lib.rs:2993`) |
-| la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `src-tauri/src/lib.rs:2779`; `tool_write_error`, `src-tauri/src/lib.rs:2791` |
-| la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `src-tauri/src/lib.rs:2479`; `read_tool_library`, `src-tauri/src/lib.rs:2490` |
-| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `src-tauri/src/lib.rs:3161` |
-| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `src-tauri/src/lib.rs:3168` |
+| no hay directorio de datos | `tool_library_path_missing` | `tool_library_path`, `src-tauri/src/lib.rs:2482` |
+| el cerrojo está envenenado | `tool_library_write_poisoned` | `lock_or_refuse`, `src-tauri/src/lib.rs:2450` |
+| el id no existe al guardar o duplicar | `tool_not_found` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:2947`; `duplicate_tool_under_write_lock`, `src-tauri/src/lib.rs:3072` |
+| el *slug* de tipo no se conoce | `tool_kind_unknown` | `save_tool_under_write_lock`, `src-tauri/src/lib.rs:2947` |
+| la herramienta no pasa la validación general o la del tipo | `tool_invalid` | `tool_write_error`, `src-tauri/src/lib.rs:2812`; `apply_kind_change` (`src-tauri/src/lib.rs:2979`)/`check_kind_invariants` (`src-tauri/src/lib.rs:3014`) |
+| la biblioteca no se puede abrir para escribir | `tool_library_unwritable` | `open_tool_library_for_write`, `src-tauri/src/lib.rs:2800`; `tool_write_error`, `src-tauri/src/lib.rs:2812` |
+| la biblioteca no se puede leer | `tool_library_unreadable` | `tool_library_read_error`, `src-tauri/src/lib.rs:2500`; `read_tool_library`, `src-tauri/src/lib.rs:2511` |
+| el archivo de importación no se puede leer | `tool_import_unreadable` | `tool_import_read_error`, `src-tauri/src/lib.rs:3182` |
+| el archivo no es JSON | `tool_import_malformed_json` | `tool_import_parse_error`, `src-tauri/src/lib.rs:3189` |
 | el archivo declara otro `format` | `tool_import_not_library` | ídem, `src-tauri/src/lib.rs:2750` |
 | el archivo declara otra `version` | `tool_import_unsupported_version` | ídem, `src-tauri/src/lib.rs:2754` |
 | el archivo nombra un tipo desconocido | `tool_import_unknown_kind` | ídem, `src-tauri/src/lib.rs:2758` |
 | alguna herramienta del archivo no valida | `tool_import_invalid_tool` | ídem, `src-tauri/src/lib.rs:2762` |
-| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `src-tauri/src/lib.rs:3206` |
+| el archivo cambió tras la confirmación | `tool_import_changed_since_confirm` | `tool_import_impl`, `src-tauri/src/lib.rs:3227` |
 | el reemplazo destruiría herramientas y no trae huella | `tool_import_fingerprint_required` | `tool_import_impl`, `src-tauri/src/lib.rs:3206-3246` |
-| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `src-tauri/src/lib.rs:3280` |
-| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `src-tauri/src/lib.rs:3199` |
+| la biblioteca no se puede serializar | `tool_export_serialize_failed` | `tool_export_impl`, `src-tauri/src/lib.rs:3301` |
+| el archivo de exportación no se puede escribir | `tool_export_write_failed` | `tool_export_write_error`, `src-tauri/src/lib.rs:3220` |
 
 La frase de cada negativa de validación es la del store (`ToolProblem::sentence`,
 `cam-store/src/tool_edit.rs:76`), no una paráfrasis del adaptador: la regla y su redacción viven en un
