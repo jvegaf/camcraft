@@ -32,3 +32,15 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
 - **L1** — «arranca el tramo 6» (2026-12-17), tras publicar y mergear el Tramo 5 en `master` (`39ce9bd`) con CI verde.
 - **L2** — Las tres son pequeñas e independientes (§3.7): se recorren en orden O31→O33. O31 depende de O22 (la ficha) y de la derivación de O19 (`G-JOB-12`); O33 depende de O15 (ruta del log) y O32 (versión). Ninguna tiene riesgo Task Size.
 - **L3** — Rama `feat/149-tramo6-distribucion` sobre `origin/master` (`39ce9bd`); ficha 149 y fila en `odd/tasks/INDEX.md`.
+
+- **L4 — Cierre de O31 (`784a0c7`), S1.** `Calculators` es un diálogo en el grupo App con el patrón existente (flag en
+  el store, montado una vez en el layout, cierre por Escape/fondo): toma las **tres** entradas que la ley tiene
+  (ancho de corte, ángulo incluido, punta), porque en el CLI el `--diameter` **es** el ancho objetivo y un cuarto
+  campo sería inerte. El número sale de un comando IPC que llama al mismo `cam_ops::vbit_isolation_depth_mm` que
+  aplica `cam-cli isolate`, nunca una fórmula re-escrita en TypeScript; un rechazo se muestra verbatim, un campo
+  vacío o no finito se rechaza sin invocar, y la respuesta vieja se limpia al cambiar una entrada. El test del
+  criterio maneja `cam_cli::run` sobre un documento real y compara el Z que imprime el post GRBL contra la
+  respuesta exacta del comando (5e-4, medio dígito impreso), así calculadora y CLI quedan atadas a la misma ley.
+  `src-tauri` llega a `cam-ops` por un re-export documentado en `cam-cli` porque su manifiesto está fuera de la
+  superficie; una dependencia directa sería la alternativa de una línea. Assess: `medium`, `reviewDue: false`.
+  Suites: `--workspace` verde, `pnpm vitest` 651, lint y check limpios.
