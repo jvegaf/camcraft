@@ -2363,8 +2363,10 @@ fn document_export_write(
 /// Write the view the webview encoded — the canvas's own pixels, no re-render — to the path the
 /// host's save dialog returned (148 T1, S2).
 ///
-/// The bytes are checked for the PNG signature before the destination is touched, so a capture that
-/// is not a PNG never replaces the file the operator chose.
+/// The payload is the base64 `toDataURL` produced, and it is decoded, walked chunk by chunk (length,
+/// type, CRC, IHDR first, at least one IDAT, a final IEND) and checked against the size cap before
+/// the destination is touched, so a capture that is not a whole PNG never replaces the file the
+/// operator chose (DEBT-009).
 #[tauri::command]
 fn view_image_write(
   request: view::ViewImageWriteRequest,
@@ -11941,6 +11943,12 @@ mod tests {
     0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130, // IEND
   ];
 
+  /// The same image as the webview hands it over: the base64 `toDataURL` spells, decoded by the
+  /// command. The write test checks the two spellings agree, since the file it reads back is
+  /// `ONE_BY_ONE_PNG`.
+  const ONE_BY_ONE_PNG_BASE64: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
   fn unique_temporary(extension: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
       .duration_since(std::time::UNIX_EPOCH)
@@ -12043,7 +12051,7 @@ mod tests {
       "view_image_write",
       request_body(serde_json::json!({
         "outPath": out.to_string_lossy(),
-        "bytes": ONE_BY_ONE_PNG.to_vec(),
+        "pngBase64": ONE_BY_ONE_PNG_BASE64,
       })),
     )
     .expect("the registered view-capture command answers");
@@ -12076,7 +12084,8 @@ mod tests {
       "view_image_write",
       request_body(serde_json::json!({
         "outPath": out.to_string_lossy(),
-        "bytes": [1, 2, 3],
+        // base64 of [1, 2, 3]: decodes, and is not a PNG.
+        "pngBase64": "AQID",
       })),
     )
     .expect_err("payload that is not a PNG is refused");
@@ -12085,7 +12094,7 @@ mod tests {
       rejection,
       serde_json::json!({
         "code": "view_bytes_invalid",
-        "message": "the captured view is not a PNG image, so no file was written",
+        "message": "the captured view is not a PNG image (its signature is not a PNG's), so no file was written",
       })
     );
     assert_eq!(

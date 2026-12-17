@@ -518,14 +518,11 @@ describe('View band — fullscreen (145 S7)', () => {
 // 148 T1 (S2 · G-EXP-03): `Save view` writes the file the save dialog returned, with the bytes the
 // canvas itself encoded — the canvas's own pixels, so the framing is the screen's by construction.
 describe('View band — save the view (148 T1, S2)', () => {
-  // The 1×1 RGBA PNG the mocked capture answers with, and the byte array the wire format carries:
-  // `data:image/png;base64,` + base64, sent as the array of bytes it spells.
+  // The 1×1 RGBA PNG the mocked capture answers with, and the base64 the wire format carries:
+  // `data:image/png;base64,` + base64, sent as the string the host decodes once (DEBT-009).
   const PNG_DATA_URL =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-  const PNG_BYTES = Array.from(
-    atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
-    char => char.charCodeAt(0)
-  );
+  const PNG_BASE64 = PNG_DATA_URL.slice('data:image/png;base64,'.length);
 
   function bridgeWithViewWrite() {
     invoke.mockImplementation(
@@ -546,7 +543,7 @@ describe('View band — save the view (148 T1, S2)', () => {
               schema: 'cam-view-image@1',
               path:
                 args?.request && (args.request as { outPath: string }).outPath,
-              bytes: PNG_BYTES.length
+              bytes: atob(PNG_BASE64).length
             });
           default:
             return Promise.reject(new Error(`no bridge for ${command}`));
@@ -573,10 +570,10 @@ describe('View band — save the view (148 T1, S2)', () => {
       filters: [{ name: 'PNG image', extensions: ['png'] }]
     });
     // The request shape is the Rust `ViewImageWriteRequest`: the path the dialog returned and the
-    // bytes the canvas's own encoder produced, nothing derived in between.
+    // base64 the canvas's own encoder produced, nothing decoded in between.
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('view_image_write', {
-        request: { outPath: '/tmp/vista.png', bytes: PNG_BYTES }
+        request: { outPath: '/tmp/vista.png', pngBase64: PNG_BASE64 }
       })
     );
     const status = within(screen.getByLabelText('Status bar'));

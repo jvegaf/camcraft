@@ -21,6 +21,8 @@ import {
 import {
   type BoardViewFrame,
   boardViewFrame,
+  captureViewPng,
+  registerBoardViewSurface,
   setBoardViewFrame
 } from './boardViewCommands';
 
@@ -333,5 +335,39 @@ describe('board view commands', () => {
     expect(frame()).toEqual(before);
     expect(workbenchState.statusKind).toBe('error');
     expect(workbenchState.statusMessage).toMatch(/coordinate/i);
+  });
+});
+
+// DEBT-009: the capture crosses the IPC boundary as the base64 string the canvas encoded. It used
+// to be decoded here into an array of numbers, a decimal number and a comma per byte allocated on
+// the UI thread; the host decodes it once now.
+describe('captureViewPng', () => {
+  // The 1×1 RGBA PNG `toDataURL('image/png')` spells for the canvas.
+  const PNG_DATA_URL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const PNG_BASE64 = PNG_DATA_URL.slice('data:image/png;base64,'.length);
+
+  it('hands over the base64 the canvas encoded, undecoded', async () => {
+    await mountWorkbench();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      PNG_DATA_URL
+    );
+
+    expect(captureViewPng()).toBe(PNG_BASE64);
+  });
+
+  it('has nothing to capture when no view is showing', () => {
+    registerBoardViewSurface(null);
+
+    expect(captureViewPng()).toBeNull();
+  });
+
+  it('refuses a capture that is not a PNG data URL', async () => {
+    await mountWorkbench();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,AAAA'
+    );
+
+    expect(captureViewPng()).toBeNull();
   });
 });
