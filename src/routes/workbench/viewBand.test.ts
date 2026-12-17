@@ -515,6 +515,96 @@ describe('View band — fullscreen (145 S7)', () => {
   });
 });
 
+// 148 T1 (S2 · G-EXP-03): `Save view` writes the file the save dialog returned, with the bytes the
+// canvas itself encoded — the canvas's own pixels, so the framing is the screen's by construction.
+describe('View band — save the view (148 T1, S2)', () => {
+  // The 1×1 RGBA PNG the mocked capture answers with, and the byte array the wire format carries:
+  // `data:image/png;base64,` + base64, sent as the array of bytes it spells.
+  const PNG_DATA_URL =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const PNG_BYTES = Array.from(
+    atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
+    char => char.charCodeAt(0)
+  );
+
+  function bridgeWithViewWrite() {
+    invoke.mockImplementation(
+      (command: string, args?: Record<string, unknown>) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'board_geometry':
+            return Promise.resolve(geometry());
+          case 'cam_context':
+            return Promise.resolve({ layers: [], toolpaths: [] });
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve([]);
+          case 'view_image_write':
+            return Promise.resolve({
+              schema: 'cam-view-image@1',
+              path:
+                args?.request && (args.request as { outPath: string }).outPath,
+              bytes: PNG_BYTES.length
+            });
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
+      }
+    );
+  }
+
+  it('writes the captured PNG through the save dialog and reports the file', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/vista.png');
+    bridgeWithViewWrite();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      PNG_DATA_URL
+    );
+    const { container } = await mountWorkbench();
+    const user = await openViewBand();
+
+    await user.click(screen.getByRole('button', { name: 'Save view' }));
+
+    expect(container.querySelector('canvas')).not.toBeNull();
+    // The dialog is the view file's shape: a PNG, and nothing else.
+    expect(dialog.save).toHaveBeenCalledWith({
+      filters: [{ name: 'PNG image', extensions: ['png'] }]
+    });
+    // The request shape is the Rust `ViewImageWriteRequest`: the path the dialog returned and the
+    // bytes the canvas's own encoder produced, nothing derived in between.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('view_image_write', {
+        request: { outPath: '/tmp/vista.png', bytes: PNG_BYTES }
+      })
+    );
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/vista\.png/)).toBeTruthy());
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('does nothing at all when the save dialog is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue(null);
+    bridgeWithViewWrite();
+    const toDataUrl = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue(PNG_DATA_URL);
+    await mountWorkbench();
+    const user = await openViewBand();
+
+    await user.click(screen.getByRole('button', { name: 'Save view' }));
+
+    await waitFor(() => expect(dialog.save).toHaveBeenCalled());
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'view_image_write'
+    );
+    expect(workbenchState.statusMessage).toBe('Ready');
+    expect(toDataUrl).not.toHaveBeenCalled();
+  });
+});
+
 // PRESERVE: the pan and zoom the view already had still work with the band's new neighbours, and
 // the frame the earlier view commands publish is untouched by any of them.
 describe('the O7 view commands next to the new band groups', () => {

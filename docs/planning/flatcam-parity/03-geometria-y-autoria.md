@@ -170,7 +170,7 @@ No hay *skew* en `transform.rs` ni primitiva de texto en `primitive.rs`: el enum
 La geometría de un documento son entidades en capas; una entidad es un contorno, un taladro o una ranura
 (`cam-model/src/lib.rs:395`), y una capa lleva rol, lado, color, visibilidad, entidades y procedencia
 (`cam-model/src/lib.rs:332`). No hay agrupación por herramienta: lo que liga geometría y herramienta es
-el `Toolpath`, que guarda `entity_ids`, `tool_id` y `tool_number` (`cam-model/src/lib.rs:796-801`).
+el `Toolpath`, que guarda `entity_ids`, `tool_id` y `tool_number` (`cam-model/src/lib.rs:809-814`).
 
 `Command` es una variante por edición y ninguna genera ids (`cam-app/src/command.rs:114`). Las que
 pertenecen a este dominio:
@@ -285,7 +285,7 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 | --- | --- | --- | --- | --- | --- |
 | C-GEO-01 | Crear un objeto de geometría vacío para dibujar dentro | `flatcam:docs/features/geometry/README.md:116` | No hay comando que cree una capa: la capa nace de la importación (`cam-import/src/folder.rs:1015`) | fuera-de-alcance | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (`G-GEO-03` retirado) |
-| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:788`) | sustituido | §5.1 |
+| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:801`) | sustituido | §5.1 |
 | C-GEO-03 | Unidades por objeto con conversión mm/in | `flatcam:docs/features/geometry/data.md:172` | Milímetros internos; conversión sólo en el borde (`cam-units/src/lib.rs:5`) | sustituido | §5.2 |
 | C-GEO-04 | Transformar el objeto entero: mover, rotar, escalar, espejar, **inclinar** | `flatcam:docs/features/geometry/states.md:54` | `Transform` con trasladar, rotar, escalar y espejar (`cam-app/src/command.rs:27`); sin skew | fuera-de-alcance | S6: transformar la geometría es autoría; `Transform` sigue en el motor (`G-GEO-11` retirado) |
 | C-GEO-05 | Fusionar dos objetos fundiendo las herramientas iguales | `flatcam:docs/features/geometry/data.md:163` | No hay comando de fusión de capas; `CombineEntities` une dos contornos en una región (`cam-app/src/command.rs:257`) | fuera-de-alcance | S6: fundir dos objetos es unir geometría de autor (`G-GEO-12` retirado) |
@@ -322,7 +322,7 @@ diagnóstico, la selección y la rejilla— se queda como estaba.
 | C-GEO-36 | Ventana de diámetro `tol_min`/`tol_max` de la ficha | `flatcam:appDatabase.py:2497` | Ningún campo equivalente (`cam-store/src/tools.rs:273`) | ausente | `G-GEO-08` |
 | C-GEO-37 | Traer a la operación una herramienta que ya existe en la biblioteca | `flatcam:appDatabase.py:2631` | Referencia por `tool_id`/número en vez de copia (`cam-model/src/lib.rs:799-801`, `cam-store/src/tools.rs:1008`) | sustituido | §5.7 |
 | C-GEO-38 | Tabla de herramientas por objeto, con parámetros por herramienta | `flatcam:docs/features/geometry/data.md:100` | Datos de corte por herramienta en la biblioteca; la operación lleva los suyos (`cam-model/src/lib.rs:570`) | sustituido | §5.8 |
-| C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:506`) | sustituido | §5.8; la generación es `04` |
+| C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:519`) | sustituido | §5.8; la generación es `04` |
 | C-GEO-40 | Huella de la herramienta en el barrido; con punta en V la profundidad depende del ángulo | `flatcam:appPlugins/ToolMilling.py:2362` | `ToolShape` con dos variantes (`cam-move/src/lib.rs:124`) derivadas del ángulo (`cam-app/src/generate.rs:597`) | parcial | `G-GEO-07` |
 | C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | Ninguna superficie la edita: la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | ausente | D2 y D3 resueltas con el retiro del shell (143); ninguna superficie edita geometría, y D1 sigue siendo deuda de documento (§3.5) |
 
@@ -369,7 +369,7 @@ intercambiar (`cam-store/src/tool_file.rs:26`). El JSON es el formato de interca
 
 **5.7 La herramienta se referencia, no se copia.** FlatCAM trae una copia de la herramienta de la base a
 la tabla de la operación (`flatcam:appDatabase.py:2631`), y desde ahí las dos viven separadas. Camcraft
-guarda `tool_id` (`cam-model/src/lib.rs:799`) y resuelve al generar (`cam-store/src/tools.rs:1006`):
+guarda `tool_id` (`cam-model/src/lib.rs:812`) y resuelve al generar (`cam-store/src/tools.rs:1006`):
 editar la herramienta cambia todos los programas que la usan, que es la razón de tener una biblioteca.
 
 **5.8 Los parámetros de máquina no están en la ficha.** FlatCAM mete veinte claves de mecanizado en la

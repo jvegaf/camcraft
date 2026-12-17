@@ -55,7 +55,7 @@ flowchart TB
 | `Format` | Los cuatro formatos con su nombre canónico, su extensión y el mapeo desde extensión o `--format` | `src-tauri/crates/cam-export/src/lib.rs:28-76` |
 | `dxf::export` | `LWPOLYLINE` por contorno con su bulge, tabla de capas en orden de documento, `$INSUNITS = 4` (milímetros) | `src-tauri/crates/cam-export/src/dxf.rs:1-24` |
 | `svg::export` | Un `<path>` por contorno; `A` con radios iguales y rotación nula; página en milímetros igual a los bounds del documento | `src-tauri/crates/cam-export/src/svg.rs:1-30` |
-| `gerber::export` | Una región `G36`/`G37` por contorno, `FSLAX46Y46`, `MOMM`, polaridad oscura | `src-tauri/crates/cam-export/src/gerber.rs:1-20` |
+| `gerber::export` | Una región `G36`/`G37` por contorno, la tabla `%ADD` de las aperturas estándar y un `D03` por flash recordado, `FSLAX46Y46`, `MOMM`, polaridad oscura | `src-tauri/crates/cam-export/src/gerber.rs:1-36` |
 | `excellon::export` | Cabecera `M48`…`%` con una línea `TnC` por diámetro; agujeros y ranuras (`M15`/`M16`) | `src-tauri/crates/cam-export/src/excellon.rs:1-20` |
 | `cam-cli export` | Lee un documento, pide los bytes y los escribe con rename atómico, o los imprime | `src-tauri/crates/cam-cli/src/commands/export.rs:15-97` |
 
@@ -70,11 +70,11 @@ de hash, sin reloj, sin locale.
 |---|---|---|---|
 | DXF | `.dxf` | Contornos como `LWPOLYLINE`, bulges, capas con su nombre y su orden | Capas con id vacío, con espacios al borde, con caracteres de control o duplicado (se rechaza); toolpaths (no son geometría) |
 | SVG | `.svg` | Un `<path>` por contorno, arcos exactos, página en milímetros | La identidad de capa —el SVG no la tiene y el round-trip lo pierde; un documento sin geometría no tiene página y se rechaza |
-| Gerber | `.gbr` (`.ger`, `.gtl`, `.gbl`, `.gto`, `.gbo`, `.gts`, `.gbs`, `.gko`) | Contornos como regiones oscuras | Identidad de capa, entidades `Drill`/`Slot` y semántica de toolpath; solo escribe contornos |
+| Gerber | `.gbr` (`.ger`, `.gtl`, `.gbl`, `.gto`, `.gbo`, `.gts`, `.gbs`, `.gko`) | Contornos como regiones oscuras, tabla `%ADD` de las aperturas estándar y los `D03` que la capa recuerda | Identidad de capa, entidades `Drill`/`Slot` y semántica de toolpath; solo escribe contornos, y una apertura macro no re-emite su `%AM` (su geometría sale como región) |
 | Excellon | `.drl` (`.xln`, `.exc`) | `Drill` y `Slot`, tabla de herramientas por diámetro único | Contornos |
 
 Fuentes: `cam-export/src/lib.rs:28-76` (extensiones), `dxf.rs:1-30` y las negativas en
-`dxf.rs:78-150`, `svg.rs:205-215` y `:400-422`, `gerber.rs:12-20`, `excellon.rs:12-20`.
+`dxf.rs:78-150`, `svg.rs:205-215` y `:400-422`, `gerber.rs:1-36`, `excellon.rs:12-20`.
 
 ## Lo que se prueba: ida y vuelta
 

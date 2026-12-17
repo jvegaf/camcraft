@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use cam_import::{import_artifact, ArtifactImport, ImportOptions};
-use cam_model::{Aperture, EntityKind, LayerRole, Side};
+use cam_model::{EntityKind, LayerRole, Side};
 
 static TMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -616,14 +616,27 @@ fn an_aperture_that_produced_no_geometry_is_not_exposed() {
 
   let layer = &import.document.layers[0];
   assert_eq!(
-    layer.apertures,
-    vec![Aperture {
-      code: 10,
-      template: "C".to_owned(),
-      parameters: vec![0.5],
-    }],
+    layer.apertures.len(),
+    1,
     "only the aperture that produced geometry is exposed: D11 was never selected and D12's only \
-     flash was skipped"
+     flash was skipped: {:?}",
+    layer.apertures
+  );
+  let aperture = &layer.apertures[0];
+  assert_eq!(aperture.code, 10);
+  assert_eq!(aperture.template, "C");
+  assert_eq!(aperture.parameters, vec![0.5]);
+  let EntityKind::Contour { contour } = &layer.entities[0].kind else {
+    panic!("the flash became a contour");
+  };
+  let bounds = contour.bounds();
+  assert_eq!(
+    aperture.flashes,
+    vec![cam_geom::Point2::new(
+      (bounds.min.x + bounds.max.x) / 2.0,
+      (bounds.min.y + bounds.max.y) / 2.0
+    )],
+    "the flash is recorded where its imaged contour is"
   );
   assert_eq!(
     layer.entities.len(),

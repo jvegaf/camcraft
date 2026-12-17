@@ -73,6 +73,16 @@ export type CamOperation = {
  */
 export type CommandRefusal = { code: string; message: string };
 
+/**
+ * 148 T7 (S13 · G-UI-01): what the `open_gcode` command answers for a program it read: the file,
+ * its move count and the machine time those moves cost.
+ */
+export type GcodeFileSummary = {
+  path: string;
+  moves: number;
+  seconds: number;
+};
+
 export type RecentProject = {
   name: string;
   path: string;
@@ -220,6 +230,12 @@ export type WorkbenchState = {
   toolLibraryOpen: boolean;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
+  /**
+   * 148 T7 (S13 · G-UI-01): the summary of the last G-code file opened, shown by the code editor
+   * window. A program is not a document, so opening one never touches `document`: it only replaces
+   * this summary (and `null` is nothing opened in this session).
+   */
+  gcodeFile: GcodeFileSummary | null;
   /** Toolpaths as `cam_operations` and the authoring commands publish them (129 T4). */
   operations: CamOperation[];
   /** Whether the operations document has been read yet, and why it could not be. */
@@ -252,6 +268,7 @@ export const workbenchState: WorkbenchState = $state({
   settingsOpen: false,
   toolLibraryOpen: false,
   programOpen: false,
+  gcodeFile: null,
   operations: [],
   operationsLoad: { status: 'idle' },
   operationsRefusal: null,
@@ -388,6 +405,14 @@ export function openProgram() {
 
 export function closeProgram() {
   workbenchState.programOpen = false;
+  // The summary belongs to the window's session: closing it forgets the opened program, so
+  // reopening shows the document's program again instead of a stale file's figures.
+  workbenchState.gcodeFile = null;
+}
+
+/** 148 T7 (S13 · G-UI-01): the summary the code editor window shows after `Open G-Code`. */
+export function setGcodeFile(file: GcodeFileSummary | null) {
+  workbenchState.gcodeFile = file;
 }
 
 // Browser/Inspector presentation state (095 T4). It is only what the operator picked in the panels:

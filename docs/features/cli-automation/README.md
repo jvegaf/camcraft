@@ -67,7 +67,7 @@ flowchart TB
 | `Failure` | Un fallo con el código que el contrato le asigna: `input` (2), `schema` (3), `post` (4), `vectors` (5) | `lib.rs:158-217` |
 | `write_report` | La única salida de un reporte: un sink que rechaza bytes se vuelve `Failure`, no un panic | `lib.rs:234-238` |
 | `commands/*` | Una función por comando, llamada por el despacho **y** por `script` | `src-tauri/crates/cam-cli/src/commands/mod.rs` |
-| `script` | Lenguaje de comandos línea a línea; cada comando es un llamador, nunca una segunda implementación | `src-tauri/crates/cam-cli/src/script.rs:1-27` |
+| `script` | Lenguaje de comandos línea a línea, con parámetros `$NAME` y bloques `repeat`…`end`; cada comando es un llamador, nunca una segunda implementación | `src-tauri/crates/cam-cli/src/script.rs:1-27` |
 
 ## El contrato que lo hace automatizable
 
@@ -99,6 +99,11 @@ Reglas adicionales que sostienen automatizar:
 - **Sin estado oculto**: el documento llega por argumento o por la línea `open` del script; ningún
   comando lee un archivo de configuración implícito. Las rutas de biblioteca de herramientas y de
   documento también son argumentos (ver [configuración](../../operations/config.md)).
+- **Los datos entran por argumentos, no por el entorno**: `--param NAME=VALUE` declara parámetros que
+  el script lee como `$NAME`, y `repeat <file>` … `end` repite un bloque por fila de un CSV con sus
+  columnas como `$COLUMN` (`src-tauri/crates/cam-cli/src/script.rs:1-25`). Es repetición sobre
+  datos, no un lenguaje de control de flujo: no hay condicionales ni variables que el script
+  asigne.
 
 ## Un comando, un solo comportamiento
 

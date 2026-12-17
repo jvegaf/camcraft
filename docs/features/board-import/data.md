@@ -70,7 +70,7 @@ capas y recibe las nuevas después (`merge_into_document`,
 | `color` | string | Color de representación `#RRGGBB` | `#c87533` cobre superior, `#3375c8` cobre inferior, `#6ec8be`/`#aa78dc` cobre interno, `#2e8b57`/`#1e6b47` máscara, `#f0f0f0`/`#d0d0d0` serigrafía, `#ffff00` contorno, `#808080` taladro, `#ff00ff` keepout (`folder.rs:1111`) | — | `assemble_document`; `default_color` |
 | `visible` | booleano | Si la capa se dibuja y se puede mecanizar | `true` al importar; después lo cambia `layer_set_visible` como un paso de historial (`command.rs:806-814`), y la geometría no se toca | — | `assemble_document`; `layer_set_visible` |
 | `entities` | array | La geometría de la capa | al menos una; una capa vacía se descarta (`folder.rs:774`) | mm | `assemble_document` |
-| `apertures` | array | La tabla de aperturas con la que se construyó la geometría de la capa | sólo las que produjeron geometría, en el orden de declaración del archivo; ausente del JSON cuando está vacía (`cam-model/src/lib.rs:314,357`) | — | `parse_gerber` → `produced_apertures` (`folder.rs`) |
+| `apertures` | array | La tabla de aperturas con la que se construyó la geometría de la capa, cada una con los flashes que estampó | sólo las que produjeron geometría, en el orden de declaración del archivo; ausente del JSON cuando está vacía (`cam-model/src/lib.rs:314,357`) | — | `parse_gerber` → `produced_apertures` (`folder.rs`) |
 | `source` | objeto `Provenance` | Procedencia de la capa | ver abajo | — | `parse_layer` (`folder.rs:753`) |
 
 ## Diccionario: entidad
@@ -88,7 +88,7 @@ capas y recibe las nuevas después (`merge_into_document`,
 
 Los toolpaths no son de esta capacidad: sus campos están en
 [cam-authoring](../cam-authoring/README.md), y la operación que los une a estas entidades la valida
-`Document::validate` (`cam-model/src/lib.rs:1589`).
+`Document::validate` (`cam-model/src/lib.rs:1602`).
 
 ## Diccionario: apertura
 
@@ -102,6 +102,12 @@ DXF, un SVG o una capa dibujada no tienen tabla y el campo queda ausente.
 | `code` | número | El `D`-code que selecciona la apertura | el que declara `%ADD<n>` | — | `cam_gerber::parse` → `Aperture.code` |
 | `template` | string | El tipo de apertura | `C`, `R`, `O`, `P` o el nombre de un macro `%AM` | — | `cam_gerber::parse` → `Aperture.template` |
 | `parameters` | array de números | Las medidas de la plantilla, en el orden del archivo | el archivo manda: un `C` es `[diámetro]`, un macro son sus propios parámetros | las longitudes, en la unidad del archivo de origen; los parámetros de un macro son los que el macro define | `cam_gerber::parse` → `Aperture.parameters` |
+| `flashes` | array de puntos `{x, y}` | Dónde se estampó (`D03`) esta apertura | posiciones finitas, en el orden del archivo de origen; ausente del JSON cuando está vacío (`cam-model/src/lib.rs:381-387`) | mm del documento | `produced_apertures` (`folder.rs:850-886`), trasladadas con la capa (`translate_apertures`, `folder.rs:1103-1119`) |
+
+Un flash se imagea en un contorno y pierde su identidad: el contorno es la forma, no el hecho de
+haber sido estampada. Guardar la posición junto a la apertura que la seleccionó es lo que permite
+que la exportación Gerber vuelva a escribir el `%ADD` y el `D03` del archivo original a partir de
+los datos, en vez de adivinarlos desde los contornos (`cam-model/src/lib.rs:381-387`).
 
 ## Diccionario: procedencia
 

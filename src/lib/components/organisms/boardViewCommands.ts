@@ -32,6 +32,11 @@ export type BoardViewSurface = {
   zoomByStep(direction: 'in' | 'out'): boolean;
   /** Put a board point at the centre of the canvas without touching the scale. */
   centreOnPoint(xMm: number, yMm: number): boolean;
+  /**
+   * The canvas's own pixels as a PNG data URL — the frame on screen at the moment of the call — or
+   * `null` when there is no view to capture (148 T1, S2).
+   */
+  capturePng(): string | null;
 };
 
 let surface: BoardViewSurface | null = null;
@@ -51,6 +56,25 @@ export function boardViewFrame(): BoardViewFrame | null {
 export function setBoardViewFrame(next: BoardViewFrame | null) {
   frame = next;
 }
+
+/**
+ * 148 T1 (S2 · G-EXP-03): the canvas's own pixels as the PNG bytes the webview encoded.
+ *
+ * The bytes are the canvas's own `toDataURL('image/png')` payload decoded — no re-render, no
+ * re-encode — so the framing inside the file is the framing on screen at the moment of the call.
+ * `null` when there is no view to capture, which is the same state the ribbon disables the command
+ * for.
+ */
+export function captureViewPng(): number[] | null {
+  const dataUrl = surface?.capturePng() ?? null;
+  if (!dataUrl?.startsWith(PNG_DATA_URL_PREFIX)) return null;
+  return Array.from(atob(dataUrl.slice(PNG_DATA_URL_PREFIX.length)), char =>
+    char.charCodeAt(0)
+  );
+}
+
+/** The prefix the canvas's own PNG encoder puts on its data URLs. */
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
 
 /** 145 S1: `Zoom fit`, the board's own extent inside the canvas. */
 export function fitBoardView(): boolean {

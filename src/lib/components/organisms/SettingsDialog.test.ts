@@ -1,3 +1,4 @@
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,9 @@ import SettingsDialog, { DIALOG_SIZE_STANDARD } from './SettingsDialog.svelte';
 // roles/text and the command + payload the bridge received.
 const { invokeMock } = vi.hoisted(() => ({ invokeMock: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
+// 148 T5 (S10): the preferences import/export pick their file through the dialog plugin, the same
+// seam the tool library uses.
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 
 const resetTheme = () => document.documentElement.removeAttribute('data-theme');
 
@@ -106,6 +110,8 @@ function storedTheme(): string {
 describe('SettingsDialog', () => {
   beforeEach(() => {
     invokeMock.mockReset();
+    vi.mocked(open).mockReset();
+    vi.mocked(save).mockReset();
     resetTheme();
     closeSettings();
     bridge(echoStored);
@@ -368,8 +374,9 @@ describe('SettingsDialog', () => {
     ]);
   });
 
-  it('renders Import… and Export… disabled because the library has no such commands', async () => {
-    const user = userEvent.setup();
+  // 148 T5 (S10 · G-EXP-12): the preferences have their own export/import commands now, so the
+  // footer actions are real.
+  it('renders Import… and Export… enabled now that the settings commands exist', async () => {
     render(SettingsDialog);
     openSettings();
     const dialog = await screen.findByRole('dialog', {
@@ -378,20 +385,85 @@ describe('SettingsDialog', () => {
 
     for (const label of ['Import…', 'Export…']) {
       const action = footerButton(dialog, label) as HTMLButtonElement;
-      expect(action.disabled).toBe(true);
-      // A disabled action cannot be triggered, so it cannot claim to have done anything.
-      await user.click(action);
+      expect(action.disabled).toBe(false);
     }
+  });
 
-    // Only the load ran, and no status line reports an import or an export.
-    expect(
-      invokeMock.mock.calls.every(([command]) => command === 'get_settings')
-    ).toBe(true);
-    expect(invokeMock).not.toHaveBeenCalledWith(
-      'update_settings',
-      expect.anything()
+  it('exports the preferences to the file the operator picks', async () => {
+    vi.mocked(save).mockResolvedValue('/tmp/camcraft-settings.json');
+    bridge(async command => {
+      if (command === 'get_settings') return { theme: 'light' };
+      if (command === 'settings_export') return null;
+      throw new Error(`no bridge for ${command}`);
+    });
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(footerButton(dialog, 'Export…'));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('settings_export', {
+        request: { path: '/tmp/camcraft-settings.json' }
+      })
     );
-    expect(screen.queryByText(/imported|exported/i)).toBeNull();
+    expect(screen.getByText(/exported/i)).toBeTruthy();
+  });
+
+  it('imports the preferences from the file the operator picks and reloads them', async () => {
+    vi.mocked(open).mockResolvedValue('/tmp/camcraft-settings.json');
+    let stored = { theme: 'dark' };
+    bridge(async command => {
+      if (command === 'get_settings') return stored;
+      if (command === 'settings_import') {
+        stored = { theme: 'light' };
+        return stored;
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+    await waitFor(() => expect(selectedTheme()).toBe('Dark'));
+
+    await user.click(footerButton(dialog, 'Import…'));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('settings_import', {
+        request: { path: '/tmp/camcraft-settings.json' }
+      })
+    );
+    // The imported file is the new stored set: the dialog re-reads it and applies its theme.
+    await waitFor(() => expect(selectedTheme()).toBe('Light'));
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
+  it('shows an invalid import refusal and keeps the current settings', async () => {
+    vi.mocked(open).mockResolvedValue('/tmp/bad-settings.json');
+    bridge(async command => {
+      if (command === 'get_settings') return { theme: 'dark' };
+      if (command === 'settings_import') {
+        return Promise.reject({
+          code: 'settings_import_invalid',
+          message: '/tmp/bad-settings.json does not hold a settings document'
+        });
+      }
+      throw new Error(`no bridge for ${command}`);
+    });
+    const user = userEvent.setup();
+    render(SettingsDialog);
+    openSettings();
+    const dialog = await screen.findByRole('dialog', { name: 'Preferences' });
+
+    await user.click(footerButton(dialog, 'Import…'));
+
+    await waitFor(() =>
+      expect(screen.getByText(/settings_import_invalid/)).toBeTruthy()
+    );
+    expect(selectedTheme()).toBe('Dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
   it('Restore defaults only resets the draft and still requires Save changes', async () => {

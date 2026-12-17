@@ -67,8 +67,12 @@ entonces stdout lleva **solo** el programa: el reporte se va a stderr justamente
 ## El lenguaje de comandos como transacción
 
 `cam-cli script` es la forma de automatizar varias mutaciones sobre un mismo documento sin inventar un
-lenguaje de programación: una orden por línea, sin variables, sin condicionales y sin bucles, porque el
-estado es el documento (`src-tauri/crates/cam-cli/src/script.rs:1-10`).
+lenguaje de programación: una orden por línea, sin condicionales ni variables que el script asigne,
+porque el estado es el documento (`src-tauri/crates/cam-cli/src/script.rs:1-25`). Dos extensiones
+mantienen esa forma: los parámetros `$NAME` que llegan de `--param NAME=VALUE`, y el único bloque,
+`repeat <file>` … `end`, que repite su cuerpo una vez por fila de un CSV con las columnas de la fila en
+scope. Es repetición sobre datos, no control de flujo (`src-tauri/crates/cam-cli/src/script.rs:414-640`,
+`:642-690`).
 
 ```mermaid
 sequenceDiagram

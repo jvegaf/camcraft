@@ -12,12 +12,15 @@ import {
   StatusBar,
   ViewportHud
 } from '$lib/components/organisms';
+import { captureViewPng } from '$lib/components/organisms/boardViewCommands';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   AUTOSAVE_INTERVAL_MS,
   bumpBoardRevision,
   clearProject,
+  type GcodeFileSummary,
   normalizeCommandRefusal,
+  openProgram,
   openSettings,
   openToolLibrary,
   refreshCamContext,
@@ -26,6 +29,7 @@ import {
   refreshRecents,
   runAutosave,
   setDocument,
+  setGcodeFile,
   setStatus,
   workbenchState
 } from '$lib/components/workbench/workbench.svelte';
@@ -445,6 +449,156 @@ async function handleExportGcode() {
   }
 }
 
+// 148 T1 (S1 · G-EXP-02): the document export. One save dialog — defaulting to the name the
+// criterion names — and one command: the same producer `cam-cli export --format dxf` calls, so the
+// bytes the window writes are the CLI's by construction. The page repeats the code and the message
+// the command answered with (`dxf refused: <reason>`), never its own re-wording, and a cancelled
+// dialog invokes nothing and changes nothing.
+type ExportFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handleExportDocument() {
+  try {
+    const target = await save({
+      defaultPath: 'out.dxf',
+      filters: [{ name: 'DXF drawing', extensions: ['dxf'] }]
+    });
+    if (!target) return;
+    const written = await invoke<ExportFile>('document_export_write', {
+      request: { outPath: target }
+    });
+    setStatus(
+      `Document exported: ${written.path} · ${written.bytes} bytes`,
+      'ok'
+    );
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
+// 148 T2 (S3 · G-EXP-04): the print. One save dialog and one command: the export crate's own PDF
+// producer, one page per toolpath, each page carrying the toolpath's geometry and its bounds. The
+// page repeats the code and the message the command answered with (`pdf_refused: <reason>`),
+// never its own re-wording, and a cancelled dialog invokes nothing and changes nothing.
+type PdfFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handlePrintPdf() {
+  try {
+    const target = await save({
+      filters: [{ name: 'PDF document', extensions: ['pdf'] }]
+    });
+    if (!target) return;
+    const written = await invoke<PdfFile>('pdf_print_write', {
+      request: { outPath: target }
+    });
+    setStatus(`Printed: ${written.path} · ${written.bytes} bytes`, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
+// 148 T3 (S5 · G-EXP-06): run a .cam script on the open document through the same engine the CLI
+// uses. The report is the engine's own stdout and a failure carries the engine's own `line L:C`
+// diagnostic — the same text `cam-cli script` produces for the same file and document.
+type ScriptRunResult = {
+  schema: string;
+  report: string;
+  notices: string;
+};
+
+async function handleRunScript() {
+  try {
+    const target = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'CAM script', extensions: ['cam'] }]
+    });
+    if (!target) return;
+    const scriptPath = Array.isArray(target) ? target[0] : target;
+    const result = await invoke<ScriptRunResult>('script_run', {
+      request: { scriptPath }
+    });
+    await refreshDocumentStatus();
+    await refreshCamContext();
+    await refreshOperations();
+    bumpBoardRevision();
+    // Show the report text exactly as the engine wrote it (S5).
+    setStatus(result.report, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    // Show the same `line L:C` diagnostic string the CLI prints to stderr (S5).
+    setStatus(`error: ${refusal.message}`, 'error');
+  }
+}
+
+// 148 T1 (S2 · G-EXP-03): the view capture. The bytes are the canvas's own `toDataURL` payload —
+// no re-render — decoded to what the host command writes, captured only after the save dialog
+// returns, so the framing inside the file is the framing on screen at the moment of saving. A
+// capture with no view behind it is a refusal on the status line, not a file of nothing.
+type ViewImageFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handleSaveView() {
+  try {
+    const target = await save({
+      filters: [{ name: 'PNG image', extensions: ['png'] }]
+    });
+    if (!target) return;
+    const bytes = captureViewPng();
+    if (!bytes) {
+      setStatus('Error: no board is open to save the view of', 'error');
+      return;
+    }
+    const written = await invoke<ViewImageFile>('view_image_write', {
+      request: { outPath: target, bytes }
+    });
+    setStatus(`View saved: ${written.path} · ${written.bytes} bytes`, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
+// 148 T7 (S13 · G-UI-01): open an existing G-code program. The backend reads it through the
+// reader and answers the summary of the move stream it rebuilt; the open document is not
+// touched, so the summary is shown in the code editor window, not in the board.
+async function handleOpenGcode() {
+  try {
+    const target = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'G-code program', extensions: ['gcode', 'nc', 'tap'] }]
+    });
+    if (!target) return;
+    const path = Array.isArray(target) ? target[0] : target;
+    const summary = await invoke<GcodeFileSummary>('open_gcode', {
+      request: { path }
+    });
+    setGcodeFile(summary);
+    openProgram();
+    setStatus(
+      `G-code opened: ${summary.path} · ${summary.moves} moves · ${summary.seconds.toFixed(1)} s`,
+      'ok'
+    );
+  } catch (e) {
+    // The reader's own refusal: it names the line it stopped at, and no partial program is shown.
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
 function handleSettings() {
   openSettings();
 }
@@ -491,6 +645,11 @@ function handleBack() {
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
         onExportGcode={handleExportGcode}
+        onOpenGcode={handleOpenGcode}
+        onExportDocument={handleExportDocument}
+        onPrintPdf={handlePrintPdf}
+        onRunScript={handleRunScript}
+        onSaveView={handleSaveView}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}
         onBack={handleBack}

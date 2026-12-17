@@ -94,7 +94,7 @@ eso cierra la omisión accidental, no acredita que una persona haya confirmado.
 
 ## B2 · Webview → Rust (IPC)
 
-La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:3194`–`:3242`): esos son los comandos que
+La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:3458`–`:3242`): esos son los comandos que
 la página puede llamar, y ninguna otra cosa existe. La tabla no selecciona por tener argumento sino por
 lo que el argumento alcanza: entra la fila cuyo argumento **nombra algo que está fuera del documento
 abierto** —una ruta del sistema de archivos, un fichero `.pp`, un id de la biblioteca de herramientas,
@@ -125,8 +125,8 @@ los desarrolla; `update_settings` recibe un valor, pero lo que escribe es `setti
 
 El camino por el que la aplicación llega a estos comandos existe ya para diez de las once filas de
 la tabla: `open_document` se invoca desde `Open` y desde un reciente
-(`src/routes/workbench/+page.svelte:179`, `:207`), `open_board_sources` (`:227`), `save_document`
-(`src/routes/workbench/+page.svelte:339`, `src/routes/workbench/+page.svelte:362`) y `cam_program_write` (`src/routes/workbench/+page.svelte:435`), que es el que dispara `Export G-code` (129 T6,
+(`src/routes/workbench/+page.svelte:179`, `:207`), `open_board_sources` (`:231`), `save_document`
+(`src/routes/workbench/+page.svelte:339`, `src/routes/workbench/+page.svelte:362`) y `cam_program_write` (`src/routes/workbench/+page.svelte:439`), que es el que dispara `Export G-code` (129 T6,
 `handleExportGcode`, pasado a la cinta en `src/routes/workbench/+page.svelte:491`); `board_geometry` lo pide el
 lienzo (`src/lib/components/organisms/BoardCanvas.svelte:273`), y las cinco filas de la
 biblioteca de herramientas pasan por `src/lib/components/organisms/ToolLibraryPanel.svelte`
@@ -155,7 +155,7 @@ cambia porque la interfaz pase por diez de las once filas.
 `PathBuf::from(path)` para recordarla (`lib.rs:957`).
 `save_document_impl` (`lib.rs:1026`) hace lo mismo con `save_document`, y `write_atomically` **crea
 los directorios padre que falten** (`document.rs:176`–`186`) antes de escribir el temporal y
-renombrarlo. `program_write_impl` (`program.rs:107`) escribe con `write_whole` (`program.rs:206`),
+renombrarlo. `program_write_impl` (`program.rs:107`) escribe con `write_whole` (`program.rs:224`),
 que crea un temporal exclusivo junto al destino y renombra. `tool_export_impl` (`lib.rs:2181`) **no**
 hace nada de eso: `fs::write` sobre la ruta recibida, sin temporal, sin crear el directorio padre y
 truncando lo que hubiera (`lib.rs:2189`).
@@ -222,7 +222,7 @@ que `dialog:default` lo cubre. El conjunto ya resuelto que Tauri aplica se puede
 La conclusión que importa sigue en pie y no depende del manifiesto generado: el diálogo de
 confirmación de un reemplazo lo pone la interfaz (`ask` en
 `src/lib/components/organisms/ToolLibraryPanel.svelte:156`), y el host comprueba una cosa más. La
-huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:2794`) es obligatoria cuando el
+huella del fichero (`expected_fingerprint`, `src-tauri/src/lib.rs:3035`) es obligatoria cuando el
 reemplazo destruiría herramientas: si la biblioteca ya tiene al menos una y el request de
 `tool_library_import` con `mode: "replace"` no la lleva, el comando rechaza con
 `tool_import_fingerprint_required` sin tocar ninguna herramienta, con el conteo leído bajo el mismo
@@ -258,7 +258,7 @@ pueden llegar por correo desde un tercero. Los puntos de entrada son:
 
 | Amenaza (STRIDE) | Escenario | Mitigación hoy | Hueco |
 |---|---|---|---|
-| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:2830`) |
+| **S** Spoofing | un `.cmc` que dice ser de otra versión o un JSON de herramientas con otro `format` | etiqueta de esquema obligatoria en el documento (`cam-model/src/lib.rs:27`) y `format`/`version` obligatorios en el fichero de herramientas (`tool_file.rs:26`, `:29`) | nada ata un fichero a su autor; no hay firma. La huella que acompaña a una importación confirmada es un FNV-1a de 64 bits para detectar cambios, no criptografía (`tool_file_fingerprint`, `src-tauri/src/lib.rs:3071`) |
 | **T** Tampering | un `.cmc` manipulado con ids duplicados, dimensiones no finitas o entidades solapadas; un JSON de biblioteca manipulado | `Document::validate` rechaza esquema distinto, dimensiones no positivas o no finitas, ids duplicados por capa y por entidad (`cam-model/src/lib.rs:1393`–`1485`) y se ejecuta al cargar **y** antes de guardar (`document.rs:78`, `:90`–`96`, `:159`); la importación de biblioteca valida el fichero entero antes de escribir (`src-tauri/src/lib.rs:2157`) | `Provenance::hash` existe (`cam-model/src/lib.rs:287`) pero no se verifica contra el contenido: es un dato informativo, no una comprobación. Un fichero de biblioteca puede llevar cualquier herramienta válida, incluidas herramientas que sobrescriban el número de otra (`replace_tools`, `tool_edit.rs:310`) |
 | **R** Repudiation | — | — | la importación informa de lo que reconoció y de lo que no (`BoardSourcesDto`, `lib.rs:179`–`185`) y de cuántas herramientas entraron o se omitieron, pero no se persiste |
 | **I** Information disclosure | un SVG o un Gerber que consigue que la app lea otro fichero | los parsers reciben el texto ya leído; no hay rutas dentro de ningún formato que la app siga | un DXF/SVG con referencias externas no se resuelve: no se sigue ninguna ruta declarada dentro del fichero |

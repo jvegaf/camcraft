@@ -69,8 +69,8 @@ COMMANDS:
         --role <role>         Assign imported layers a board role (copper_top, copper_bottom, mask, silk, outline, drill, keepout)
         --side <side>         Assign imported layers a side (top, bottom, both)
         --tolerance <mm>      Flattening tolerance for curves (default 0.01)
-    export <document>         Write the document's geometry back out as DXF or SVG
-        --format <name>       dxf or svg (required)
+    export <document>         Write the document's geometry back out as DXF, SVG, Gerber or Excellon
+        --format <name>       dxf, svg, gerber or excellon (required)
         --out <path>          Write the file here instead of stdout
     check <document>          Report open and self-intersecting vectors
     drill <excellon>          Drill from an Excellon table: group by tool, order deterministically,
@@ -141,11 +141,20 @@ COMMANDS:
     tools list <library>      List the tools in a SQLite library
     tools add <library>       Add a tool (--id, --diameter, --number; --kind, geometry and cutting flags)
     postp validate <file>     Parse a .pp post-processor and report what it declares
-    script <file.cam>         Run a command language script against the document it opens. It takes no
-                              --out and writes nothing except the document a `save` line names. It
-                              reads the sheet, part, parts and cutlist commands, and the same report every
-                              command prints on the command line. A refusal names the line and the
-                              column, and the document is left exactly as the file held it
+    script [--param NAME=VALUE ...] <file.cam>
+                              Run a command language script against the document it opens. It takes no
+                              --out and writes nothing except the document a `save` line names.
+                              --param NAME=VALUE (repeatable) binds a named parameter; a $NAME token in
+                              an argument position is substituted with its value, and a reference to a
+                              parameter not provided is code 2 naming the parameter.
+                              `repeat <file>` ... `end` runs the block once per CSV row of the file,
+                              with that row's header columns as $NAME; the report names each
+                              iteration.
+                              It reads the open, sheet, part, parts, cutlist, import, isolate and
+                              export commands, and the same report every command prints on the
+                              command line. A refusal names the line and the column, the script
+                              stops at the first one, and the document is left exactly as the file
+                              held it
 
 EXIT CODES:
     0   success

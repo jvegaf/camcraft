@@ -15,6 +15,7 @@ import {
 } from 'styled-system/recipes';
 import { loadThemePreference, saveThemePreference } from '$lib/ds/theme';
 import { invoke } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { Button, Glyph, Icon, type IconName } from '../atoms';
 import { CommandSearch } from '../molecules';
 import {
@@ -49,9 +50,10 @@ import {
 // writing. Picking a segment or pressing `Restore defaults` edits the draft only — the footer says
 // so ("Unsaved changes") instead of silently storing an unconfirmed preference.
 //
-// `Import…` and `Export…` are drawn by artboard 05 (S12) but have no command behind them: the CAM
-// library has no import/export in `invoke_handler` (107 S13). They render disabled — no invented
-// dialog, no invented behaviour — and become enabled only when a real command exists.
+// `Import…` and `Export…` (148 T5, S10 · G-EXP-12) act on the preferences file itself: the export
+// writes the current settings in the settings file's own format, and the import validates the
+// chosen file with the same rules the startup read uses before replacing anything. An invalid file
+// is refused on the error line and the current settings stay untouched.
 type SettingControl =
   | 'theme'
   | 'autosave'
@@ -322,6 +324,7 @@ let settings = $state<Settings>({ ...DEFAULTS });
 // written to the settings file and it starts off with every open.
 let gridLink = $state(false);
 let error = $state('');
+let notice = $state('');
 let query = $state('');
 let activePageId = $state(FIRST_PAGE.id);
 let searchSlot: HTMLDivElement | undefined = $state();
@@ -404,8 +407,46 @@ function parseNumberField(raw: string, label: string): number {
   return value;
 }
 
+async function exportPreferences() {
+  error = '';
+  notice = '';
+  try {
+    const path = await save({
+      defaultPath: 'camcraft-settings.json',
+      filters: [{ name: 'Camcraft settings', extensions: ['json'] }]
+    });
+    if (typeof path !== 'string') return;
+    await invoke('settings_export', { request: { path } });
+    notice = `Preferences exported to ${path}`;
+  } catch (e) {
+    error = formatError(e);
+  }
+}
+
+async function importPreferences() {
+  error = '';
+  notice = '';
+  try {
+    const selected = await open({
+      multiple: false,
+      filters: [{ name: 'Camcraft settings', extensions: ['json'] }]
+    });
+    const path = typeof selected === 'string' ? selected : null;
+    if (!path) return;
+    await invoke('settings_import', { request: { path } });
+    // The imported file is the new stored set: re-read it (the theme applies on the way) and
+    // reinstall the display settings the viewport reads.
+    await loadSettings();
+    void refreshDisplaySettings();
+    notice = `Preferences imported from ${path}`;
+  } catch (e) {
+    error = formatError(e);
+  }
+}
+
 async function saveSettings() {
   error = '';
+  notice = '';
   let payload: Record<string, unknown>;
   try {
     // 145 T6 (S16 + S17): the whole managed set is written through `update_settings` first,
@@ -954,17 +995,18 @@ const noteText = css({
         <Button variant="ghost" onclick={restoreDefaults}>
           Restore defaults
         </Button>
-        <!-- 107 S12 draws Import…/Export… but the library has no such commands (S13), so they are
-             rendered disabled instead of pretending to act. -->
-        <Button variant="ghost" disabled>
+        <!-- 148 T5 (S10): the preferences file's own export/import. -->
+        <Button variant="ghost" onclick={importPreferences}>
           Import…
         </Button>
-        <Button variant="ghost" disabled>
+        <Button variant="ghost" onclick={exportPreferences}>
           Export…
         </Button>
         <div class={footerStatus}>
           {#if error}
             <p class={errorText} aria-live="assertive">{error}</p>
+          {:else if notice}
+            <p class={noteText} aria-live="polite">{notice}</p>
           {:else if dirty}
             <p class={noteText} aria-live="polite">
               Unsaved changes: use Save changes to store them.

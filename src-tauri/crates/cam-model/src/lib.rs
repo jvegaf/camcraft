@@ -357,12 +357,18 @@ impl Provenance {
 /// apertures that produced geometry — a definition no construct selected, or whose only construct
 /// was skipped, is not a property of the layer's material and is left out.
 ///
-/// The three fields are the reader's own `cam_gerber::Aperture` (`code`, `template`,
+/// The three definition fields are the reader's own `cam_gerber::Aperture` (`code`, `template`,
 /// `parameters`) for one reason: the model must not depend on a reader, and a table rewritten into a
 /// different shape would be a second vocabulary to keep in sync. `parameters` keeps the file's order
 /// and its values; a standard template's numbers are lengths in the source file's units, while a
 /// macro's numbers are whatever the macro defines them to be, so the model stores them rather than
 /// guessing a unit for each.
+///
+/// A flash is an instance of the shape, not part of its definition, but it is recorded here, next to
+/// the aperture it selects: the table is already the layer's record of what the file declared, and a
+/// flash is meaningless without the code it names. The list is serde-defaulted and omitted when
+/// empty, so a document written before it existed loads unchanged and one without flashes is
+/// written exactly as it was.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Aperture {
   /// The D-code that selects this aperture.
@@ -372,6 +378,13 @@ pub struct Aperture {
   /// The template's parameters, in the order the file writes them.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub parameters: Vec<f64>,
+  /// Where this aperture was flashed (`D03`), in document millimetres, in the source's own order.
+  ///
+  /// A flash imaged into a contour loses its identity: the contour is the shape, not the fact that it
+  /// was stamped. Keeping the position here is what lets an export re-emit the file's `%ADD` and
+  /// `D03` stream from data instead of guessing it back from contours.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub flashes: Vec<Point2>,
 }
 
 /// A named, independently switchable group of geometry.

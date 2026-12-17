@@ -13,14 +13,14 @@ status: current
 
 > **Documento mantenido a mano.** No lo genera ninguna herramienta: no hay OpenAPI, AsyncAPI ni
 > esquema de IPC que generar. Su fuente real es el registro de handlers de
-> `src-tauri/src/lib.rs:invoke_handler` (líneas 3085-3131) y el cuerpo de cada `#[tauri::command]`
+> `src-tauri/src/lib.rs:invoke_handler` (líneas 3458-3515) y el cuerpo de cada `#[tauri::command]`
 > con los DTO que declara. Si el registro cambia y este documento no, este documento está obsoleto.
 
 ## Cómo se publica una respuesta
 
 Cada comando devuelve `Result<T, CommandErrorDto>` —salvo `tool_kinds`, que devuelve el valor
 directo (`src-tauri/src/lib.rs:tool_kinds`)— y vive en un `invoke_handler` único
-(`src-tauri/src/lib.rs:3085`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
+(`src-tauri/src/lib.rs:3458`, `:invoke_handler`), compartido por la aplicación y por las pruebas que
 invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés de prueba está en
 `src-tauri/src/lib.rs:toolpath_app`, línea 8672). Un `Ok` llega al frontend como el valor de `T`; un
 `Err` rechaza la promesa con el objeto serializado de `CommandErrorDto`:
@@ -33,7 +33,7 @@ invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés d
 String`, `#[serde(rename_all = "camelCase")]`). El código es estable y el mensaje es la
 frase propia del crate que rechazó la operación, sin parafrasear (por ejemplo
 `src-tauri/src/lib.rs:authoring_error`, `:geometry_error`). Desde el tramo 145 (T9, S21) todo
-comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3098`): un pánico no se
+comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3339`): un pánico no se
 come — se escribe una entrada con su mensaje en el archivo de log del directorio de datos y la
 ventana ve el texto — y cruza la frontera como un `Err` con el código `command_panicked`, cuyo
 mensaje nombra la ruta del log.
@@ -44,8 +44,12 @@ declaran además `deny_unknown_fields` son `AddToolpathRequestDto`, `SetToolpath
 `GeometrySubtractRequestDto`, `GeometryJoinRequestDto`, `GeometryTrimRequestDto`,
 `ToolSaveRequest`, `ToolCreateRequest`, `ToolDuplicateRequest`, `ToolImportRequest`,
 `ToolExportRequest` (`src-tauri/src/lib.rs:721`, `:756`, `:770`, `:782`, `:790`, `:802`, `:816`,
-`src-tauri/src/lib.rs:826`, `src-tauri/src/lib.rs:2391`, `src-tauri/src/lib.rs:2435`, `src-tauri/src/lib.rs:2443`, `src-tauri/src/lib.rs:2682`, `src-tauri/src/lib.rs:2694`) y `program::ProgramRequest` /
-`program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
+`src-tauri/src/lib.rs:826`, `src-tauri/src/lib.rs:2391`, `src-tauri/src/lib.rs:2435`, `src-tauri/src/lib.rs:2443`, `src-tauri/src/lib.rs:2682`, `src-tauri/src/lib.rs:2694`), los de la
+exportación, el script y los posts (`src-tauri/src/lib.rs:SettingsFileRequest`,
+`src-tauri/src/export.rs:ExportWriteRequest`, `src-tauri/src/view.rs:ViewImageWriteRequest`,
+`src-tauri/src/pdf.rs:PdfPrintRequest`, `src-tauri/src/script.rs:ScriptRunRequest`,
+`src-tauri/src/posts.rs:PostSelectRequest`, `src-tauri/src/gcode.rs:GcodeOpenRequest`) y
+`program::ProgramRequest` / `program::ProgramWriteRequest` (`src-tauri/src/program.rs:32`, `:54`): una clave de más se rechaza
 en vez de ignorarse. `SettingsDto` es entrada de `update_settings` y **no** declara
 `deny_unknown_fields` (`src-tauri/src/lib.rs:SettingsDto`), así que ahí una clave desconocida se
 ignora.
@@ -83,6 +87,8 @@ etapa publicada junto al lock, sin tomarlo.
 | `list_recents` | — | `Vec<RecentProjectDto>` | `state_poisoned` | `src-tauri/src/lib.rs:list_recents` |
 | `get_settings` | — | `SettingsDto` | `settings_version_unsupported`, `state_poisoned` | `src-tauri/src/lib.rs:get_settings` |
 | `update_settings` | `settings: SettingsDto` | `SettingsDto` | `settings_units_invalid`, `settings_language_invalid`, `settings_dir_failed`, `settings_serialize_failed`, `settings_write_failed`, `settings_rename_failed`, `state_poisoned` | `src-tauri/src/lib.rs:update_settings` |
+| `settings_export` | `request: SettingsFileRequest` | `()` | `settings_export_serialize_failed`, `settings_export_dir_failed`, `settings_export_write_failed`, `settings_export_rename_failed`, `state_poisoned` | `src-tauri/src/lib.rs:settings_export` |
+| `settings_import` | `request: SettingsFileRequest` | `SettingsDto` | `settings_import_read_failed`, `settings_import_version_unsupported`, `settings_import_invalid`, `settings_dir_failed`, `settings_serialize_failed`, `settings_write_failed`, `settings_rename_failed`, `state_poisoned` | `src-tauri/src/lib.rs:settings_import` |
 
 Forma de las respuestas (`src-tauri/src/lib.rs`):
 
@@ -92,7 +98,9 @@ Forma de las respuestas (`src-tauri/src/lib.rs`):
 | `BoardSourcesDto` | `schema` (`"cam-board-sources@1"`), `document`, `importedCount`, `unrecognizedCount`, `warningCount` | 449 |
 | `RecentProjectDto` | `name`, `path`, `lastOpened` | 44 |
 | `WindowGeometryDto` | `x`, `y`, `width`, `height` (físicos), `maximized` | 107 |
-| `SettingsDto` | `theme`, `postProcessorPath` (`null` mientras no se haya elegido un `.pp`), `window` (`WindowGeometryDto` de la última ventana cerrada), `autosave`, `gridX`, `gridY`, `snapMax`, `workspace` (doble opcional: `null` presente es «Off»), `units` (`"mm"` \| `"in"`), `unitsPrecision`, `language` (`"en"` \| `"es"`), `version` | 151 |
+| `SettingsDto` | `theme`, `postProcessorPath` (`null` mientras no se haya elegido un `.pp`), `window` (`WindowGeometryDto` de la última ventana cerrada), `autosave`, `gridX`, `gridY`, `snapMax`, `workspace` (doble opcional: `null` presente es «Off»), `units` (`"mm"` \| `"in"`), `unitsPrecision`, `language` (`"en"` \| `"es"`), `machining` (`MachiningSettingsDto` opcional), `version` | 175 |
+| `MachiningSettingsDto` | `diameterMm`, `feedMmPerMin`, `plungeMmPerMin`, `spindleRpm`: cada uno opcional, `null`/ausente es «no enviado» | 160 |
+| `SettingsFileRequest` | `path` | 271 |
 | `ImportProgressDto` | `schema` (`"cam-import-progress@1"`), `active`, `stage` (`"reading"` \| `"applying"` \| `null` sin import en curso) | 3324 |
 
 Notas de comportamiento, leídas del cuerpo de cada impl:
@@ -113,6 +121,11 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   descarta (`src-tauri/src/lib.rs:record_recent`), uno al escribir settings se propaga
   (`src-tauri/src/lib.rs:write_settings`). Los recientes se recortan a `MAX_RECENTS = 10`
   (`src-tauri/src/lib.rs:41`).
+- El directorio de datos se decide una vez al arrancar: si `CAMCRAFT_DATA_DIR` está definida y no
+  vacía es ese directorio; si no, `app_data_dir()/camcraft` (`src-tauri/src/lib.rs:data_dir_from`,
+  `:DATA_DIR_ENV`). Ahí caen `settings.json`, `recents.json`, `tools.sqlite` y el log, y ninguno en el
+  directorio por defecto cuando la variable mueve la instalación. Una variable vacía cuenta como no
+  definida (`src-tauri/src/lib.rs:3366-3380`).
 - **Los tres comandos que sustituyen el documento** — `new_document`, `open_document` y
   `open_board_sources` — llevan `confirmed: Option<bool>` desde el tramo 145 (S14): la clave es
   opcional en el cable y **ausente es no confirmado**, así que un llamador que no la manda sigue
@@ -162,7 +175,17 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `:validate_language`), y el archivo de settings lleva una etiqueta `version` escrita en cada
   guardado que `get_settings` reclama: una versión desconocida responde
   `settings_version_unsupported` y la interfaz arranca con los valores por defecto
-  (`src-tauri/src/lib.rs:load_settings`). La página usa `postProcessorPath` como `defaultPath` del
+  (`src-tauri/src/lib.rs:load_settings`). `machining` guarda los valores que el diálogo de programa
+  recuerda entre sesiones —diámetro, avance, plunge y husillo—; cada campo es opcional y ausente
+  significa «no enviado», así que una escritura del tema no olvida el conjunto guardado
+  (`src-tauri/src/lib.rs:MachiningSettingsDto`, `:update_settings_impl`).
+- `settings_export` escribe el `SettingsDto` vigente, con sus valores efectivos y su etiqueta de
+  versión, en la ruta elegida: el archivo es exactamente lo que una instalación nueva importa
+  (`src-tauri/src/lib.rs:settings_export_impl`). `settings_import` lo lee y lo valida antes de
+  escribir nada; un archivo inválido responde `settings_import_invalid`, uno de versión
+  desconocida `settings_import_version_unsupported`, y las preferencias vigentes y su archivo
+  quedan como estaban. Uno válido se escribe con el mismo escritor atómico de toda preferencia y
+  solo después cambia el runtime (`src-tauri/src/lib.rs:settings_import_impl`). La página usa `postProcessorPath` como `defaultPath` del
   diálogo abierto y guarda la ruta elegida antes de `cam_program_write`, para que un export que el
   comando rechaza no olvide el archivo que la persona sí eligió
   (`src/routes/workbench/+page.svelte:401-443`).
@@ -281,6 +304,76 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `src/lib/components/organisms/ProgramWindow.svelte:54-79`, `openProgram` en `src/lib/components/workbench/workbench.svelte.ts:385`,
   `src/lib/components/organisms/RibbonToolbar.svelte:331`, `src/routes/+layout.svelte:29`).
 
+## Exportación, script y posts
+
+Los siete comandos del tramo 5 (ficha 148) que no mutan la autoría del documento: escribir el
+intercambio del documento o de la vista, imprimir a PDF, correr un script, listar y elegir post, y
+abrir un G-code existente.
+
+| Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
+|---|---|---|---|---|
+| `document_export_write` | `request: export::ExportWriteRequest` | `export::ExportFileDto` | `export_refused`, `export_write_failed`, `state_poisoned` | `src-tauri/src/lib.rs:document_export_write` |
+| `view_image_write` | `request: view::ViewImageWriteRequest` | `view::ViewImageDto` | `view_bytes_invalid`, `view_write_failed` | `src-tauri/src/lib.rs:view_image_write` |
+| `pdf_print_write` | `request: pdf::PdfPrintRequest` | `pdf::PdfFileDto` | `pdf_refused`, `pdf_write_failed`, `state_poisoned` | `src-tauri/src/lib.rs:pdf_print_write` |
+| `script_run` | `request: script::ScriptRunRequest` | `script::ScriptRunDto` | `script_failed`, `state_poisoned` | `src-tauri/src/lib.rs:script_run` |
+| `list_posts` | — | `posts::PostCatalogDto` | `posts_dir_unreadable`, `state_poisoned` | `src-tauri/src/lib.rs:list_posts` |
+| `select_post` | `request: posts::PostSelectRequest` | `SettingsDto` | `post_unreadable`, `post_invalid`, `settings_dir_failed`, `settings_serialize_failed`, `settings_write_failed`, `settings_rename_failed`, `state_poisoned` | `src-tauri/src/lib.rs:select_post` |
+| `open_gcode` | `request: gcode::GcodeOpenRequest` | `gcode::GcodeSummaryDto` | `gcode_unreadable`, `gcode_invalid` | `src-tauri/src/lib.rs:open_gcode` |
+
+Forma de los payloads:
+
+| DTO | Campos | Línea |
+|---|---|---|
+| `ExportWriteRequest` | `outPath` | `src-tauri/src/export.rs:28` |
+| `ExportFileDto` | `schema` (`"cam-export-file@1"`), `path`, `bytes` | `src-tauri/src/export.rs:36` |
+| `ViewImageWriteRequest` | `outPath`, `bytes` (el PNG que codificó el webview) | `src-tauri/src/view.rs:28` |
+| `ViewImageDto` | `schema` (`"cam-view-image@1"`), `path`, `bytes` | `src-tauri/src/view.rs:38` |
+| `PdfPrintRequest` | `outPath` | `src-tauri/src/pdf.rs:24` |
+| `PdfFileDto` | `schema` (`"cam-pdf-file@1"`), `path`, `bytes` | `src-tauri/src/pdf.rs:32` |
+| `ScriptRunRequest` | `scriptPath` | `src-tauri/src/script.rs:19` |
+| `ScriptRunDto` | `schema` (`"cam-script-run@1"`), `report`, `notices` | `src-tauri/src/script.rs:27` |
+| `PostSelectRequest` | `path` (la ruta del `.pp` o el id `builtin:` de la entrada elegida) | `src-tauri/src/posts.rs:41` |
+| `PostCatalogEntryDto` | `name`, `path`, `builtin` | `src-tauri/src/posts.rs:49` |
+| `PostCatalogDto` | `schema` (`"cam-post-catalog@1"`), `posts` | `src-tauri/src/posts.rs:61` |
+| `GcodeOpenRequest` | `path` | `src-tauri/src/gcode.rs:18` |
+| `GcodeSummaryDto` | `schema` (`"cam-gcode@1"`), `path`, `moves`, `seconds` | `src-tauri/src/gcode.rs:26` |
+
+- `document_export_write` produce los bytes con la misma entrada que `cam-cli export --format dxf`
+  (`cam_export::export_bytes` sobre el documento abierto) y los escribe en `outPath`; un documento
+  que el formato no lleva se rechaza con `export_refused` y el mensaje propio del crate
+  (`"dxf refused: <motivo>"`), sin tocar el destino (`src-tauri/src/export.rs:export_write_impl`).
+  La escritura es entera o nada, por el mismo `write_whole` del programa
+  (`src-tauri/src/program.rs:write_whole`).
+- `view_image_write` no toma `AppRuntime`: escribe la captura que el webview codificó y no toca el
+  documento. Antes de escribir comprueba la firma PNG; unos bytes que no lo son se rechazan con
+  `view_bytes_invalid` y el archivo elegido no se reemplaza. Lo que escribió el navegador se guarda
+  tal cual, sin re-codificar ni reescalar (`src-tauri/src/view.rs:view_image_write_impl`).
+- `pdf_print_write` imprime el documento abierto, una página por toolpath, con los bytes de
+  `cam_export::pdf::export`; un documento sin nada que imprimir o un toolpath que el PDF no puede
+  llevar se rechaza con `pdf_refused` y el mensaje del crate (`"pdf refused: <motivo>"`), sin tocar
+  el destino (`src-tauri/src/pdf.rs:pdf_print_write_impl`).
+- `list_posts` ofrece los dialectos que el crate incorpora primero y después cada `.pp` del
+  directorio de datos, por nombre de archivo; un `.pp` inválido también se lista, nombrado por su
+  archivo, porque el rechazo ocurre al elegirlo. Un directorio de datos ausente lista solo los
+  incorporados; otro fallo de lectura es `posts_dir_unreadable` y no silencio
+  (`src-tauri/src/posts.rs:list_posts_impl`, `:data_dir_posts`).
+- `select_post` lee la entrada elegida y la valida con `parse_post` **antes** de guardarla: un `.pp`
+  ilegible es `post_unreadable` y uno inválido `post_invalid`, ambos nombrando el archivo, y el post
+  vigente en el runtime y en `settings.json` queda como estaba. Una elección válida se escribe con
+  el mismo archivo de preferencias y responde el `SettingsDto` resultante
+  (`src-tauri/src/posts.rs:select_post_impl`).
+- `script_run` corre el `.cam` sobre el documento abierto con el mismo motor que `cam-cli script`
+  (`cam_cli::script::run_script_on_open`): `open` se acepta como no-op porque el documento ya es el
+  que el script nombra, `save` se rechaza porque el documento es del host, y el reporte y el
+  diagnóstico `line L:C` son los del motor. La corrida es una transacción sobre una copia: el
+  documento abierto solo se reemplaza si terminó bien y cambió algo; un fallo lo deja intacto y
+  responde `script_failed` con el mensaje del motor (`src-tauri/src/script.rs:script_run_impl`).
+- `open_gcode` lee un programa existente y responde su resumen (`moves` y `seconds`, el tiempo que
+  `cam_move::MoveStream::seconds_for` calcula para el stream reconstruido). No es `open_document`:
+  no reemplaza el documento abierto. Un archivo ilegible es `gcode_unreadable` con su ruta, y una
+  línea que el lector no entiende rechaza el programa entero con `gcode_invalid` y el diagnóstico
+  `line N: … : <texto>` del lector (`src-tauri/src/gcode.rs:open_gcode_impl`).
+
 ## Mutaciones de autoría
 
 Las diecisiete mutaciones viven en el mismo registro. Seis —`toolpath_add`, `toolpath_set_selection`,
@@ -290,7 +383,7 @@ mismo payload que publica `cam_operations` (la lista entera de toolpaths,
 `geometry_combine`, `geometry_subtract`, `geometry_join`, `geometry_trim`, `layer_set_visible`,
 `layer_rename`, `layer_set_role`, `layer_set_side`, `layer_set_color`— responden `GeometryEditDto`, el estado del documento tras
 el paso de undo (`src-tauri/src/lib.rs:geometry_edit_impl`). Un rechazo de autoría se mapea a un
-código estable (`authoring_error`, `src-tauri/src/lib.rs:1243`):
+código estable (`authoring_error`, `src-tauri/src/lib.rs:1312`):
 
 | Código | Variante de `cam_app::AuthoringError` |
 |---|---|
@@ -367,7 +460,7 @@ color que no es `#RRGGBB` (`layer_color_error`); todo lo demás cae en el mapa d
 ninguna de las cuatro escribe nada antes de un rechazo: sin paso de historial, sin flag de
 modificación.
 
-Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:961`):
+Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:1030`):
 
 | Código | Variante de `cam_app::CommandError` |
 |---|---|
@@ -377,14 +470,14 @@ Un rechazo de geometría se mapea así (`geometry_error`, `src-tauri/src/lib.rs:
 | `geometry_edit_refused` | cualquier otra |
 
 `layer_set_visible` añade un mapeo previo: `UnknownLayer` sale como `layer_unknown` y todo lo demás
-cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1100`).
+cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:1169`).
 
 ## Biblioteca de herramientas
 
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
 directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1982`). Las escrituras pasan por un
 lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`, tomado por
-`with_tool_library_write`, `src-tauri/src/lib.rs:2133`).
+`with_tool_library_write`, `src-tauri/src/lib.rs:2374`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -479,24 +572,26 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3194-3242) enumera
-**44** comandos, y hay exactamente 44 entradas — y 45 atributos `#[tauri::command]` en el archivo:
-el cuadragésimo quinto es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:11067`), nunca la aplicación. Por grupos:
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3458-3515) enumera
+**53** comandos, y hay exactamente 53 entradas — y 54 atributos `#[tauri::command]` en el archivo:
+el quincuagésimo cuarto es `panic_probe`, que sólo registra el arnés de prueba de pánicos
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:11568`), nunca la aplicación. Por grupos:
 
-- Documento y archivos: 9.
+- Documento y archivos: 11 (los 9 anteriores más `settings_export` y `settings_import`).
 - Estado CAM: 7.
+- Exportación, script y posts: 7 (`document_export_write`, `view_image_write`, `pdf_print_write`,
+  `script_run`, `list_posts`, `select_post`, `open_gcode`).
 - Mutaciones de autoría: 17.
 - Biblioteca de herramientas: 9.
 - Ventana: 1 (`window_set_fullscreen`).
 - Importación: 1 (`import_progress`).
 
-Total: **44**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
+Total: **53**. Un comando que no esté en esa lista no existe para IPC aunque tenga su
 `#[tauri::command]`, porque las pruebas invocan el mismo registro que envía la app
 (`src-tauri/src/lib.rs:toolpath_app`).
 
 Un segundo `invoke_handler` aparece en las pruebas de `cam_operations`
-(`src-tauri/src/lib.rs:app_with_one_command`, línea 8987); es un arnés de prueba de un solo comando,
+(`src-tauri/src/lib.rs:app_with_one_command`, línea 9488); es un arnés de prueba de un solo comando,
 no un registro adicional de la aplicación.
 
 ## Open questions
@@ -509,7 +604,8 @@ no un registro adicional de la aplicación.
   `cam-operations@2`, `cam-geometry@1`, `cam-output@1`, `cam-program@2`, `cam-program-file@1`,
   `cam-board-geometry@1`, `cam-entity-check@1`, `tool-tree@1`, `tool-detail@1`, `tool-kind@1`,
   `tool-library-import@1`, `tool-library-import-peek@1`, `tool-library-export@1`,
-  `cam-import-progress@1`); no hay política
+  `cam-import-progress@1`, `cam-export-file@1`, `cam-view-image@1`, `cam-pdf-file@1`,
+  `cam-script-run@1`, `cam-post-catalog@1`, `cam-gcode@1`); no hay política
   escrita de compatibilidad.
 - `TBD (owner: TBD)`: `CamStepStateDto` declara `notRunYet` y `ran` sin productor; no hay fuente que
   diga si la simulación y el export llegarán a emitirlos o si esos estados se retiran.

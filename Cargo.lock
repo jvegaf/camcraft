@@ -660,6 +660,8 @@ name = "camcraft"
 version = "0.1.0"
 dependencies = [
  "cam-app",
+ "cam-cli",
+ "cam-export",
  "cam-geom",
  "cam-import",
  "cam-model",

@@ -243,6 +243,117 @@ describe('RibbonToolbar', () => {
     ).toBeTruthy();
   });
 
+  // 148 T1 (S1 · G-EXP-02): the document export is a File action like Save as — the drawing goes
+  // out the way the document went in — and its command reaches the page's handler, the one that
+  // opens the save dialog and drives `document_export_write`.
+  it('renders Export DXF in the File group next to Save as and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onExportDocument = vi.fn();
+    render(RibbonToolbar, { onSaveAs: vi.fn(), onExportDocument });
+
+    const file = screen.getByRole('group', { name: 'File' });
+    expect(
+      within(file)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['New', 'Open', 'Save', 'Save as', 'Export DXF']);
+
+    const button = within(file).getByRole('button', { name: 'Export DXF' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onExportDocument).toHaveBeenCalledTimes(1);
+  });
+
+  // 148 T7 (S13 · G-UI-01): a G-code program is opened as a job, not as a document: the action
+  // reads it through the reader and shows its summary in the code editor window, so it sits
+  // beside `Open` in the File group and reaches the page's handler.
+  it('renders Open G-Code in the File group next to Open and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onOpenGcode = vi.fn();
+    render(RibbonToolbar, { onOpenGcode });
+
+    const file = screen.getByRole('group', { name: 'File' });
+    expect(
+      within(file)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['New', 'Open', 'Open G-Code', 'Save']);
+
+    const button = within(file).getByRole('button', { name: 'Open G-Code' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onOpenGcode).toHaveBeenCalledTimes(1);
+  });
+
+  // 148 T2 (S3 · G-EXP-04): the print is a File action like the document export — one save dialog,
+  // one command — so it rides the same group and reaches the page's handler the same way.
+  it('renders Print (PDF) in the File group next to Export DXF and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onPrintPdf = vi.fn();
+    render(RibbonToolbar, {
+      onSaveAs: vi.fn(),
+      onExportDocument: vi.fn(),
+      onPrintPdf
+    });
+
+    const file = screen.getByRole('group', { name: 'File' });
+    expect(
+      within(file)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['New', 'Open', 'Save', 'Save as', 'Export DXF', 'Print (PDF)']);
+
+    const button = within(file).getByRole('button', { name: 'Print (PDF)' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onPrintPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders Print (PDF) in the collapsed mini row when a handler is provided', async () => {
+    const user = userEvent.setup();
+    const onPrintPdf = vi.fn();
+    render(RibbonToolbar, {
+      collapsed: true,
+      onPrintPdf
+    });
+
+    const row = screen.getByRole('group', { name: 'Home commands, collapsed' });
+    const button = within(row).getByRole('button', { name: 'Print (PDF)' });
+    expect(button.querySelector('svg')).not.toBeNull();
+    await user.click(button);
+    expect(onPrintPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Print (PDF) on a page that has no such handler', () => {
+    render(RibbonToolbar, { onSave: vi.fn(), onSaveAs: vi.fn() });
+
+    expect(screen.queryByRole('button', { name: 'Print (PDF)' })).toBeNull();
+    // The File group's own commands keep rendering.
+    expect(screen.getByRole('button', { name: 'Save as' })).toBeTruthy();
+  });
+
+  // The collapsed row keeps the same command set as the band (124 T6, S2), so the new File command
+  // is in both states, glyph and all.
+  it('renders Export DXF in the collapsed mini row when a handler is provided', async () => {
+    const user = userEvent.setup();
+    const onExportDocument = vi.fn();
+    render(RibbonToolbar, { collapsed: true, onExportDocument });
+
+    const row = screen.getByRole('group', { name: 'Home commands, collapsed' });
+    const button = within(row).getByRole('button', { name: 'Export DXF' });
+    expect(button.querySelector('svg')).not.toBeNull();
+    await user.click(button);
+    expect(onExportDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Export DXF on a page that has no such handler', () => {
+    render(RibbonToolbar, { onSave: vi.fn(), onSaveAs: vi.fn() });
+
+    expect(screen.queryByRole('button', { name: 'Export DXF' })).toBeNull();
+    // The File group's own commands keep rendering.
+    expect(screen.getByRole('button', { name: 'Save as' })).toBeTruthy();
+  });
+
   // 095 T5 follow-up: the bar passes no query handler, so the search renders the artboard
   // placeholder in an honest disabled state instead of accepting text nobody consumes.
   it('renders the command search with the artboard placeholder', () => {
@@ -523,7 +634,9 @@ describe('RibbonToolbar', () => {
       return {
         fitToBoard: vi.fn(() => true),
         zoomByStep: vi.fn(() => true),
-        centreOnPoint: vi.fn(() => true)
+        centreOnPoint: vi.fn(() => true),
+        // 148 T1 (S2): the capture command rides the same registration; the ribbon never captures.
+        capturePng: vi.fn(() => null)
       };
     }
 
@@ -691,10 +804,45 @@ describe('RibbonToolbar', () => {
       workbenchView.entitySelection = null;
     });
 
+    // 148 T1 (S2 · G-EXP-03): `Save view` captures what the canvas shows right now. It acts on the
+    // mounted canvas like the zoom commands, so it is dead without a board and says why.
+    it('offers Save view in the Capture group and calls its handler', async () => {
+      const user = userEvent.setup();
+      const onSaveView = vi.fn();
+      setViewportZoom(8);
+      render(RibbonToolbar, { onSaveView });
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const capture = screen.getByRole('group', { name: 'Capture' });
+      const button = within(capture).getByRole('button', { name: 'Save view' });
+      expect((button as HTMLButtonElement).disabled).toBe(false);
+      await user.click(button);
+      expect(onSaveView).toHaveBeenCalledTimes(1);
+    });
+
+    it('disables Save view with its reason when no board is open', async () => {
+      const user = userEvent.setup();
+      setViewportZoom(null);
+      render(RibbonToolbar, { onSaveView: vi.fn() });
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+
+      const button = screen.getByRole('button', { name: 'Save view' });
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      expect(button.textContent).toContain('— no board is open.');
+    });
+
     it('keeps the View commands reachable in the collapsed row', async () => {
       const user = userEvent.setup();
       setViewportZoom(8);
-      render(RibbonToolbar, { collapsed: true, ontogglecollapse: vi.fn() });
+      // 148 T1 (S2): `Save view` needs the page's handler like every other command that opens a
+      // dialog, so the pin passes it to keep the whole set in view.
+      render(RibbonToolbar, {
+        collapsed: true,
+        onSaveView: vi.fn(),
+        ontogglecollapse: vi.fn()
+      });
 
       await user.click(screen.getByRole('tab', { name: 'View' }));
 
@@ -721,7 +869,9 @@ describe('RibbonToolbar', () => {
         // O20, S15 (G-JOB-17): the `Toggle Code Editor` affordance the roadmap names.
         'Code editor',
         'Toggle HUD',
-        'Toggle fullscreen'
+        'Toggle fullscreen',
+        // 148 T1 (S2): the view capture rides the View tab with the commands it acts beside.
+        'Save view'
       ]);
       // The Home commands belong to the Home tab: collapsing does not merge the two bands.
       expect(

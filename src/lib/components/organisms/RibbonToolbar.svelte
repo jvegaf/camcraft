@@ -50,6 +50,16 @@ interface Props {
   onSaveAs?: () => void;
   onImport?: () => void;
   onExportGcode?: () => void;
+  /** 148 T7 (S13 · G-UI-01): open an existing G-code program and show its summary. */
+  onOpenGcode?: () => void;
+  /** 148 T1 (S1): the document export, a File action like Save as. */
+  onExportDocument?: () => void;
+  /** 148 T2 (S3 · G-EXP-04): the PDF print, a File action like the document export. */
+  onPrintPdf?: () => void;
+  /** 148 T3 (S5): run a .cam script over the open document through the CLI's engine. */
+  onRunScript?: () => void;
+  /** 148 T1 (S2): the view capture, a command on the mounted canvas like the zoom commands. */
+  onSaveView?: () => void;
   onSettings?: () => void;
   onToolLibrary?: () => void;
   onBack?: () => void;
@@ -65,6 +75,11 @@ let {
   onSaveAs,
   onImport,
   onExportGcode,
+  onOpenGcode,
+  onExportDocument,
+  onPrintPdf,
+  onRunScript,
+  onSaveView,
   onSettings,
   onToolLibrary,
   onBack,
@@ -345,6 +360,20 @@ async function handleTheme() {
       onclick={() => toggleFullscreen()}
     />
   {/snippet}
+  <!-- 148 T1 (S2 · G-EXP-03): the view capture. It acts on the mounted canvas like the zoom
+       commands, so it rides the View tab and is dead without a board, with the same reason. -->
+  {#snippet captureCommands(size: 'big' | 'mini')}
+    {#if onSaveView}
+      <RibbonCommand
+        icon="save"
+        label="Save view"
+        {size}
+        disabled={!hasBoardView}
+        reason={hasBoardView ? undefined : NO_BOARD_REASON}
+        onclick={onSaveView}
+      />
+    {/if}
+  {/snippet}
   {#snippet jumpField()}
     <div class={jumpForm}>
       <input
@@ -423,11 +452,21 @@ async function handleTheme() {
           {@render codeCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render displayCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render captureCommands('mini')}
         </div>
       {:else}
         <div class={miniRow} role="group" aria-label="Home commands, collapsed">
           <RibbonCommand icon="plus" label="New" size="mini" onclick={onNew} />
           <RibbonCommand icon="folder" label="Open" size="mini" onclick={onOpen} />
+          {#if onOpenGcode}
+            <RibbonCommand
+              icon="import"
+              label="Open G-Code"
+              size="mini"
+              onclick={onOpenGcode}
+            />
+          {/if}
           <RibbonCommand icon="save" label="Save" size="mini" onclick={onSave} />
           {#if onSaveAs}
             <RibbonCommand
@@ -435,6 +474,32 @@ async function handleTheme() {
               label="Save as"
               size="mini"
               onclick={onSaveAs}
+            />
+          {/if}
+          {#if onExportDocument}
+            <RibbonCommand
+              icon="export-file"
+              label="Export DXF"
+              size="mini"
+              onclick={onExportDocument}
+            />
+          {/if}
+          {#if onPrintPdf}
+            <!-- The set has no printer glyph (137 T4); the print writes a file like the export,
+                 so it borrows the export glyph in the same solid language. -->
+            <RibbonCommand
+              icon="export-file"
+              label="Print (PDF)"
+              size="mini"
+              onclick={onPrintPdf}
+            />
+          {/if}
+          {#if onRunScript}
+            <RibbonCommand
+              icon="code"
+              label="Run script"
+              size="mini"
+              onclick={onRunScript}
             />
           {/if}
           <div class={miniSep} aria-hidden="true"></div>
@@ -549,6 +614,9 @@ async function handleTheme() {
         <RibbonGroup label="Display">
           {@render displayCommands('big')}
         </RibbonGroup>
+        <RibbonGroup label="Capture">
+          {@render captureCommands('big')}
+        </RibbonGroup>
         {@render bandTail()}
       </div>
     {:else}
@@ -556,9 +624,49 @@ async function handleTheme() {
         <RibbonGroup label="File">
           <RibbonCommand icon="plus" label="New" onclick={onNew} />
           <RibbonCommand icon="folder" label="Open" onclick={onOpen} />
+          <!-- 148 T7 (S13 · G-UI-01): a G-code program is not a document, so this opens the code
+               editor window with the reader's summary instead of replacing the open document.
+               The reader's refusal (naming the line) is the command's, not this button's. -->
+          {#if onOpenGcode}
+            <RibbonCommand
+              icon="import"
+              label="Open G-Code"
+              onclick={onOpenGcode}
+            />
+          {/if}
           <RibbonCommand icon="save" label="Save" onclick={onSave} />
           {#if onSaveAs}
             <RibbonCommand icon="save-as" label="Save as" onclick={onSaveAs} />
+          {/if}
+          <!-- 148 T1 (S1 · G-EXP-02): the document export beside Save as — the drawing goes out the
+               way the document went in. The refusal rules (`export_refused` naming the format's
+               reason) are the command's, not this button's, so it stays enabled. -->
+          {#if onExportDocument}
+            <RibbonCommand
+              icon="export-file"
+              label="Export DXF"
+              onclick={onExportDocument}
+            />
+          {/if}
+          <!-- 148 T2 (S3 · G-EXP-04): the print beside the document export — the document goes to
+               paper the way it went to the drawing. The refusal rules (`pdf_refused` naming the
+               export crate's reason) are the command's, not this button's, so it stays enabled. -->
+          {#if onPrintPdf}
+            <RibbonCommand
+              icon="export-file"
+              label="Print (PDF)"
+              onclick={onPrintPdf}
+            />
+          {/if}
+          <!-- 148 T3 (S5): run a .cam script on the open document through the same engine the CLI
+               uses. The script is picked with the host's open dialog; the report/diagnostic is the
+               engine's own. -->
+          {#if onRunScript}
+            <RibbonCommand
+              icon="code"
+              label="Run script"
+              onclick={onRunScript}
+            />
           {/if}
         </RibbonGroup>
         <RibbonGroup label="Board">

@@ -3055,11 +3055,13 @@ fn a_layer_with_apertures_round_trips_with_its_type_and_measurements() {
         code: 10,
         template: "C".to_owned(),
         parameters: vec![0.5],
+        flashes: vec![Point2::new(1.25, -3.5)],
       },
       Aperture {
         code: 11,
         template: "RoundRect".to_owned(),
         parameters: vec![0.05, -0.25, 0.15, 0.25, -0.15],
+        flashes: Vec::new(),
       },
     ],
     entities: Vec::new(),

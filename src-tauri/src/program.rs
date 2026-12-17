@@ -110,7 +110,7 @@ pub fn program_write_impl(
 ) -> Result<ProgramFileDto, CommandErrorDto> {
   let (emitted, _stream) = render(runtime, request.post_path.as_deref())?;
   let destination = Path::new(&request.out_path);
-  write_whole(destination, &emitted.text).map_err(|error| {
+  write_whole(destination, emitted.text.as_bytes()).map_err(|error| {
     CommandErrorDto::new(
       "program_write_failed",
       format!("{}: {error}", destination.display()),
@@ -154,8 +154,7 @@ fn render(
        a .pp file first",
     )
   })?;
-  let post_text = fs::read_to_string(post_path)
-    .map_err(|error| CommandErrorDto::new("post_unreadable", format!("{post_path}: {error}")))?;
+  let post_text = resolve_post_text(post_path)?;
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
@@ -192,21 +191,40 @@ fn render(
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
 }
 
+/// The text of the post the caller named: an embedded dialect when the path addresses one by its
+/// `builtin:` id (`cam_post::BUILTIN_PATH_PREFIX`, 148 T2, S4), the file's text otherwise.
+///
+/// A plain path keeps exactly its old behavior — read, then `parse_post` refuses what the dialect
+/// cannot parse, naming the file — so the catalog's addresses are the one addition, not a second
+/// validation path.
+fn resolve_post_text(post_path: &str) -> Result<String, CommandErrorDto> {
+  if let Some(text) = cam_post::builtin_post(post_path) {
+    return Ok(text.to_owned());
+  }
+  fs::read_to_string(post_path)
+    .map_err(|error| CommandErrorDto::new("post_unreadable", format!("{post_path}: {error}")))
+}
+
 /// The write's attempt counter, so two writes in the same process and the same nanosecond still pick
 /// different temporary names.
 static TEMPORARY_ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Write `text` to `destination` through a temporary sibling, then rename it into place.
+/// Write `bytes` to `destination` through a temporary sibling, then rename it into place.
+///
+/// `pub(crate)` because the host's other file writes — the document export and the view capture
+/// (148 T1) — need exactly this, and there is one write, not one per command: a truncated `.dxf` or
+/// a half-written `.png` beside the file the operator chose fails the same way a truncated `.nc`
+/// does.
 ///
 /// The temporary is unique per attempt and **created**, never opened: `create_new` fails rather than
 /// truncating an existing file, so a stale temporary from an earlier failed save, or any other file
 /// that happens to sit beside the destination, is never written to and never consumed by the rename.
-/// Only the destination the caller chose is overlaid, and only once the whole program is in the
+/// Only the destination the caller chose is overlaid, and only once the whole payload is in the
 /// temporary; every failure removes the temporary it created.
-fn write_whole(destination: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(destination: &Path, bytes: &[u8]) -> std::io::Result<()> {
   let (temporary, mut file) = create_temporary(destination)?;
   let written = file
-    .write_all(text.as_bytes())
+    .write_all(bytes)
     .and_then(|()| file.flush());
   drop(file);
   if let Err(error) = written {

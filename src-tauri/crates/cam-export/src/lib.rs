@@ -19,6 +19,7 @@
 pub mod dxf;
 pub mod excellon;
 pub mod gerber;
+pub mod pdf;
 pub mod svg;
 
 use cam_model::Document;

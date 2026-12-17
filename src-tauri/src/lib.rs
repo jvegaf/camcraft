@@ -15,7 +15,13 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 mod board_geometry;
+mod export;
+mod gcode;
+mod pdf;
+mod posts;
 mod program;
+mod script;
+mod view;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +150,24 @@ const DISPLAY_UNITS: [&str; 2] = ["mm", "in"];
 /// no longer names resolves to English on read — an absent catalogue is not an error.
 const LANGUAGES: [&str; 2] = ["en", "es"];
 
+/// The machining values the program dialog remembers between sessions (148 T5, S9 · G-EXP-11).
+///
+/// Every field is optional on the wire, like the rest of `SettingsDto`: the theme surfaces send
+/// only `theme`, and an absent field is "not sent", never a zero. The dialog sends the whole set it
+/// shows, so a value it wrote is exactly what the settings file keeps.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MachiningSettingsDto {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub diameter_mm: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub feed_mm_per_min: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub plunge_mm_per_min: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub spindle_rpm: Option<f64>,
+}
+
 // `Eq` is gone with the display settings: the grid and snap distances are millimetre floats, and
 // nothing keys or sets on settings — every comparison is field-wise.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -210,6 +234,12 @@ pub struct SettingsDto {
   /// error, the interface stays in English and the app keeps working.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub language: Option<String>,
+  /// The machining values the program dialog last used (148 T5, S9).
+  ///
+  /// Optional on the way in like the rest: absent keeps the stored set, so a theme-only write does
+  /// not forget what the dialog remembered. Absent is absence, never a set of zeros.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub machining: Option<MachiningSettingsDto>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -229,9 +259,17 @@ impl Default for SettingsDto {
       units: None,
       units_precision: None,
       language: None,
+      machining: None,
       version: SETTINGS_VERSION,
     }
   }
+}
+
+/// A settings file the operator named: the export target or the import source (148 T5, S10).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsFileRequest {
+  pub path: String,
 }
 
 fn settings_file(data_dir: &Path) -> PathBuf {
@@ -339,15 +377,20 @@ enum SettingsLoad {
 
 fn load_settings(data_dir: &Path) -> SettingsLoad {
   let path = settings_file(data_dir);
-  let text = match fs::read_to_string(&path) {
-    Ok(text) => text,
+  match fs::read_to_string(&path) {
+    Ok(text) => load_settings_text(&text),
     // Genuinely no file: the one outcome a capture may write over.
-    Err(err) if err.kind() == std::io::ErrorKind::NotFound => return SettingsLoad::Defaults,
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => SettingsLoad::Defaults,
     // A file that exists but cannot be read — invalid UTF-8, a permission problem, a directory
     // where the file should be — is not absence: it is bytes this build could not interpret, and
     // it is never overwritten.
-    Err(_) => return SettingsLoad::Unreadable,
-  };
+    Err(_) => SettingsLoad::Unreadable,
+  }
+}
+
+/// Interpret settings-file text: the one rule the startup read and the preferences import share
+/// (148 T5, S10), so an imported file is accepted or refused exactly like the file it replaces.
+fn load_settings_text(text: &str) -> SettingsLoad {
   // The tag is inspected before the full deserialization: a file written by a version whose schema
   // changed does not parse as `SettingsDto` any more, and folding that into "no file" is what let a
   // capture write over a future file. What the tag says decides; the body only decides between
@@ -388,19 +431,45 @@ fn load_accepted_settings(data_dir: &Path) -> SettingsDto {
   }
 }
 
+/// Write `text` to `path` through a sibling temporary and a rename.
+///
+/// The one atomic write every settings file uses (148 T5, S10): a reader never sees a half-written
+/// file, and a failed write leaves the previous bytes in place. The error codes are the caller's,
+/// so each command keeps naming its own failures.
+fn write_text_atomic(
+  path: &Path,
+  text: &str,
+  dir_code: &str,
+  write_code: &str,
+  rename_code: &str,
+) -> Result<(), CommandErrorDto> {
+  if let Some(parent) = path.parent() {
+    if !parent.as_os_str().is_empty() {
+      fs::create_dir_all(parent).map_err(|e| CommandErrorDto::new(dir_code, e.to_string()))?;
+    }
+  }
+  let file_name = path
+    .file_name()
+    .ok_or_else(|| CommandErrorDto::new(write_code, format!("{} has no file name", path.display())))?;
+  let tmp = path.with_file_name(format!("{}.tmp", file_name.to_string_lossy()));
+  fs::write(&tmp, text).map_err(|e| CommandErrorDto::new(write_code, e.to_string()))?;
+  fs::rename(&tmp, path).map_err(|e| {
+    let _ = fs::remove_file(&tmp);
+    CommandErrorDto::new(rename_code, e.to_string())
+  })
+}
+
 fn write_settings(data_dir: &Path, settings: &SettingsDto) -> Result<(), CommandErrorDto> {
-  fs::create_dir_all(data_dir)
-    .map_err(|e| CommandErrorDto::new("settings_dir_failed", e.to_string()))?;
   let path = settings_file(data_dir);
-  let tmp = path.with_file_name("settings.json.tmp");
   let text = serde_json::to_string_pretty(settings)
     .map_err(|e| CommandErrorDto::new("settings_serialize_failed", e.to_string()))?;
-  fs::write(&tmp, text)
-    .map_err(|e| CommandErrorDto::new("settings_write_failed", e.to_string()))?;
-  fs::rename(&tmp, &path).map_err(|e| {
-    let _ = fs::remove_file(&tmp);
-    CommandErrorDto::new("settings_rename_failed", e.to_string())
-  })
+  write_text_atomic(
+    &path,
+    &text,
+    "settings_dir_failed",
+    "settings_write_failed",
+    "settings_rename_failed",
+  )
 }
 
 struct RuntimeState {
@@ -1776,6 +1845,11 @@ fn update_settings_impl(
   if next.language.is_none() {
     next.language = state.settings.language.clone();
   }
+  // The machining values travel the same companionship (148 T5, S9): the theme surfaces send no
+  // set, and dropping the stored one would forget what the program dialog remembered.
+  if next.machining.is_none() {
+    next.machining = state.settings.machining.clone();
+  }
   resolve_display_defaults(&mut next);
   // Every written file is self-describing, whatever the caller claimed to be writing.
   next.version = SETTINGS_VERSION;
@@ -1784,6 +1858,73 @@ fn update_settings_impl(
     write_settings(&dir, &state.settings)?;
   }
   Ok(state.settings.clone())
+}
+
+/// Write the current preferences to a file the operator named (148 T5, S10 · G-EXP-12).
+///
+/// The exported file is the settings file's own format — a `SettingsDto` JSON with its version tag
+/// — so it is exactly what a fresh install imports. The answer is the same `get_settings` gives,
+/// which is what makes the export reproduce the values the app is using, defaults included.
+fn settings_export_impl(runtime: &AppRuntime, path: &Path) -> Result<(), CommandErrorDto> {
+  let settings = get_settings_impl(runtime)?;
+  let text = serde_json::to_string_pretty(&settings)
+    .map_err(|e| CommandErrorDto::new("settings_export_serialize_failed", e.to_string()))?;
+  write_text_atomic(
+    path,
+    &text,
+    "settings_export_dir_failed",
+    "settings_export_write_failed",
+    "settings_export_rename_failed",
+  )
+}
+
+/// Replace the current preferences with a file the operator named (148 T5, S10 · G-EXP-12).
+///
+/// The file is validated with [`load_settings_text`] before anything is written or replaced, so an
+/// invalid one is refused with its own code and the current settings and their file stay exactly
+/// as they were. A valid one is written through the same atomic helper every preference uses, and
+/// only after the write succeeds does the runtime change.
+fn settings_import_impl(
+  runtime: &AppRuntime,
+  path: &Path,
+) -> Result<SettingsDto, CommandErrorDto> {
+  let text = fs::read_to_string(path).map_err(|err| {
+    CommandErrorDto::new(
+      "settings_import_read_failed",
+      format!("{}: {err}", path.display()),
+    )
+  })?;
+  let mut imported = match load_settings_text(&text) {
+    SettingsLoad::Loaded(settings) => settings,
+    SettingsLoad::VersionUnsupported { found } => {
+      return Err(CommandErrorDto::new(
+        "settings_import_version_unsupported",
+        format!(
+          "the imported file declares version {found}; this build supports version {SETTINGS_VERSION}"
+        ),
+      ));
+    }
+    SettingsLoad::Defaults | SettingsLoad::Unreadable => {
+      return Err(CommandErrorDto::new(
+        "settings_import_invalid",
+        format!(
+          "{} does not hold a settings document this build can read",
+          path.display()
+        ),
+      ));
+    }
+  };
+  // An imported file becomes this build's file, whatever tag a hand-edited one carried.
+  imported.version = SETTINGS_VERSION;
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  if let Some(dir) = state.data_dir.clone() {
+    write_settings(&dir, &imported)?;
+  }
+  state.settings = imported.clone();
+  Ok(imported)
 }
 
 #[tauri::command]
@@ -1854,6 +1995,22 @@ fn update_settings(
   settings: SettingsDto,
 ) -> Result<SettingsDto, CommandErrorDto> {
   catch_command_panics(|| update_settings_impl(&runtime, settings))
+}
+
+#[tauri::command]
+fn settings_export(
+  runtime: State<'_, AppRuntime>,
+  request: SettingsFileRequest,
+) -> Result<(), CommandErrorDto> {
+  catch_command_panics(|| settings_export_impl(&runtime, Path::new(&request.path)))
+}
+
+#[tauri::command]
+fn settings_import(
+  runtime: State<'_, AppRuntime>,
+  request: SettingsFileRequest,
+) -> Result<SettingsDto, CommandErrorDto> {
+  catch_command_panics(|| settings_import_impl(&runtime, Path::new(&request.path)))
 }
 
 #[tauri::command]
@@ -2075,6 +2232,90 @@ fn cam_program_write(
   request: program::ProgramWriteRequest,
 ) -> Result<program::ProgramFileDto, CommandErrorDto> {
   catch_command_panics(|| program::program_write_impl(&runtime, request))
+}
+
+/// Read an existing G-code program and answer its move count and machine time (148 T7, S13).
+///
+/// This is not `open_document`: the reader answers a `MoveStream`, not a document, so the command
+/// never replaces the open document, and the summary is what the code editor window shows.
+#[tauri::command]
+fn open_gcode(
+  request: gcode::GcodeOpenRequest,
+) -> Result<gcode::GcodeSummaryDto, CommandErrorDto> {
+  catch_command_panics(|| gcode::open_gcode_impl(request))
+}
+
+/// Export the open document as the DXF `cam-cli export --format dxf` writes, into the path the
+/// host's save dialog returned (148 T1, S1).
+///
+/// One producer for both writers: the bytes are [`cam_export::export_bytes`]' own, so the file the
+/// window writes and the file the CLI writes over the same document are the same. A document the
+/// format does not carry is refused with the CLI's message form, and the destination is untouched.
+#[tauri::command]
+fn document_export_write(
+  runtime: State<'_, AppRuntime>,
+  request: export::ExportWriteRequest,
+) -> Result<export::ExportFileDto, CommandErrorDto> {
+  catch_command_panics(|| export::export_write_impl(&runtime, request))
+}
+
+/// Write the view the webview encoded — the canvas's own pixels, no re-render — to the path the
+/// host's save dialog returned (148 T1, S2).
+///
+/// The bytes are checked for the PNG signature before the destination is touched, so a capture that
+/// is not a PNG never replaces the file the operator chose.
+#[tauri::command]
+fn view_image_write(
+  request: view::ViewImageWriteRequest,
+) -> Result<view::ViewImageDto, CommandErrorDto> {
+  catch_command_panics(|| view::view_image_write_impl(request))
+}
+
+/// Run a `.cam` script over the open document (148 T3, S5).
+///
+/// The script is executed by the same engine `cam-cli script` uses, over the document the window
+/// already holds. The report is the engine's stdout and a failure carries the engine's `line L:C`
+/// diagnostic, so the window shows the same text the CLI would produce for the same file and
+/// document.
+#[tauri::command]
+fn script_run(
+  runtime: State<'_, AppRuntime>,
+  request: script::ScriptRunRequest,
+) -> Result<script::ScriptRunDto, CommandErrorDto> {
+  catch_command_panics(|| script::script_run_impl(&runtime, request))
+}
+
+/// Print the open document to PDF, one page per toolpath, into the path the host's save dialog
+/// returned (148 T2, S3 · G-EXP-04).
+///
+/// The bytes are the export crate's own, and a document the print cannot carry is refused before
+/// the destination is touched, so the file the operator chose is never replaced by nothing.
+#[tauri::command]
+fn pdf_print_write(
+  runtime: State<'_, AppRuntime>,
+  request: pdf::PdfPrintRequest,
+) -> Result<pdf::PdfFileDto, CommandErrorDto> {
+  catch_command_panics(|| pdf::pdf_print_write_impl(&runtime, request))
+}
+
+/// List the posts the window's selector offers: the crate's embedded dialects and every `.pp` in
+/// the app's data directory, by file name (148 T2, S4 · G-EXP-05).
+#[tauri::command]
+fn list_posts(
+  runtime: State<'_, AppRuntime>,
+) -> Result<posts::PostCatalogDto, CommandErrorDto> {
+  catch_command_panics(|| posts::list_posts_impl(&runtime))
+}
+
+/// Validate a chosen post with `parse_post` and, only when it parses, make it the current one
+/// (148 T2, S4 · G-EXP-05). An invalid `.pp` is refused naming the file, and the current post
+/// stays exactly as it was.
+#[tauri::command]
+fn select_post(
+  runtime: State<'_, AppRuntime>,
+  request: posts::PostSelectRequest,
+) -> Result<SettingsDto, CommandErrorDto> {
+  catch_command_panics(|| posts::select_post_impl(&runtime, request))
 }
 
 /// The file the application's tool library lives in, inside its own data directory.
@@ -3116,6 +3357,25 @@ fn catch_command_panics<T>(
   }
 }
 
+/// The environment variable that moves every user file to another directory (148 T5, S11).
+///
+/// It is read once, at startup, before `data_dir` is fixed: when it is set and not empty it is the
+/// data directory instead of `app_data_dir()/camcraft`, so `settings.json`, `recents.json`,
+/// `tools.sqlite` and the log all land there and none in the default one. That is what lets a test
+/// install, a portable copy or a second profile run without touching the real one.
+const DATA_DIR_ENV: &str = "CAMCRAFT_DATA_DIR";
+
+/// Choose the data directory once: the environment override, else `app_data_dir()/camcraft`.
+///
+/// Split from `setup` as a pure decision so the choice is testable without a window or an
+/// environment mutation; an empty override is treated as unset.
+fn data_dir_from(override_dir: Option<PathBuf>, app_data_dir: Option<PathBuf>) -> Option<PathBuf> {
+  match override_dir {
+    Some(dir) if !dir.as_os_str().is_empty() => Some(dir),
+    _ => app_data_dir.map(|dir| dir.join("camcraft")),
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let initial = RuntimeState {
@@ -3133,7 +3393,11 @@ pub fn run() {
       AtomicU8::new(IMPORT_STAGE_IDLE)
     ))
     .setup(|app| {
-      let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
+      // 148 T5 (S11): one decision, read once, before any file is resolved against it.
+      let data_dir = data_dir_from(
+        std::env::var_os(DATA_DIR_ENV).map(PathBuf::from),
+        app.path().app_data_dir().ok(),
+      );
       // 145 T9 (S21): the panic hook is installed once, the moment the data dir is known, so a
       // panic anywhere in the process — inside a command or not — leaves its entry in the one
       // log file the command refusals name.
@@ -3202,6 +3466,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     list_recents,
     get_settings,
     update_settings,
+    settings_export,
+    settings_import,
     cam_context,
     board_geometry,
     entity_check,
@@ -3222,6 +3488,13 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_output,
     cam_program,
     cam_program_write,
+    open_gcode,
+    document_export_write,
+    view_image_write,
+    script_run,
+    pdf_print_write,
+    list_posts,
+    select_post,
     tool_library_tree,
     tool_detail,
     tool_library_save,
@@ -3449,6 +3722,7 @@ fn import_progress_impl(runtime: &AppRuntime) -> Result<ImportProgressDto, Comma
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::posts::{list_posts_impl, select_post_impl, PostCatalogDto, PostSelectRequest};
   use std::fs;
   use std::sync::Arc;
   use std::time::{Duration, Instant};
@@ -5745,6 +6019,178 @@ mod tests {
     let _ = fs::remove_dir_all(&dir);
   }
 
+  // 148 T5 (S9 · G-EXP-11): the program dialog's machining values are ordinary stored settings,
+  // so a restart reads back exactly what the operator wrote and a theme-only write keeps them.
+  #[test]
+  fn the_machining_values_round_trip_through_the_settings_file() {
+    let dir = settings_dir("machining");
+    let rt = runtime_with_settings(&dir);
+    let machining = MachiningSettingsDto {
+      diameter_mm: Some(1.5),
+      feed_mm_per_min: Some(420.0),
+      plunge_mm_per_min: Some(120.0),
+      spindle_rpm: Some(18000.0),
+    };
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        machining: Some(machining.clone()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["machining"]["diameterMm"], 1.5, "{text}");
+    assert_eq!(stored["machining"]["spindleRpm"], 18000.0, "{text}");
+
+    // A restart reads the same values back: the file is the only place they survive.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(
+      get_settings_impl(&reopened).expect("get").machining,
+      Some(machining)
+    );
+
+    // A theme-only write keeps them, like every other companion field.
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme");
+    let after = runtime_with_settings(&dir);
+    assert_eq!(
+      get_settings_impl(&after).expect("get").machining,
+      Some(MachiningSettingsDto {
+        diameter_mm: Some(1.5),
+        feed_mm_per_min: Some(420.0),
+        plunge_mm_per_min: Some(120.0),
+        spindle_rpm: Some(18000.0),
+      })
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // PRESERVE: a settings file written before the machining fields existed reads as absence, and
+  // nothing is invented for it.
+  #[test]
+  fn a_settings_file_without_machining_reads_absence() {
+    let dir = settings_dir("machining-absent");
+    fs::write(settings_file(&dir), r#"{"theme":"dark"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&rt).expect("get").machining, None);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 148 T5 (S10 · G-EXP-12): preferences travel as the settings file's own format, so exporting
+  // them and importing them on a fresh install reproduces the same values without editing JSON.
+  #[test]
+  fn preferences_export_and_import_reproduce_the_same_values_on_a_fresh_install() {
+    let source = settings_dir("prefs-export-source");
+    let rt = runtime_with_settings(&source);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: Some("/posts/grbl.pp".to_string()),
+        autosave: Some(true),
+        grid_x: Some(0.5),
+        units: Some("in".to_string()),
+        language: Some("es".to_string()),
+        machining: Some(MachiningSettingsDto {
+          diameter_mm: Some(1.5),
+          feed_mm_per_min: Some(420.0),
+          plunge_mm_per_min: Some(120.0),
+          spindle_rpm: Some(18000.0),
+        }),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+
+    let exported = source.join("exported-settings.json");
+    settings_export_impl(&rt, &exported).expect("export");
+
+    // The file is the settings file's own format: a `SettingsDto` JSON with its version tag.
+    let text = fs::read_to_string(&exported).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["version"], 1, "{text}");
+    assert_eq!(stored["theme"], "light", "{text}");
+    assert_eq!(stored["machining"]["feedMmPerMin"], 420.0, "{text}");
+
+    // A fresh install imports it and reads the same values back.
+    let fresh = settings_dir("prefs-export-fresh");
+    let fresh_rt = runtime_with_settings(&fresh);
+    let imported = settings_import_impl(&fresh_rt, &exported).expect("import");
+    assert_eq!(imported.theme, "light");
+
+    let reopened = runtime_with_settings(&fresh);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.theme, "light");
+    assert_eq!(got.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
+    assert_eq!(got.autosave, Some(true));
+    assert_eq!(got.grid_x, Some(0.5));
+    assert_eq!(got.units.as_deref(), Some("in"));
+    assert_eq!(got.language.as_deref(), Some("es"));
+    assert_eq!(
+      got.machining,
+      Some(MachiningSettingsDto {
+        diameter_mm: Some(1.5),
+        feed_mm_per_min: Some(420.0),
+        plunge_mm_per_min: Some(120.0),
+        spindle_rpm: Some(18000.0),
+      })
+    );
+
+    let _ = fs::remove_dir_all(&source);
+    let _ = fs::remove_dir_all(&fresh);
+  }
+
+  // 148 T5 (S10 · G-EXP-12): an invalid file is refused before anything is written, so the current
+  // settings and the file that holds them stay exactly as they were.
+  #[test]
+  fn an_invalid_preferences_file_is_refused_and_leaves_the_current_settings_untouched() {
+    let dir = settings_dir("prefs-import-invalid");
+    let rt = runtime_with_settings(&dir);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        grid_x: Some(0.5),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+    let bad = dir.join("bad-settings.json");
+
+    // A version this build does not serve is refused with its own code.
+    fs::write(&bad, r#"{"version": 99, "theme": "dark"}"#).expect("write");
+    let refusal = settings_import_impl(&rt, &bad).expect_err("the version is refused");
+    assert_eq!(refusal.code, "settings_import_version_unsupported");
+    assert!(refusal.message.contains("99"), "{}", refusal.message);
+
+    // Bytes that are not a settings document are refused as invalid.
+    fs::write(&bad, "not json").expect("write");
+    let refusal = settings_import_impl(&rt, &bad).expect_err("invalid json is refused");
+    assert_eq!(refusal.code, "settings_import_invalid");
+
+    assert_eq!(
+      fs::read_to_string(settings_file(&dir)).expect("read"),
+      before,
+      "a refused import leaves the settings file exactly as it was"
+    );
+    assert_eq!(get_settings_impl(&rt).expect("get").theme, "light");
+    assert_eq!(get_settings_impl(&rt).expect("get").grid_x, Some(0.5));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
   // 145 T5 (S14): autosave is one flag of `SettingsDto`. Absence is off, a write echoes the flag
   // it stored, and — like the post path and the window geometry — a theme-only write (the surfaces
   // in `src/lib/ds/theme.ts` send no flag) keeps the stored one instead of silently turning a
@@ -6575,6 +7021,61 @@ mod tests {
       recents: Vec::new(),
       settings: SettingsDto::default(),
     }), AtomicU8::new(IMPORT_STAGE_IDLE))
+  }
+
+  // 148 T5 (S11 · G-EXP-13): an alternative data directory is chosen before anything resolves a
+  // file against it, and the three user files all land there while the default one holds none.
+  // The real `app_data_dir` cannot be redirected in-process, so this drives the same decision
+  // `setup` makes (`data_dir_from`) and the same writers the commands use.
+  #[test]
+  fn an_alternative_data_directory_holds_the_three_files_and_the_default_holds_none() {
+    let root = library_dir("data-dir");
+    let default_root = root.join("default");
+    let alternative = root.join("alternative");
+    fs::create_dir_all(&default_root).expect("mkdir");
+    fs::create_dir_all(&alternative).expect("mkdir");
+
+    // What `setup` decides: the override wins over `app_data_dir()/camcraft`.
+    let resolved = data_dir_from(Some(alternative.clone()), Some(default_root.clone()))
+      .expect("a data directory");
+    assert_eq!(resolved, alternative);
+
+    // The writers each user file goes through, against the resolved directory.
+    let rt = runtime_with_data_dir(&resolved);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("settings");
+    write_recents(
+      &resolved,
+      &[RecentProjectDto {
+        name: "board".to_string(),
+        path: "/tmp/board.cmc".to_string(),
+        last_opened: String::new(),
+      }],
+    )
+    .expect("recents");
+    drop(open_tool_library_for_write(&rt).expect("library"));
+
+    for name in ["settings.json", "recents.json", TOOL_LIBRARY_FILE] {
+      assert!(
+        resolved.join(name).exists(),
+        "{name} must live in the alternative directory"
+      );
+    }
+    let default_dir = default_root.join("camcraft");
+    for name in ["settings.json", "recents.json", TOOL_LIBRARY_FILE] {
+      assert!(
+        !default_dir.join(name).exists(),
+        "{name} must not be written to the default directory"
+      );
+    }
+
+    let _ = fs::remove_dir_all(&root);
   }
 
   /// One stored tool with the fields every command reads; each test sets what it needs on top.
@@ -11125,5 +11626,551 @@ mod tests {
 
     drop(restore);
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // 148 T1 (S1 · G-EXP-02 + S2 · G-EXP-03): the document export and the view capture the window
+  // reaches over IPC. The export writes the same bytes `cam-cli export --format dxf` writes over
+  // the same document — both call the one producer, `cam_export::export_bytes`
+  // (`cam-cli/src/commands/export.rs`) — and the capture writes the PNG bytes the webview encoded.
+  // -------------------------------------------------------------------------------------------
+
+  /// A real 1×1 RGBA PNG: the smallest file an image reader opens, so the write test is about the
+  /// bytes crossing the boundary, not about the encoder.
+  const ONE_BY_ONE_PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, // signature
+    0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, // IHDR
+    0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15, 0, 2, 135, 1, 128, 235, 71,
+    186, 146, // IDAT
+    0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130, // IEND
+  ];
+
+  fn unique_temporary(extension: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+      .duration_since(std::time::UNIX_EPOCH)
+      .expect("time")
+      .as_nanos();
+    std::env::temp_dir().join(format!(
+      "camcraft-148-{extension}-{}-{nanos}.{extension}",
+      std::process::id()
+    ))
+  }
+
+  #[test]
+  fn document_export_write_is_registered_and_writes_the_cli_dxf_bytes_over_ipc() {
+    let app = toolpath_app(runtime_with(authoring_document()));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("dxf");
+
+    let answer = invoke(
+      &webview,
+      "document_export_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect("the registered export command answers");
+
+    let expected = cam_export::export_bytes(&authoring_document(), cam_export::Format::Dxf)
+      .expect("the document exports");
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-export-file@1",
+        "path": out.to_string_lossy(),
+        "bytes": expected.len(),
+      })
+    );
+    // The file the window wrote is byte for byte the file the CLI writes over the same document:
+    // one producer, so a diff between the two exports means the document changed, never the writer.
+    assert_eq!(
+      fs::read(&out).expect("the export wrote the file"),
+      expected,
+      "the window's DXF is the CLI's DXF"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn document_export_write_refuses_by_code_names_the_reason_and_writes_nothing_over_ipc() {
+    // A layer id the DXF reader would silently alter: the control character the format's writer
+    // refuses (`cam-export/src/dxf.rs`), the same refusal the CLI prints for the same document.
+    let mut document = authoring_document();
+    document.layers[0].id = "top\u{7}".into();
+    let app = toolpath_app(runtime_with(document));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("dxf");
+    // A file already sitting at the destination the operator chose: a refusal is before the write,
+    // so what the window refuses must never cost that file one byte.
+    std::fs::write(&out, b"not a drawing\n").expect("the sentinel writes");
+
+    let refused = {
+      let mut document = authoring_document();
+      document.layers[0].id = "top\u{7}".into();
+      cam_export::export_bytes(&document, cam_export::Format::Dxf)
+        .expect_err("the document should be refused")
+        .to_string()
+    };
+    let rejection = invoke(
+      &webview,
+      "document_export_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect_err("a document the format does not carry is refused");
+
+    assert_eq!(
+      rejection,
+      serde_json::json!({
+        "code": "export_refused",
+        // The message is the CLI's own form for the same refusal, verbatim.
+        "message": refused,
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the sentinel survives"),
+      b"not a drawing\n",
+      "a refused export writes no file"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn view_image_write_is_registered_and_writes_the_captured_png_bytes_over_ipc() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let out = unique_temporary("png");
+
+    let answer = invoke(
+      &webview,
+      "view_image_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+        "bytes": ONE_BY_ONE_PNG.to_vec(),
+      })),
+    )
+    .expect("the registered view-capture command answers");
+
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-view-image@1",
+        "path": out.to_string_lossy(),
+        "bytes": ONE_BY_ONE_PNG.len(),
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the capture wrote the file"),
+      ONE_BY_ONE_PNG,
+      "the file holds the PNG the webview encoded, byte for byte"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  #[test]
+  fn view_image_write_refuses_bytes_that_are_not_a_png_and_writes_nothing() {
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let out = unique_temporary("png");
+    std::fs::write(&out, b"not an image\n").expect("the sentinel writes");
+
+    let rejection = invoke(
+      &webview,
+      "view_image_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+        "bytes": [1, 2, 3],
+      })),
+    )
+    .expect_err("payload that is not a PNG is refused");
+
+    assert_eq!(
+      rejection,
+      serde_json::json!({
+        "code": "view_bytes_invalid",
+        "message": "the captured view is not a PNG image, so no file was written",
+      })
+    );
+    assert_eq!(
+      fs::read(&out).expect("the sentinel survives"),
+      b"not an image\n",
+      "a refused capture writes no file"
+    );
+    let _ = fs::remove_file(&out);
+  }
+
+  // --------------------------------------------------------------------------------------------
+  // 148 T2 (S4 · G-EXP-05): the post-processor catalog. A `.pp` copied into the app's data dir
+  // appears in the selector without its path being typed, the chosen file is validated with
+  // `parse_post` before it is used, and an invalid `.pp` is refused naming the file while the
+  // current post stays exactly as it was.
+  // --------------------------------------------------------------------------------------------
+
+  /// A data directory of this test's own for the posts it writes, removed by the test that made it.
+  fn posts_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "camcraft-tauri-posts-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    dir
+  }
+
+  /// The catalog as the page receives it.
+  fn catalog_json(result: Result<PostCatalogDto, CommandErrorDto>) -> serde_json::Value {
+    serde_json::to_value(result.expect("the catalog answers")).expect("json")
+  }
+
+  /// The refusal as the page receives it: the stable code and the refusal's own sentence.
+  fn post_refusal_json(
+    result: Result<SettingsDto, CommandErrorDto>,
+  ) -> serde_json::Value {
+    let err = result.expect_err("the command must refuse");
+    serde_json::to_value(&err).expect("json")
+  }
+
+  /// A runtime whose data dir is `dir`, which is how the host finds the posts it catalogs.
+  fn runtime_with_posts(dir: &Path) -> AppRuntime {
+    AppRuntime(
+      Mutex::new(RuntimeState {
+        app: AppState::new(Document::new(Board::default_board())),
+        path: None,
+        extras: BTreeMap::new(),
+        data_dir: Some(dir.to_path_buf()),
+        recents: Vec::new(),
+        settings: SettingsDto::default(),
+      }),
+      AtomicU8::new(IMPORT_STAGE_IDLE),
+    )
+  }
+
+  /// A `.pp` copied into the data dir appears in the catalog without its path being typed, next to
+  /// the posts the crate embeds; an invalid `.pp` is listed too, named by its file, because the
+  /// refusal the criterion asks for happens when it is chosen, not when it is listed.
+  #[test]
+  fn list_posts_lists_the_builtin_posts_and_every_pp_in_the_data_dir() {
+    let dir = posts_dir("catalog");
+    fs::write(dir.join("my-post.pp"), cam_post::GRBL_POST).expect("the valid post writes");
+    fs::write(dir.join("broken.pp"), "this is not a post").expect("the invalid post writes");
+    fs::write(dir.join("notes.txt"), "not a post at all").expect("the non-post writes");
+    let rt = runtime_with_posts(&dir);
+
+    let catalog = catalog_json(list_posts_impl(&rt));
+    assert_eq!(catalog["schema"], "cam-post-catalog@1");
+    let posts = catalog["posts"].as_array().expect("the post list");
+
+    // The embedded posts come first, in the crate's own order, named as the dialect names itself.
+    let names: Vec<&str> = posts
+      .iter()
+      .map(|post| post["name"].as_str().expect("a name"))
+      .collect();
+    let builtin_count = posts
+      .iter()
+      .filter(|post| post["builtin"].as_bool().expect("a builtin flag"))
+      .count();
+    assert_eq!(builtin_count, 3, "the three embedded posts are listed");
+    assert!(
+      names.iter().take(builtin_count).all(|name| !name.is_empty()),
+      "the embedded posts carry the dialect's POST_NAME: {names:?}"
+    );
+
+    // The copied file is there, named by its dialect — and no path was typed anywhere. The name
+    // is the POST_NAME the file itself declares, not the file name. (The entries after the
+    // built-ins are in file-name order, so the file is looked up by its path.)
+    let copied = posts
+      .iter()
+      .find(|post| {
+        post["path"].as_str().expect("a path")
+          == dir.join("my-post.pp").to_str().expect("a plain path")
+      })
+      .expect("the copied .pp is listed");
+    assert_eq!(copied["builtin"], false);
+    assert_eq!(
+      copied["name"],
+      "GRBL (mm) (*.nc)",
+      "the copied .pp is named by its dialect"
+    );
+
+    // The invalid file is listed too, named by its file so the selector can offer it and the
+    // choice-time refusal can name it.
+    let broken = posts
+      .iter()
+      .find(|post| post["path"].as_str().expect("a path").contains("broken.pp"))
+      .expect("the invalid file is listed");
+    assert_eq!(broken["name"], "broken.pp");
+
+    // And a file that is not a post at all is not listed.
+    assert!(
+      !catalog.to_string().contains("notes.txt"),
+      "only .pp files are listed"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// With no data dir or an empty one, the catalog is the embedded posts alone.
+  #[test]
+  fn list_posts_without_a_data_dir_answers_the_builtin_posts() {
+    let rt = AppRuntime(
+      Mutex::new(RuntimeState {
+        app: AppState::new(Document::new(Board::default_board())),
+        path: None,
+        extras: BTreeMap::new(),
+        data_dir: None,
+        recents: Vec::new(),
+        settings: SettingsDto::default(),
+      }),
+      AtomicU8::new(IMPORT_STAGE_IDLE),
+    );
+    let catalog = catalog_json(list_posts_impl(&rt));
+    let posts = catalog["posts"].as_array().expect("the post list");
+    assert_eq!(posts.len(), 3, "the three embedded posts are listed");
+    for post in posts {
+      assert_eq!(post["builtin"], true);
+      assert!(
+        post["path"].as_str().expect("a path").starts_with("builtin:"),
+        "an embedded post is addressed by its builtin id, not a file path"
+      );
+    }
+  }
+
+  /// Choosing a valid `.pp` validates it with `parse_post` and stores it as the current post, in
+  /// the runtime and in the one settings file every preference already uses.
+  #[test]
+  fn select_post_validates_with_parse_post_and_stores_the_choice() {
+    let dir = posts_dir("select-valid");
+    let path = dir.join("my-post.pp");
+    fs::write(&path, cam_post::MARLIN_POST).expect("the post writes");
+    let rt = runtime_with_posts(&dir);
+
+    let settings = select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: path.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("a valid post is accepted");
+    assert_eq!(
+      settings.post_processor_path,
+      Some(path.to_string_lossy().into_owned()),
+      "the chosen file is the current post"
+    );
+
+    // The choice survives on disk, where the next window reads it.
+    let stored = fs::read_to_string(settings_file(&dir)).expect("the settings file exists");
+    assert!(
+      stored.contains(path.to_str().expect("a plain path")),
+      "the settings file carries the chosen post: {stored}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// Choosing a builtin post stores its builtin id, which the program commands resolve back to the
+  /// embedded text without a file on disk.
+  #[test]
+  fn select_post_stores_a_builtin_choice_by_its_id() {
+    let dir = posts_dir("select-builtin");
+    let rt = runtime_with_posts(&dir);
+    let settings = select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: "builtin:grbl".to_owned(),
+      },
+    )
+    .expect("a builtin post is accepted");
+    assert_eq!(settings.post_processor_path, Some("builtin:grbl".to_owned()));
+
+    // The settings file was written with the choice in it.
+    let stored = fs::read_to_string(settings_file(&dir)).expect("the settings file exists");
+    assert!(stored.contains("builtin:grbl"), "stored: {stored}");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// An invalid `.pp` is refused naming the file, and the current post stays exactly as it was —
+  /// in the runtime and in the settings file on disk.
+  #[test]
+  fn select_post_refuses_an_invalid_pp_naming_the_file_and_keeps_the_current_post() {
+    let dir = posts_dir("select-invalid");
+    let broken = dir.join("broken.pp");
+    fs::write(&broken, "this is not a post").expect("the invalid post writes");
+    let rt = runtime_with_posts(&dir);
+    // The current post is already chosen: this is the state a refusal must leave untouched.
+    let current = dir.join("current.pp");
+    fs::write(&current, cam_post::GRBL_POST).expect("the current post writes");
+    select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: current.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("the current post is valid");
+    let before = fs::read(settings_file(&dir)).expect("the settings file exists");
+
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: broken.to_string_lossy().into_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_invalid");
+    assert_eq!(
+      refusal["message"].as_str().expect("a message"),
+      format!(
+        "{}: line 1:1: output line \"this is not a post\" appears before any begin block",
+        broken.to_str().expect("a plain path")
+      )
+    );
+
+    // Nothing about the current post changed: not in the runtime, not on disk.
+    let settings = get_settings_impl(&rt).expect("get");
+    assert_eq!(
+      settings.post_processor_path,
+      Some(current.to_str().expect("a plain path").to_owned()),
+      "the refusal leaves the current post in place"
+    );
+    assert_eq!(
+      fs::read(settings_file(&dir)).expect("the settings file survives"),
+      before,
+      "a refused choice writes no settings"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// A file that cannot be read at all is refused with the unreadable code, naming the file.
+  #[test]
+  fn select_post_refuses_an_unreadable_file_naming_it() {
+    let dir = posts_dir("select-unreadable");
+    let rt = runtime_with_posts(&dir);
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: dir.join("absent.pp").to_string_lossy().into_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_unreadable");
+    assert!(
+      refusal["message"]
+        .as_str()
+        .expect("a message")
+        .contains("absent.pp"),
+      "the refusal names the file: {refusal}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// An unknown builtin id is refused by name; it is a malformed selector payload, not a dialect.
+  #[test]
+  fn select_post_refuses_an_unknown_builtin_id() {
+    let dir = posts_dir("select-builtin-unknown");
+    let rt = runtime_with_posts(&dir);
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: "builtin:nope".to_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_invalid");
+    assert!(
+      refusal["message"]
+        .as_str()
+        .expect("a message")
+        .contains("builtin:nope"),
+      "the refusal names the id: {refusal}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The program commands resolve a builtin choice back to the embedded dialect: the same text
+  /// the same post emits from its file, without any file on disk.
+  #[test]
+  fn the_program_commands_resolve_a_builtin_choice_to_the_embedded_dialect() {
+    let dir = library_dir("builtin-emit");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let from_file = program_text(&rt, &write_post(&dir));
+
+    let from_builtin = program::program_impl(
+      &rt,
+      program::ProgramRequest {
+        post_path: Some("builtin:grbl".to_owned()),
+      },
+    )
+    .expect("the builtin choice emits")
+    .text;
+
+    assert_eq!(
+      from_builtin, from_file,
+      "the builtin choice emits the same program the same post from its file emits"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The catalog and the choice are reachable the way the window reaches them: over IPC, through
+  /// the registration the shell serves.
+  #[test]
+  fn list_posts_and_select_post_are_registered_and_answer_over_ipc() {
+    let dir = posts_dir("ipc");
+    let app = toolpath_app(runtime_with_posts(&dir));
+    let webview = mock_webview(&app);
+
+    let answer = invoke(&webview, "list_posts", serde_json::json!({}))
+      .expect("the registered catalog command answers");
+    assert_eq!(answer["schema"], "cam-post-catalog@1");
+
+    let broken = dir.join("broken.pp");
+    fs::write(&broken, "this is not a post").expect("the invalid post writes");
+    let rejection = invoke(
+      &webview,
+      "select_post",
+      request_body(serde_json::json!({ "path": broken.to_string_lossy() })),
+    )
+    .expect_err("an invalid .pp is refused over IPC");
+    assert_eq!(rejection["code"], "post_invalid");
+    assert!(
+      rejection["message"]
+        .as_str()
+        .expect("a message")
+        .contains("broken.pp"),
+      "the IPC refusal names the file: {rejection}"
+    );
+    // And the refusal left no choice behind.
+    let settings = invoke(&webview, "get_settings", serde_json::json!({}))
+      .expect("settings answer");
+    assert_eq!(settings["postProcessorPath"], serde_json::Value::Null);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The print command is reachable the way the window reaches it: over IPC, through the
+  /// registration the shell serves, and it writes a real PDF (148 T2, S3 · G-EXP-04).
+  #[test]
+  fn pdf_print_write_is_registered_and_writes_a_real_pdf_over_ipc() {
+    let app = toolpath_app(runtime_with(program_document()));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("pdf");
+
+    let answer = invoke(
+      &webview,
+      "pdf_print_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect("the registered print command answers");
+    assert_eq!(answer["schema"], "cam-pdf-file@1");
+
+    let bytes = fs::read(&out).expect("the print wrote the file");
+    assert!(bytes.starts_with(b"%PDF"), "the file is a real PDF");
+    let _ = fs::remove_file(&out);
   }
 }

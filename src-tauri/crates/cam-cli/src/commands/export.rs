@@ -1,9 +1,20 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::{open, option_value, Failure};
+use crate::{open, option_value, write_report, Failure};
 
-/// Write the document's geometry back out as DXF or SVG.
+/// Everything `cam-cli export`'s command line holds, parsed and nothing more.
+///
+/// The scripted `export` command hands its tokens to this same parser (M10 invariant 1), so a flag
+/// means one thing in both places.
+#[derive(Default)]
+pub(crate) struct ExportArgs {
+  pub(crate) document: Option<PathBuf>,
+  pub(crate) format: Option<cam_export::Format>,
+  pub(crate) out: Option<PathBuf>,
+}
+
+/// Write the document's geometry back out as DXF, SVG, Gerber or Excellon.
 ///
 /// The inverse of `import`, and deliberately as small: it reads one document, asks `cam-export` for the
 /// bytes and writes them, or prints them. It takes no layer, no tolerance and no toolpath flag, because
@@ -13,73 +24,112 @@ use crate::{open, option_value, Failure};
 /// SVG of a document with no geometry to derive a page from. `--out` may not be the document being read,
 /// and the write lands whole or not at all.
 pub fn run(rest: &[String]) -> Result<(), Failure> {
-  let mut document_path: Option<PathBuf> = None;
-  let mut format: Option<cam_export::Format> = None;
-  let mut out: Option<PathBuf> = None;
+  let args = export_args(rest)?;
+  let document_path = args
+    .document
+    .clone()
+    .ok_or_else(|| Failure::input("export requires a document path"))?;
+  let document = open(&document_path)?;
+  export_document(
+    &document,
+    Some(&document_path),
+    &args,
+    &mut std::io::stdout(),
+    &mut std::io::stderr(),
+  )
+}
 
+/// Parse `export <document> --format <name> [--out <path>]`.
+pub(crate) fn export_args(rest: &[String]) -> Result<ExportArgs, Failure> {
+  let mut args = ExportArgs::default();
   let mut index = 0;
   while index < rest.len() {
     match rest[index].as_str() {
       "--format" => {
         let value = option_value(rest, index, "--format")?;
-        format = Some(
+        args.format = Some(
           cam_export::Format::from_name(value)
-            .ok_or_else(|| Failure::input(format!("export writes dxf or svg, not {value:?}")))?,
+            .ok_or_else(|| Failure::input(format!("export writes dxf, svg, gerber or excellon, not {value:?}")))?,
         );
         index += 2;
       }
       "--out" => {
-        out = Some(PathBuf::from(option_value(rest, index, "--out")?));
+        args.out = Some(PathBuf::from(option_value(rest, index, "--out")?));
         index += 2;
       }
       other if other.starts_with('-') => {
         return Err(Failure::input(format!("unknown export option {other:?}")))
       }
       other => {
-        if document_path.is_some() {
+        if args.document.is_some() {
           return Err(Failure::input("export takes exactly one document"));
         }
-        document_path = Some(PathBuf::from(other));
+        args.document = Some(PathBuf::from(other));
         index += 1;
       }
     }
   }
+  Ok(args)
+}
 
-  let document_path =
-    document_path.ok_or_else(|| Failure::input("export requires a document path"))?;
-  let format = format.ok_or_else(|| Failure::input("export requires --format dxf or svg"))?;
-  let document = open(&document_path)?;
-  let bytes = cam_export::export_bytes(&document, format)
-    .map_err(|error| Failure::input(format!("{}: {error}", document_path.display())))?;
+/// Write `document` as `args.format` asks, to `args.out` or to `reports`.
+///
+/// The one writer of both routes (M10 invariant 1): the subcommand hands it the document it opened
+/// and the script hands it the document its session holds. `document_path` is where that document
+/// was read from, when the caller knows it, so `--out` cannot overwrite it; a script's document may
+/// have no path (an untitled one), and then there is nothing to protect.
+///
+/// Notices (`wrote …`) go to `notices`, the stream the binary reserves for progress, and the bytes
+/// without `--out` go to `reports`, which is stdout on the command line and the script's own report
+/// sink.
+pub(crate) fn export_document(
+  document: &cam_model::Document,
+  document_path: Option<&Path>,
+  args: &ExportArgs,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+) -> Result<(), Failure> {
+  let format = args
+    .format
+    .ok_or_else(|| Failure::input("export requires --format dxf, svg, gerber or excellon"))?;
+  let bytes = cam_export::export_bytes(document, format).map_err(|error| match document_path {
+    Some(path) => Failure::input(format!("{}: {error}", path.display())),
+    None => Failure::input(error.to_string()),
+  })?;
 
-  match out {
+  match &args.out {
     Some(path) => {
-      // Writing over the document we just read would destroy it and report success, so the two paths are
-      // compared canonically rather than by spelling (review-a7e624d841d3d0c6's R4-SAME-PATH, R3-001).
-      let destination = path.canonicalize().unwrap_or_else(|_| path.clone());
-      if destination
-        == document_path
-          .canonicalize()
-          .unwrap_or_else(|_| document_path.clone())
-      {
-        return Err(Failure::input(format!(
-          "export --out must not be the document it reads: {}",
-          path.display()
-        )));
+      // Writing over the document we just read would destroy it and report success, so the two paths
+      // are compared canonically rather than by spelling (review-a7e624d841d3d0c6's R4-SAME-PATH,
+      // R3-001).
+      if let Some(document_path) = document_path {
+        let destination = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if destination
+          == document_path
+            .canonicalize()
+            .unwrap_or_else(|_| document_path.to_path_buf())
+        {
+          return Err(Failure::input(format!(
+            "export --out must not be the document it reads: {}",
+            path.display()
+          )));
+        }
       }
       // Whole or not at all: a truncated `.dxf` beside a live document is worse than a refusal
       // (R4-ATOMIC-OUT), and the temporary's name is unpredictable so a symlink left at the name a
       // derived one would have cannot redirect the write (R1-001).
-      write_atomically(&path, &bytes)?;
-      eprintln!("wrote {} ({} bytes)", path.display(), bytes.len());
+      write_atomically(path, &bytes)?;
+      write_report(
+        notices,
+        &format!("wrote {} ({} bytes)\n", path.display(), bytes.len()),
+      )?;
     }
     None => {
       // `print!` panics on a closed pipe, which turns `export | head` into exit 101 and a backtrace
       // instead of a failure a script can read (R4-STDOUT-PANIC).
-      let mut stdout = std::io::stdout().lock();
-      stdout
+      reports
         .write_all(&bytes)
-        .and_then(|()| stdout.flush())
+        .and_then(|()| reports.flush())
         .map_err(|error| Failure::input(format!("cannot write to stdout: {error}")))?;
     }
   }

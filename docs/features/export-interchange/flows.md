@@ -70,7 +70,10 @@ sequenceDiagram
 
 El contrato de Gerber es explícitamente **geométrico**: exportar, parsear, imagear y comparar la
 región resultante con los contornos escritos dentro de tolerancia
-(`src-tauri/crates/cam-export/src/gerber.rs:16-20`). El de Excellon compara diámetros de herramienta,
+(`src-tauri/crates/cam-export/src/gerber.rs:32-36`). Además de las regiones, el escritor re-emite la
+tabla `%ADD` de las aperturas estándar y un `D03` por cada flash que la capa guardó: sin eso un flash
+saldría sólo como la región en que se imageó y el archivo ya no diría lo que decía el original
+(`gerber.rs:1-30`, `:120-135`, `:143-190`). El de Excellon compara diámetros de herramienta,
 número de impactos y posiciones (`excellon.rs:17-20`).
 
 ## Exportar desde la CLI

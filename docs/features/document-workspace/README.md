@@ -42,7 +42,7 @@ Casos de uso, uno por línea:
 - **Abrir** un `.cmc` desde el disco (`handleOpen`, `src/routes/workbench/+page.svelte:71-89`) o
   desde la lista de recientes del estado vacío (`handleOpenRecent`, `src/routes/workbench/+page.svelte:324-326`).
 - **Guardar** sobre la ruta actual, o **guardar como** cuando el documento aún no tiene ruta
-  (`handleSave` `src/routes/workbench/+page.svelte:328`, `handleSaveAs` `src/routes/workbench/+page.svelte:350`; `save_document_impl`, `src-tauri/src/lib.rs:1647`).
+  (`handleSave` `src/routes/workbench/+page.svelte:328`, `handleSaveAs` `src/routes/workbench/+page.svelte:350`; `save_document_impl`, `src-tauri/src/lib.rs:1716`).
 - **Volver** (`Home` del ribbon) cierra el proyecto en la pantalla sin tocar el documento del host
   (`handleBack`, `src/routes/workbench/+page.svelte:260-263`; `clearProject`,
   `src/lib/components/workbench/workbench.svelte.ts:285`).
@@ -206,7 +206,7 @@ durante el arrastre es el de la vista ya paneada (`src/lib/components/organisms/
 
 `AppState` (`src-tauri/crates/cam-app/src/lib.rs:116`) es la única fuente de verdad mientras la
 aplicación corre: el documento, la cámara, la selección, el historial y `dirty`. La ruta del archivo
-**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:408`), porque `AppState` no
+**no** vive ahí, vive en `RuntimeState::path` (`src-tauri/src/lib.rs:477`), porque `AppState` no
 conoce el sistema de archivos.
 
 El historial son instantáneas completas del documento, no operaciones inversas

@@ -4,6 +4,7 @@
 //! referenced entities, computes isolation passes (with `iso_type` and `keep_pours` selection), runs
 //! the anti-gouge guard, and emits G-code through the post-processor.
 
+use std::io::Write;
 use std::path::PathBuf;
 
 use cam_geom::Point2;
@@ -15,8 +16,8 @@ use cam_units::Length;
 
 use crate::{number, open, option_value, write_report, Failure};
 
-struct Flags {
-  document: Option<PathBuf>,
+pub(crate) struct Flags {
+  pub(crate) document: Option<PathBuf>,
   post: Option<PathBuf>,
   out: Option<PathBuf>,
   tool_number: u32,
@@ -28,7 +29,7 @@ struct Flags {
   vbit_tip: Option<f64>,
 }
 
-fn parse_flags(rest: &[String]) -> Result<Flags, Failure> {
+pub(crate) fn isolate_args(rest: &[String]) -> Result<Flags, Failure> {
   let mut flags = Flags {
     document: None,
     post: None,
@@ -106,12 +107,34 @@ fn parse_flags(rest: &[String]) -> Result<Flags, Failure> {
 
 /// `cam-cli isolate <document>`: isolation for the document's Isolation toolpaths.
 pub fn run(rest: &[String]) -> Result<(), Failure> {
-  let flags = parse_flags(rest)?;
+  let flags = isolate_args(rest)?;
   let path = flags
     .document
     .clone()
     .ok_or_else(|| Failure::input("isolate requires a document path"))?;
   let document = open(&path)?;
+  isolate_document(
+    &document,
+    Some(&path),
+    &flags,
+    &mut std::io::stdout(),
+    &mut std::io::stderr(),
+  )
+}
+
+/// Isolate and emit for `document`, the one implementation of both routes (M10 invariant 1).
+///
+/// The subcommand hands it the document it opened and the path it read it from; a script hands it the
+/// document its session holds and the path that document came from, when it has one. Reports and
+/// emitted programs without `--out` go to `reports`, the `wrote …` notice of `--out` goes to
+/// `notices`.
+pub(crate) fn isolate_document(
+  document: &Document,
+  document_path: Option<&std::path::Path>,
+  flags: &Flags,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+) -> Result<(), Failure> {
   let diameter = flags
     .diameter
     .ok_or_else(|| Failure::input("isolate requires --diameter <mm>"))?;
@@ -119,7 +142,7 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     return Err(Failure::input("--diameter must be greater than zero"));
   }
 
-  let (runs, total_moves) = isolation_runs(&document, &flags, diameter)?;
+  let (runs, total_moves) = isolation_runs(document, flags, diameter)?;
 
   let Some(post_path) = flags.post.clone() else {
     if flags.out.is_some() {
@@ -142,7 +165,7 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
       runs.len(),
       total_moves
     ));
-    return write_report(&mut std::io::stdout(), &report);
+    return write_report(reports, &report);
   };
 
   // The document's program setup is the clearance the stream's safe-Z references carry.
@@ -164,7 +187,15 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     cam_geom::TolerancePolicy::default(),
   )
   .map_err(|e| Failure::input(format!("{e}")))?;
-  emit_program(&stream, &post_path, flags.out.as_deref(), &path, &document.setup)
+  emit_program(
+    &stream,
+    &post_path,
+    flags.out.as_deref(),
+    document_path,
+    &document.setup,
+    reports,
+    notices,
+  )
 }
 
 struct IsolationRun {
@@ -267,24 +298,30 @@ fn emit_program(
   stream: &MoveStream,
   post_path: &std::path::Path,
   out: Option<&std::path::Path>,
-  document_path: &std::path::Path,
+  document_path: Option<&std::path::Path>,
   setup: &cam_model::ProgramSetup,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
 ) -> Result<(), Failure> {
   let post_text = std::fs::read_to_string(post_path)
     .map_err(|error| Failure::input(format!("{}: {error}", post_path.display())))?;
   let post = parse_post(&post_text)
     .map_err(|error| Failure::post(format!("{}: {error}", post_path.display())))?;
-  let meta = ProgramMeta {
-    file_name: document_path
-      .file_name()
-      .map(|name| name.to_string_lossy().into_owned())
-      .unwrap_or_else(|| document_path.display().to_string()),
-    file_path: document_path.display().to_string(),
+  let mut meta = ProgramMeta {
     dwell_s: setup.dwell,
     end: cam_post::end_park(setup.end_xy, setup.end_z, setup.safe_z),
     spindle_ccw: setup.spindle == cam_model::SpindleDirection::Ccw,
     ..ProgramMeta::default()
   };
+  // A script's document may be untitled: then the naming fields stay at their empty default, which
+  // is what a post that does not reference them already emits.
+  if let Some(document_path) = document_path {
+    meta.file_name = document_path
+      .file_name()
+      .map(|name| name.to_string_lossy().into_owned())
+      .unwrap_or_else(|| document_path.display().to_string());
+    meta.file_path = document_path.display().to_string();
+  }
   let emitted = emit(&post, stream, &meta)
     .map_err(|error| Failure::post(format!("{}: {error}", post_path.display())))?;
 
@@ -311,22 +348,21 @@ fn emit_program(
         let _ = std::fs::remove_file(&temporary);
         Failure::input(format!("{}: {error}", destination.display()))
       })?;
-      eprintln!(
-        "wrote {} ({} line(s), {} block(s))",
-        destination.display(),
-        emitted.lines,
-        emitted.blocks
-      );
+      write_report(
+        notices,
+        &format!(
+          "wrote {} ({} line(s), {} block(s))\n",
+          destination.display(),
+          emitted.lines,
+          emitted.blocks
+        ),
+      )?;
       Ok(())
     }
-    None => {
-      use std::io::Write;
-      let mut stdout = std::io::stdout().lock();
-      stdout
-        .write_all(emitted.text.as_bytes())
-        .and_then(|()| stdout.flush())
-        .map_err(|error| Failure::input(format!("cannot write the program: {error}")))
-    }
+    None => reports
+      .write_all(emitted.text.as_bytes())
+      .and_then(|()| reports.flush())
+      .map_err(|error| Failure::input(format!("cannot write the program: {error}"))),
   }
 }
 

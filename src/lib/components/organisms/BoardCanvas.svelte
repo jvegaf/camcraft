@@ -477,6 +477,14 @@ const viewSurface: BoardViewSurface = {
     publishView();
     draw();
     return true;
+  },
+  // 148 T1 (S2 · G-EXP-03): the view capture is the canvas's own pixels — the element's own
+  // `toDataURL` payload, nothing re-rendered — so the framing inside the file is the framing on
+  // screen at the moment of the call. Without a view there is nothing to save.
+  capturePng() {
+    const element = canvas;
+    if (!element || !view) return null;
+    return element.toDataURL('image/png');
   }
 };
 
