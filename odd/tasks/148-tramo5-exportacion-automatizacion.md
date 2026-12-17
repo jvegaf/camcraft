@@ -196,3 +196,5 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   (b) la igualdad exacta de tiempo vale cuando el post escribe los valores exactos (el test usa 3
   decimales); (c) R4-001 informativo: un segmento con varios plunge de tasas distintas registra sólo la
   última, así que `seconds` puede desviarse.
+
+- **L12 — Cierre documental del Tramo 5.** 131 citas de símbolo re-ancladas en el árbol de docs (sólo los números; el gate estricto vuelve a 0 misses con 366 matched). Documentado en `docs/api/tauri-ipc.md` la superficie nueva del tramo (comandos IPC y DTOs, `SettingsDto.machining`, `CAMCRAFT_DATA_DIR`, recuento de comandos), en `docs/api/cli.md` el lenguaje de script (`--param`/`$NAME`, `repeat`…`end`, `import`/`isolate`/`export`), y en las páginas de features la `Aperture.flashes` con la re-emisión Gerber, la fila `machining` de `settings.json` y las construcciones nuevas del lenguaje. Gates: citas strict 0 misses, docs 260 archivos, deuda 7 filas. **Tramo 5 completo en código y documentado; sin publicar.**
