@@ -42,6 +42,10 @@ cam-store = { workspace = true }
 cam-units = { workspace = true }
 cam-geom = { workspace = true }
 cam-move = { workspace = true }
+# The simulated surface of the open document: the heightfield sweep (`cam-sim`) meshed and
+# projected for the 3D preview (`cam-view`). Workspace crates, no new external dependency.
+cam-sim = { workspace = true }
+cam-view = { workspace = true }
 
 # The `test` feature provides `tauri::test` (a mock app and the IPC harness) to this crate's tests
 # only. It is declared here and not on the dependency above so a release build never enables it;

@@ -9,6 +9,7 @@ import {
   openBugReport,
   openCalculators,
   openProgram,
+  openSimulation,
   setStatus,
   workbenchState
 } from '../workbench/workbench.svelte';
@@ -349,6 +350,16 @@ async function handleTheme() {
       onclick={openProgram}
     />
   {/snippet}
+  {#snippet simulationCommands(size: 'big' | 'mini')}
+    <!-- S2 · G-DOC-11: the 3D preview of the simulated surface, a window toggle like the code
+         editor beside it. No document is a refusal the window states, not a disabled command. -->
+    <RibbonCommand
+      icon="hud"
+      label="3D Area"
+      {size}
+      onclick={openSimulation}
+    />
+  {/snippet}
   {#snippet displayCommands(size: 'big' | 'mini')}
     <RibbonCommand
       icon="hud"
@@ -453,6 +464,8 @@ async function handleTheme() {
           {@render panelCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render codeCommands('mini')}
+          <div class={miniSep} aria-hidden="true"></div>
+          {@render simulationCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
           {@render displayCommands('mini')}
           <div class={miniSep} aria-hidden="true"></div>
@@ -628,6 +641,9 @@ async function handleTheme() {
         </RibbonGroup>
         <RibbonGroup label="Code">
           {@render codeCommands('big')}
+        </RibbonGroup>
+        <RibbonGroup label="Simulation">
+          {@render simulationCommands('big')}
         </RibbonGroup>
         <RibbonGroup label="Display">
           {@render displayCommands('big')}

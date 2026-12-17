@@ -15,8 +15,10 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use cam_model::Document;
 use cam_move::MoveStream;
 use cam_post::{emit, parse_post, Emitted, ProgramMeta};
+use cam_store::tools::StoredTool;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppRuntime, CommandErrorDto};
@@ -158,18 +160,7 @@ fn render(
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
-  // The walk over the document's toolpaths is the generation crate's own (O20, S14): each toolpath
-  // goes through it in document order, so a clearing toolpath with `rest` on is held to the
-  // clearing passes already cut on its layer and repeats no move they covered.
-  let mut stream = cam_app::generate_document(document, Some(&tools))
-    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?
-    .stream;
-  // The document may ask for its toolpaths to be cut in travelling order rather than document
-  // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
-  // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
-  if document.setup.optimize_order {
-    stream.segments = cam_move::ordered_by_proximity(stream.segments);
-  }
+  let stream = assembled_stream(document, &tools)?;
 
   // The header names nothing: a document carries no name of its own in the model, and the runtime's
   // file path is host state, not document content. Naming the path here would make the same document
@@ -189,6 +180,34 @@ fn render(
   emit(&post, &stream, &meta)
     .map(|emitted| (emitted, stream))
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
+}
+
+/// The open document's assembled program as one stream: the walk every consumer shares.
+///
+/// [`render`] emits its text from this stream, [`program_impl`] publishes its figures, and the
+/// simulation sweeps this same stream (S1, G-JOB-16). Sharing the function, not a copy of its
+/// steps, is what keeps the simulated time and the emitted text from drifting apart: a feed rate
+/// that changes one changes the other.
+///
+/// The walk over the document's toolpaths is the generation crate's own (O20, S14): each toolpath
+/// goes through it in document order, so a clearing toolpath with `rest` on is held to the
+/// clearing passes already cut on its layer and repeats no move they covered. An empty document
+/// walks to an empty stream: the program refuses that for itself, while the simulation still has a
+/// stock surface to show.
+pub(crate) fn assembled_stream(
+  document: &Document,
+  tools: &[StoredTool],
+) -> Result<MoveStream, CommandErrorDto> {
+  let mut stream = cam_app::generate_document(document, Some(tools))
+    .map_err(|error| CommandErrorDto::new("toolpath_generate_failed", error.to_string()))?
+    .stream;
+  // The document may ask for its toolpaths to be cut in travelling order rather than document
+  // order (O18, S8): every segment here is a document toolpath, so the whole stream is reordered.
+  // The ordering is a pure function of the geometry, so two runs agree byte for byte (A9).
+  if document.setup.optimize_order {
+    stream.segments = cam_move::ordered_by_proximity(stream.segments);
+  }
+  Ok(stream)
 }
 
 /// The text of the post the caller named: an embedded dialect when the path addresses one by its
@@ -417,6 +436,10 @@ mod tests {
   }
 
   fn tool() -> StoredTool {
+    tool_with_feed(100.0)
+  }
+
+  fn tool_with_feed(feed: f64) -> StoredTool {
     StoredTool {
       geometry: ToolGeometry {
         id: "G1".into(),
@@ -439,7 +462,7 @@ mod tests {
       cutting: CuttingData {
         id: "C1".into(),
         rate_units: UnitSystem::Mm,
-        feed_rate: Some(100.0),
+        feed_rate: Some(feed),
         plunge_rate: Some(30.0),
         spindle_speed: Some(18_000),
         stepdown: Some(Length::from_mm(0.05)),
@@ -778,6 +801,64 @@ begin FOOTER
     );
 
     let _ = fs::remove_dir_all(&directory);
+  }
+
+  // S1 (G-JOB-16): the simulation and the emitted program come from the same `MoveStream`. Two
+  // documents differ only in the feed rate of the tool they use; the program's published time and
+  // the simulated stream's time must change by exactly the same factor, because they are the same
+  // stream's `seconds_for`, not two walks that could drift apart.
+  #[test]
+  fn the_simulation_and_the_program_change_time_in_the_same_proportion_with_the_feed() {
+    let slow_directory = scratch("feed-slow");
+    let fast_directory = scratch("feed-fast");
+    let post = write_post(&slow_directory);
+    seed_library(&slow_directory, &[tool_with_feed(100.0)]);
+    seed_library(&fast_directory, &[tool_with_feed(200.0)]);
+    let slow = runtime_with(&slow_directory, document_with_isolation());
+    let fast = runtime_with(&fast_directory, document_with_isolation());
+
+    let simulated_time = |runtime: &AppRuntime| {
+      let document = runtime
+        .0
+        .lock()
+        .expect("the state reads")
+        .app
+        .document()
+        .clone();
+      let tools = crate::read_tool_library(runtime).expect("the library reads");
+      crate::simulation::simulate(&document, &tools)
+        .expect("the document simulates")
+        .stream_time_s
+    };
+    let request = || ProgramRequest {
+      post_path: Some(post.to_string_lossy().into_owned()),
+    };
+    let slow_program = program_impl(&slow, request()).expect("the slow program emits");
+    let fast_program = program_impl(&fast, request()).expect("the fast program emits");
+    let slow_sim = simulated_time(&slow);
+    let fast_sim = simulated_time(&fast);
+
+    assert_eq!(
+      slow_program.total_time_s, slow_sim,
+      "the program's time is the simulated stream's time"
+    );
+    assert_eq!(
+      fast_program.total_time_s, fast_sim,
+      "the program's time is the simulated stream's time"
+    );
+    assert!(
+      fast_sim < slow_sim,
+      "a higher feed makes the same stream cost less time: {fast_sim} vs {slow_sim}"
+    );
+    let simulated_ratio = slow_sim / fast_sim;
+    let program_ratio = slow_program.total_time_s / fast_program.total_time_s;
+    assert!(
+      (simulated_ratio - program_ratio).abs() < 1e-12,
+      "the feed changes both times by the same factor: simulated {simulated_ratio}, program {program_ratio}"
+    );
+
+    let _ = fs::remove_dir_all(&slow_directory);
+    let _ = fs::remove_dir_all(&fast_directory);
   }
 
   /// The names present in `directory`, so a test can say what a save added or left behind.

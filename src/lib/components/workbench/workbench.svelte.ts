@@ -236,6 +236,8 @@ export type WorkbenchState = {
   bugReportOpen: boolean;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
+  /** S2 · G-DOC-11: whether the 3D simulation window is showing. */
+  simulationOpen: boolean;
   /**
    * 148 T7 (S13 · G-UI-01): the summary of the last G-code file opened, shown by the code editor
    * window. A program is not a document, so opening one never touches `document`: it only replaces
@@ -277,6 +279,7 @@ export const workbenchState: WorkbenchState = $state({
   aboutOpen: false,
   bugReportOpen: false,
   programOpen: false,
+  simulationOpen: false,
   gcodeFile: null,
   operations: [],
   operationsLoad: { status: 'idle' },
@@ -446,6 +449,16 @@ export function closeBugReport() {
  */
 export function openProgram() {
   workbenchState.programOpen = true;
+}
+
+/// S2 · G-DOC-11: the 3D simulation window, a boolean in the store like the code editor's, so the
+/// layout mounts it once and the ribbon opens it from any route.
+export function openSimulation() {
+  workbenchState.simulationOpen = true;
+}
+
+export function closeSimulation() {
+  workbenchState.simulationOpen = false;
 }
 
 export function closeProgram() {

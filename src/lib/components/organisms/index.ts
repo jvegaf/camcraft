@@ -16,6 +16,7 @@ export { default as OperationInspector } from './OperationInspector.svelte';
 export { default as ProgramWindow } from './ProgramWindow.svelte';
 export { default as RibbonToolbar } from './RibbonToolbar.svelte';
 export { default as SettingsDialog } from './SettingsDialog.svelte';
+export { default as SimulationWindow } from './SimulationWindow.svelte';
 export { default as StatusBar } from './StatusBar.svelte';
 export { default as ToolLibraryDetail } from './ToolLibraryDetail.svelte';
 export { default as ToolLibraryPage } from './ToolLibraryPage.svelte';
