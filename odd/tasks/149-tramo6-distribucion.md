@@ -1,0 +1,34 @@
+# 149 — Tramo 6: distribución, la calculadora y las ventanas (O31–O33)
+
+Tres olas del roadmap de paridad (`docs/planning/flatcam-parity/07-roadmap-paridad.md` §3.7), **3 gaps
+`G-UI-*`**, declaradas 180–360 líneas en 3 slices. Cada una tiene su muro: son tres PRs pequeñas,
+independientes entre sí, y ninguna se mezcla con el trabajo de superficie. La calculadora va después del
+Tramo 3 y de O22 porque su criterio compara contra la derivación de la punta en V y lee la ficha; las
+dos ventanas van después de O15 porque el informe de un fallo publica la ruta del log.
+
+## Surfaces
+
+- `src/` — la calculadora, el diálogo `About` y el diálogo de informe de fallo (componentes, ribbon, i18n)
+- `src-tauri/src/` — registro IPC y DTOs: versión, esquema del documento, ruta del log
+- `src-tauri/crates/cam-ops/` o `cam-app/` — sólo lo que la calculadora necesite para comparar con la derivación de `G-JOB-12`
+- `docs/`, `odd/tasks/149-*.md`, `odd/tasks/INDEX.md`
+
+## Specs
+
+Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
+
+- **S1 · `G-UI-22`** — «Con diámetro y ángulo incluido, la calculadora da la profundidad para un ancho de corte pedido, y el número coincide con el que `cam-cli isolate` deriva de los mismos datos.» (`07:634-645`)
+- **S2 · `G-UI-18`** — «El diálogo muestra la versión del manifiesto de Tauri y la del esquema del documento, y ninguna de las dos se teclea a mano.» (`07:646-656`)
+- **S3 · `G-UI-17`** — «El comando abre un destino con la versión, el sistema y la ruta del log; sin log escrito el texto lo dice en vez de inventar una ruta.» (`07:657-668`)
+
+## Tasks
+
+- **T1 · O31, S1** — La calculadora de V-bit y avances: profundidad para un ancho de corte pedido desde diámetro y ángulo incluido, con **la misma ley** que `cam-cli isolate` deriva (la de `G-JOB-12`, O19), no dos fórmulas que coinciden hoy. Sin riesgo Task Size. 1 slice. Route: writer. Commit: sí.
+- **T2 · O32, S2** — Acerca de: la versión del **manifiesto de Tauri** y la del **esquema del documento**, ambas leídas del código, ninguna tecleada. Sin riesgo. 1 slice. Route: writer. Commit: sí.
+- **T3 · O33, S3** — Informar de un fallo: abre un destino con la versión, el sistema y la **ruta del log** (de O15), y sin log escrito lo dice en vez de inventar una ruta. Depende de O15 y O32. Sin riesgo. 1 slice. Route: writer. Commit: sí.
+
+## Log
+
+- **L1** — «arranca el tramo 6» (2026-12-17), tras publicar y mergear el Tramo 5 en `master` (`39ce9bd`) con CI verde.
+- **L2** — Las tres son pequeñas e independientes (§3.7): se recorren en orden O31→O33. O31 depende de O22 (la ficha) y de la derivación de O19 (`G-JOB-12`); O33 depende de O15 (ruta del log) y O32 (versión). Ninguna tiene riesgo Task Size.
+- **L3** — Rama `feat/149-tramo6-distribucion` sobre `origin/master` (`39ce9bd`); ficha 149 y fila en `odd/tasks/INDEX.md`.
