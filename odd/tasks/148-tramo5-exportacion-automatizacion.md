@@ -105,3 +105,18 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   se omite sin señal (R3-002/R4-003); (c) la impresión PDF sostiene el mutex global durante toda la
   teselación (R4-002); (d) `select_post` acepta cualquier ruta que el caller mande y la parsea (R1-001, el
   baseline ya tenía el mismo patrón en el comando del programa).
+
+- **L6 — Cierre de O26 (`c6d8fa8`), S5–S6. Revisión nativa APROBADA** (`review-474f3d217e71d033`).
+  S6: `cam-cli script` acepta `--param NAME=VALUE` (repetible) y sustituye un token `$NAME` en **posición de
+  argumento** (nunca la palabra de comando); una referencia sin proveer falla con **código 2** y diagnóstico
+  localizado que **nombra el parámetro**; malformado/duplicado/desconocido también código 2; sin lecturas del
+  entorno (el lenguaje sigue line-oriented). S5: la ventana corre el **mismo motor** que la CLI por un
+  comando IPC nuevo: la entrada hosted trata el `open` como no-op sobre el documento ya abierto (y rechaza
+  `save`, porque el host es dueño), así el mismo archivo y documento dan el mismo reporte y el mismo
+  `line L:C`; un test lo compara byte a byte contra la CLI en éxito y en fallo. `Run script` vive en el
+  grupo File de la ribbon. `cam-cli` se suma como dependencia del binario de escritorio (forma de item 5;
+  sin crate externa nueva). GREEN: `cargo test --workspace` verde, `pnpm vitest` 634, lint y check limpios.
+  **Avisos no bloqueantes**: (a) el camino del comando del host no tiene test en el borde Tauri/UI (sólo
+  paridad a nivel motor); (b) el test de paridad hosted sólo afirma que el anidado existe después, no los
+  valores mutados; (c) el handler puede reportar fallo después de que el backend ya commiteó el documento
+  cambiado, lo que invita a reintentar un script que muta.
