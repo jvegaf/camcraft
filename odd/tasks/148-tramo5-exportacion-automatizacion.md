@@ -161,3 +161,17 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   así que la corrección no se validó por esa autoridad. Aviso del writer: `readTheme()` reporta la paleta
   aplicada, no la preferencia guardada, así que una preferencia `system` se reescribe como `dark`/`light`
   explícito en el próximo cambio de mecanizado (el tema visible no cambia).
+
+- **L10 — Cierre de O29 (`2ec2958`), S12. Revisión nativa APROBADA** (`review-bf29a04f78fbbbf2`) tras
+  dos caídas del proveedor (429 «inference service overloaded») que el humano pidió reintentar.
+  `Aperture` gana `flashes: Vec<Point2>` (serde-defaulted, omitido vacío) en vez de un campo nuevo de
+  `Layer`: la tabla de aperturas ya es el registro por archivo de la capa y un campo en `Layer` habría
+  tocado ~108 literales en crates fuera de la unidad. `cam-import` registra cada `D03` no salteado bajo su
+  apertura (traducido con el mismo offset que los contornos) y el writer re-emite la tabla `%ADD`
+  deduplicada con códigos renumerados desde 10, y un `D<n>` + `X..Y..D03` por flash, además de las
+  regiones. `cam-cli export --format gerber` queda pineado (el parser compartido ya lo nombraba; la ayuda
+  y los mensajes ahora lo dicen). El test construye inline un Gerber de 3 aperturas y 12 flashes en un
+  directorio temporal, lo importa, lo exporta y afirma 3 `%ADD`, 12 `D03` y regiones coincidentes a
+  1e-3 mm. `cargo test --workspace` 1649. **Aviso no bloqueante**: los flashes importados de Gerber se
+  exportan dos veces como imagen (el contorno imageado ya está en el documento y además sale el `D03`),
+  lo que añade N comandos de imagen en tableros con muchos flashes.
