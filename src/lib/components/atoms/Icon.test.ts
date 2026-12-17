@@ -122,6 +122,7 @@ describe('Icon', () => {
         'fullscreen',
         'hud',
         'import',
+        'info',
         'layers',
         'layers-all',
         'layers-none',

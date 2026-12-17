@@ -5,6 +5,7 @@
 // `SettingsDialog`, `BoardCanvas` and `BoardEmptyState` live here (101 T1, 131 T1): the layer is the
 // directory the file lives in, so the board counts them as organisms because of where they are, never
 // because a manifest claims it (S3).
+export { default as AboutDialog } from './AboutDialog.svelte';
 export { default as BoardCanvas } from './BoardCanvas.svelte';
 export { default as BoardEmptyState } from './BoardEmptyState.svelte';
 export { default as CalculatorsDialog } from './CalculatorsDialog.svelte';

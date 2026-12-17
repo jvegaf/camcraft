@@ -5,6 +5,7 @@ import { Button, Icon, IconButton } from '../atoms';
 import RibbonCommand from '../atoms/RibbonCommand.svelte';
 import { CommandSearch, RibbonGroup, RibbonTabs } from '../molecules';
 import {
+  openAbout,
   openCalculators,
   openProgram,
   setStatus,
@@ -559,6 +560,12 @@ async function handleTheme() {
             onclick={openCalculators}
           />
           <RibbonCommand
+            icon="info"
+            label="About"
+            size="mini"
+            onclick={openAbout}
+          />
+          <RibbonCommand
             icon="settings"
             label="Settings"
             size="mini"
@@ -728,6 +735,9 @@ async function handleTheme() {
             label="Calculators"
             onclick={openCalculators}
           />
+          <!-- 149 T2 (S2 · G-UI-18): the About row, beside the other windows. Both values it
+               shows come from the backend, never from this bundle. -->
+          <RibbonCommand icon="info" label="About" onclick={openAbout} />
           <RibbonCommand
             icon="settings"
             label="Settings"

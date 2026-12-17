@@ -5,6 +5,7 @@ import {
   addToolpath,
   applyCamContext,
   clearProject,
+  closeAbout,
   closeCalculators,
   closeToolLibrary,
   DISPLAY_SETTINGS_DEFAULTS,
@@ -13,6 +14,7 @@ import {
   normalizeCommandRefusal,
   normalizeDisplaySettings,
   normalizeOperationsPayload,
+  openAbout,
   openCalculators,
   openToolLibrary,
   refreshCamContext,
@@ -184,6 +186,24 @@ describe('workbench calculators dialog state', () => {
 
     closeCalculators();
     expect(workbenchState.calculatorsOpen).toBe(false);
+  });
+});
+
+// The About dialog is the same kind of state: the layout mounts it once and the ribbon opens it,
+// so no route owns it.
+describe('workbench about dialog state', () => {
+  beforeEach(() => {
+    closeAbout();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.aboutOpen).toBe(false);
+
+    openAbout();
+    expect(workbenchState.aboutOpen).toBe(true);
+
+    closeAbout();
+    expect(workbenchState.aboutOpen).toBe(false);
   });
 });
 

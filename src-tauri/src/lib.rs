@@ -508,6 +508,43 @@ pub struct DocumentStatusDto {
   pub board_thickness_mm: f64,
 }
 
+/// What the About dialog shows (149 T2, S2 · G-UI-18): the Tauri manifest's version and the
+/// document schema this build reads and writes.
+///
+/// Both are answered from their owner instead of being typed in the page: [`tauri_manifest_version`]
+/// parses the manifest embedded at build time, and `document_schema` is `cam_model::DOCUMENT_SCHEMA`
+/// itself. The frontend never hard-codes either string.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfoDto {
+  pub schema: String,
+  pub version: String,
+  pub document_schema: String,
+}
+
+/// The version declared by `src-tauri/tauri.conf.json`, read from the manifest itself.
+///
+/// `include_str!` embeds the manifest in the binary at build time, so the running app cannot show a
+/// version other than the one it was built from. `env!("CARGO_PKG_VERSION")` would answer the crate
+/// package version instead: today the two agree, but they are separate sources that can drift, and
+/// the criterion names the Tauri manifest. The parse cannot fail in a tested build (the test reads
+/// the same file), and a malformed manifest reaches the dialog as a caught command panic rather
+/// than as a wrong number.
+fn tauri_manifest_version() -> &'static str {
+  static VERSION: OnceLock<String> = OnceLock::new();
+  VERSION
+    .get_or_init(|| {
+      let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json"))
+          .expect("tauri.conf.json is valid JSON");
+      manifest["version"]
+        .as_str()
+        .expect("tauri.conf.json declares a string version")
+        .to_owned()
+    })
+    .as_str()
+}
+
 /// What opening a fabrication folder produced, and what the operator has to be told about it.
 ///
 /// A folder import is not silent: the files it could not recognize and the warnings it raised are
@@ -1498,6 +1535,14 @@ fn document_status_impl(runtime: &AppRuntime) -> Result<DocumentStatusDto, Comma
   Ok(snapshot(&state))
 }
 
+fn app_info_impl() -> Result<AppInfoDto, CommandErrorDto> {
+  Ok(AppInfoDto {
+    schema: "cam-app-info@1".into(),
+    version: tauri_manifest_version().to_owned(),
+    document_schema: cam_model::DOCUMENT_SCHEMA.to_owned(),
+  })
+}
+
 // The discard barrier (145 T5, S14): the three commands that replace the open document —
 // `new_document`, `open_document` and `open_board_sources` — refuse while it has unsaved changes
 // and the request did not explicitly confirm the discard. The barrier lives at the command
@@ -1930,6 +1975,11 @@ fn settings_import_impl(
 #[tauri::command]
 fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, CommandErrorDto> {
   catch_command_panics(|| document_status_impl(&runtime))
+}
+
+#[tauri::command]
+fn app_info() -> Result<AppInfoDto, CommandErrorDto> {
+  catch_command_panics(app_info_impl)
 }
 
 #[tauri::command]
@@ -3459,6 +3509,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
 {
   tauri::generate_handler![
     document_status,
+    app_info,
     new_document,
     open_document,
     open_board_sources,
@@ -3792,6 +3843,27 @@ mod tests {
     assert_eq!(dto.layer_count, 0);
     assert_eq!(dto.toolpath_count, 0);
     assert!(dto.board_width_mm > 0.0);
+  }
+
+  // 149 T2 (S2 · G-UI-18): both About values come from their owners, never from a literal in this
+  // file. The version is read from the Tauri manifest itself and the schema from the model
+  // constant, so a hand-typed string would fail here.
+  #[test]
+  fn app_info_reports_the_manifest_version_and_the_model_schema() {
+    let dto = app_info_impl().expect("app info");
+    let manifest: serde_json::Value = serde_json::from_str(
+      &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+        .expect("read the Tauri manifest"),
+    )
+    .expect("the Tauri manifest is JSON");
+    assert_eq!(dto.schema, "cam-app-info@1");
+    assert_eq!(
+      dto.version,
+      manifest["version"]
+        .as_str()
+        .expect("the manifest declares a version")
+    );
+    assert_eq!(dto.document_schema, cam_model::DOCUMENT_SCHEMA);
   }
 
   fn layer(id: &str, role: cam_model::LayerRole) -> cam_model::Layer {

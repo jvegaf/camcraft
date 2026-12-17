@@ -230,6 +230,8 @@ export type WorkbenchState = {
   toolLibraryOpen: boolean;
   /** 149 T1 (S1 · G-UI-22): whether the V-bit depth calculator is showing. */
   calculatorsOpen: boolean;
+  /** 149 T2 (S2 · G-UI-18): whether the About dialog is showing. */
+  aboutOpen: boolean;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
   /**
@@ -270,6 +272,7 @@ export const workbenchState: WorkbenchState = $state({
   settingsOpen: false,
   toolLibraryOpen: false,
   calculatorsOpen: false,
+  aboutOpen: false,
   programOpen: false,
   gcodeFile: null,
   operations: [],
@@ -408,6 +411,18 @@ export function openCalculators() {
 
 export function closeCalculators() {
   workbenchState.calculatorsOpen = false;
+}
+
+/**
+ * 149 T2 (S2 · G-UI-18): the About dialog. Like the other windows it is a boolean in the store, so
+ * the layout mounts it once and the ribbon opens it from any route.
+ */
+export function openAbout() {
+  workbenchState.aboutOpen = true;
+}
+
+export function closeAbout() {
+  workbenchState.aboutOpen = false;
 }
 
 /**

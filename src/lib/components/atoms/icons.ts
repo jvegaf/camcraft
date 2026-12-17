@@ -19,6 +19,7 @@ export type IconName =
   | 'hud'
   | 'fullscreen'
   | 'code'
+  | 'info'
   | 'origin'
   | 'plus'
   | 'save'
@@ -160,6 +161,17 @@ export const ICONS: Record<IconName, IconDef> = {
       {
         tag: 'path',
         d: 'M168,112a56,56,0,1,1-56-56A56,56,0,0,1,168,112Zm61.66,117.66a8,8,0,0,1-11.32,0l-50.06-50.07a88,88,0,1,1,11.32-11.31l50.06,50.06A8,8,0,0,1,229.66,229.66ZM112,184a72,72,0,1,0-72-72A72.08,72.08,0,0,0,112,184Z'
+      }
+    ]
+  },
+  // 149 T2 (S2): the About mark. The pictogram artboard has no information glyph, so it is drawn
+  // here in the same solid language: a disc with the lowercase i cut out of it as a hole.
+  info: {
+    viewBox: PHOSPHOR_VIEWBOX,
+    shapes: [
+      {
+        tag: 'path',
+        d: 'M128,24a104,104,0,1,0,0,208a104,104,0,1,0,0-208ZM112,112h32v72h-32ZM128,72a16,16,0,1,1,0,32a16,16,0,1,1,0-32Z'
       }
     ]
   },
