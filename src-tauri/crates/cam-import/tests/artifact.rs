@@ -28,6 +28,10 @@ fn corpus_path(name: &str, file: &str) -> PathBuf {
   repo_root().join("fixtures/corpus").join(name).join(file)
 }
 
+fn gerber_fixture(name: &str) -> PathBuf {
+  repo_root().join("fixtures/gerber").join(name)
+}
+
 /// A directory of this test's own, removed before the test returns.
 struct Scratch(PathBuf);
 
@@ -418,23 +422,22 @@ fn every_writer_dialect_imports_a_one_file_board_without_a_warning() {
 // ---------------------------------------------------------------------------------------------
 // S3 · G-IMP-01 — a file that declares `%ADD10P,…*%` and only flashes with `D10`
 //
-// The criterion has three clauses. The first two are measured here, on a real file on disk through
-// the single-artefact entry: the file imports (`parsed`) and it appears in no warning. The third —
-// `contour_area_mm2` within 1e-3 relative of FlatCAM's for the same file — cannot be measured on
-// *this* file, and the reason is a finding rather than a gap in the test: no artefact of
-// `fixtures/corpus/` declares `%ADD10P` (all 48 Gerbers use C/R/O or `%AM` macros), so
-// `fixtures/baseline/` carries no FlatCAM number for one, and a number measured on this host would
-// be a different baseline from the one those files pin. What the clause was for — that the polygon
-// this reader builds is the one FlatCAM builds, to the area FlatCAM reports — is therefore proved in
-// two parts instead of one:
+// The criterion has three clauses, and all three are measured on a committed file on disk through the
+// single-artefact entry: `fixtures/gerber/polygon-aperture.gbr` imports (`parsed`), it appears in no
+// warning, and its `contour_area_mm2` is within 1e-3 relative of the FlatCAM measurement of that same
+// file, recorded beside it in `polygon-aperture.flatcam.json`.
 //
-// * here, the construction itself: vertices at `2πi/n` from the flash point at radius `diameter/2`,
-//   turned by the aperture's declared rotation, and an area equal to the analytic
-//   `(n/2)·r²·sin(2π/n)` sum — the same formula FlatCAM's `Polygon(points)` area is
-//   (`flatcam:appParsers/ParseGerber.py:1581-1594`);
-// * in [`the_trailing_zero_dialect_reads_the_geometry_flatcam_measured`], the ε 1e-3 comparison,
-//   carried by the corpus artefact that does have a committed FlatCAM number (`mask-top`), where
-//   this tree measures 5.6e-5 relative to it.
+// The file is not in `fixtures/corpus/` because the corpus cannot carry it cheaply: it is fixed at six
+// boards by `crates/cam-geom/tests/parity.rs`, every board promises eight roles and a `kicad-cli`
+// provenance, and adding an artefact to an existing board would change that board's committed
+// FlatCAM baseline, which is never rewritten. A hand-written polygon-aperture file is not a KiCad
+// plot either. `fixtures/gerber/` is where the repository already keeps measured Gerber fixtures
+// (`pour-with-clears.gbr`), so it is the established home for an artefact outside the corpus.
+//
+// The construction itself is still measured by the first test below, on a scratch file: vertices at
+// `2πi/n` from the flash point at radius `diameter/2`, turned by the aperture's declared rotation, and
+// an area equal to the analytic `(n/2)·r²·sin(2π/n)` sum — the same formula FlatCAM's
+// `Polygon(points)` area is (`flatcam:appParsers/ParseGerber.py:1581-1594`).
 
 #[test]
 fn a_file_that_declares_a_polygon_aperture_and_only_flashes_imports_without_a_warning() {
@@ -500,6 +503,59 @@ fn a_file_that_declares_a_polygon_aperture_and_only_flashes_imports_without_a_wa
   assert!(
     (area - expected).abs() < 1.0e-9,
     "the three hexagons are {area} mm² and not {expected}"
+  );
+}
+
+/// The FlatCAM measurement committed beside a `fixtures/gerber/` artefact, read and never retyped.
+fn flatcam_record(stem: &str) -> serde_json::Value {
+  let path = gerber_fixture(&format!("{stem}.flatcam.json"));
+  let text = fs::read_to_string(&path)
+    .unwrap_or_else(|error| panic!("{} is committed: {error}", path.display()));
+  serde_json::from_str(&text).expect("the FlatCAM record is JSON")
+}
+
+#[test]
+fn a_polygon_aperture_file_is_within_the_area_flatcam_measured() {
+  // The third clause of `G-IMP-01`, on the exact file FlatCAM measured: `%ADD10P,2.0X6X30X0*%`, three
+  // flashes of `D10`, and nothing else. If the file stops parsing `import` panics; if its geometry
+  // drifts the area assertion fails.
+  let path = gerber_fixture("polygon-aperture.gbr");
+  assert!(
+    path.is_file(),
+    "fixtures/gerber is part of the repository: {} is missing",
+    path.display()
+  );
+  let import = import(&path);
+
+  assert!(
+    import.warnings.is_empty(),
+    "the polygon aperture does not appear in the warnings: {:?}",
+    import.warnings
+  );
+  assert!(
+    import.report.skipped.is_empty(),
+    "and nothing is skipped: {:?}",
+    import.report.skipped
+  );
+  assert_eq!(import.document.layers.len(), 1, "one file is one layer");
+  let layer = &import.document.layers[0];
+  assert_eq!(layer.role, LayerRole::Mask, "the file says Soldermask,Top");
+  assert_eq!(layer.side, Side::Top);
+
+  let area = contour_area(&import);
+  let record = flatcam_record("polygon-aperture");
+  let flatcam = record["contour_area_mm2"]
+    .as_f64()
+    .expect("the record carries the measured contour area");
+  let relative = relative_difference(area, flatcam);
+  // Printed as well as asserted, so a reviewer reads the number and not the pass.
+  eprintln!(
+    "polygon-aperture: this tree {area:.9} mm², FlatCAM {flatcam:.9} mm², relative {relative:.3e}"
+  );
+  assert!(
+    relative < 1.0e-3,
+    "the polygon aperture is {area} mm² and FlatCAM measured {flatcam} for the same file \
+     (relative {relative:.3e})"
   );
 }
 
