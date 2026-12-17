@@ -130,3 +130,19 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   El test de paridad no se corre aparte: viaja con la corrida del workspace.
   Los cuelgues de arranque observados en O22/O26/O27 eran del transporte del proveedor y el humano los
   resolvió cambiando de provider; no son latencia de tests.
+
+- **L8 — Cierre de O27 (`885b061`), S7–S8.** S7: el lenguaje gana el único bloque `repeat <archivo>` …
+  `end`: corre una vez por fila de datos de un CSV (la primera línea no vacía es la cabecera),
+  `$COLUMNA` se resuelve desde ella (el scope de fila sombrea `--param`, el `repeat` más interno primero)
+  y cada iteración imprime `iteration <n> of <N> (row <csv line>)` en el reporte antes de sus líneas; los
+  bloques anidan. Un test afirma que el documento resultante es igual a ejecutar el bloque N veces a
+  mano. S8: `import`, `isolate` y `export` son comandos del script que **comparten los parsers y las
+  funciones de ejecución** de los subcomandos (sin segundo parser); actúan sobre el documento abierto y
+  escriben archivos como sus subcomandos. Un fallo detiene la corrida con **el código de ese
+  subcomando** (el test observa exit 4, el archivo exportado antes, y ningún documento guardado): el
+  `save` posterior no corre y el documento no se commitea.
+  Assess: riesgo `medium`, `reviewDue: false`. Suites: `cargo test --workspace` 1643, `pnpm vitest` 634,
+  lint y check limpios. Semántica a tener en cuenta: el `import` del script **anexa** al documento abierto
+  (camino de merge de cam-import), no lo reemplaza como el `--out` del subcomando; y los archivos que
+  escriben `--out` de `isolate`/`export` **persisten** aunque una línea posterior falle (sólo el documento
+  es transaccional), igual que los subcomandos.
