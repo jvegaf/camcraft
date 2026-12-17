@@ -58,19 +58,19 @@ export function setBoardViewFrame(next: BoardViewFrame | null) {
 }
 
 /**
- * 148 T1 (S2 · G-EXP-03): the canvas's own pixels as the PNG bytes the webview encoded.
+ * 148 T1 (S2 · G-EXP-03): the canvas's own pixels as the PNG the webview encoded, base64 as
+ * `toDataURL` spells it after its prefix.
  *
- * The bytes are the canvas's own `toDataURL('image/png')` payload decoded — no re-render, no
- * re-encode — so the framing inside the file is the framing on screen at the moment of the call.
- * `null` when there is no view to capture, which is the same state the ribbon disables the command
- * for.
+ * The string crosses the IPC boundary as it is: the webview already holds these characters and
+ * the host decodes them once. The old hop decoded them here into an array of numbers, a decimal
+ * number and a comma per byte allocated on the UI thread (DEBT-009); base64 is 4/3 characters per
+ * byte and nothing is allocated beyond the string the encoder already produced. `null` when there
+ * is no view to capture, which is the same state the ribbon disables the command for.
  */
-export function captureViewPng(): number[] | null {
+export function captureViewPng(): string | null {
   const dataUrl = surface?.capturePng() ?? null;
   if (!dataUrl?.startsWith(PNG_DATA_URL_PREFIX)) return null;
-  return Array.from(atob(dataUrl.slice(PNG_DATA_URL_PREFIX.length)), char =>
-    char.charCodeAt(0)
-  );
+  return dataUrl.slice(PNG_DATA_URL_PREFIX.length);
 }
 
 /** The prefix the canvas's own PNG encoder puts on its data URLs. */

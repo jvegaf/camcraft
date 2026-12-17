@@ -540,10 +540,11 @@ async function handleRunScript() {
   }
 }
 
-// 148 T1 (S2 · G-EXP-03): the view capture. The bytes are the canvas's own `toDataURL` payload —
-// no re-render — decoded to what the host command writes, captured only after the save dialog
-// returns, so the framing inside the file is the framing on screen at the moment of saving. A
-// capture with no view behind it is a refusal on the status line, not a file of nothing.
+// 148 T1 (S2 · G-EXP-03): the view capture. The payload is the canvas's own `toDataURL` base64 —
+// no re-render, no decode in the window — sent as the string it is and decoded once by the host
+// command (DEBT-009), captured only after the save dialog returns, so the framing inside the file
+// is the framing on screen at the moment of saving. A capture with no view behind it is a refusal
+// on the status line, not a file of nothing.
 type ViewImageFile = {
   schema: string;
   path: string;
@@ -556,13 +557,13 @@ async function handleSaveView() {
       filters: [{ name: 'PNG image', extensions: ['png'] }]
     });
     if (!target) return;
-    const bytes = captureViewPng();
-    if (!bytes) {
+    const pngBase64 = captureViewPng();
+    if (!pngBase64) {
       setStatus('Error: no board is open to save the view of', 'error');
       return;
     }
     const written = await invoke<ViewImageFile>('view_image_write', {
-      request: { outPath: target, bytes }
+      request: { outPath: target, pngBase64 }
     });
     setStatus(`View saved: ${written.path} · ${written.bytes} bytes`, 'ok');
   } catch (e) {

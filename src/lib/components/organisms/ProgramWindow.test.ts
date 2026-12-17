@@ -446,6 +446,111 @@ describe('ProgramWindow', () => {
     closeProgram();
   });
 
+  // DEBT-011: `update_settings` carries the stored preference, so a stored `system` survives a
+  // machining write. Deriving it from the applied palette rewrote it as an explicit `dark`/`light`
+  // even though the visible theme did not change.
+  it('writes a stored "system" theme preference unchanged', async () => {
+    let stored = {
+      theme: 'system',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: { diameterMm: 1.5 }
+    };
+    invoke.mockImplementation(
+      async (command: string, args?: { settings?: unknown }) => {
+        if (command === 'get_settings') return stored;
+        if (command === 'cam_program') return programText;
+        if (command === 'list_posts') return postCatalog;
+        if (command === 'update_settings') {
+          stored = { ...stored, ...(args?.settings as object) };
+          return stored;
+        }
+        throw new Error(`unexpected command ${command}`);
+      }
+    );
+    // What the layout did on startup: applied the stored preference, which renders dark.
+    applyTheme('system');
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          theme: 'system',
+          machining: {
+            diameterMm: 2.5,
+            feedMmPerMin: null,
+            plungeMmPerMin: null,
+            spindleRpm: null
+          }
+        }
+      })
+    );
+    // The visible theme is the one `system` already rendered: still the default dark palette.
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+
+    closeProgram();
+  });
+
+  it('writes a stored "light" theme preference as light', async () => {
+    let stored = {
+      theme: 'light',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: { diameterMm: 1.5 }
+    };
+    invoke.mockImplementation(
+      async (command: string, args?: { settings?: unknown }) => {
+        if (command === 'get_settings') return stored;
+        if (command === 'cam_program') return programText;
+        if (command === 'list_posts') return postCatalog;
+        if (command === 'update_settings') {
+          stored = { ...stored, ...(args?.settings as object) };
+          return stored;
+        }
+        throw new Error(`unexpected command ${command}`);
+      }
+    );
+    applyTheme('light');
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          theme: 'light',
+          machining: {
+            diameterMm: 2.5,
+            feedMmPerMin: null,
+            plungeMmPerMin: null,
+            spindleRpm: null
+          }
+        }
+      })
+    );
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    closeProgram();
+  });
+
   // R4-001: two edits in a row used to overlap two writes, and the older answer applied its set
   // over the newer edit. Only the latest write may land.
   it('discards a late answer from an older machining write', async () => {

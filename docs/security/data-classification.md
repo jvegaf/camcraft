@@ -94,7 +94,7 @@ que la persona elige en un diálogo nativo, y solo en dos direcciones:
   biblioteca de herramientas (`tool_library_import` y `tool_library_import_peek`, ambos con
   `path: String`, `src-tauri/src/lib.rs:2042`–`2050`, `:2240`, `:2273`).
 - **Sale**: el `.cmc` guardado, el G-code escrito y el JSON de la biblioteca exportado
-  (`tool_library_export`, `src-tauri/src/lib.rs:3325`, que escribe con `fs::write` en la ruta que
+  (`tool_library_export`, `src-tauri/src/lib.rs:3327`, que escribe con `fs::write` en la ruta que
   llegó del frontend, `src-tauri/src/lib.rs:2858`).
 
 Las rutas las devuelve el plugin de diálogo al webview y viajan al host como texto en el `invoke`; la

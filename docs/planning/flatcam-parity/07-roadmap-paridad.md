@@ -807,7 +807,7 @@ List`, `Film`, `Thieving`, `Markers`, `Punch`, `Levelling`, `Distance`, `Jump to
 puerta: es la lista de §8.5 y el humano puede revertirla fila a fila sin tocar ninguna decisión de
 producto.
 
-### 6.2 La que sigue abierta
+### 6.2 Las puertas abiertas, y su cierre
 
 **Puerta A — ¿Cuál es la shell? Resuelta (143): es el host Tauri.** `01` y `06` §6 (DIV-DOC-2) dejaron
 esta pregunta abierta: la página de contenedores declaraba el shell egui «heredado, deprecated, no recibe
@@ -825,14 +825,17 @@ Lo que sí se reasienta son las filas: las capacidades que sólo tenían impleme
 C-JOB-24 y C-JOB-26), porque un shell retirado no es una implementación; `DIV-DOC-2` queda resuelta en
 `06` §6 y `06` §3 recontó los estados.
 
-**Puerta B — ¿Se mete la medición del corpus en el gate?** El arnés de paridad y el baseline corren hoy
-fuera de `scripts/check.sh` (§7.1). O1 cierra la mitad barata —comparar los conteos de operación contra
-los goldens dentro de la suite—, pero la medición del corpus (`scripts/parity/run.sh`) y la de FlatCAM
-(`scripts/baseline/run.sh`) seguirían fuera.
-*Por defecto:* se acepta el riesgo declarado y O1 lo reduce; no se mete la medición en el gate porque
-cuesta minutos y necesita un entorno de FlatCAM que CI no tiene.
-*Condiciona:* el alcance de O1, y nada más. Mientras no se pague, toda ola cuyo criterio diga «cae dentro
-de 1e-3 relativo del de FlatCAM» (O3, O4, O6) se cierra con una medición que no se repite sola.
+**Puerta B — ¿Se mete la medición del corpus en el gate? Resuelta: sí, con el baseline opt-in.** El
+humano decidió que `scripts/parity/run.sh` corra siempre en `scripts/check.sh` y que
+`scripts/baseline/run.sh` corra sólo cuando `FLATCAM_PYTHON` apunte a un intérprete ejecutable con
+FlatCAM; sin la variable el gate imprime un `skip` que la nombra. La razón es que no hay checkout de
+FlatCAM garantizado en ninguna máquina —ni en CI, y menos en Windows, donde el instrumento es
+Python/Linux—, así que exigirlo haría rojo a quien no lo tiene, mientras que la medición del corpus no
+necesita nada externo y es la que detecta una regresión de paridad. O1 cierra la mitad barata:
+comparar los conteos de operación contra los goldens dentro de la suite.
+*Consecuencia:* el alcance de O1 no cambia, pero las olas cuyo criterio diga «cae dentro de 1e-3
+relativo del de FlatCAM» (O3, O4, O6) ya no se cierran con una medición que no se repite sola: la
+paridad se repite en cada gate y el baseline se repite cuando alguien define `FLATCAM_PYTHON`.
 
 ---
 
@@ -853,23 +856,22 @@ El roadmap **no inventa instrumentos**: reutiliza los que el árbol ya tiene y s
 | Gate de citas | Que cada `path:line` resuelva a un archivo y a una línea que existen; `--symbols-strict` además comprueba el identificador que la página nombra al lado | `bash scripts/check-citations.sh`, `bash scripts/check-citations.sh --symbols-strict` | `scripts/check-citations.sh:1`, `scripts/check.sh:14` |
 | Gate de estados de gaps | Que ningún hallazgo de `GAPS_CAMCRAFT.md` §3 pierda su id, su estado o su cita | `bash scripts/check-gaps-states.sh` | `scripts/check-gaps-states.sh:1` |
 | Gate de registros | Que las fichas de `odd/` conserven su forma | `bash scripts/check-records.sh` | `scripts/check-records.sh:1` |
-| Gate principal | Todo lo anterior más biome, svelte-check, `cargo check`, la suite de Rust y vitest | `just check` | la receta `check` del `justfile` (el gate no la atribuye: hay dos `justfile` en el árbol), `scripts/check.sh:57` |
+| Gate principal | Todo lo anterior más biome, svelte-check, `cargo check`, la suite de Rust, vitest y la medición del corpus; el baseline de FlatCAM sólo si `FLATCAM_PYTHON` está definido | `just check` | la receta `check` del `justfile` (el gate no la atribuye: hay dos `justfile` en el árbol), `scripts/check.sh:57` |
 
-### 7.1 La debilidad que hay que nombrar
+### 7.1 La debilidad que quedó
 
-**El arnés de paridad está fuera del gate.** No es una impresión: `scripts/check.sh` corre
-`cargo test --workspace` (`scripts/check.sh:57`), y los cuatro tests de
-integridad del corpus están `#[ignore]`d en esa suite desde la tarea 126 porque medían 696 s de los 945 s
-de un shard (`.github/workflows/ci.yml:378`). Corren sólo en el job `parity`, que es `workflow_dispatch`
-—un humano lo despacha— y no en cada push (`.github/workflows/ci.yml:382`, `:396`). Y la comparación de
-goldens del corpus (`scripts/parity/run.sh`) y la del baseline (`scripts/baseline/run.sh`) no aparecen en
-`scripts/check.sh` en absoluto.
+**El baseline de FlatCAM no corre solo.** Desde la Puerta B, `scripts/check.sh` corre la medición del
+corpus (`scripts/parity/run.sh`) en cada gate, además de `cargo test --workspace`
+(`scripts/check.sh:57`); el baseline (`scripts/baseline/run.sh`) corre sólo cuando `FLATCAM_PYTHON`
+apunta a un intérprete con FlatCAM. Los cuatro tests de integridad del corpus siguen `#[ignore]`d en esa
+suite desde la tarea 126 porque medían 696 s de los 945 s de un shard
+(`.github/workflows/ci.yml:378`): corren sólo en el job `parity`, que es `workflow_dispatch` —un humano lo
+despacha— y no en cada push (`.github/workflows/ci.yml:382`, `:396`).
 
-Consecuencia para este roadmap, dicha sin adorno: **una regresión del corpus o del baseline sólo se ve
-cuando alguien mide.** O1 la reduce a la mitad (los conteos de operación contra los goldens dentro de la
-suite, sin FlatCAM) y la puerta B decide si se paga el resto. Mientras no se pague, toda ola de §3 cuyo
-criterio diga «cae dentro de 1e-3 relativo del de FlatCAM» se cierra con una medición que **no se repite
-sola**, y eso hay que decirlo en la PR.
+Consecuencia para este roadmap, dicha sin adorno: **una regresión de paridad ya se ve sola en cada gate,
+pero una del baseline sólo se ve cuando alguien lo mide con `FLATCAM_PYTHON`.** Toda ola de §3 cuyo
+criterio diga «cae dentro de 1e-3 relativo del de FlatCAM» tiene que decir en la PR con qué medición se
+cerró, porque el gate no la repite por ella.
 
 ---
 

@@ -73,4 +73,21 @@ else
   echo "skip: pnpm/package.json no disponible"
 fi
 
+echo "== parity =="
+# La medición del corpus es parte del gate, no opcional: una regresión de paridad sólo se ve cuando
+# alguien mide, y esto es lo único que la mide sola en cada pasada. Va al final porque tarda minutos.
+./scripts/parity/run.sh
+
+echo "== baseline (FlatCAM, opcional) =="
+# El baseline necesita un intérprete Python con FlatCAM instalado, que no está garantizado en ninguna
+# máquina (ni en CI, y menos en Windows). Por eso es opt-in: corre sólo cuando FLATCAM_PYTHON nombra
+# un ejecutable, y el skip dice cómo habilitarlo.
+if [ -z "${FLATCAM_PYTHON:-}" ]; then
+  echo "skip: FLATCAM_PYTHON no está definido; el baseline de FlatCAM no corre (FLATCAM_PYTHON=<python de FlatCAM> ./scripts/check.sh)"
+elif [ ! -x "$FLATCAM_PYTHON" ]; then
+  echo "skip: FLATCAM_PYTHON=$FLATCAM_PYTHON no es ejecutable; el baseline de FlatCAM no corre"
+else
+  ./scripts/baseline/run.sh
+fi
+
 echo "all gates green"

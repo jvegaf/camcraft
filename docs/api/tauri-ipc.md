@@ -34,7 +34,7 @@ invocan los comandos por IPC (`src-tauri/src/lib.rs:invoke_handler`; el arnés d
 String`, `#[serde(rename_all = "camelCase")]`). El código es estable y el mensaje es la
 frase propia del crate que rechazó la operación, sin parafrasear (por ejemplo
 `src-tauri/src/lib.rs:authoring_error`, `:geometry_error`). Desde el tramo 145 (T9, S21) todo
-comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3451`): un pánico no se
+comando corre dentro de `catch_command_panics` (`src-tauri/src/lib.rs:3453`): un pánico no se
 come — se escribe una entrada con su mensaje en el archivo de log del directorio de datos y la
 ventana ve el texto — y cruza la frontera como un `Err` con el código `command_panicked`, cuyo
 mensaje nombra la ruta del log.
@@ -368,7 +368,7 @@ abrir un G-code existente.
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
 | `document_export_write` | `request: export::ExportWriteRequest` | `export::ExportFileDto` | `export_refused`, `export_write_failed`, `state_poisoned` | `src-tauri/src/lib.rs:document_export_write` |
-| `view_image_write` | `request: view::ViewImageWriteRequest` | `view::ViewImageDto` | `view_bytes_invalid`, `view_write_failed` | `src-tauri/src/lib.rs:view_image_write` |
+| `view_image_write` | `request: view::ViewImageWriteRequest` | `view::ViewImageDto` | `view_bytes_invalid`, `view_bytes_too_large`, `view_write_failed` | `src-tauri/src/lib.rs:view_image_write` |
 | `pdf_print_write` | `request: pdf::PdfPrintRequest` | `pdf::PdfFileDto` | `pdf_refused`, `pdf_write_failed`, `state_poisoned` | `src-tauri/src/lib.rs:pdf_print_write` |
 | `script_run` | `request: script::ScriptRunRequest` | `script::ScriptRunDto` | `script_failed`, `state_poisoned` | `src-tauri/src/lib.rs:script_run` |
 | `list_posts` | — | `posts::PostCatalogDto` | `posts_dir_unreadable`, `state_poisoned` | `src-tauri/src/lib.rs:list_posts` |
@@ -381,7 +381,7 @@ Forma de los payloads:
 |---|---|---|
 | `ExportWriteRequest` | `outPath` | `src-tauri/src/export.rs:28` |
 | `ExportFileDto` | `schema` (`"cam-export-file@1"`), `path`, `bytes` | `src-tauri/src/export.rs:36` |
-| `ViewImageWriteRequest` | `outPath`, `bytes` (el PNG que codificó el webview) | `src-tauri/src/view.rs:28` |
+| `ViewImageWriteRequest` | `outPath`, `pngBase64` (el PNG que codificó el webview, en base64 como lo escribe `toDataURL` tras su prefijo) | `src-tauri/src/view.rs:49` |
 | `ViewImageDto` | `schema` (`"cam-view-image@1"`), `path`, `bytes` | `src-tauri/src/view.rs:38` |
 | `PdfPrintRequest` | `outPath` | `src-tauri/src/pdf.rs:24` |
 | `PdfFileDto` | `schema` (`"cam-pdf-file@1"`), `path`, `bytes` | `src-tauri/src/pdf.rs:32` |
@@ -400,9 +400,12 @@ Forma de los payloads:
   La escritura es entera o nada, por el mismo `write_whole` del programa
   (`src-tauri/src/program.rs:write_whole`).
 - `view_image_write` no toma `AppRuntime`: escribe la captura que el webview codificó y no toca el
-  documento. Antes de escribir comprueba la firma PNG; unos bytes que no lo son se rechazan con
-  `view_bytes_invalid` y el archivo elegido no se reemplaza. Lo que escribió el navegador se guarda
-  tal cual, sin re-codificar ni reescalar (`src-tauri/src/view.rs:view_image_write_impl`).
+  documento. La captura cruza como `pngBase64` y el host la decodifica una vez; antes de escribir
+  valida el PNG entero —cada chunk con su tipo, longitud y CRC-32, `IHDR` primero e `IEND` al
+  final— y rechaza con `view_bytes_invalid` lo que no lo sea. Un payload de más de 64 MiB se
+  rechaza con `view_bytes_too_large`, comprobado antes de asignar nada. En ambos casos el archivo
+  elegido no se reemplaza. Lo que escribió el navegador se guarda tal cual, sin re-codificar ni
+  reescalar (`src-tauri/src/view.rs:view_image_write_impl`).
 - `pdf_print_write` imprime el documento abierto, una página por toolpath, con los bytes de
   `cam_export::pdf::export`; un documento sin nada que imprimir o un toolpath que el PDF no puede
   llevar se rechaza con `pdf_refused` y el mensaje del crate (`"pdf refused: <motivo>"`), sin tocar
@@ -532,7 +535,7 @@ cae en el mapa de geometría (`layer_visibility_error`, `src-tauri/src/lib.rs:12
 La biblioteca es de la aplicación, no del documento: un `tools.sqlite` por instalación dentro del
 directorio de datos (`TOOL_LIBRARY_FILE`, `src-tauri/src/lib.rs:1982`). Las escrituras pasan por un
 lock de proceso (`TOOL_LIBRARY_WRITE`, `src-tauri/src/lib.rs:1995`, tomado por
-`with_tool_library_write`, `src-tauri/src/lib.rs:2475`).
+`with_tool_library_write`, `src-tauri/src/lib.rs:2477`).
 
 | Comando | Argumentos (firma Rust) | Retorno | Errores que propaga | Fuente |
 |---|---|---|---|---|
@@ -627,10 +630,10 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 
 ## Conteo y verificación del registro
 
-El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3570-3630) enumera
+El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3572-3632) enumera
 **57** comandos, y hay exactamente 57 entradas — y 58 atributos `#[tauri::command]` en el archivo:
 el que no está en el registro es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:11864`), nunca la aplicación. Por grupos:
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:11866`), nunca la aplicación. Por grupos:
 
 - Documento y archivos: 11 (los 9 anteriores más `settings_export` y `settings_import`).
 - Estado CAM: 8.

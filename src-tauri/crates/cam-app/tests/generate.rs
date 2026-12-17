@@ -1140,6 +1140,168 @@ fn a_panelize_grid_exceeding_a_declared_constraint_is_refused_naming_it() {
   assert!(stream.move_count() > 0, "the grid's copies exist");
 }
 
+/// DEBT-008: a negative spacing flips the grid's direction, it does not shrink it. The cap is
+/// checked against the extent's magnitude, so a grid reaching 60 mm is refused by a 50 mm cap even
+/// when the signed arithmetic would report -20 mm.
+#[test]
+fn a_negative_spacing_cannot_evade_a_declared_constraint() {
+  let panelize = |spacing_x, spacing_y, constrain_x, constrain_y| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows: 3,
+      columns: 3,
+      spacing_x,
+      spacing_y,
+      constrain_x,
+      constrain_y,
+    });
+    document
+  };
+  let tools = vec![tool()];
+
+  // Three 20 mm wide copies 20 mm apart reach 60 mm whichever way the spacing points.
+  let error = generate(GenerateRequest {
+    document: &panelize(
+      Length::from_mm(-20.0),
+      Length::from_mm(20.0),
+      Some(Length::from_mm(50.0)),
+      None,
+    ),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a negative spacing must not shrink the requested extent under the cap");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "width",
+      requested_mm: 60.0,
+      maximum_mm: 50.0,
+    },
+    "{error:?}"
+  );
+
+  // The same on Y: three 10 mm tall copies 20 mm apart reach 50 mm, over a 40 mm cap.
+  let error = generate(GenerateRequest {
+    document: &panelize(
+      Length::from_mm(20.0),
+      Length::from_mm(-20.0),
+      None,
+      Some(Length::from_mm(40.0)),
+    ),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a negative spacing must not shrink the requested extent under the cap");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeConstraintExceeded {
+      toolpath_id: "TP1".into(),
+      axis: "height",
+      requested_mm: 50.0,
+      maximum_mm: 40.0,
+    },
+    "{error:?}"
+  );
+
+  // A cap the real extent fits under still emits: 60 mm and 50 mm exactly.
+  let stream = generate(GenerateRequest {
+    document: &panelize(
+      Length::from_mm(-20.0),
+      Length::from_mm(-20.0),
+      Some(Length::from_mm(60.0)),
+      Some(Length::from_mm(50.0)),
+    ),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a grid within its caps emits whatever direction it grows in");
+  assert!(stream.move_count() > 0, "the grid's copies exist");
+}
+
+/// DEBT-008: the grid is bounded absolutely before the nested loop, so a document with a huge
+/// row/column count (or too many copies for its contour count) is refused instead of enqueuing
+/// millions of `profile` calls. A grid under the cap still emits.
+#[test]
+fn a_panelize_grid_over_the_absolute_cap_is_refused_before_it_is_attempted() {
+  let panelize = |rows, columns| {
+    let mut document = document_with_isolation();
+    document.toolpaths[0].operation = Operation::Panelize(PanelizeParams {
+      rows,
+      columns,
+      spacing_x: Length::from_mm(2.0),
+      spacing_y: Length::from_mm(2.0),
+      constrain_x: None,
+      constrain_y: None,
+    });
+    document
+  };
+  let tools = vec![tool()];
+
+  // 100 000 x 100 000 cells is ten billion copies of the one cited contour: far past the cap.
+  let error = generate(GenerateRequest {
+    document: &panelize(100_000, 100_000),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("a ten-billion-copy panel is a refusal, not an attempt");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeGridTooLarge {
+      toolpath_id: "TP1".into(),
+      rows: 100_000,
+      columns: 100_000,
+      contours: 1,
+      cells: 10_000_000_000,
+      copies: 10_000_000_000,
+      max_cells: 1_000_000,
+      max_copies: 10_000,
+    },
+    "{error:?}"
+  );
+  let message = error.to_string();
+  assert!(message.contains("cap"), "names the cap: {message}");
+  assert!(message.contains("100000"), "names rows and columns: {message}");
+  assert!(message.contains("10000000000"), "names the requested cells and copies: {message}");
+
+  // 200 x 200 cells fits the cell cap but is 40 000 copies: the copy cap alone refuses it.
+  let error = generate(GenerateRequest {
+    document: &panelize(200, 200),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect_err("too many copies is a refusal even when the cell count fits");
+  assert_eq!(
+    error,
+    GenerateError::PanelizeGridTooLarge {
+      toolpath_id: "TP1".into(),
+      rows: 200,
+      columns: 200,
+      contours: 1,
+      cells: 40_000,
+      copies: 40_000,
+      max_cells: 1_000_000,
+      max_copies: 10_000,
+    },
+    "{error:?}"
+  );
+
+  // A grid well under both caps still emits, one approach rapid per copy.
+  let stream = generate(GenerateRequest {
+    document: &panelize(10, 10),
+    toolpath_id: "TP1",
+    tools: Some(&tools),
+  })
+  .expect("a 10 x 10 panel is under the cap and emits");
+  let approaches = stream.segments[0]
+    .moves
+    .iter()
+    .filter(|motion| matches!(motion, Move::Rapid { .. }))
+    .count();
+  assert_eq!(approaches, 100, "one approach per copy");
+}
+
 /// R3-003, as revised: the one operation this generator still has no strategy for is refused in its
 /// own words. `NonCopperClear` used to be the third and `Panelize` the second; the clearing tests
 /// below hold the former to generating instead, and the panel tests above hold the latter.

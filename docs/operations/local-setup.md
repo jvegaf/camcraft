@@ -121,8 +121,11 @@ just dev
   citas: resuelve cada `path:line` y exige que la línea nombrada lleve el símbolo), después
   `scripts/check.sh:16-17` (GAPS), `:19-20` (deudas) y `:22-23` (records), `:25-32` (el arnés de tooling),
   `scripts/check.sh:34-39` (`pnpm lint`), `:41-46` (`pnpm check`) y `:48-53` (`cargo check --workspace`),
-  `scripts/check.sh:55-60` (`cargo test --workspace`) y `:62-74` (`pnpm test`).
-  Termina imprimiendo `all gates green` (`scripts/check.sh:76`).
+  `scripts/check.sh:55-60` (`cargo test --workspace`), `:62-74` (`pnpm test`), `:76-79` (la medición del
+  corpus: `scripts/parity/run.sh`) y `scripts/check.sh:81-91` (el baseline de FlatCAM:
+  `scripts/baseline/run.sh` sólo si `FLATCAM_PYTHON` está definido y es ejecutable; si no, imprime un
+  `skip` que nombra la variable).
+  Termina imprimiendo `all gates green` (`scripts/check.sh:93`).
 
 Recetas sueltas del mismo gate, para correr una sola cosa:
 
