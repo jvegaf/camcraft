@@ -70,3 +70,18 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   (aperturas), O3 (`import` en el lenguaje). Se recorre en el orden de §3.6 (O24→O30).
 - **L3** — Rama `feat/148-tramo5-exportacion-automatizacion` sobre `origin/master` (`6145c82`); ficha 148 y
   fila en `odd/tasks/INDEX.md`.
+
+- **L4 — Cierre de O24 (`5448d02`), S1–S2. Revisión nativa APROBADA en una ronda**
+  (`review-0fdf56928fcf20a9`). S1: la ribbon gana `Export DXF` (grupo File) y un comando IPC que llama al
+  mismo `cam_export::export_bytes(&document, Format::Dxf)` que la CLI, así los bytes coinciden por
+  construcción; un rechazo (`export_refused`, con la forma del mensaje de la CLI verbatim) se responde
+  **antes de escribir** y la ventana no escribe archivo y muestra el motivo. S2: `Save view` (pestaña View,
+  grupo `Capture`) captura los píxeles PNG del propio canvas montado (`toDataURL` por el canal de la
+  superficie, sin re-render: el encuadre es el de la pantalla por construcción) y un comando del host valida
+  la firma PNG y escribe atómicamente. `cam-export` (crate del workspace) queda enlazado en el binario de
+  escritorio — el riesgo item 5; `write_whole` pasó a bytes y `cam_program_write` no cambió. RED observado,
+  GREEN: `cargo test --workspace` verde, `pnpm vitest` 625, lint y check limpios.
+  **Avisos no bloqueantes**: (a) la validación PNG es sólo la firma de 8 bytes — un payload truncado o
+  firma+sólido se acepta y reemplaza el destino (R1-001 fue refutado; R3-001/R4-001 informativos del mismo
+  punto); (b) el PNG se decodifica a un array de números por IPC sin tope de tamaño — una captura muy grande
+  puede asignar cientos de MB en el hilo de UI (R4-002).
