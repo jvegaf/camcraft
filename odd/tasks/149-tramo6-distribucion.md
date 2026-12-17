@@ -54,3 +54,11 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   cadena tecleada falla; el test del frontend responde valores que ningún literal podría llevar y afirma que
   las cadenas reales no están. Assess: `medium`, `reviewDue: false`. Suites: `--workspace` verde,
   `pnpm vitest` 657, lint y check limpios.
+
+- **L6 — Cierre de O33 (`ccc08fb`), S3. TRAMO 6 COMPLETO: O31–O33.** `Report a bug` (grupo App, junto a About)
+  abre un diálogo compuesto por un comando IPC de sólo lectura: la misma versión del manifiesto que lee About,
+  el OS y arco del target de Rust desde `std::env::consts` (nunca tecleado en el frontend) y la ruta del log.
+  **La ruta se informa sólo si el archivo existe** (`is_file`, no `exists`): sin log escrito el texto lo dice
+  liso y la acción del opener está ausente; con log, `Open log location` lo revela por el plugin ya registrado
+  y un fallo se muestra verbatim. El texto es un bloque seleccionable para copiar el reporte. Assess:
+  `medium`, `reviewDue: false`. Suites: `--workspace` verde, `pnpm vitest` 665, lint y check limpios.
