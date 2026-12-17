@@ -27,6 +27,10 @@ tauri-plugin-log = "2"
 
 # Dominio CAM
 cam-app = { workspace = true }
+# 148 T3 (S5): the window runs a .cam script through the same engine `cam-cli script` uses, so the
+# report and the `line L:C` diagnostic cannot disagree. Workspace crate, no new external dependency
+# (item-5-shaped: a new dependency in the desktop binary).
+cam-cli = { workspace = true }
 # The interchange writers (DXF, and later the rest of `cam_export::Format`): the window's document
 # export calls the same producer `cam-cli export` calls, so the two writes cannot disagree (148 T1,
 # S1). Workspace crate, no new external dependency.

@@ -141,10 +141,14 @@ COMMANDS:
     tools list <library>      List the tools in a SQLite library
     tools add <library>       Add a tool (--id, --diameter, --number; --kind, geometry and cutting flags)
     postp validate <file>     Parse a .pp post-processor and report what it declares
-    script <file.cam>         Run a command language script against the document it opens. It takes no
-                              --out and writes nothing except the document a `save` line names. It
-                              reads the sheet, part, parts and cutlist commands, and the same report every
-                              command prints on the command line. A refusal names the line and the
+    script [--param NAME=VALUE ...] <file.cam>
+                              Run a command language script against the document it opens. It takes no
+                              --out and writes nothing except the document a `save` line names.
+                              --param NAME=VALUE (repeatable) binds a named parameter; a $NAME token in
+                              an argument position is substituted with its value, and a reference to a
+                              parameter not provided is code 2 naming the parameter.
+                              It reads the sheet, part, parts and cutlist commands, and the same report
+                              every command prints on the command line. A refusal names the line and the
                               column, and the document is left exactly as the file held it
 
 EXIT CODES:

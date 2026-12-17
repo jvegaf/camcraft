@@ -503,6 +503,40 @@ async function handlePrintPdf() {
   }
 }
 
+// 148 T3 (S5 · G-EXP-06): run a .cam script on the open document through the same engine the CLI
+// uses. The report is the engine's own stdout and a failure carries the engine's own `line L:C`
+// diagnostic — the same text `cam-cli script` produces for the same file and document.
+type ScriptRunResult = {
+  schema: string;
+  report: string;
+  notices: string;
+};
+
+async function handleRunScript() {
+  try {
+    const target = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'CAM script', extensions: ['cam'] }]
+    });
+    if (!target) return;
+    const scriptPath = Array.isArray(target) ? target[0] : target;
+    const result = await invoke<ScriptRunResult>('script_run', {
+      request: { scriptPath }
+    });
+    await refreshDocumentStatus();
+    await refreshCamContext();
+    await refreshOperations();
+    bumpBoardRevision();
+    // Show the report text exactly as the engine wrote it (S5).
+    setStatus(result.report, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    // Show the same `line L:C` diagnostic string the CLI prints to stderr (S5).
+    setStatus(`error: ${refusal.message}`, 'error');
+  }
+}
+
 // 148 T1 (S2 · G-EXP-03): the view capture. The bytes are the canvas's own `toDataURL` payload —
 // no re-render — decoded to what the host command writes, captured only after the save dialog
 // returns, so the framing inside the file is the framing on screen at the moment of saving. A
@@ -582,6 +616,7 @@ function handleBack() {
         onExportGcode={handleExportGcode}
         onExportDocument={handleExportDocument}
         onPrintPdf={handlePrintPdf}
+        onRunScript={handleRunScript}
         onSaveView={handleSaveView}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}

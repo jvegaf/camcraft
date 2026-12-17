@@ -452,3 +452,199 @@ fn a_script_needs_a_path_and_an_open_document() {
 
   std::fs::remove_dir_all(&directory).ok();
 }
+
+#[test]
+fn a_named_parameter_is_substituted_in_argument_positions() {
+  let directory = scratch("param-subst");
+  let document = write_document(&directory, &[]);
+  let out = directory.join("out.cmc");
+  let script = write_script(
+    &directory,
+    "param.cam",
+    "open $DOC\nsheet $W $H\nvalidate\nsave $OUT\n",
+  );
+
+  let outcome = run(&[
+    "script",
+    "--param",
+    &format!("DOC={}", document.display()),
+    "--param",
+    "W=100",
+    "--param",
+    "H=200",
+    "--param",
+    &format!("OUT={}", out.display()),
+    script.to_str().expect("utf8"),
+  ]);
+  assert_eq!(
+    outcome.code, 0,
+    "stderr: {} stdout: {}",
+    outcome.stderr, outcome.stdout
+  );
+  assert_eq!(
+    outcome.stdout,
+    "valid: 1 layer(s), 2 entity(ies), 1 toolpath(s)\n"
+  );
+  assert!(
+    outcome.stderr.contains("wrote"),
+    "save notice goes to stderr: {}",
+    outcome.stderr
+  );
+  let loaded = cam_store::document::load_document(&out).expect("saved");
+  let nesting = loaded.nesting.expect("nesting");
+  assert_eq!(nesting.sheets[0].width, cam_units::Length::from_mm(100.0));
+  assert_eq!(nesting.sheets[0].height, cam_units::Length::from_mm(200.0));
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn an_unbound_parameter_reference_fails_with_code_2_and_names_the_parameter() {
+  let directory = scratch("param-missing");
+  let document = write_document(&directory, &[]);
+  let script = write_script(
+    &directory,
+    "missing.cam",
+    &format!("open {}\nsheet $WIDTH 100\n", document.display()),
+  );
+
+  let outcome = script_outcome(&script);
+  assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+  assert!(
+    outcome.stderr.contains("line 2:7:"),
+    "the refusal names the line and column: {}",
+    outcome.stderr
+  );
+  assert!(
+    outcome.stderr.contains("WIDTH"),
+    "the refusal names the parameter: {}",
+    outcome.stderr
+  );
+  assert!(
+    outcome.stderr.contains("--param"),
+    "the refusal tells how to provide it: {}",
+    outcome.stderr
+  );
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn a_malformed_or_duplicate_param_is_refused_with_code_2() {
+  let directory = scratch("param-bad");
+  let document = write_document(&directory, &[]);
+  let script = write_script(
+    &directory,
+    "ok.cam",
+    &format!("open {}\nvalidate\n", document.display()),
+  );
+  let script_path = script.to_str().expect("utf8");
+
+  let malformed = run(&["script", "--param", "NOEQUALS", script_path]);
+  assert_eq!(malformed.code, 2, "{}", malformed.stderr);
+  assert!(malformed.stderr.contains("NOEQUALS"), "{}", malformed.stderr);
+  assert!(
+    malformed.stderr.contains("NAME=VALUE"),
+    "{}",
+    malformed.stderr
+  );
+
+  let missing_value = run(&["script", "--param"]);
+  assert_eq!(missing_value.code, 2, "{}", missing_value.stderr);
+  assert!(missing_value.stderr.contains("--param"), "{}", missing_value.stderr);
+
+  let duplicate = run(&[
+    "script",
+    "--param",
+    "X=1",
+    "--param",
+    "X=2",
+    script_path,
+  ]);
+  assert_eq!(duplicate.code, 2, "{}", duplicate.stderr);
+  assert!(duplicate.stderr.contains('X'), "{}", duplicate.stderr);
+  assert!(
+    duplicate.stderr.to_lowercase().contains("duplicate"),
+    "{}",
+    duplicate.stderr
+  );
+
+  let bad_name = run(&["script", "--param", "=1", script_path]);
+  assert_eq!(bad_name.code, 2, "{}", bad_name.stderr);
+
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+/// S5 (G-EXP-06): the window runs a script through the same engine the CLI uses. For the same
+/// script file and the same document, the hosted (window) run produces the same report and the same
+/// `line L:C` diagnostic as the CLI's file run, byte for byte.
+#[test]
+fn the_window_hosted_run_matches_cli_report_and_diagnostic_for_the_same_file_and_document() {
+  let directory = scratch("window-parity");
+  let document = write_document(&directory, &[]);
+
+  // A script that works both as a CLI file script (`open` reads the document) and as a hosted
+  // window run (`open` is a no-op because the document is already provided).
+  let script = write_script(
+    &directory,
+    "run.cam",
+    &format!(
+      "open {}\nvalidate\nsheet 100 80\nvalidate\n",
+      document.display()
+    ),
+  );
+
+  // CLI path (file mode).
+  let mut cli_out = Vec::new();
+  let mut cli_err = Vec::new();
+  cam_cli::script::run_script_to(&script, &mut cli_out, &mut cli_err).expect("cli run");
+
+  // Window path (hosted, same engine, document already open).
+  let mut doc = cam_store::document::load_document(&document).expect("load");
+  let mut win_out = Vec::new();
+  let mut win_err = Vec::new();
+  cam_cli::script::run_script_on_open(
+    &script,
+    &mut doc,
+    Some(&document),
+    &mut win_out,
+    &mut win_err,
+  )
+  .expect("window run");
+
+  assert_eq!(win_out, cli_out, "report must be byte-identical");
+  assert_eq!(win_err, cli_err, "notices must be byte-identical");
+
+  // The hosted run mutated the caller's document (sheet was added).
+  assert!(doc.nesting.is_some(), "the sheet command mutated the document");
+
+  // Failure case: same `line L:C` diagnostic.
+  let bad = write_script(
+    &directory,
+    "bad.cam",
+    &format!("open {}\nsheet 0 100\n", document.display()),
+  );
+  let mut cli_out2 = Vec::new();
+  let mut cli_err2 = Vec::new();
+  let cli_fail =
+    cam_cli::script::run_script_to(&bad, &mut cli_out2, &mut cli_err2).unwrap_err();
+  let mut doc2 = cam_store::document::load_document(&document).expect("load");
+  let mut win_out2 = Vec::new();
+  let mut win_err2 = Vec::new();
+  let win_fail = cam_cli::script::run_script_on_open(
+    &bad,
+    &mut doc2,
+    Some(&document),
+    &mut win_out2,
+    &mut win_err2,
+  )
+  .unwrap_err();
+  assert_eq!(
+    win_fail.to_string(),
+    cli_fail.to_string(),
+    "diagnostic must be identical"
+  );
+  assert_eq!(win_out2, cli_out2, "report before failure must match");
+
+  std::fs::remove_dir_all(&directory).ok();
+}

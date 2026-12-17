@@ -54,6 +54,8 @@ interface Props {
   onExportDocument?: () => void;
   /** 148 T2 (S3 · G-EXP-04): the PDF print, a File action like the document export. */
   onPrintPdf?: () => void;
+  /** 148 T3 (S5): run a .cam script over the open document through the CLI's engine. */
+  onRunScript?: () => void;
   /** 148 T1 (S2): the view capture, a command on the mounted canvas like the zoom commands. */
   onSaveView?: () => void;
   onSettings?: () => void;
@@ -73,6 +75,7 @@ let {
   onExportGcode,
   onExportDocument,
   onPrintPdf,
+  onRunScript,
   onSaveView,
   onSettings,
   onToolLibrary,
@@ -480,6 +483,14 @@ async function handleTheme() {
               onclick={onPrintPdf}
             />
           {/if}
+          {#if onRunScript}
+            <RibbonCommand
+              icon="code"
+              label="Run script"
+              size="mini"
+              onclick={onRunScript}
+            />
+          {/if}
           <div class={miniSep} aria-hidden="true"></div>
           {#if onImport}
             <RibbonCommand
@@ -624,6 +635,16 @@ async function handleTheme() {
               icon="export-file"
               label="Print (PDF)"
               onclick={onPrintPdf}
+            />
+          {/if}
+          <!-- 148 T3 (S5): run a .cam script on the open document through the same engine the CLI
+               uses. The script is picked with the host's open dialog; the report/diagnostic is the
+               engine's own. -->
+          {#if onRunScript}
+            <RibbonCommand
+              icon="code"
+              label="Run script"
+              onclick={onRunScript}
             />
           {/if}
         </RibbonGroup>

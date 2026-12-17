@@ -19,6 +19,7 @@ mod export;
 mod pdf;
 mod posts;
 mod program;
+mod script;
 mod view;
 
 #[derive(Debug, Serialize)]
@@ -2107,6 +2108,20 @@ fn view_image_write(
   catch_command_panics(|| view::view_image_write_impl(request))
 }
 
+/// Run a `.cam` script over the open document (148 T3, S5).
+///
+/// The script is executed by the same engine `cam-cli script` uses, over the document the window
+/// already holds. The report is the engine's stdout and a failure carries the engine's `line L:C`
+/// diagnostic, so the window shows the same text the CLI would produce for the same file and
+/// document.
+#[tauri::command]
+fn script_run(
+  runtime: State<'_, AppRuntime>,
+  request: script::ScriptRunRequest,
+) -> Result<script::ScriptRunDto, CommandErrorDto> {
+  catch_command_panics(|| script::script_run_impl(&runtime, request))
+}
+
 /// Print the open document to PDF, one page per toolpath, into the path the host's save dialog
 /// returned (148 T2, S3 · G-EXP-04).
 ///
@@ -3287,6 +3302,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_program_write,
     document_export_write,
     view_image_write,
+    script_run,
     pdf_print_write,
     list_posts,
     select_post,

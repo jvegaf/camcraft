@@ -40,6 +40,7 @@ cam-import = { path = "src-tauri/crates/cam-import" }
 cam-excellon = { path = "src-tauri/crates/cam-excellon" }
 cam-gerber = { path = "src-tauri/crates/cam-gerber" }
 cam-export = { path = "src-tauri/crates/cam-export" }
+cam-cli = { path = "src-tauri/crates/cam-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"

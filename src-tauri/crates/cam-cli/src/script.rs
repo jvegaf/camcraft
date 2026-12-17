@@ -32,7 +32,7 @@ use cam_model::{Document, Nesting, NestingPart, NestingSheet};
 use cam_units::Length;
 
 use crate::pieces::{author_parts, cut_list_document, cutlist_args, parts_args, save_report};
-use crate::{fresh_part_id, fresh_sheet_id, only_path, validate_report, write_report, Failure};
+use crate::{fresh_part_id, fresh_sheet_id, validate_report, write_report, Failure};
 
 /// Why a command that needs the document says so: a script reads one, it never guesses at one.
 const NO_DOCUMENT: &str = "no document is open: a script reads one with `open <document>`";
@@ -113,14 +113,95 @@ const COMMANDS: &[Command] = &[
   },
 ];
 
-/// Run a script: `cam-cli script <file>`.
+/// Run a script: `cam-cli script [--param NAME=VALUE ...] <file>`.
 ///
-/// The script's own path is the one thing this command reads from the command line; every path a
-/// command needs comes from the script itself, so nothing is read from the environment, the working
-/// directory or another file (M10 invariant 3).
+/// The script's own path is the one positional argument. Named parameters (`--param NAME=VALUE`,
+/// repeatable) are the only other input the command reads: they come from the command line, never
+/// from the environment, and they are substituted for `$NAME` tokens in argument positions inside
+/// the script (M10 invariant 3 keeps the no-ambient-input rule intact).
 pub(crate) fn script_command(rest: &[String]) -> Result<(), Failure> {
-  let path = only_path(rest, "script")?;
-  run_script(&path, &mut std::io::stdout())
+  let args = script_args(rest)?;
+  run_script_with_params(&args.script, &mut std::io::stdout(), &args.params)
+}
+
+/// Parsed arguments for `cam-cli script`.
+struct ScriptArgs {
+  script: PathBuf,
+  params: Vec<(String, String)>,
+}
+
+/// Parse `cam-cli script [--param NAME=VALUE ...] <file>`.
+fn script_args(rest: &[String]) -> Result<ScriptArgs, Failure> {
+  let mut script: Option<PathBuf> = None;
+  let mut params: Vec<(String, String)> = Vec::new();
+  let mut index = 0;
+  while index < rest.len() {
+    let token = &rest[index];
+    if token == "--param" {
+      let value = rest.get(index + 1).ok_or_else(|| {
+        Failure::input("--param requires a value in the form NAME=VALUE")
+      })?;
+      let (name, param_value) = parse_param(value)?;
+      if params.iter().any(|(existing, _)| existing == &name) {
+        return Err(Failure::input(format!(
+          "duplicate script parameter {name:?}: --param names each parameter once"
+        )));
+      }
+      params.push((name, param_value));
+      index += 2;
+      continue;
+    }
+    if token.starts_with("--param=") {
+      let value = &token["--param=".len()..];
+      let (name, param_value) = parse_param(value)?;
+      if params.iter().any(|(existing, _)| existing == &name) {
+        return Err(Failure::input(format!(
+          "duplicate script parameter {name:?}: --param names each parameter once"
+        )));
+      }
+      params.push((name, param_value));
+      index += 1;
+      continue;
+    }
+    if token.starts_with('-') {
+      return Err(Failure::input(format!(
+        "unknown option {token:?}; script takes [--param NAME=VALUE ...] <file>"
+      )));
+    }
+    if script.is_some() {
+      return Err(Failure::input(format!(
+        "script takes exactly one path, got an extra argument {token:?}"
+      )));
+    }
+    script = Some(PathBuf::from(token));
+    index += 1;
+  }
+  let script = script.ok_or_else(|| Failure::input("script requires a path"))?;
+  Ok(ScriptArgs { script, params })
+}
+
+/// Parse one `NAME=VALUE` parameter binding.
+fn parse_param(value: &str) -> Result<(String, String), Failure> {
+  let Some((name, param_value)) = value.split_once('=') else {
+    return Err(Failure::input(format!(
+      "malformed --param {value:?}: expected NAME=VALUE"
+    )));
+  };
+  if !is_param_name(name) {
+    return Err(Failure::input(format!(
+      "malformed --param {value:?}: the name must be a non-empty identifier (letters, digits, underscore)"
+    )));
+  }
+  Ok((name.to_owned(), param_value.to_owned()))
+}
+
+fn is_param_name(name: &str) -> bool {
+  let mut chars = name.chars();
+  let Some(first) = chars.next() else {
+    return false;
+  };
+  (first.is_ascii_alphabetic() || first == '_')
+    && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Run a script, writing every report its commands produce to `out`.
@@ -133,7 +214,16 @@ pub(crate) fn script_command(rest: &[String]) -> Result<(), Failure> {
 /// The refusals are the same [`Failure`] either way, each carrying the `line {line}:{column}: {message}`
 /// diagnostic of the line that caused it (M10 invariant 2).
 pub fn run_script(path: &Path, out: &mut dyn Write) -> Result<(), Failure> {
-  run_script_to(path, out, &mut std::io::stderr())
+  run_script_with_params(path, out, &[])
+}
+
+/// Run a script with named parameters (`$NAME` in argument positions).
+pub fn run_script_with_params(
+  path: &Path,
+  out: &mut dyn Write,
+  params: &[(String, String)],
+) -> Result<(), Failure> {
+  run_script_to_with_params(path, out, &mut std::io::stderr(), params)
 }
 
 /// Run a script, writing every report to `reports` and every notice to `notices`.
@@ -149,11 +239,23 @@ pub fn run_script_to(
   reports: &mut dyn Write,
   notices: &mut dyn Write,
 ) -> Result<(), Failure> {
+  run_script_to_with_params(path, reports, notices, &[])
+}
+
+/// Run a script with named parameters, writing reports to `reports` and notices to `notices`.
+pub fn run_script_to_with_params(
+  path: &Path,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+  params: &[(String, String)],
+) -> Result<(), Failure> {
   let text = read_script(path)?;
   let mut session = Session {
     document: None,
     path: None,
-    in_memory: false,
+    mode: RunMode::File,
+    hosted_open_seen: false,
+    params: params.to_vec(),
     out: reports,
     notices,
   };
@@ -183,11 +285,69 @@ pub fn run_script_on(
   reports: &mut dyn Write,
   notices: &mut dyn Write,
 ) -> Result<(), Failure> {
+  run_script_on_with_params(script, document, document_path, reports, notices, &[])
+}
+
+/// Run the script at `script` against `document` with named parameters.
+pub fn run_script_on_with_params(
+  script: &Path,
+  document: &mut Document,
+  document_path: Option<&Path>,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+  params: &[(String, String)],
+) -> Result<(), Failure> {
   let text = read_script(script)?;
   let mut session = Session {
     document: Some(document.clone()),
     path: document_path.map(Path::to_path_buf),
-    in_memory: true,
+    mode: RunMode::InMemory,
+    hosted_open_seen: false,
+    params: params.to_vec(),
+    out: reports,
+    notices,
+  };
+  run_lines(&text, &mut session)?;
+  *document = session
+    .document
+    .take()
+    .expect("a run against the caller's document always holds it");
+  Ok(())
+}
+
+/// Run a script against the open document the caller owns, the way the window does (S5).
+///
+/// Like [`run_script_on`], the document is the caller's and the whole run is one transaction. The
+/// difference is that `open` is accepted as a no-op — the document is already the one the script
+/// names — so the same script file that `cam-cli script` runs produces the same report and the same
+/// `line L:C` diagnostic over the same document. `save` is still refused: the host owns the document
+/// and its own Save writes it.
+pub fn run_script_on_open(
+  script: &Path,
+  document: &mut Document,
+  document_path: Option<&Path>,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+) -> Result<(), Failure> {
+  run_script_on_open_with_params(script, document, document_path, reports, notices, &[])
+}
+
+/// Run a script against the open document the caller owns, with named parameters.
+pub fn run_script_on_open_with_params(
+  script: &Path,
+  document: &mut Document,
+  document_path: Option<&Path>,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+  params: &[(String, String)],
+) -> Result<(), Failure> {
+  let text = read_script(script)?;
+  let mut session = Session {
+    document: Some(document.clone()),
+    path: document_path.map(Path::to_path_buf),
+    mode: RunMode::Hosted,
+    hosted_open_seen: false,
+    params: params.to_vec(),
     out: reports,
     notices,
   };
@@ -208,13 +368,63 @@ fn read_script(path: &Path) -> Result<String, Failure> {
 /// Run every line of `text`, in order, and stop at the first refusal.
 fn run_lines(text: &str, session: &mut Session<'_>) -> Result<(), Failure> {
   for (index, raw) in text.lines().enumerate() {
-    let line = lex(index + 1, raw)?;
+    let mut line = lex(index + 1, raw)?;
     if line.tokens.is_empty() {
       continue;
     }
+    substitute_params(&mut line, &session.params)?;
     session.execute(&line)?;
   }
   Ok(())
+}
+
+/// Substitute `$NAME` tokens in argument positions with the provided named parameters (S6).
+///
+/// Only argument positions are substituted (the command word is never a parameter). A `$NAME` token
+/// whose name was not provided fails with code 2 naming the parameter at its source location.
+fn substitute_params(line: &mut ScriptLine, params: &[(String, String)]) -> Result<(), Failure> {
+  for token in line.tokens.iter_mut().skip(1) {
+    if !token.text.starts_with('$') {
+      continue;
+    }
+    let name = &token.text[1..];
+    if !is_param_name(name) {
+      return Err(line_at(
+        line.number,
+        token.column,
+        format!(
+          "malformed parameter reference {:?}: expected $NAME where NAME is a non-empty identifier",
+          token.text
+        ),
+      ));
+    }
+    let Some((_, value)) = params.iter().find(|(param_name, _)| param_name == name) else {
+      return Err(line_at(
+        line.number,
+        token.column,
+        format!("unbound script parameter {name:?}: no --param {name}=VALUE was provided"),
+      ));
+    };
+    token.text = value.clone();
+  }
+  Ok(())
+}
+
+/// A located input failure (code 2), like [`Failure::at`] but constructed from parts.
+fn line_at(line: usize, column: usize, message: impl Into<String>) -> Failure {
+  Failure::input(message).at(line, column)
+}
+
+/// How a script run is bound to its document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RunMode {
+  /// Read the document from the script's `open` line and write it with `save` (`cam-cli script`).
+  File,
+  /// Mutate the caller's document; `open` and `save` are refused (shell in-memory run).
+  InMemory,
+  /// Mutate the caller's already-open document; `open` is a no-op so the same script file the CLI
+  /// runs produces the same report, and `save` is refused because the host owns the document (S5).
+  Hosted,
 }
 
 /// The script's state: the one document it mutates, the path it was read from, and the sinks its
@@ -226,9 +436,11 @@ fn run_lines(text: &str, session: &mut Session<'_>) -> Result<(), Failure> {
 struct Session<'sink> {
   document: Option<Document>,
   path: Option<PathBuf>,
-  /// Whether the document belongs to the caller — a shell, not a file — so no command may read or
-  /// write a file for it. See [`run_script_on`].
-  in_memory: bool,
+  mode: RunMode,
+  /// Whether a hosted run has already seen an `open` line (accepted as a no-op).
+  hosted_open_seen: bool,
+  /// Named parameters (`--param NAME=VALUE`) substituted for `$NAME` in argument positions.
+  params: Vec<(String, String)>,
   /// The `Write` the caller of [`run_script_to`] chose for reports.
   out: &'sink mut dyn Write,
   /// The `Write` the caller of [`run_script_to`] chose for notices.
@@ -567,9 +779,25 @@ fn lex(number: usize, line: &str) -> Result<ScriptLine, Failure> {
 fn command_open(session: &mut Session, line: &ScriptLine) -> Result<(), Failure> {
   let arguments = line.exactly(1)?;
   let token = &arguments[0];
-  if session.in_memory {
-    // The rule is about the command, not about the path the caller typed, so it is located at the word.
-    return Err(line.fail(line.word().column, ALREADY_OPEN));
+  match session.mode {
+    RunMode::InMemory => {
+      // The rule is about the command, not about the path the caller typed, so it is located at the word.
+      return Err(line.fail(line.word().column, ALREADY_OPEN));
+    }
+    RunMode::Hosted => {
+      // The caller already provided the open document (S5). Accept `open` as a no-op so the same
+      // script file the CLI runs produces the same report over the same document. A second open is
+      // refused, as in file mode.
+      if session.hosted_open_seen {
+        return Err(line.fail_at(
+          token,
+          "the script already opened a document: a script mutates one document".to_owned(),
+        ));
+      }
+      session.hosted_open_seen = true;
+      return Ok(());
+    }
+    RunMode::File => {}
   }
   if let Some(path) = &session.path {
     return Err(line.fail_at(
@@ -655,7 +883,7 @@ fn command_validate(session: &mut Session, line: &ScriptLine) -> Result<(), Fail
 /// The one writer, and it validates again as it writes, so a script cannot leave a document on disk
 /// that would not load (M10 invariant 4).
 fn command_save(session: &mut Session, line: &ScriptLine) -> Result<(), Failure> {
-  if session.in_memory {
+  if session.mode != RunMode::File {
     return Err(line.fail(line.word().column, NO_WRITE));
   }
   let arguments = line.exactly(1)?;
