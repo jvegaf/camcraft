@@ -6,6 +6,7 @@ import {
   closeAbout,
   closeBugReport,
   closeCalculators,
+  closeSimulation,
   setStatus,
   setViewportZoom,
   workbenchState
@@ -695,6 +696,18 @@ describe('RibbonToolbar', () => {
       setViewportZoom(null);
     });
 
+    it('opens the 3D simulation window from the View tab', async () => {
+      const user = userEvent.setup();
+      closeSimulation();
+      render(RibbonToolbar, {});
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      await user.click(screen.getByRole('button', { name: '3D Area' }));
+
+      expect(workbenchState.simulationOpen).toBe(true);
+      closeSimulation();
+    });
+
     it('renders the layer, panel and display groups of the band', async () => {
       const user = userEvent.setup();
       render(RibbonToolbar, {});
@@ -918,6 +931,8 @@ describe('RibbonToolbar', () => {
         'Toggle inspector',
         // O20, S15 (G-JOB-17): the `Toggle Code Editor` affordance the roadmap names.
         'Code editor',
+        // S2 · G-DOC-11: the 3D preview of the simulated surface.
+        '3D Area',
         'Toggle HUD',
         'Toggle fullscreen',
         // 148 T1 (S2): the view capture rides the View tab with the commands it acts beside.

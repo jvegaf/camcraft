@@ -8,6 +8,7 @@ import {
   CalculatorsDialog,
   ProgramWindow,
   SettingsDialog,
+  SimulationWindow,
   ToolLibraryWindow
 } from '$lib/components/organisms';
 import { applyTheme } from '$lib/ds/theme';
@@ -30,6 +31,7 @@ onMount(async () => {
 <SettingsDialog />
 <ToolLibraryWindow />
 <ProgramWindow />
+<SimulationWindow />
 <CalculatorsDialog />
 <AboutDialog />
 <BugReportDialog />

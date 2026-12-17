@@ -21,6 +21,7 @@ mod pdf;
 mod posts;
 mod program;
 mod script;
+mod simulation;
 mod view;
 
 #[derive(Debug, Serialize)]
@@ -1492,14 +1493,14 @@ pub enum CamStepStateDto {
 
 /// Whether the open document has been simulated and exported/post-processed.
 ///
-/// This command only publishes that state; it builds no simulator and no post-processor. Neither
-/// state exists to publish today: `AppState` (`cam-app/src/lib.rs:104-112`) holds the document, the
-/// camera, the selection and the undo history and nothing else, and `Document`
-/// (`cam-model/src/lib.rs:560-582`) stores no simulation result and no export record — its `postp`
+/// The simulation is now the host's own: [`simulation::simulate_open_document`] sweeps the same
+/// stream `cam_program` emits from, so an open document answers `Ran` with its triangle count and
+/// no open document answers `NotRunYet`. Nothing stores the result: the state is computed on each
+/// read, never cached beside the document.
+///
+/// The export/post step still has no producer: `Document` stores no export record, and its `postp`
 /// is only the post-processor *filename* the store resolves, which says which post is configured,
-/// not that one ran. The desktop build does not even link `cam-export` or `cam-post`
-/// (`src-tauri/Cargo.toml`), and nothing in it cuts a heightfield for the open document either. So
-/// both steps report `NotAvailableInBuild` rather than a sample outcome.
+/// not that one ran. That step keeps answering `NotAvailableInBuild` rather than a sample outcome.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CamOutputDto {
@@ -1511,6 +1512,15 @@ pub struct CamOutputDto {
 }
 
 fn cam_output_impl(runtime: &AppRuntime) -> Result<CamOutputDto, CommandErrorDto> {
+  // The simulation is the shared stream swept over the stock (S1/S2). A document that is not open
+  // has nothing to run, and a run that could not finish has no result to report, so both read as
+  // "not run yet" rather than as a capability this build lacks.
+  let simulation = match simulation::simulate_open_document(runtime) {
+    Ok(surface) => CamStepStateDto::Ran {
+      summary: format!("{} triangles", surface.triangle_count),
+    },
+    Err(_) => CamStepStateDto::NotRunYet,
+  };
   let state = runtime
     .0
     .lock()
@@ -1519,8 +1529,8 @@ fn cam_output_impl(runtime: &AppRuntime) -> Result<CamOutputDto, CommandErrorDto
   Ok(CamOutputDto {
     schema: "cam-output@1".into(),
     post_processor: doc.postp.clone(),
+    simulation,
     // No producer exists: see `CamOutputDto`'s comment for where the state would have to live.
-    simulation: CamStepStateDto::NotAvailableInBuild,
     export: CamStepStateDto::NotAvailableInBuild,
   })
 }
@@ -2291,6 +2301,17 @@ fn layer_set_color(
 #[tauri::command]
 fn cam_output(runtime: State<'_, AppRuntime>) -> Result<CamOutputDto, CommandErrorDto> {
   catch_command_panics(|| cam_output_impl(&runtime))
+}
+
+/// The open document's simulated surface, projected for the 3D preview (S2 · G-DOC-11).
+///
+/// The sweep is the program's own stream over the document's stock; this command only adds the
+/// mesh and its projection, and refuses by name when no document is open.
+#[tauri::command]
+fn cam_simulation(
+  runtime: State<'_, AppRuntime>,
+) -> Result<simulation::SimulationDto, CommandErrorDto> {
+  catch_command_panics(|| simulation::simulate_open_document(&runtime))
 }
 
 /// Emit the open document as one G-code program and answer with its text.
@@ -3579,6 +3600,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     geometry_trim,
     layer_set_visible,
     cam_output,
+    cam_simulation,
     cam_program,
     cam_program_write,
     open_gcode,
@@ -5119,11 +5141,11 @@ mod tests {
   fn cam_output_reports_simulation_and_export_state_without_running_them() {
     let rt = runtime();
     let dto = cam_output_impl(&rt).expect("cam output");
-    // Nothing in this build computes or stores a simulation of the open document or an export/post
-    // run, so both steps report that absence instead of a falsy default.
+    // The simulation is computable in this build (it sweeps the same stream the program emits) but
+    // no document is open here, so it has not run; the export/post step still has no producer.
     assert_eq!(dto.schema, "cam-output@1");
     assert_eq!(dto.post_processor, None);
-    assert_eq!(dto.simulation, CamStepStateDto::NotAvailableInBuild);
+    assert_eq!(dto.simulation, CamStepStateDto::NotRunYet);
     assert_eq!(dto.export, CamStepStateDto::NotAvailableInBuild);
 
     // The three answers are three values a frontend can tell apart: this build cannot compute the
@@ -5150,7 +5172,7 @@ mod tests {
       serde_json::json!({
         "schema": "cam-output@1",
         "postProcessor": null,
-        "simulation": { "state": "notAvailableInBuild" },
+        "simulation": { "state": "notRunYet" },
         "export": { "state": "notAvailableInBuild" }
       })
     );
@@ -5168,7 +5190,100 @@ mod tests {
     }), AtomicU8::new(IMPORT_STAGE_IDLE));
     let dto = cam_output_impl(&rt).expect("cam output");
     assert_eq!(dto.post_processor.as_deref(), Some("grbl.h"));
+    assert_eq!(dto.simulation, CamStepStateDto::NotRunYet);
     assert_eq!(dto.export, CamStepStateDto::NotAvailableInBuild);
+  }
+
+  /// S2 · G-DOC-11: once a document is open, the simulation runs and `cam_output` reports it as a
+  /// result, not as a missing build capability. The fixture import is the document the criterion
+  /// names; its stock alone already meshes to more than zero triangles.
+  #[test]
+  fn cam_output_reports_the_simulated_surface_of_an_open_document() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      corpus.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      corpus.display()
+    );
+    let rt = runtime();
+    open_board_sources_impl(&rt, corpus.to_string_lossy().into_owned(), true)
+      .expect("import board sources");
+
+    let dto = cam_output_impl(&rt).expect("cam output");
+    let CamStepStateDto::Ran { summary } = &dto.simulation else {
+      panic!(
+        "an open document is simulated, not left unrun: {:?}",
+        dto.simulation
+      );
+    };
+    let count: usize = summary
+      .split_whitespace()
+      .next()
+      .and_then(|count| count.parse().ok())
+      .unwrap_or_else(|| panic!("the summary names a triangle count: {summary}"));
+    assert!(count > 0, "the open document's surface has triangles: {summary}");
+    assert_eq!(dto.export, CamStepStateDto::NotAvailableInBuild);
+  }
+
+  /// S2 · G-DOC-11: the host publishes the simulated surface of the open document as a mesh of
+  /// projected vertices and triangles. The fixture import is the document; its stock is meshed at
+  /// the 3D preview's stride, every triangle indexes a projected vertex, and the count is the mesh's.
+  #[test]
+  fn the_simulation_command_projects_the_open_document_surface() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    let rt = runtime();
+    open_board_sources_impl(&rt, corpus.to_string_lossy().into_owned(), true)
+      .expect("import board sources");
+
+    let dto = simulation::simulate_open_document(&rt).expect("the simulation runs");
+    assert_eq!(dto.schema, "cam-simulation@1");
+    assert!(!dto.triangles.is_empty(), "the surface has triangles");
+    assert_eq!(dto.triangle_count, dto.triangles.len());
+    for triangle in &dto.triangles {
+      for index in triangle {
+        assert!(*index < dto.vertices.len(), "triangle index {index} is in range");
+      }
+    }
+    for vertex in &dto.vertices {
+      assert!(vertex.x.is_finite() && vertex.y.is_finite() && vertex.depth.is_finite());
+    }
+    assert!(dto.stream_time_s >= 0.0);
+  }
+
+  /// The command needs a document: with none open it refuses by name instead of meshing the
+  /// default stock, and `cam_output` reports that as `NotRunYet` rather than a run.
+  #[test]
+  fn the_simulation_command_refuses_without_a_document() {
+    let rt = runtime();
+    let refusal = simulation::simulate_open_document(&rt).expect_err("no document to simulate");
+    assert_eq!(refusal.code, "no_document");
+  }
+
+  /// The command must not hold the global runtime mutex through the sweep, meshing and projection:
+  /// a probe at that point can take the lock, so another state-dependent command can run while the
+  /// 3D preview is being computed.
+  #[test]
+  fn the_simulation_does_not_hold_the_runtime_lock_while_it_simulates() {
+    let mut doc = Document::new(Board {
+      width: Length::from_mm(20.0),
+      height: Length::from_mm(20.0),
+      thickness: Length::from_mm(1.6),
+      origin: OriginCorner::BottomLeft,
+      side_up: cam_model::BoardSideUp::Top,
+    });
+    doc
+      .layers
+      .push(layer_with("top", cam_model::LayerRole::CopperTop, vec![]));
+    let rt = runtime_with(doc);
+
+    let dto = simulation::simulate_open_document_probed(&rt, || {
+      assert!(
+        rt.0.try_lock().is_ok(),
+        "the runtime lock is free while the simulation runs"
+      );
+    })
+    .expect("the document simulates");
+    assert!(!dto.triangles.is_empty());
   }
 
   #[test]

@@ -35,6 +35,7 @@ cam-ops = { path = "src-tauri/crates/cam-ops" }
 cam-store = { path = "src-tauri/crates/cam-store" }
 cam-post = { path = "src-tauri/crates/cam-post" }
 cam-sim = { path = "src-tauri/crates/cam-sim" }
+cam-view = { path = "src-tauri/crates/cam-view" }
 cam-app = { path = "src-tauri/crates/cam-app" }
 cam-import = { path = "src-tauri/crates/cam-import" }
 cam-excellon = { path = "src-tauri/crates/cam-excellon" }

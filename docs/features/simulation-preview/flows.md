@@ -14,7 +14,8 @@ status: current
 
 # Flujos
 
-Hay una sola superficie: la ventana Tauri dibuja el documento abierto en 2D.
+Hay dos superficies: la ventana Tauri dibuja el documento abierto en 2D y la ventana 3D pinta su
+superficie simulada.
 
 ## El tablero dibujado con `Canvas2D`
 
@@ -63,6 +64,48 @@ Lo que este camino fija:
   el bucle de dibujo (`BoardCanvas.svelte:213`) mientras los `bounds` son la unión de todas las capas
   (`src-tauri/src/board_geometry.rs:97-113`).
 
+## La superficie simulada en la ventana 3D
+
+`SimulationWindow.svelte` invoca `cam_simulation` al abrir la ventana y en cada Refresh: el documento
+puede cambiar mientras la ventana sigue abierta, así que cada lectura lleva una generación y una
+respuesta vieja nunca pisa a una nueva (`SimulationWindow.svelte:43-71`, `:54`). El comando toma sólo
+el documento bajo el cerrojo y hace el trabajo caro con el guardia suelto, para que el preview 3D no
+atasque otro comando que dependa del estado (`src-tauri/src/simulation.rs:94-122`).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Win as SimulationWindow.svelte
+    participant IPC as cam_simulation
+    participant Prog as "program::assembled_stream"
+    participant Sim as "simulation::simulate"
+    participant View as "cam-view"
+    Win->>IPC: invoke("cam_simulation")
+    IPC->>Sim: simulate_open_document(runtime)
+    Sim->>Sim: copia el documento bajo el cerrojo y lo suelta
+    Sim->>Prog: assembled_stream(document, tools)
+    Prog-->>Sim: el mismo MoveStream que emite cam_program
+    Sim->>Sim: barre el stream sobre el Heightfield del stock
+    Sim->>View: build_surface + camera.project
+    View-->>Sim: vértices proyectados y triángulos
+    Sim-->>IPC: SimulationDto (cam-simulation@1)
+    IPC-->>Win: malla, tiempo, movimientos, choques
+```
+
+- **Un solo `MoveStream`.** La simulación no genera su propio movimiento: llama a
+  `program::assembled_stream` (`src-tauri/src/program.rs:197-211`), que es la misma función de la que
+  sale el texto de `cam_program`. Cambiar un avance en el documento cambia el tiempo simulado
+  (`stream.seconds_for()`) y el texto emitido en la misma proporción
+  (`src-tauri/src/simulation.rs:125-150`).
+- **La malla la hace `cam-view`.** Sobre el `Heightfield` del stock con la celda por defecto de
+  `cam-sim`, `build_surface` genera los triángulos con `STRIDE` (una de cada cuatro líneas) y
+  `Camera3d::project` los lleva a píxeles; el payload son números, no geometría que el frontend tenga
+  que recalcular (`src-tauri/src/simulation.rs:22-27`, `:169-197`).
+- **Lo que se pinta es lo que se midió.** `triangleCount`, `streamTimeS`, `moves` y `crashes` salen
+  del mismo barrido que la malla: los triángulos que sobreviven a la proyección, el tiempo del stream,
+  los movimientos recorridos y los rápidos que terminaron por debajo del material
+  (`src-tauri/src/simulation.rs:139-148`).
+
 ## Falla y degradación
 
 | Situación | Qué se ve | Fuente |
@@ -70,6 +113,9 @@ Lo que este camino fija:
 | `board_geometry` falla | el canvas escribe `Board geometry error: …`, vacía las rutas y deja de publicar zoom | `BoardCanvas.svelte:286-292` |
 | el documento no tiene ninguna primitiva | el canvas escribe `No geometry in this document.` | `BoardCanvas.svelte:397-401`, `boardView.ts:212-221` |
 | el documento está cerrado | no se pide nada y el viewport queda como estaba; `clearProject` limpia documento, selección, cursor y zoom | `workbench.svelte.ts:285-302` |
+| `cam_simulation` falla | la ventana escribe `código: mensaje` de la negativa y no pinta malla | `SimulationWindow.svelte:59-61` |
+| no hay documento abierto | `cam_simulation` contesta `no_document` | `src-tauri/src/simulation.rs:71-77` |
+| la retícula no cubre el stock | `cam_simulation` contesta `simulation_grid_refused` | `src-tauri/src/simulation.rs:131-132` |
 
 La línea `Scene error: …` que esta tabla listaba antes ya no existe: era el camino de
 `scene_snapshot` y el comando se retiró junto con el visor de `three.js`.
