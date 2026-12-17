@@ -149,6 +149,24 @@ const DISPLAY_UNITS: [&str; 2] = ["mm", "in"];
 /// no longer names resolves to English on read — an absent catalogue is not an error.
 const LANGUAGES: [&str; 2] = ["en", "es"];
 
+/// The machining values the program dialog remembers between sessions (148 T5, S9 · G-EXP-11).
+///
+/// Every field is optional on the wire, like the rest of `SettingsDto`: the theme surfaces send
+/// only `theme`, and an absent field is "not sent", never a zero. The dialog sends the whole set it
+/// shows, so a value it wrote is exactly what the settings file keeps.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MachiningSettingsDto {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub diameter_mm: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub feed_mm_per_min: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub plunge_mm_per_min: Option<f64>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub spindle_rpm: Option<f64>,
+}
+
 // `Eq` is gone with the display settings: the grid and snap distances are millimetre floats, and
 // nothing keys or sets on settings — every comparison is field-wise.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -215,6 +233,12 @@ pub struct SettingsDto {
   /// error, the interface stays in English and the app keeps working.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub language: Option<String>,
+  /// The machining values the program dialog last used (148 T5, S9).
+  ///
+  /// Optional on the way in like the rest: absent keeps the stored set, so a theme-only write does
+  /// not forget what the dialog remembered. Absent is absence, never a set of zeros.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub machining: Option<MachiningSettingsDto>,
   /// The file's version tag, written on every save.
   #[serde(default = "default_settings_version")]
   pub version: u32,
@@ -234,9 +258,17 @@ impl Default for SettingsDto {
       units: None,
       units_precision: None,
       language: None,
+      machining: None,
       version: SETTINGS_VERSION,
     }
   }
+}
+
+/// A settings file the operator named: the export target or the import source (148 T5, S10).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SettingsFileRequest {
+  pub path: String,
 }
 
 fn settings_file(data_dir: &Path) -> PathBuf {
@@ -344,15 +376,20 @@ enum SettingsLoad {
 
 fn load_settings(data_dir: &Path) -> SettingsLoad {
   let path = settings_file(data_dir);
-  let text = match fs::read_to_string(&path) {
-    Ok(text) => text,
+  match fs::read_to_string(&path) {
+    Ok(text) => load_settings_text(&text),
     // Genuinely no file: the one outcome a capture may write over.
-    Err(err) if err.kind() == std::io::ErrorKind::NotFound => return SettingsLoad::Defaults,
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => SettingsLoad::Defaults,
     // A file that exists but cannot be read — invalid UTF-8, a permission problem, a directory
     // where the file should be — is not absence: it is bytes this build could not interpret, and
     // it is never overwritten.
-    Err(_) => return SettingsLoad::Unreadable,
-  };
+    Err(_) => SettingsLoad::Unreadable,
+  }
+}
+
+/// Interpret settings-file text: the one rule the startup read and the preferences import share
+/// (148 T5, S10), so an imported file is accepted or refused exactly like the file it replaces.
+fn load_settings_text(text: &str) -> SettingsLoad {
   // The tag is inspected before the full deserialization: a file written by a version whose schema
   // changed does not parse as `SettingsDto` any more, and folding that into "no file" is what let a
   // capture write over a future file. What the tag says decides; the body only decides between
@@ -393,19 +430,45 @@ fn load_accepted_settings(data_dir: &Path) -> SettingsDto {
   }
 }
 
+/// Write `text` to `path` through a sibling temporary and a rename.
+///
+/// The one atomic write every settings file uses (148 T5, S10): a reader never sees a half-written
+/// file, and a failed write leaves the previous bytes in place. The error codes are the caller's,
+/// so each command keeps naming its own failures.
+fn write_text_atomic(
+  path: &Path,
+  text: &str,
+  dir_code: &str,
+  write_code: &str,
+  rename_code: &str,
+) -> Result<(), CommandErrorDto> {
+  if let Some(parent) = path.parent() {
+    if !parent.as_os_str().is_empty() {
+      fs::create_dir_all(parent).map_err(|e| CommandErrorDto::new(dir_code, e.to_string()))?;
+    }
+  }
+  let file_name = path
+    .file_name()
+    .ok_or_else(|| CommandErrorDto::new(write_code, format!("{} has no file name", path.display())))?;
+  let tmp = path.with_file_name(format!("{}.tmp", file_name.to_string_lossy()));
+  fs::write(&tmp, text).map_err(|e| CommandErrorDto::new(write_code, e.to_string()))?;
+  fs::rename(&tmp, path).map_err(|e| {
+    let _ = fs::remove_file(&tmp);
+    CommandErrorDto::new(rename_code, e.to_string())
+  })
+}
+
 fn write_settings(data_dir: &Path, settings: &SettingsDto) -> Result<(), CommandErrorDto> {
-  fs::create_dir_all(data_dir)
-    .map_err(|e| CommandErrorDto::new("settings_dir_failed", e.to_string()))?;
   let path = settings_file(data_dir);
-  let tmp = path.with_file_name("settings.json.tmp");
   let text = serde_json::to_string_pretty(settings)
     .map_err(|e| CommandErrorDto::new("settings_serialize_failed", e.to_string()))?;
-  fs::write(&tmp, text)
-    .map_err(|e| CommandErrorDto::new("settings_write_failed", e.to_string()))?;
-  fs::rename(&tmp, &path).map_err(|e| {
-    let _ = fs::remove_file(&tmp);
-    CommandErrorDto::new("settings_rename_failed", e.to_string())
-  })
+  write_text_atomic(
+    &path,
+    &text,
+    "settings_dir_failed",
+    "settings_write_failed",
+    "settings_rename_failed",
+  )
 }
 
 struct RuntimeState {
@@ -1781,6 +1844,11 @@ fn update_settings_impl(
   if next.language.is_none() {
     next.language = state.settings.language.clone();
   }
+  // The machining values travel the same companionship (148 T5, S9): the theme surfaces send no
+  // set, and dropping the stored one would forget what the program dialog remembered.
+  if next.machining.is_none() {
+    next.machining = state.settings.machining.clone();
+  }
   resolve_display_defaults(&mut next);
   // Every written file is self-describing, whatever the caller claimed to be writing.
   next.version = SETTINGS_VERSION;
@@ -1789,6 +1857,73 @@ fn update_settings_impl(
     write_settings(&dir, &state.settings)?;
   }
   Ok(state.settings.clone())
+}
+
+/// Write the current preferences to a file the operator named (148 T5, S10 · G-EXP-12).
+///
+/// The exported file is the settings file's own format — a `SettingsDto` JSON with its version tag
+/// — so it is exactly what a fresh install imports. The answer is the same `get_settings` gives,
+/// which is what makes the export reproduce the values the app is using, defaults included.
+fn settings_export_impl(runtime: &AppRuntime, path: &Path) -> Result<(), CommandErrorDto> {
+  let settings = get_settings_impl(runtime)?;
+  let text = serde_json::to_string_pretty(&settings)
+    .map_err(|e| CommandErrorDto::new("settings_export_serialize_failed", e.to_string()))?;
+  write_text_atomic(
+    path,
+    &text,
+    "settings_export_dir_failed",
+    "settings_export_write_failed",
+    "settings_export_rename_failed",
+  )
+}
+
+/// Replace the current preferences with a file the operator named (148 T5, S10 · G-EXP-12).
+///
+/// The file is validated with [`load_settings_text`] before anything is written or replaced, so an
+/// invalid one is refused with its own code and the current settings and their file stay exactly
+/// as they were. A valid one is written through the same atomic helper every preference uses, and
+/// only after the write succeeds does the runtime change.
+fn settings_import_impl(
+  runtime: &AppRuntime,
+  path: &Path,
+) -> Result<SettingsDto, CommandErrorDto> {
+  let text = fs::read_to_string(path).map_err(|err| {
+    CommandErrorDto::new(
+      "settings_import_read_failed",
+      format!("{}: {err}", path.display()),
+    )
+  })?;
+  let mut imported = match load_settings_text(&text) {
+    SettingsLoad::Loaded(settings) => settings,
+    SettingsLoad::VersionUnsupported { found } => {
+      return Err(CommandErrorDto::new(
+        "settings_import_version_unsupported",
+        format!(
+          "the imported file declares version {found}; this build supports version {SETTINGS_VERSION}"
+        ),
+      ));
+    }
+    SettingsLoad::Defaults | SettingsLoad::Unreadable => {
+      return Err(CommandErrorDto::new(
+        "settings_import_invalid",
+        format!(
+          "{} does not hold a settings document this build can read",
+          path.display()
+        ),
+      ));
+    }
+  };
+  // An imported file becomes this build's file, whatever tag a hand-edited one carried.
+  imported.version = SETTINGS_VERSION;
+  let mut state = runtime
+    .0
+    .lock()
+    .map_err(|_| CommandErrorDto::state_poisoned())?;
+  if let Some(dir) = state.data_dir.clone() {
+    write_settings(&dir, &imported)?;
+  }
+  state.settings = imported.clone();
+  Ok(imported)
 }
 
 #[tauri::command]
@@ -1859,6 +1994,22 @@ fn update_settings(
   settings: SettingsDto,
 ) -> Result<SettingsDto, CommandErrorDto> {
   catch_command_panics(|| update_settings_impl(&runtime, settings))
+}
+
+#[tauri::command]
+fn settings_export(
+  runtime: State<'_, AppRuntime>,
+  request: SettingsFileRequest,
+) -> Result<(), CommandErrorDto> {
+  catch_command_panics(|| settings_export_impl(&runtime, Path::new(&request.path)))
+}
+
+#[tauri::command]
+fn settings_import(
+  runtime: State<'_, AppRuntime>,
+  request: SettingsFileRequest,
+) -> Result<SettingsDto, CommandErrorDto> {
+  catch_command_panics(|| settings_import_impl(&runtime, Path::new(&request.path)))
 }
 
 #[tauri::command]
@@ -3194,6 +3345,25 @@ fn catch_command_panics<T>(
   }
 }
 
+/// The environment variable that moves every user file to another directory (148 T5, S11).
+///
+/// It is read once, at startup, before `data_dir` is fixed: when it is set and not empty it is the
+/// data directory instead of `app_data_dir()/camcraft`, so `settings.json`, `recents.json`,
+/// `tools.sqlite` and the log all land there and none in the default one. That is what lets a test
+/// install, a portable copy or a second profile run without touching the real one.
+const DATA_DIR_ENV: &str = "CAMCRAFT_DATA_DIR";
+
+/// Choose the data directory once: the environment override, else `app_data_dir()/camcraft`.
+///
+/// Split from `setup` as a pure decision so the choice is testable without a window or an
+/// environment mutation; an empty override is treated as unset.
+fn data_dir_from(override_dir: Option<PathBuf>, app_data_dir: Option<PathBuf>) -> Option<PathBuf> {
+  match override_dir {
+    Some(dir) if !dir.as_os_str().is_empty() => Some(dir),
+    _ => app_data_dir.map(|dir| dir.join("camcraft")),
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   let initial = RuntimeState {
@@ -3211,7 +3381,11 @@ pub fn run() {
       AtomicU8::new(IMPORT_STAGE_IDLE)
     ))
     .setup(|app| {
-      let data_dir = app.path().app_data_dir().ok().map(|d| d.join("camcraft"));
+      // 148 T5 (S11): one decision, read once, before any file is resolved against it.
+      let data_dir = data_dir_from(
+        std::env::var_os(DATA_DIR_ENV).map(PathBuf::from),
+        app.path().app_data_dir().ok(),
+      );
       // 145 T9 (S21): the panic hook is installed once, the moment the data dir is known, so a
       // panic anywhere in the process — inside a command or not — leaves its entry in the one
       // log file the command refusals name.
@@ -3280,6 +3454,8 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     list_recents,
     get_settings,
     update_settings,
+    settings_export,
+    settings_import,
     cam_context,
     board_geometry,
     entity_check,
@@ -5830,6 +6006,178 @@ mod tests {
     let _ = fs::remove_dir_all(&dir);
   }
 
+  // 148 T5 (S9 · G-EXP-11): the program dialog's machining values are ordinary stored settings,
+  // so a restart reads back exactly what the operator wrote and a theme-only write keeps them.
+  #[test]
+  fn the_machining_values_round_trip_through_the_settings_file() {
+    let dir = settings_dir("machining");
+    let rt = runtime_with_settings(&dir);
+    let machining = MachiningSettingsDto {
+      diameter_mm: Some(1.5),
+      feed_mm_per_min: Some(420.0),
+      plunge_mm_per_min: Some(120.0),
+      spindle_rpm: Some(18000.0),
+    };
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "dark".to_string(),
+        machining: Some(machining.clone()),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("update");
+
+    let text = fs::read_to_string(settings_file(&dir)).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["machining"]["diameterMm"], 1.5, "{text}");
+    assert_eq!(stored["machining"]["spindleRpm"], 18000.0, "{text}");
+
+    // A restart reads the same values back: the file is the only place they survive.
+    let reopened = runtime_with_settings(&dir);
+    assert_eq!(
+      get_settings_impl(&reopened).expect("get").machining,
+      Some(machining)
+    );
+
+    // A theme-only write keeps them, like every other companion field.
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("theme");
+    let after = runtime_with_settings(&dir);
+    assert_eq!(
+      get_settings_impl(&after).expect("get").machining,
+      Some(MachiningSettingsDto {
+        diameter_mm: Some(1.5),
+        feed_mm_per_min: Some(420.0),
+        plunge_mm_per_min: Some(120.0),
+        spindle_rpm: Some(18000.0),
+      })
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // PRESERVE: a settings file written before the machining fields existed reads as absence, and
+  // nothing is invented for it.
+  #[test]
+  fn a_settings_file_without_machining_reads_absence() {
+    let dir = settings_dir("machining-absent");
+    fs::write(settings_file(&dir), r#"{"theme":"dark"}"#).expect("write");
+    let rt = runtime_with_settings(&dir);
+    assert_eq!(get_settings_impl(&rt).expect("get").machining, None);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // 148 T5 (S10 · G-EXP-12): preferences travel as the settings file's own format, so exporting
+  // them and importing them on a fresh install reproduces the same values without editing JSON.
+  #[test]
+  fn preferences_export_and_import_reproduce_the_same_values_on_a_fresh_install() {
+    let source = settings_dir("prefs-export-source");
+    let rt = runtime_with_settings(&source);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        post_processor_path: Some("/posts/grbl.pp".to_string()),
+        autosave: Some(true),
+        grid_x: Some(0.5),
+        units: Some("in".to_string()),
+        language: Some("es".to_string()),
+        machining: Some(MachiningSettingsDto {
+          diameter_mm: Some(1.5),
+          feed_mm_per_min: Some(420.0),
+          plunge_mm_per_min: Some(120.0),
+          spindle_rpm: Some(18000.0),
+        }),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+
+    let exported = source.join("exported-settings.json");
+    settings_export_impl(&rt, &exported).expect("export");
+
+    // The file is the settings file's own format: a `SettingsDto` JSON with its version tag.
+    let text = fs::read_to_string(&exported).expect("read");
+    let stored: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(stored["version"], 1, "{text}");
+    assert_eq!(stored["theme"], "light", "{text}");
+    assert_eq!(stored["machining"]["feedMmPerMin"], 420.0, "{text}");
+
+    // A fresh install imports it and reads the same values back.
+    let fresh = settings_dir("prefs-export-fresh");
+    let fresh_rt = runtime_with_settings(&fresh);
+    let imported = settings_import_impl(&fresh_rt, &exported).expect("import");
+    assert_eq!(imported.theme, "light");
+
+    let reopened = runtime_with_settings(&fresh);
+    let got = get_settings_impl(&reopened).expect("get");
+    assert_eq!(got.theme, "light");
+    assert_eq!(got.post_processor_path.as_deref(), Some("/posts/grbl.pp"));
+    assert_eq!(got.autosave, Some(true));
+    assert_eq!(got.grid_x, Some(0.5));
+    assert_eq!(got.units.as_deref(), Some("in"));
+    assert_eq!(got.language.as_deref(), Some("es"));
+    assert_eq!(
+      got.machining,
+      Some(MachiningSettingsDto {
+        diameter_mm: Some(1.5),
+        feed_mm_per_min: Some(420.0),
+        plunge_mm_per_min: Some(120.0),
+        spindle_rpm: Some(18000.0),
+      })
+    );
+
+    let _ = fs::remove_dir_all(&source);
+    let _ = fs::remove_dir_all(&fresh);
+  }
+
+  // 148 T5 (S10 · G-EXP-12): an invalid file is refused before anything is written, so the current
+  // settings and the file that holds them stay exactly as they were.
+  #[test]
+  fn an_invalid_preferences_file_is_refused_and_leaves_the_current_settings_untouched() {
+    let dir = settings_dir("prefs-import-invalid");
+    let rt = runtime_with_settings(&dir);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        grid_x: Some(0.5),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("seed");
+    let before = fs::read_to_string(settings_file(&dir)).expect("read");
+    let bad = dir.join("bad-settings.json");
+
+    // A version this build does not serve is refused with its own code.
+    fs::write(&bad, r#"{"version": 99, "theme": "dark"}"#).expect("write");
+    let refusal = settings_import_impl(&rt, &bad).expect_err("the version is refused");
+    assert_eq!(refusal.code, "settings_import_version_unsupported");
+    assert!(refusal.message.contains("99"), "{}", refusal.message);
+
+    // Bytes that are not a settings document are refused as invalid.
+    fs::write(&bad, "not json").expect("write");
+    let refusal = settings_import_impl(&rt, &bad).expect_err("invalid json is refused");
+    assert_eq!(refusal.code, "settings_import_invalid");
+
+    assert_eq!(
+      fs::read_to_string(settings_file(&dir)).expect("read"),
+      before,
+      "a refused import leaves the settings file exactly as it was"
+    );
+    assert_eq!(get_settings_impl(&rt).expect("get").theme, "light");
+    assert_eq!(get_settings_impl(&rt).expect("get").grid_x, Some(0.5));
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
   // 145 T5 (S14): autosave is one flag of `SettingsDto`. Absence is off, a write echoes the flag
   // it stored, and — like the post path and the window geometry — a theme-only write (the surfaces
   // in `src/lib/ds/theme.ts` send no flag) keeps the stored one instead of silently turning a
@@ -6660,6 +7008,61 @@ mod tests {
       recents: Vec::new(),
       settings: SettingsDto::default(),
     }), AtomicU8::new(IMPORT_STAGE_IDLE))
+  }
+
+  // 148 T5 (S11 · G-EXP-13): an alternative data directory is chosen before anything resolves a
+  // file against it, and the three user files all land there while the default one holds none.
+  // The real `app_data_dir` cannot be redirected in-process, so this drives the same decision
+  // `setup` makes (`data_dir_from`) and the same writers the commands use.
+  #[test]
+  fn an_alternative_data_directory_holds_the_three_files_and_the_default_holds_none() {
+    let root = library_dir("data-dir");
+    let default_root = root.join("default");
+    let alternative = root.join("alternative");
+    fs::create_dir_all(&default_root).expect("mkdir");
+    fs::create_dir_all(&alternative).expect("mkdir");
+
+    // What `setup` decides: the override wins over `app_data_dir()/camcraft`.
+    let resolved = data_dir_from(Some(alternative.clone()), Some(default_root.clone()))
+      .expect("a data directory");
+    assert_eq!(resolved, alternative);
+
+    // The writers each user file goes through, against the resolved directory.
+    let rt = runtime_with_data_dir(&resolved);
+    update_settings_impl(
+      &rt,
+      SettingsDto {
+        theme: "light".to_string(),
+        ..SettingsDto::default()
+      },
+    )
+    .expect("settings");
+    write_recents(
+      &resolved,
+      &[RecentProjectDto {
+        name: "board".to_string(),
+        path: "/tmp/board.cmc".to_string(),
+        last_opened: String::new(),
+      }],
+    )
+    .expect("recents");
+    drop(open_tool_library_for_write(&rt).expect("library"));
+
+    for name in ["settings.json", "recents.json", TOOL_LIBRARY_FILE] {
+      assert!(
+        resolved.join(name).exists(),
+        "{name} must live in the alternative directory"
+      );
+    }
+    let default_dir = default_root.join("camcraft");
+    for name in ["settings.json", "recents.json", TOOL_LIBRARY_FILE] {
+      assert!(
+        !default_dir.join(name).exists(),
+        "{name} must not be written to the default directory"
+      );
+    }
+
+    let _ = fs::remove_dir_all(&root);
   }
 
   /// One stored tool with the fields every command reads; each test sets what it needs on top.

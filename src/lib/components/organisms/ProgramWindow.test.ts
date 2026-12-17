@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyTheme } from '$lib/ds/theme';
 import { closeProgram, openProgram } from '../workbench/workbench.svelte';
 import ProgramWindow from './ProgramWindow.svelte';
 
@@ -61,6 +62,9 @@ describe('ProgramWindow', () => {
       }
       throw new Error(`unexpected command ${command}`);
     });
+    // The theme is one attribute on the document element, shared by every surface; each test
+    // starts from the default so one test's toggle never decides another's expectation.
+    applyTheme('dark');
     closeProgram();
   });
 
@@ -297,7 +301,276 @@ describe('ProgramWindow', () => {
 
     closeProgram();
   });
+
+  // 148 T5 (S9 · G-EXP-11): the machining values are stored preferences. Opening the dialog puts
+  // back the last used ones, and what the operator writes is what `settings.json` keeps.
+  it('prefills the machining fields from settings and stores what the operator writes', async () => {
+    let stored = {
+      theme: 'dark',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: {
+        diameterMm: 1.5,
+        feedMmPerMin: 420,
+        plungeMmPerMin: 120,
+        spindleRpm: 18000
+      }
+    };
+    invoke.mockImplementation(
+      async (command: string, args?: { settings?: unknown }) => {
+        if (command === 'get_settings') return stored;
+        if (command === 'cam_program') return programText;
+        if (command === 'list_posts') return postCatalog;
+        if (command === 'update_settings') {
+          stored = { ...stored, ...(args?.settings as object) };
+          return stored;
+        }
+        throw new Error(`unexpected command ${command}`);
+      }
+    );
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+    expect(
+      (screen.getByLabelText('Feed rate (mm/min)') as HTMLInputElement).value
+    ).toBe('420');
+    expect(
+      (screen.getByLabelText('Plunge rate (mm/min)') as HTMLInputElement).value
+    ).toBe('120');
+    expect(
+      (screen.getByLabelText('Spindle speed (rpm)') as HTMLInputElement).value
+    ).toBe('18000');
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          theme: 'dark',
+          machining: {
+            diameterMm: 2.5,
+            feedMmPerMin: 420,
+            plungeMmPerMin: 120,
+            spindleRpm: 18000
+          }
+        }
+      })
+    );
+    // The shown value is the stored one, not a local guess.
+    expect(diameter.value).toBe('2.5');
+
+    closeProgram();
+  });
+
+  // R4-001: `update_settings` requires `theme`, but the window must not send the one it read when
+  // it opened. A theme changed elsewhere (the ribbon toggle, the settings dialog) is the current
+  // one, and a machining write must never revert it.
+  it('writes the theme currently applied, not the one the window opened with', async () => {
+    let stored = {
+      theme: 'dark',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: { diameterMm: 1.5 }
+    };
+    invoke.mockImplementation(
+      async (command: string, args?: { settings?: unknown }) => {
+        if (command === 'get_settings') return stored;
+        if (command === 'cam_program') return programText;
+        if (command === 'list_posts') return postCatalog;
+        if (command === 'update_settings') {
+          stored = { ...stored, ...(args?.settings as object) };
+          return stored;
+        }
+        throw new Error(`unexpected command ${command}`);
+      }
+    );
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+
+    // The operator flips the theme in the ribbon (or saves it in the settings dialog) while the
+    // program window stays open: the window's own copy is stale from here on.
+    applyTheme('light');
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('update_settings', {
+        settings: {
+          theme: 'light',
+          machining: {
+            diameterMm: 2.5,
+            feedMmPerMin: null,
+            plungeMmPerMin: null,
+            spindleRpm: null
+          }
+        }
+      })
+    );
+
+    closeProgram();
+  });
+
+  // R4-001: two edits in a row used to overlap two writes, and the older answer applied its set
+  // over the newer edit. Only the latest write may land.
+  it('discards a late answer from an older machining write', async () => {
+    const stored = {
+      theme: 'dark',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: {
+        diameterMm: 1.5,
+        feedMmPerMin: 420,
+        plungeMmPerMin: 120,
+        spindleRpm: 18000
+      }
+    };
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    let writes = 0;
+    invoke.mockImplementation(
+      async (command: string, _args?: { settings?: unknown }) => {
+        if (command === 'get_settings') return stored;
+        if (command === 'cam_program') return programText;
+        if (command === 'list_posts') return postCatalog;
+        if (command === 'update_settings') {
+          writes += 1;
+          return writes === 1 ? first.promise : second.promise;
+        }
+        throw new Error(`unexpected command ${command}`);
+      }
+    );
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    const feed = screen.getByLabelText(
+      'Feed rate (mm/min)'
+    ) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+    await waitFor(() => expect(writes).toBe(1));
+
+    await user.clear(feed);
+    await user.type(feed, '500');
+    await user.tab();
+    await waitFor(() => expect(feed.value).toBe('500'));
+
+    // The first write answers late with the set it captured before the second edit.
+    first.resolve({
+      ...stored,
+      machining: { ...stored.machining, feedMmPerMin: 420 }
+    });
+    await waitFor(() => expect(writes).toBe(2));
+    // Its stale feed never lands on the input the operator already changed.
+    expect(feed.value).toBe('500');
+
+    second.resolve({
+      ...stored,
+      machining: { ...stored.machining, diameterMm: 2.5, feedMmPerMin: 500 }
+    });
+    await waitFor(() => expect(feed.value).toBe('500'));
+
+    closeProgram();
+  });
+
+  // R4-001: the failure path refetches the stored set. That answer is as old as the write that
+  // failed, so it must not overwrite an edit the operator made after it.
+  it("does not let a failed write's refetch overwrite a newer edit", async () => {
+    const stored = {
+      theme: 'dark',
+      postProcessorPath: '/posts/grbl.pp',
+      machining: {
+        diameterMm: 1.5,
+        feedMmPerMin: 420,
+        plungeMmPerMin: 120,
+        spindleRpm: 18000
+      }
+    };
+    const failure = deferred<unknown>();
+    const second = deferred<unknown>();
+    const refetch = deferred<unknown>();
+    let writes = 0;
+    let reads = 0;
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'get_settings') {
+        reads += 1;
+        // The first read is the window opening; the second is the failure path's refetch.
+        return reads === 1 ? stored : refetch.promise;
+      }
+      if (command === 'cam_program') return programText;
+      if (command === 'list_posts') return postCatalog;
+      if (command === 'update_settings') {
+        writes += 1;
+        return writes === 1 ? failure.promise : second.promise;
+      }
+      throw new Error(`unexpected command ${command}`);
+    });
+    openProgram();
+    render(ProgramWindow);
+
+    const diameter = (await screen.findByLabelText(
+      'Tool diameter (mm)'
+    )) as HTMLInputElement;
+    const feed = screen.getByLabelText(
+      'Feed rate (mm/min)'
+    ) as HTMLInputElement;
+    await waitFor(() => expect(diameter.value).toBe('1.5'));
+
+    const user = userEvent.setup();
+    await user.clear(diameter);
+    await user.type(diameter, '2.5');
+    await user.tab();
+    await waitFor(() => expect(writes).toBe(1));
+
+    await user.clear(feed);
+    await user.type(feed, '500');
+    await user.tab();
+    await waitFor(() => expect(feed.value).toBe('500'));
+
+    failure.reject(new Error('disk full'));
+    await waitFor(() => expect(writes).toBe(2));
+    // The refetch answered with the stored (old) set; the newer edit stays on screen.
+    refetch.resolve(stored);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(feed.value).toBe('500');
+
+    second.resolve({
+      ...stored,
+      machining: { ...stored.machining, diameterMm: 2.5, feedMmPerMin: 500 }
+    });
+    await waitFor(() => expect(feed.value).toBe('500'));
+
+    closeProgram();
+  });
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 // R3-003 + R4-002: reopening must re-invoke `cam_program` and replace the text, not replay what
 // the previous session of the window left on screen.

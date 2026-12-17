@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { css } from 'styled-system/css';
 import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
+import { readTheme } from '$lib/ds/theme';
 import { Glyph, Icon } from '../atoms';
 import Button from '../atoms/Button.svelte';
 import {
@@ -37,7 +38,45 @@ let program = $state<ProgramText | null>(null);
 // what the selector lists; choosing an entry validates it with `parse_post` through `select_post`
 // **before** anything becomes current, and a refusal leaves the current post exactly as it was.
 type PostEntry = { name: string; path: string; builtin: boolean };
-type SettingsAnswer = { theme: string; postProcessorPath?: string | null };
+
+// 148 T5 (S9 · G-EXP-11): the machining values the dialog remembers. They are ordinary stored
+// settings (`SettingsDto.machining`), so the last used set is what a restart puts back and what
+// this dialog writes when the operator changes one.
+type MachiningSettings = {
+  diameterMm?: number | null;
+  feedMmPerMin?: number | null;
+  plungeMmPerMin?: number | null;
+  spindleRpm?: number | null;
+};
+type MachiningField =
+  | 'diameterMm'
+  | 'feedMmPerMin'
+  | 'plungeMmPerMin'
+  | 'spindleRpm';
+type SettingsAnswer = {
+  theme: string;
+  postProcessorPath?: string | null;
+  machining?: MachiningSettings | null;
+};
+
+const MACHINING_FIELDS: ReadonlyArray<{
+  field: MachiningField;
+  label: string;
+}> = [
+  { field: 'diameterMm', label: 'Tool diameter (mm)' },
+  { field: 'feedMmPerMin', label: 'Feed rate (mm/min)' },
+  { field: 'plungeMmPerMin', label: 'Plunge rate (mm/min)' },
+  { field: 'spindleRpm', label: 'Spindle speed (rpm)' }
+];
+const EMPTY_MACHINING: Record<MachiningField, string> = {
+  diameterMm: '',
+  feedMmPerMin: '',
+  plungeMmPerMin: '',
+  spindleRpm: ''
+};
+
+let machining = $state<Record<MachiningField, string>>({ ...EMPTY_MACHINING });
+let machiningError = $state('');
 
 let posts = $state<PostEntry[]>([]);
 let currentPost = $state<string | null>(null);
@@ -66,9 +105,7 @@ async function readProgram() {
     // The post path the settings remembered is the one the export flow stores, so the editor reads
     // the dialect the operator last exported with. Without one, the command answers with its own
     // refusal (`post_not_selected`) and the window says so instead of picking a dialect itself.
-    const settings = await invoke<{ postProcessorPath?: string | null }>(
-      'get_settings'
-    );
+    const settings = await invoke<SettingsAnswer>('get_settings');
     const read = await invoke<ProgramText>('cam_program', {
       request: { postPath: settings.postProcessorPath ?? null }
     });
@@ -78,6 +115,7 @@ async function readProgram() {
     // the dialect this text was emitted in without a second command.
     currentPost = settings.postProcessorPath ?? null;
     previousPost = currentPost;
+    applyMachining(settings.machining ?? null);
   } catch (e) {
     if (mine !== generation) return;
     const refusal = normalizeCommandRefusal(e);
@@ -86,6 +124,92 @@ async function readProgram() {
   } finally {
     if (mine === generation) loading = false;
   }
+}
+
+// The stored machining set is the only source of the inputs: absence is an empty field, never a
+// zero the operator did not write.
+function applyMachining(stored: MachiningSettings | null) {
+  machining = {
+    diameterMm: stored?.diameterMm == null ? '' : String(stored.diameterMm),
+    feedMmPerMin:
+      stored?.feedMmPerMin == null ? '' : String(stored.feedMmPerMin),
+    plungeMmPerMin:
+      stored?.plungeMmPerMin == null ? '' : String(stored.plungeMmPerMin),
+    spindleRpm: stored?.spindleRpm == null ? '' : String(stored.spindleRpm)
+  };
+}
+
+/** One input as a stored number: blank is absence, anything else must be a real non-negative number. */
+function machiningValue(raw: string, label: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative number.`);
+  }
+  return value;
+}
+
+// Write the whole set the dialog shows through the one settings command, so the value on screen
+// after the answer is the value `settings.json` keeps.
+//
+// R4-001: `update_settings` requires `theme`, but this window is not the theme's owner. It reads
+// the theme applied at write time (`readTheme`), never the copy it saw when it opened, so a theme
+// the ribbon or the settings dialog changed meanwhile is not reverted by a machining write.
+//
+// Writes are serialized and stamped with a generation, like the program read above: an older
+// in-flight answer is discarded instead of applied over a newer edit, and the failure path's
+// refetch is discarded the same way so it cannot clobber what the operator is typing.
+let machiningGeneration = 0;
+let machiningWriteChain: Promise<void> = Promise.resolve();
+
+async function persistMachining() {
+  const mine = ++machiningGeneration;
+  machiningError = '';
+  let payload: MachiningSettings;
+  try {
+    payload = {
+      diameterMm: machiningValue(machining.diameterMm, 'Tool diameter'),
+      feedMmPerMin: machiningValue(machining.feedMmPerMin, 'Feed rate'),
+      plungeMmPerMin: machiningValue(machining.plungeMmPerMin, 'Plunge rate'),
+      spindleRpm: machiningValue(machining.spindleRpm, 'Spindle speed')
+    };
+  } catch (e) {
+    machiningError = e instanceof Error ? e.message : String(e);
+    return;
+  }
+  const write = machiningWriteChain.then(async () => {
+    // A newer edit superseded this write before it ran: it is not worth a command.
+    if (mine !== machiningGeneration) return;
+    try {
+      const saved = await invoke<SettingsAnswer>('update_settings', {
+        settings: { theme: readTheme(), machining: payload }
+      });
+      if (mine !== machiningGeneration) return;
+      applyMachining(saved.machining ?? null);
+    } catch (e) {
+      if (mine !== machiningGeneration) return;
+      const refusal = normalizeCommandRefusal(e);
+      machiningError = `${refusal.code}: ${refusal.message}`;
+      // The write did not happen: put the stored set back so the inputs never show a value the
+      // settings file does not hold. Only the latest write may do it: this refetch is as old as
+      // the write that failed, so it never overwrites a newer edit.
+      try {
+        const stored = await invoke<SettingsAnswer>('get_settings');
+        if (mine !== machiningGeneration) return;
+        applyMachining(stored.machining ?? null);
+      } catch {
+        // Keep the last confirmed values; the refusal above is already the operator's answer.
+      }
+    }
+  });
+  machiningWriteChain = write.catch(() => undefined);
+  await machiningWriteChain;
+}
+
+function onMachiningChange(field: MachiningField, value: string) {
+  machining = { ...machining, [field]: value };
+  void persistMachining();
 }
 
 // The catalog is a listing, not the program: its failure is said on its own line and never hides
@@ -136,6 +260,8 @@ $effect(() => {
     // preselected that this session has not confirmed.
     currentPost = null;
     previousPost = null;
+    machining = { ...EMPTY_MACHINING };
+    machiningError = '';
     void readProgram();
     // The catalog is re-read on every opening too: a `.pp` the operator copied into the data dir
     // while the window was closed appears the next time it opens.
@@ -294,6 +420,49 @@ const postRefusal = css({
   overflow: 'hidden',
   textOverflow: 'ellipsis'
 });
+const machiningBar = css({
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '10px',
+  px: '16px',
+  py: '8px',
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderColor: 'hairline'
+});
+const machiningField = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  textStyle: 'small',
+  color: 'textDim'
+});
+const machiningInput = css({
+  w: '92px',
+  h: '28px',
+  px: '8px',
+  textStyle: 'small',
+  color: 'text',
+  bg: 'app',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'hairline',
+  borderRadius: 'panel',
+  _focusVisible: {
+    outline: '2px solid',
+    outlineColor: 'sel',
+    outlineOffset: '-1px'
+  }
+});
+const machiningRefusal = css({
+  m: '0',
+  textStyle: 'small',
+  color: 'danger',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis'
+});
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -358,6 +527,29 @@ const postRefusal = css({
         <!-- The catalog's own refusal, verbatim; the program body below is untouched by it. -->
         <p class={postRefusal} role="alert">{postError}</p>
       {/if}
+
+      <!-- 148 T5 (S9 · G-EXP-11): the last used machining values, prefilled from settings and
+           written back through `update_settings` when one changes. -->
+      <div class={machiningBar}>
+        {#each MACHINING_FIELDS as { field, label } (field)}
+          <label class={machiningField}>
+            <span>{label}</span>
+            <input
+              class={machiningInput}
+              type="number"
+              min="0"
+              step="any"
+              aria-label={label}
+              value={machining[field]}
+              onchange={event =>
+                onMachiningChange(field, event.currentTarget.value)}
+            />
+          </label>
+        {/each}
+        {#if machiningError}
+          <p class={machiningRefusal} role="alert">{machiningError}</p>
+        {/if}
+      </div>
 
       <div class={body}>
         {#if program}
