@@ -8,6 +8,7 @@
 export { default as AboutDialog } from './AboutDialog.svelte';
 export { default as BoardCanvas } from './BoardCanvas.svelte';
 export { default as BoardEmptyState } from './BoardEmptyState.svelte';
+export { default as BugReportDialog } from './BugReportDialog.svelte';
 export { default as CalculatorsDialog } from './CalculatorsDialog.svelte';
 export { default as CamObjectBrowser } from './CamObjectBrowser.svelte';
 export { default as EntityDiagnostics } from './EntityDiagnostics.svelte';

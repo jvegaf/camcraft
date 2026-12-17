@@ -4,6 +4,7 @@ import { onMount } from 'svelte';
 import '../app.css';
 import {
   AboutDialog,
+  BugReportDialog,
   CalculatorsDialog,
   ProgramWindow,
   SettingsDialog,
@@ -31,3 +32,4 @@ onMount(async () => {
 <ProgramWindow />
 <CalculatorsDialog />
 <AboutDialog />
+<BugReportDialog />

@@ -4,6 +4,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeAbout,
+  closeBugReport,
   closeCalculators,
   setStatus,
   setViewportZoom,
@@ -140,6 +141,20 @@ describe('RibbonToolbar', () => {
 
     expect(workbenchState.aboutOpen).toBe(true);
     closeAbout();
+  });
+
+  // 149 T3 (S3 · G-UI-17): the Report a bug row of the command surface, in the App group beside
+  // the other windows. It opens the dialog through the store, like About does.
+  it('opens the bug report dialog from the App group', async () => {
+    const user = userEvent.setup();
+    closeBugReport();
+    render(RibbonToolbar, {});
+
+    const app = screen.getByRole('group', { name: 'App' });
+    await user.click(within(app).getByRole('button', { name: 'Report a bug' }));
+
+    expect(workbenchState.bugReportOpen).toBe(true);
+    closeBugReport();
   });
 
   // 124 T5: the viewport tool rail is folded into the ribbon. `Open board sources`, Layers and
@@ -613,8 +628,9 @@ describe('RibbonToolbar', () => {
   });
 
   // 124 T5: the mini row keeps the same commands in the same group order as the band. 129 T6 adds
-  // `Export G-code` to that order, right after `Generate plan` in the Job group, and 149 T1 adds
-  // `Calculators` and 149 T2 `About` to the App group before `Settings`.
+  // `Export G-code` to that order, right after `Generate plan` in the Job group, 149 T1 adds
+  // `Calculators` and 149 T2 `About` to the App group before `Settings`, and 149 T3 adds
+  // `Report a bug` beside `About`.
   it('keeps the Board commands in the collapsed mini row', async () => {
     const user = userEvent.setup();
     const onImport = vi.fn();
@@ -639,6 +655,7 @@ describe('RibbonToolbar', () => {
       'Export G-code',
       'Calculators',
       'About',
+      'Report a bug',
       'Settings'
     ]);
 

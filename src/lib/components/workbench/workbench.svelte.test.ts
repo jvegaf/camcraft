@@ -6,6 +6,7 @@ import {
   applyCamContext,
   clearProject,
   closeAbout,
+  closeBugReport,
   closeCalculators,
   closeToolLibrary,
   DISPLAY_SETTINGS_DEFAULTS,
@@ -15,6 +16,7 @@ import {
   normalizeDisplaySettings,
   normalizeOperationsPayload,
   openAbout,
+  openBugReport,
   openCalculators,
   openToolLibrary,
   refreshCamContext,
@@ -204,6 +206,24 @@ describe('workbench about dialog state', () => {
 
     closeAbout();
     expect(workbenchState.aboutOpen).toBe(false);
+  });
+});
+
+// The bug report dialog is the same kind of state: the layout mounts it once and the ribbon opens
+// it, so no route owns it.
+describe('workbench bug report dialog state', () => {
+  beforeEach(() => {
+    closeBugReport();
+  });
+
+  it('starts closed and toggles open/closed', () => {
+    expect(workbenchState.bugReportOpen).toBe(false);
+
+    openBugReport();
+    expect(workbenchState.bugReportOpen).toBe(true);
+
+    closeBugReport();
+    expect(workbenchState.bugReportOpen).toBe(false);
   });
 });
 

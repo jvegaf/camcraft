@@ -232,6 +232,8 @@ export type WorkbenchState = {
   calculatorsOpen: boolean;
   /** 149 T2 (S2 · G-UI-18): whether the About dialog is showing. */
   aboutOpen: boolean;
+  /** 149 T3 (S3 · G-UI-17): whether the Report a bug dialog is showing. */
+  bugReportOpen: boolean;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
   /**
@@ -273,6 +275,7 @@ export const workbenchState: WorkbenchState = $state({
   toolLibraryOpen: false,
   calculatorsOpen: false,
   aboutOpen: false,
+  bugReportOpen: false,
   programOpen: false,
   gcodeFile: null,
   operations: [],
@@ -423,6 +426,18 @@ export function openAbout() {
 
 export function closeAbout() {
   workbenchState.aboutOpen = false;
+}
+
+/**
+ * 149 T3 (S3 · G-UI-17): the Report a bug dialog. Like the other windows it is a boolean in the
+ * store, so the layout mounts it once and the ribbon opens it from any route.
+ */
+export function openBugReport() {
+  workbenchState.bugReportOpen = true;
+}
+
+export function closeBugReport() {
+  workbenchState.bugReportOpen = false;
 }
 
 /**

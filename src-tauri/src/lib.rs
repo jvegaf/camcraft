@@ -522,6 +522,22 @@ pub struct AppInfoDto {
   pub document_schema: String,
 }
 
+/// What the Report a bug dialog shows (149 T3, S3 · G-UI-17): the version the About dialog
+/// already shows, the platform this binary runs on, and the panic log file only when it exists.
+///
+/// The version comes from the same owner as [`AppInfoDto`]'s ([`tauri_manifest_version`]), the
+/// platform from the Rust target that compiled this binary (`std::env::consts`), never from the
+/// page. `log_path` is `None` when no log has been written, so the page can say that plainly
+/// instead of printing a path that would lead nowhere.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BugReportInfoDto {
+  pub schema: String,
+  pub version: String,
+  pub system: String,
+  pub log_path: Option<String>,
+}
+
 /// The version declared by `src-tauri/tauri.conf.json`, read from the manifest itself.
 ///
 /// `include_str!` embeds the manifest in the binary at build time, so the running app cannot show a
@@ -1543,6 +1559,15 @@ fn app_info_impl() -> Result<AppInfoDto, CommandErrorDto> {
   })
 }
 
+fn bug_report_info_impl() -> Result<BugReportInfoDto, CommandErrorDto> {
+  Ok(BugReportInfoDto {
+    schema: "bug-report-info@1".into(),
+    version: tauri_manifest_version().to_owned(),
+    system: format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
+    log_path: written_log_path(PANIC_LOG_PATH.get().map(PathBuf::as_path)),
+  })
+}
+
 // The discard barrier (145 T5, S14): the three commands that replace the open document —
 // `new_document`, `open_document` and `open_board_sources` — refuse while it has unsaved changes
 // and the request did not explicitly confirm the discard. The barrier lives at the command
@@ -1980,6 +2005,11 @@ fn document_status(runtime: State<'_, AppRuntime>) -> Result<DocumentStatusDto, 
 #[tauri::command]
 fn app_info() -> Result<AppInfoDto, CommandErrorDto> {
   catch_command_panics(app_info_impl)
+}
+
+#[tauri::command]
+fn bug_report_info() -> Result<BugReportInfoDto, CommandErrorDto> {
+  catch_command_panics(bug_report_info_impl)
 }
 
 #[tauri::command]
@@ -3315,6 +3345,17 @@ fn log_file(data_dir: &Path) -> PathBuf {
 /// which file to name. The hook reads the same value, so both always name one file.
 static PANIC_LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
+/// The panic log file as a path worth showing: only when it was actually written.
+///
+/// The path is resolved at startup, but the hook creates the file on the first entry, so before
+/// any panic the path exists while the file does not. Reporting it then would send the operator to
+/// nothing; `is_file` (not `exists`) also rejects a directory that happens to carry the name.
+fn written_log_path(path: Option<&Path>) -> Option<String> {
+  path
+    .filter(|path| path.is_file())
+    .map(|path| path.to_string_lossy().into_owned())
+}
+
 /// The panic payload's own text: the message a `panic!` carried, or a sentence saying the payload
 /// was not text, so an entry is never empty and a refusal never says nothing.
 fn panic_payload_text(payload: &(dyn std::any::Any + Send)) -> String {
@@ -3510,6 +3551,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
   tauri::generate_handler![
     document_status,
     app_info,
+    bug_report_info,
     new_document,
     open_document,
     open_board_sources,
@@ -3864,6 +3906,47 @@ mod tests {
         .expect("the manifest declares a version")
     );
     assert_eq!(dto.document_schema, cam_model::DOCUMENT_SCHEMA);
+  }
+
+  // 149 T3 (S3 · G-UI-17): the report carries the version from the same owner the About dialog
+  // reads, the platform this binary actually runs on, and the log path only when the file exists.
+  #[test]
+  fn bug_report_info_reports_the_manifest_version_and_the_platform() {
+    let dto = bug_report_info_impl().expect("bug report info");
+    let manifest: serde_json::Value = serde_json::from_str(
+      &fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.conf.json"))
+        .expect("read the Tauri manifest"),
+    )
+    .expect("the Tauri manifest is JSON");
+    assert_eq!(dto.schema, "bug-report-info@1");
+    assert_eq!(
+      dto.version,
+      manifest["version"]
+        .as_str()
+        .expect("the manifest declares a version")
+    );
+    assert_eq!(
+      dto.system,
+      format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH)
+    );
+  }
+
+  #[test]
+  fn written_log_path_names_only_a_file_that_exists() {
+    let dir = archive_dir("bug-report-log");
+    let path = dir.join("camcraft.log");
+    assert_eq!(written_log_path(None), None);
+    assert_eq!(
+      written_log_path(Some(path.as_path())),
+      None,
+      "a path nobody wrote to is not a log to open"
+    );
+    fs::write(&path, "panic entry\n").expect("write the log");
+    assert_eq!(
+      written_log_path(Some(path.as_path())),
+      Some(path.to_string_lossy().into_owned())
+    );
+    let _ = fs::remove_dir_all(&dir);
   }
 
   fn layer(id: &str, role: cam_model::LayerRole) -> cam_model::Layer {
