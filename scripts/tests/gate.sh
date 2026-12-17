@@ -6,6 +6,31 @@ set -uo pipefail
 . "$(dirname "$0")/lib/common.sh"
 build_repo
 
+# Fake corpus harnesses, planted only in the trees that run the gate. The real parity run measures the
+# whole corpus and the real baseline needs FlatCAM, so neither belongs in a fixture. They are ignored
+# through core.excludesFile so the primary tree stays clean: check-worktree --gate refuses any
+# untracked file.
+printf 'scripts/parity/run.sh\nscripts/baseline/run.sh\n' >"$WORK/excludes"
+git -C "$MAIN" config core.excludesFile "$WORK/excludes"
+plant_corpus_stubs() {
+  local dir=$1
+  mkdir -p "$dir/scripts/parity" "$dir/scripts/baseline"
+  cat >"$dir/scripts/parity/run.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "stub parity harness ran"
+exit "${PARITY_STUB_EXIT:-0}"
+STUB
+  cat >"$dir/scripts/baseline/run.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "stub baseline harness ran"
+: >"${BASELINE_STUB_MARK:-baseline-stub-ran}"
+exit "${BASELINE_STUB_EXIT:-0}"
+STUB
+  chmod +x "$dir/scripts/parity/run.sh" "$dir/scripts/baseline/run.sh"
+}
+plant_corpus_stubs "$MAIN"
+plant_corpus_stubs "$WORK/wt102"
+
 echo "== check-worktree: one claim per worktree =="
 run_in "$WORK/wt102" env PI_AGENT_ID=t PI_SESSION_ID=t ./scripts/claim-task.sh 102 >/dev/null 2>&1
 expect_ok "a claimed worktree passes" run_in "$WORK/wt102" ./scripts/check-worktree.sh
@@ -93,5 +118,30 @@ echo "== tooling: a failing harness fails the gate =="
 expect_fail "the gate fails when the harness fails" \
   run_in "$WORK/wt102" env -u GENTLE_TOOLING_TESTS TOOLING_STUB_EXIT=1 ./scripts/check.sh
 expect_contains "the failing harness was the one that ran" "$WORK/out" "stub tooling harness ran"
+
+# La medición del corpus es parte del gate: si el paso se cae de `check.sh`, una regresión de paridad
+# deja de verse y nada lo nota. El arnés de paridad del fixture es un stub (arriba), así que la prueba
+# mira que el gate lo invocó, no lo que el arnés real mide.
+echo "== parity: the gate measures the corpus =="
+expect_ok "the gate runs the corpus harness" run_in "$MAIN" ./scripts/check.sh
+expect_contains "the gate prints the parity step" "$WORK/out" "== parity =="
+expect_contains "the corpus harness ran" "$WORK/out" "stub parity harness ran"
+
+# El baseline es opt-in: necesita un intérprete con FlatCAM, que no está en toda máquina. Sin la
+# variable el gate sigue verde y lo dice; con un ejecutable, el paso corre.
+echo "== baseline: opt-in through FLATCAM_PYTHON =="
+expect_ok "the gate passes without FLATCAM_PYTHON" \
+  run_in "$MAIN" env -u FLATCAM_PYTHON BASELINE_STUB_MARK="$WORK/baseline-unset" ./scripts/check.sh
+expect_contains "the skip names the variable" "$WORK/out" "skip: FLATCAM_PYTHON"
+expect_absent "the baseline did not run without FLATCAM_PYTHON" "$WORK/baseline-unset"
+
+cat >"$WORK/bin/flatcam-python" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+chmod +x "$WORK/bin/flatcam-python"
+expect_ok "the gate runs the baseline when FLATCAM_PYTHON is executable" \
+  run_in "$MAIN" env FLATCAM_PYTHON="$WORK/bin/flatcam-python" BASELINE_STUB_MARK="$WORK/baseline-set" ./scripts/check.sh
+expect_contains "the baseline harness ran" "$WORK/out" "stub baseline harness ran"
 
 summary
