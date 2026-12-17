@@ -137,7 +137,7 @@ igual y sólo se
 
 ### 3.1 Exportación: `cam-export`
 
-- Una sola entrada, `export_bytes` (`cam-export/src/lib.rs:113`), sobre `Format` con cuatro variantes
+- Una sola entrada, `export_bytes` (`cam-export/src/lib.rs:114`), sobre `Format` con cuatro variantes
   (`cam-export/src/lib.rs:28`), nombre canónico (`:41`), extensión (`:51`), mapeo desde nombre (`:72`) y desde
   extensión (`cam-export/src/lib.rs:61`). El documento no se muta y nada se escribe aquí.
 - Escritores: DXF `LWPOLYLINE` con bulge y `$INSUNITS=4` (`cam-export/src/dxf.rs:1-20`); SVG con un `<path>`

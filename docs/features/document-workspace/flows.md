@@ -18,7 +18,7 @@ status: current
 Tres flujos son críticos: abrir un documento que ya existe, guardarlo y cambiar la visibilidad de una
 capa. Los tres pasan por el mismo cerrojo del proceso (`AppRuntime::0`, un `Mutex`), así que cada uno
 es una sección crítica completa: mientras corre, ningún otro comando IPC toca el estado
-(`RuntimeState` en `src-tauri/src/lib.rs:406`, `AppRuntime(Mutex<RuntimeState>)` en `:426`).
+(`RuntimeState` en `src-tauri/src/lib.rs:475`, `AppRuntime(Mutex<RuntimeState>)` en `:426`).
 
 El flujo de creación —importar la carpeta Gerber/Excellon— es de
 [board-import/flows.md](../board-import/flows.md); lo disparan el `New` del ribbon, `Open board
@@ -118,7 +118,7 @@ deja el documento anterior legible y un `.tmp` huérfano (`write_atomically`,
 `cam-store/src/document.rs:176-204`).
 
 El guardado escribe una **copia** del documento tomada bajo el cerrojo y solo después marca
-`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1647-1662`), así que un comando de edición no puede
+`saved` (`save_document_impl`, `src-tauri/src/lib.rs:1716-1731`), así que un comando de edición no puede
 colarse entre lo que se escribió y lo que se marcó como guardado.
 
 La guarda de la interfaz (`src/routes/workbench/+page.svelte:136-139`, `:156-159`) no es defensa
@@ -162,12 +162,12 @@ sequenceDiagram
 El botón solo existe en las filas de capa (`src/lib/components/organisms/CamObjectBrowser.svelte:309`)
 y su etiqueta alterna `Hide layer …` / `Show layer …` según el estado publicado
 (`src/lib/components/organisms/CamObjectBrowser.svelte:375-377`). El comando (`src-tauri/src/lib.rs:1302-1309`) delega en
-`geometry_edit_impl_with` (`src-tauri/src/lib.rs:979-1003`), que ejecuta `Command::SetLayerVisible`
+`geometry_edit_impl_with` (`src-tauri/src/lib.rs:1048-1072`), que ejecuta `Command::SetLayerVisible`
 (`src-tauri/crates/cam-app/src/command.rs:806-814`) y responde con el documento ya escrito.
 
 La interfaz nunca cambia la fila por su cuenta: instala el `DocumentStatusDto` que el comando
 devolvió, sube `boardRevision` para que la vista 2D relea `board_geometry`, y vuelve a leer
-`cam_context` (`src/lib/components/workbench/workbench.svelte.ts:590-603`). Una negativa devuelve
+`cam_context` (`src/lib/components/workbench/workbench.svelte.ts:615-628`). Una negativa devuelve
 `false` y no toca nada (`src/lib/components/workbench/workbench.svelte.ts:631-633`); la frase del rechazo no se muestra todavía en ninguna parte de
 la pantalla (`src/lib/components/workbench/workbench.svelte.ts:529-534`).
 

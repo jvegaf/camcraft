@@ -64,10 +64,10 @@ código de proceso y escribe `error: {mensaje}` en stderr cuando hay fallo
 | Código | Significado | Fuente |
 |---|---|---|
 | `0` | Éxito | `src-tauri/crates/cam-cli/src/main.rs:10` |
-| `2` | Entrada inválida, opción desconocida o documento que el comando no puede leer (`Failure::input`) | `src-tauri/crates/cam-cli/src/lib.rs:176-180` |
+| `2` | Entrada inválida, opción desconocida o documento que el comando no puede leer (`Failure::input`) | `src-tauri/crates/cam-cli/src/lib.rs:185-189` |
 | `3` | Esquema de documento no soportado (`Failure::schema`, usado por `classify_invalid` cuando el mensaje del store dice `unsupported document schema`) | `src-tauri/crates/cam-cli/src/lib.rs:183-187`, `:300-308` |
-| `4` | Error del post-procesador: `.pp` ilegible o inválido, o emisión que el dialecto no puede expresar (`Failure::post`) | `src-tauri/crates/cam-cli/src/lib.rs:190-194` |
-| `5` | `check` encontró problemas de vectores (`Failure::vectors`) | `src-tauri/crates/cam-cli/src/lib.rs:197-201`, `src-tauri/crates/cam-cli/src/commands/check.rs:58-61` |
+| `4` | Error del post-procesador: `.pp` ilegible o inválido, o emisión que el dialecto no puede expresar (`Failure::post`) | `src-tauri/crates/cam-cli/src/lib.rs:199-203` |
+| `5` | `check` encontró problemas de vectores (`Failure::vectors`) | `src-tauri/crates/cam-cli/src/lib.rs:206-210`, `src-tauri/crates/cam-cli/src/commands/check.rs:58-61` |
 | `7` | Documentado en el doc de módulo como «una anidación que no pudo colocar cada instancia», pero **ningún constructor de `Failure` lo produce hoy** y el texto de `--help` no lo lista | `src-tauri/crates/cam-cli/src/lib.rs:9` (promesa) frente a `:150-155` (texto real) |
 
 Un script propaga el código de su subcomando y reescribe el mensaje como
@@ -305,15 +305,35 @@ Parsea un `.pp` y reporta lo que declara: `post`, `extension`, `units`, `variabl
 stdout (`src-tauri/crates/cam-cli/src/commands/postp.rs:5-25`). Un archivo ilegible es código `2` y
 un dialecto inválido es código `4`.
 
-### `script <file.cam>`
+### `script [--param NAME=VALUE ...] <file.cam>`
 
 Ejecuta un lenguaje de comandos línea a línea contra el documento que el propio script abre
-(`src-tauri/crates/cam-cli/src/script.rs:121-133`). No toma `--out`: solo el script escribe, con
+(`src-tauri/crates/cam-cli/src/script.rs:73-170`). No toma `--out`: solo el script escribe, con
 `save`. Los comandos son `open <document>`, `sheet <width> <height>`, `part <instances>
-<entity>[,<entity>…]`, `validate`, `save <document>`, `parts --csv <file> [--layer <name>]` y
-`cutlist [--out <path>]` (`src-tauri/crates/cam-cli/src/script.rs:70-119`).
+<entity>[,<entity>…]`, `validate`, `save <document>`, `parts --csv <file> [--layer <name>]`,
+`cutlist [--out <path>]`, `import <input> [--layer <name>] [--role <role>] [--side <side>]
+[--tolerance <mm>]`, `isolate [--diameter <mm>] [--post <file>] [--out <path>] …` y
+`export --format <name> [--out <path>]` (`src-tauri/crates/cam-cli/src/script.rs:73-170`).
+`import`, `isolate` y `export` trabajan sobre el documento abierto: no aceptan una ruta de
+documento propia, y `import` tampoco `--out` (el documento se escribe con `save`).
 
-Los reportes van a stdout y los avisos (la línea de `save`) a stderr (`src-tauri/crates/cam-cli/src/script.rs:135-166`). Un rechazo nombra
+Dos extensiones mantienen la forma de DSL de comandos, sin convertirlo en un lenguaje de
+programación:
+
+- **Parámetros `$NAME`.** `--param NAME=VALUE` es repetible y cada nombre se declara una vez; el
+  valor se sustituye en las posiciones de argumento (nunca en la palabra del comando). Una
+  referencia a un parámetro no provisto falla con código 2 nombrando el parámetro, y un `$NAME`
+  malformado también se rechaza (`src-tauri/crates/cam-cli/src/script.rs:157-215`,
+  `:642-690`).
+- **`repeat <file>` … `end`.** El bloque corre una vez por fila del archivo, que es CSV con fila de
+  cabecera: cada columna queda disponible como `$COLUMN` (la fila más interna gana sobre las
+  externas y sobre `--param`). El dialecto son campos separados por coma, recortados, sin comillas,
+  con líneas en blanco y comentarios `#` ignorados; la cabecera es obligatoria y cada fila debe
+  traer exactamente tantos campos como ella. Cada iteración reporta `iteration N of M (row R)`, los
+  bloques anidan, y un `repeat` sin `end` o un `end` sin `repeat` se rechazan en su propia línea
+  (`src-tauri/crates/cam-cli/src/script.rs:414-640`).
+
+Los reportes van a stdout y los avisos (la línea de `save`) a stderr (`src-tauri/crates/cam-cli/src/script.rs:270-320`). Un rechazo nombra
 línea y columna: `line {line}:{column}: {message}`, conservando el código del subcomando
 equivalente (`src-tauri/crates/cam-cli/src/script.rs:20-28`, `src-tauri/crates/cam-cli/src/lib.rs:210-217`).
 

@@ -257,8 +257,8 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   cuarta variante es una edición de todo eso a la vez. Lo que la preocupación de fondo todavía cubre no
   es G2.1 sino la geometría de área con agujeros para isolation, NCC y paint: `Region` ya existe en el
   modelo y los parámetros de operación la usan (`Document.exc_areas: Vec<Region>`, `src-tauri/crates/cam-model/src/lib.rs:832`), y
-  `Operation` (`src-tauri/crates/cam-model/src/lib.rs:771`) lleva el parámetro de cada operación (`IsolationParams` en `src-tauri/crates/cam-model/src/lib.rs:566`,
-  `PanelizeParams` en `src-tauri/crates/cam-model/src/lib.rs:753`): isolation y NCC ya tienen ejecutor
+  `Operation` (`src-tauri/crates/cam-model/src/lib.rs:784`) lleva el parámetro de cada operación (`IsolationParams` en `src-tauri/crates/cam-model/src/lib.rs:579`,
+  `PanelizeParams` en `src-tauri/crates/cam-model/src/lib.rs:766`): isolation y NCC ya tienen ejecutor
   (`cam_ops::isolation::isolation_moves`, `src-tauri/crates/cam-ops/src/isolation.rs:685`;
   `cam_ops::ncc::ncc_moves`, `src-tauri/crates/cam-ops/src/ncc.rs:566`; alcanzables como `cam-cli
   isolate` y `cam-cli ncc`, `src-tauri/crates/cam-cli/src/lib.rs:239`, `:240`), mientras `Paint` y
@@ -353,14 +353,14 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   hallazgo: sí hay ordenamiento por cercanía, con presupuesto fijo en vez de por tiempo.
 - **G3.6 — Cutout. Estado: «ya no aplica».** Los tabs son feature de primera clase y los mouse-bites
   también: `CutoutParams` lleva `tabs: Vec<Tab>` y `tab_kind: TabKind`
-  (`src-tauri/crates/cam-model/src/lib.rs:665`, `src-tauri/crates/cam-model/src/lib.rs:667`, `src-tauri/crates/cam-model/src/lib.rs:661`), `TabKind` en `:543` y `Tab` en `:555`;
+  (`src-tauri/crates/cam-model/src/lib.rs:665`, `src-tauri/crates/cam-model/src/lib.rs:667`, `src-tauri/crates/cam-model/src/lib.rs:661`), `TabKind` en `:556` y `Tab` en `:568`;
   `cutout` y `profile` cortan con tabs y levantan sobre ellos
   (`src-tauri/crates/cam-ops/src/follow.rs:50`, `src-tauri/crates/cam-ops/src/follow.rs:252`), y `mouse_bite_drills` perfora las
   perforaciones de retención (`src-tauri/crates/cam-ops/src/follow.rs:109`, `src-tauri/crates/cam-ops/src/follow.rs:107-108`). Entró con `487a020` (2026-11-15) y `dc3196e`
   (2026-11-20, E2.3 con prueba de simulación). El perfil de `crates/cam-toolpath` que el hallazgo
   citaba ya no existe.
 - **G3.7 — Sin paint y sin panelize. Estado: «sigue siendo cierto».** Se re-midió: `PaintParams`
-  (`src-tauri/crates/cam-model/src/lib.rs:698`) y `PanelizeParams` (`src-tauri/crates/cam-model/src/lib.rs:753`) existen como structs de
+  (`src-tauri/crates/cam-model/src/lib.rs:698`) y `PanelizeParams` (`src-tauri/crates/cam-model/src/lib.rs:766`) existen como structs de
   parámetros y `Operation` las lleva (`src-tauri/crates/cam-model/src/lib.rs:771-784`), pero **no hay ejecutor** en `cam-ops`
   (`grep -rn 'fn paint\|paint_moves\|panelize_moves' src-tauri/crates --include='*.rs'` no devuelve
   ninguno de operación; sólo utilidades de pintado de la UI) ni comando propio en `cam-cli`: lo único
@@ -533,7 +533,7 @@ medición de hoy contradice.
    `src-tauri/crates/cam-geom/src/region_offset.rs:181`), que es el hallazgo G3.2 y no este riesgo.
    **Estado:** «cambió de forma».
 2. **`EntityKind` — sumar una cuarta variante es una edición transversal.** Las variantes de hoy son
-   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:448-472`) y ahí está el tope de D3
+   `Contour`, `Drill` y `Slot` (`src-tauri/crates/cam-model/src/lib.rs:461-485`) y ahí está el tope de D3
    (§6): la semántica PCB —rol de capa, apertura, herramienta, archivo de origen— vive en metadata
    (`Layer.role: LayerRole`, `src-tauri/crates/cam-model/src/lib.rs:393`; `Entity.source: Provenance`, `src-tauri/crates/cam-model/src/lib.rs:442-443`), no en variantes. Agregar
    una cuarta toca `cam-model`, `cam-app`, `cam-import`, `cam-export` (DXF, SVG, Gerber y Excellon),
@@ -560,7 +560,7 @@ medición de hoy contradice.
    otra superficie: `Frame` (`src-tauri/crates/cam-model/src/lib.rs:63`) mapea ese único tablero al origen de máquina con tres esquinas de
    origen (`OriginCorner`, `src-tauri/crates/cam-model/src/lib.rs:32`) y un espejo de Y (`is_reflection`, `src-tauri/crates/cam-model/src/lib.rs:110`), así que «múltiples
    orígenes» es hoy tres casos y no un contrato; panelizar vive sólo como parámetros
-   (`Operation::Panelize`, `src-tauri/crates/cam-model/src/lib.rs:783`, validado en `check_panelize`, `src-tauri/crates/cam-model/src/lib.rs:2414`) sin ejecutor (§3, G3.7), y la
+   (`Operation::Panelize`, `src-tauri/crates/cam-model/src/lib.rs:796`, validado en `check_panelize`, `src-tauri/crates/cam-model/src/lib.rs:2427`) sin ejecutor (§3, G3.7), y la
    sección `Nesting` del documento (`src-tauri/crates/cam-model/src/lib.rs:828`) es dato: no hay nester en el árbol
    (`find src-tauri -name '*nest*'` → vacío; `17b9c44` retiró `nest`/`nest_profile`). **INFERIDO**
    sigue siendo el costo, no la existencia del límite. **Estado:** «cambió de forma».
@@ -633,8 +633,8 @@ se re-litiga por sus méritos.
   conoce una primitiva de área y una de camino; el documento lleva `board: Board` (`src-tauri/crates/cam-model/src/lib.rs:812`), `Frame`
   (`src-tauri/crates/cam-model/src/lib.rs:63`) y dimensiones, espesor y origen en `Board` (`src-tauri/crates/cam-model/src/lib.rs:117-127`); la regla de metadata se cumple —
   `Layer.role` (`src-tauri/crates/cam-model/src/lib.rs:393`), `Entity.source` (`src-tauri/crates/cam-model/src/lib.rs:443`) y `EntityKind` con exactamente
-  `Contour`/`Drill`/`Slot` (`src-tauri/crates/cam-model/src/lib.rs:448-472`)—; y `Operation` crece con las operaciones PCB: hoy son **seis**
-  variantes, las cinco que la decisión nombra más `Drilling` (`src-tauri/crates/cam-model/src/lib.rs:771-784`). **Estado:** «sigue siendo
+  `Contour`/`Drill`/`Slot` (`src-tauri/crates/cam-model/src/lib.rs:461-485`)—; y `Operation` crece con las operaciones PCB: hoy son **seis**
+  variantes, las cinco que la decisión nombra más `Drilling` (`src-tauri/crates/cam-model/src/lib.rs:784-797`). **Estado:** «sigue siendo
   cierto».
 - **D4. Dominio general — conservar, congelar, sacarlo de la UI principal.** El cambio es de tamaño: la
   decisión describía congelar el dominio de madera con su core en CLI y su UI en un modo avanzado, y el

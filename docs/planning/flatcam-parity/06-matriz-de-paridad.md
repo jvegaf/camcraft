@@ -281,7 +281,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | ID | Capacidad | FlatCAM (fuente) | Camcraft (evidencia) | Estado | Nota |
 |---|---|---|---|---|---|
 | C-GEO-01 | Crear un objeto de geometría vacío para dibujar dentro | `flatcam:docs/features/geometry/README.md:116` | No hay comando que cree una capa: la capa nace de la importación (`cam-import/src/folder.rs:1015`) | fuera-de-alcance | S6: crear geometría dentro de la app es autoría; la capa nace de la importación (`G-GEO-03` retirado) |
-| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:788`) | sustituido | §5.1 |
+| C-GEO-02 | Geometría agrupada por herramienta (`multigeo`) | `flatcam:docs/features/geometry/data.md:100` | Entidad en capa; la herramienta la ata el `Toolpath` (`cam-model/src/lib.rs:801`) | sustituido | §5.1 |
 | C-GEO-03 | Unidades por objeto con conversión mm/in | `flatcam:docs/features/geometry/data.md:172` | Milímetros internos; conversión sólo en el borde (`cam-units/src/lib.rs:5`) | sustituido | §5.2 |
 | C-GEO-04 | Transformar el objeto entero: mover, rotar, escalar, espejar, **inclinar** | `flatcam:docs/features/geometry/states.md:54` | `Transform` con trasladar, rotar, escalar y espejar (`cam-app/src/command.rs:27`); sin skew | fuera-de-alcance | S6: transformar la geometría es autoría; `Transform` sigue en el motor (`G-GEO-11` retirado) |
 | C-GEO-05 | Fusionar dos objetos fundiendo las herramientas iguales | `flatcam:docs/features/geometry/data.md:163` | No hay comando de fusión de capas; `CombineEntities` une dos contornos en una región (`cam-app/src/command.rs:257`) | fuera-de-alcance | S6: fundir dos objetos es unir geometría de autor (`G-GEO-12` retirado) |
@@ -318,7 +318,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-GEO-36 | Ventana de diámetro `tol_min`/`tol_max` de la ficha | `flatcam:appDatabase.py:2497` | Ningún campo equivalente (`cam-store/src/tools.rs:273`) | ausente | `G-GEO-08` |
 | C-GEO-37 | Traer a la operación una herramienta que ya existe en la biblioteca | `flatcam:appDatabase.py:2631` | Referencia por `tool_id`/número en vez de copia (`cam-model/src/lib.rs:643-645`, `cam-store/src/tools.rs:1008`) | sustituido | §5.7 |
 | C-GEO-38 | Tabla de herramientas por objeto, con parámetros por herramienta | `flatcam:docs/features/geometry/data.md:100` | Datos de corte por herramienta en la biblioteca; la operación lleva los suyos (`cam-model/src/lib.rs:570`) | sustituido | §5.8 |
-| C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:506`) | sustituido | §5.8; la generación es `04` |
+| C-GEO-39 | Parámetros de mecanizado por herramienta: Z de corte, Z de seguridad, cambio, dwell, husillo | `flatcam:docs/features/geometry/data.md:109` | Son parámetros de la operación (`cam-model/src/lib.rs:570`, `:580`) y `MillingDirection` (`:519`) | sustituido | §5.8; la generación es `04` |
 | C-GEO-40 | Huella de la herramienta en el barrido; con punta en V la profundidad depende del ángulo | `flatcam:appPlugins/ToolMilling.py:2362` | `ToolShape` con dos variantes (`cam-move/src/lib.rs:124`) derivadas del ángulo (`cam-app/src/generate.rs:597`) | parcial | `G-GEO-07` |
 | C-GEO-41 | Editar la geometría del documento desde la interfaz | `flatcam:docs/features/geometry/README.md:81` | Ninguna superficie la edita: la SPA no invoca ningún `geometry_*` (`src-tauri/src/lib.rs:2343`, sin llamadas en `src/`) | ausente | D2 y D3 resueltas con el retiro del shell (143); ninguna superficie edita geometría, y D1 sigue siendo deuda de documento (§3.5) |
 
@@ -348,7 +348,7 @@ nuevo celda a celda después de reclasificarlas, y por eso 19 de ellas cambian d
 | C-JOB-20 | Dwell tras el arranque del husillo (G4 P) | cncjob/data.md:122 | `crates/cam-post/src/lib.rs:192-213`, `crates/cam-app/src/generate.rs:358-363` | ausente | El dialecto no tiene bloque de dwell y el generador lo rechaza por nombre |
 | C-JOB-21 | Parque final y altura de arranque (startz, endz, endxy) | cncjob/data.md:126-127 | `crates/cam-post/posts/grbl.pp:24-26` | ausente | El `FOOTER` es texto del post; no hay parámetro de job para la posición final |
 | C-JOB-22 | Job como objeto del proyecto con su G-code y sus movimientos parseados | cncjob/data.md:137-143 | `crates/cam-model/src/lib.rs:788-810` | sustituido | Camcraft persiste la definición (`Toolpath`) y deriva el programa; no guarda texto ni `gcode_parsed` |
-| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:435`) |
+| C-JOB-23 | Revisar el programa antes de exportarlo | cncjob/README.md:37 | `src-tauri/src/lib.rs:1315-1327` | parcial | `cam_program` devuelve el texto, pero la SPA sólo consume `cam_program_write` (`src/routes/workbench/+page.svelte:439`) |
 | C-JOB-24 | Estimar el tiempo de mecanizado y mostrarlo | cncjob/README.md:179, cncjob/data.md:143 | Ninguna superficie: la proyección y el reloj vivían en el shell retirado | ausente | Sin proyección ni reloj en la ventana; DIV-JOB-1 quedó resuelta al retirarse la tarjeta que los prometía (143). G-JOB-15 |
 | C-JOB-25 | Medir la distancia recorrida del trabajo | cncjob/data.md:142 | `crates/cam-ops/src/peck.rs:57` | ausente | `rapid_length`/`bank_travel` existen por taladro y ningún lector los usa fuera de tests |
 | C-JOB-26 | Ver el recorrido del job, con viaje y corte distinguidos | cncjob/README.md:174-179 | Ninguna superficie: el recorrido sólo se dibujaba en el shell retirado | ausente | Sólo existía en el shell egui, y sólo en 3D (143). G-DOC-11 lo cubre sólo en parte (§8.4 de `07`) |
@@ -435,7 +435,7 @@ dueño del comportamiento es `01` y `C-EXP-03` apunta a ese gap desde T11 (§7, 
 | G-DOC-12 | Un pánico en un comando deja su mensaje en el log del directorio de datos y la ventana muestra el texto con la ruta del log | — | S | none |
 | G-GEO-15 | La shell muestra por entidad seleccionada cerrado o hueco en mm, auto-intersecciones con coordenada y par de segmentos, y degenerados, iguales a `cam-cli check` | — | S | none |
 | G-JOB-15 | Un documento con un toolpath publica tiempo total y distancia de viaje y de corte; el tiempo coincide con `seconds_for` dentro de 1 ms | `src-tauri/src/lib.rs:911-912` | M | none |
-| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:2073` | S | none |
+| G-JOB-17 | El texto de `cam_program` se muestra y coincide carácter a carácter con el archivo que escribe `cam_program_write` | `src-tauri/src/lib.rs:2230` | S | none |
 
 ### 5.3 El kernel sabe más de lo que el producto deja invocar
 
@@ -534,7 +534,7 @@ son parámetros que existen en FlatCAM y no tienen campo, bloque o llamador en C
 | G-JOB-04 | Un `safe_z` de 2 mm produce `Z2.000` en todos los rápidos y retracts y el valor por defecto sigue siendo 5,0 mm | `crates/cam-model/src/lib.rs:169` | S | Task Size item 3 |
 | G-JOB-05 | Con plunge en rápido el bloque emite `G0`, con avance `G1[F]`, y el resto del programa es idéntico | `crates/cam-move/src/lib.rs:57-120` | M | Task Size item 3 |
 | G-JOB-06 | Un `dwell` de 1 s emite `G4 P1` entre el arranque y el primer movimiento, y el recuento de bloques crece en uno | `crates/cam-post/src/lib.rs:192-213` | S | Task Size item 3 |
-| G-JOB-07 | Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER` (`crates/cam-post/src/lib.rs:229`) | `crates/cam-move/src/lib.rs:227-234` | S | Task Size item 3 |
+| G-JOB-07 | Un `end_xy` de (10, 10) y `end_z` de 2 mm producen un último rápido a esa posición antes del `FOOTER` (`crates/cam-post/src/lib.rs:252`) | `crates/cam-move/src/lib.rs:227-234` | S | Task Size item 3 |
 | G-JOB-08 | Un `extracut_length` de 0,1 mm alarga el primer tramo cortante en 0,1 mm, el punto de cierre sigue existiendo y los moves no bajan | `crates/cam-ops/src/params.rs:93` | S | Task Size item 3 |
 | G-JOB-09 | Un mouse-bite de ⌀0,4 mm y paso 1,0 mm produce max(2, round(span/1,0)) taladros y cada plunge lleva el diámetro pedido | `crates/cam-ops/src/follow.rs:182` | S | Task Size item 3 |
 | G-JOB-10 | Con `contour` activo el programa añade un contorno del límite despejado; con `connect` bajan los retracts entre islas y ningún move cortante cambia | `crates/cam-model/src/lib.rs:538-541` | S | Task Size item 3 |
