@@ -44,3 +44,13 @@ Cada criterio es **verbatim** del roadmap; el origen es la línea citada.
   `src-tauri` llega a `cam-ops` por un re-export documentado en `cam-cli` porque su manifiesto está fuera de la
   superficie; una dependencia directa sería la alternativa de una línea. Assess: `medium`, `reviewDue: false`.
   Suites: `--workspace` verde, `pnpm vitest` 651, lint y check limpios.
+
+- **L5 — Cierre de O32 (`6f078ac`), S2.** `About` en el grupo App abre un diálogo con el patrón de sus vecinos
+  (flag en el store, montado una vez en el layout, cierre por Escape/fondo). Los dos valores vienen de un
+  comando IPC de sólo lectura: la versión se parsea del **manifiesto de Tauri embebido** (`include_str!` +
+  serde_json, cacheado en `OnceLock`), no de un literal del frontend ni de la versión del paquete, así que un
+  bump sólo del manifiesto mueve el diálogo; el esquema es `cam_model::DOCUMENT_SCHEMA`. El test ata cada
+  valor a su dueño (el manifiesto leído del directorio del crate y la constante del modelo), así que una
+  cadena tecleada falla; el test del frontend responde valores que ningún literal podría llevar y afirma que
+  las cadenas reales no están. Assess: `medium`, `reviewDue: false`. Suites: `--workspace` verde,
+  `pnpm vitest` 657, lint y check limpios.
