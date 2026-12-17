@@ -108,8 +108,9 @@ fn builtin_entries() -> Vec<PostCatalogEntryDto> {
 ///
 /// An absent directory lists nothing — a first run has no data dir yet and that is not an error.
 /// Another failure to read the directory is a refusal, not silence: a selector that quietly
-/// showed fewer posts than the operator copied would be lying about what is on disk. A file that
-/// cannot be read, or that does not parse, is still listed, named by its file.
+/// showed fewer posts than the operator copied would be lying about what is on disk. An entry
+/// that cannot be read is refused the same way, naming it, instead of being dropped. A file that
+/// cannot be read as a post, or that does not parse, is still listed, named by its file.
 fn data_dir_posts(dir: &Path) -> Result<Vec<PostCatalogEntryDto>, CommandErrorDto> {
   let read = fs::read_dir(dir);
   if let Err(error) = &read {
@@ -121,18 +122,37 @@ fn data_dir_posts(dir: &Path) -> Result<Vec<PostCatalogEntryDto>, CommandErrorDt
       format!("{}: {error}", dir.display()),
     ));
   }
-  let mut paths: Vec<PathBuf> = read
-    .expect("the read succeeded or was refused")
-    .filter_map(|entry| entry.ok())
-    .map(|entry| entry.path())
-    .filter(|path| {
-      path.is_file()
-        && path
-          .extension()
-          .map(|extension| extension.eq_ignore_ascii_case("pp"))
-          .unwrap_or(false)
-    })
-    .collect();
+  let mut paths: Vec<PathBuf> = Vec::new();
+  for entry in read.expect("the read succeeded or was refused") {
+    let entry = entry.map_err(|error| {
+      CommandErrorDto::new(
+        "posts_entry_unreadable",
+        format!("{}: {error}", dir.display()),
+      )
+    })?;
+    let path = entry.path();
+    // `metadata` follows symlinks exactly as `path.is_file()` did, but its failures are not
+    // mistaken for "not a file": only a missing target keeps the old skip, any other error is
+    // an entry the selector would otherwise omit without a signal.
+    match fs::metadata(&path) {
+      Ok(metadata) if metadata.is_file() => {}
+      Ok(_) => continue,
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+      Err(error) => {
+        return Err(CommandErrorDto::new(
+          "posts_entry_unreadable",
+          format!("{}: {error}", path.display()),
+        ));
+      }
+    }
+    let is_post = path
+      .extension()
+      .map(|extension| extension.eq_ignore_ascii_case("pp"))
+      .unwrap_or(false);
+    if is_post {
+      paths.push(path);
+    }
+  }
   paths.sort();
   Ok(paths
     .iter()
@@ -192,12 +212,174 @@ pub fn select_post_impl(
     .0
     .lock()
     .map_err(|_| CommandErrorDto::state_poisoned())?;
-  state.settings.post_processor_path = Some(path);
   // The same write every other preference goes through, so the choice is on disk the way the
   // theme is: whole, atomically, or not at all. A host with no data dir keeps the choice in the
   // runtime alone, exactly as the other settings writes do.
+  //
+  // The runtime is assigned only after the write succeeds: a failed persistence leaves the
+  // session's post and the settings file exactly as they were, and the refusal names the file
+  // it could not write instead of answering a bare I/O error.
+  let mut chosen = state.settings.clone();
+  chosen.post_processor_path = Some(path);
   if let Some(dir) = state.data_dir.clone() {
-    write_settings(&dir, &state.settings)?;
+    write_settings(&dir, &chosen).map_err(|error| {
+      CommandErrorDto::new(
+        error.code,
+        format!("{}: {}", crate::settings_file(&dir).display(), error.message),
+      )
+    })?;
   }
+  state.settings = chosen;
   Ok(state.settings.clone())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::collections::BTreeMap;
+  use std::sync::atomic::AtomicU8;
+  use std::sync::Mutex;
+
+  use cam_app::AppState;
+  use cam_model::{Board, Document};
+
+  use crate::{IMPORT_STAGE_IDLE, RuntimeState, SettingsDto};
+
+  fn temp_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "camcraft-posts-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    dir
+  }
+
+  /// A runtime whose data dir is `dir`: the directory the settings file and the posts share.
+  fn runtime_with_data_dir(dir: &Path) -> AppRuntime {
+    AppRuntime(
+      Mutex::new(RuntimeState {
+        app: AppState::new(Document::new(Board::default_board())),
+        path: None,
+        extras: BTreeMap::new(),
+        data_dir: Some(dir.to_path_buf()),
+        recents: Vec::new(),
+        settings: SettingsDto::default(),
+      }),
+      AtomicU8::new(IMPORT_STAGE_IDLE),
+    )
+  }
+
+  fn choose(path: &Path) -> PostSelectRequest {
+    PostSelectRequest {
+      path: path.to_string_lossy().into_owned(),
+    }
+  }
+
+  /// The post the runtime holds, read without going through the settings file.
+  fn runtime_post(runtime: &AppRuntime) -> Option<String> {
+    runtime
+      .0
+      .lock()
+      .expect("the runtime lock")
+      .settings
+      .post_processor_path
+      .clone()
+  }
+
+  /// DEBT-010, first half: the runtime is assigned only after the settings write succeeds, so a
+  /// failed persistence leaves both the session's post and the file exactly as they were, and the
+  /// error still names the file.
+  ///
+  /// The atomic write's temp path is occupied by a directory, so the write fails whatever the
+  /// process's privileges are — unlike a permission-based failure, which root would bypass.
+  #[test]
+  fn select_post_keeps_the_runtime_post_when_the_settings_write_fails() {
+    let dir = temp_dir("select-write-fails");
+    let current = dir.join("current.pp");
+    fs::write(&current, cam_post::GRBL_POST).expect("the current post writes");
+    let next = dir.join("next.pp");
+    fs::write(&next, cam_post::MARLIN_POST).expect("the next post writes");
+    let rt = runtime_with_data_dir(&dir);
+    select_post_impl(&rt, choose(&current)).expect("the current post is stored");
+    let file_before = fs::read(crate::settings_file(&dir)).expect("the settings file exists");
+    fs::create_dir(crate::settings_file(&dir).with_file_name("settings.json.tmp"))
+      .expect("the temp path is occupied");
+
+    let error = select_post_impl(&rt, choose(&next)).expect_err("the write fails");
+    assert_eq!(error.code, "settings_write_failed");
+    assert!(
+      error.message.contains("settings.json"),
+      "the refusal names the file it could not write: {}",
+      error.message
+    );
+    assert_eq!(
+      runtime_post(&rt),
+      Some(current.to_string_lossy().into_owned()),
+      "the failed write leaves the session's post unchanged"
+    );
+    assert_eq!(
+      fs::read(crate::settings_file(&dir)).expect("the settings file survives"),
+      file_before,
+      "the failed write leaves the settings file unchanged"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// DEBT-010, second half: a directory entry whose metadata cannot be read is reported, naming
+  /// it, instead of being dropped from the selector.
+  #[test]
+  fn list_posts_reports_an_unreadable_entry_instead_of_omitting_it() {
+    let dir = temp_dir("list-unreadable");
+    let file = dir.join("secret.pp");
+    fs::write(&file, cam_post::GRBL_POST).expect("the post writes");
+    let rt = runtime_with_data_dir(&dir);
+
+    let Some(original) = deny_search_permission(&dir, &file) else {
+      // Running with privileges that bypass the directory's mode: the premise cannot be
+      // reproduced here, so nothing is asserted rather than asserting a false success.
+      let _ = fs::remove_dir_all(&dir);
+      return;
+    };
+    let result = list_posts_impl(&rt);
+    fs::set_permissions(&dir, original).expect("the directory mode is restored");
+
+    let error = result.expect_err("the unreadable entry is reported");
+    assert_eq!(error.code, "posts_entry_unreadable");
+    assert!(
+      error.message.contains("secret.pp"),
+      "the refusal names the entry it could not read: {}",
+      error.message
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// Make `dir` listable but not searchable, so listing its names works while reading an entry's
+  /// metadata does not. Answers the original mode when the process is actually denied, `None`
+  /// when it is privileged enough to read the entry anyway (then the mode is already restored).
+  #[cfg(unix)]
+  fn deny_search_permission(dir: &Path, probe: &Path) -> Option<fs::Permissions> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let original = fs::metadata(dir).ok()?.permissions();
+    let mut denied = original.clone();
+    denied.set_mode(0o444);
+    fs::set_permissions(dir, denied).ok()?;
+    if fs::metadata(probe).is_ok() {
+      let _ = fs::set_permissions(dir, original);
+      return None;
+    }
+    Some(original)
+  }
+
+  #[cfg(not(unix))]
+  fn deny_search_permission(_dir: &Path, _probe: &Path) -> Option<fs::Permissions> {
+    None
+  }
 }
