@@ -821,7 +821,8 @@ fn parse_gerber(
   ))
 }
 
-/// The apertures that produced this layer's geometry, in the file's declaration order.
+/// The apertures that produced this layer's geometry, in the file's declaration order, each with the
+/// flashes it stamped.
 ///
 /// A table entry is exposed only when a flash, a draw or an arc selected it *and* the image builder
 /// turned that construct into geometry. Two kinds of entry are therefore left out, and both are
@@ -829,11 +830,15 @@ fn parse_gerber(
 /// construct is skipped (`Skipped.location` names the command as `command N`, which is the reader's
 /// documented format). A draw or an arc inside `G36`/`G37` is a region edge, not a stroke, so it
 /// carries no aperture even though one is selected; a flash is built wherever it appears, so it does.
+///
+/// A flash's position is recorded on the aperture it selected, and only when that flash produced
+/// geometry: the imaged contour keeps the shape but loses the fact that it was stamped, and the
+/// position is what an export needs to write the `D03` back.
 fn produced_apertures(
   gerber: &cam_gerber::Gerber,
   skipped: &[cam_gerber::Skipped],
 ) -> Vec<cam_model::Aperture> {
-  use std::collections::BTreeSet;
+  use std::collections::{BTreeMap, BTreeSet};
 
   let skipped_commands: BTreeSet<usize> = skipped
     .iter()
@@ -842,6 +847,7 @@ fn produced_apertures(
     .collect();
 
   let mut produced: BTreeSet<u32> = BTreeSet::new();
+  let mut flashes: BTreeMap<u32, Vec<cam_geom::Point2>> = BTreeMap::new();
   let mut selected: Option<u32> = None;
   let mut in_region = false;
   for (index, command) in gerber.commands.iter().copied().enumerate() {
@@ -849,9 +855,12 @@ fn produced_apertures(
       cam_gerber::Command::SelectAperture(code) => selected = Some(code),
       cam_gerber::Command::RegionBegin => in_region = true,
       cam_gerber::Command::RegionEnd => in_region = false,
-      cam_gerber::Command::Flash { .. } => {
+      cam_gerber::Command::Flash { at } => {
         if !skipped_commands.contains(&index) {
-          produced.extend(selected);
+          if let Some(code) = selected {
+            produced.insert(code);
+            flashes.entry(code).or_default().push(at);
+          }
         }
       }
       cam_gerber::Command::Line { .. } | cam_gerber::Command::Arc { .. } if !in_region => {
@@ -874,6 +883,7 @@ fn produced_apertures(
       code: aperture.code,
       template: aperture.template.clone(),
       parameters: aperture.parameters.clone(),
+      flashes: flashes.remove(&aperture.code).unwrap_or_default(),
     })
     .collect()
 }
@@ -1019,7 +1029,7 @@ fn assemble_document(
         side: parsed.role.side,
         color: default_color(parsed.role.role, parsed.role.side),
         visible: true,
-        apertures: parsed.apertures.clone(),
+        apertures: translate_apertures(&parsed.apertures, offset),
         entities: Vec::new(),
         source: parsed.provenance.clone(),
       };
@@ -1088,6 +1098,30 @@ fn translate_entity_kind(
       width: *width,
     }),
   }
+}
+
+/// Put an aperture table's flashes in document coordinates, the same translation its contours get.
+///
+/// A definition is a size and carries no position, so only the flashes move. Leaving them in source
+/// coordinates would re-emit a `D03` somewhere else than the region of the same flash, which is the
+/// one thing the export cannot recover from the contours.
+fn translate_apertures(
+  apertures: &[cam_model::Aperture],
+  offset: Vec2,
+) -> Vec<cam_model::Aperture> {
+  apertures
+    .iter()
+    .map(|aperture| cam_model::Aperture {
+      code: aperture.code,
+      template: aperture.template.clone(),
+      parameters: aperture.parameters.clone(),
+      flashes: aperture
+        .flashes
+        .iter()
+        .map(|at| Point2::new(at.x + offset.x, at.y + offset.y))
+        .collect(),
+    })
+    .collect()
 }
 
 fn default_layer_id(role: LayerRole, side: Side) -> String {

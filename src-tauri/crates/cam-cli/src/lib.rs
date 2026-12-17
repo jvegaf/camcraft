@@ -69,8 +69,8 @@ COMMANDS:
         --role <role>         Assign imported layers a board role (copper_top, copper_bottom, mask, silk, outline, drill, keepout)
         --side <side>         Assign imported layers a side (top, bottom, both)
         --tolerance <mm>      Flattening tolerance for curves (default 0.01)
-    export <document>         Write the document's geometry back out as DXF or SVG
-        --format <name>       dxf or svg (required)
+    export <document>         Write the document's geometry back out as DXF, SVG, Gerber or Excellon
+        --format <name>       dxf, svg, gerber or excellon (required)
         --out <path>          Write the file here instead of stdout
     check <document>          Report open and self-intersecting vectors
     drill <excellon>          Drill from an Excellon table: group by tool, order deterministically,

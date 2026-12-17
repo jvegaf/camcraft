@@ -156,3 +156,133 @@ fn document_export_gerber_round_trips() {
   let region = parsed.image(TOL).expect("image");
   assert_same_shape(&[rect, circle], &region.boundaries, "document gerber");
 }
+
+// ---------------------------------------------------------------------------------------------
+// S12 · G-EXP-14 — an imported Gerber exports its aperture table and its flashes
+// ---------------------------------------------------------------------------------------------
+
+/// A directory of this test's own, removed before the test returns.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+  fn new(name: &str) -> Self {
+    let dir = std::env::temp_dir().join(format!(
+      "cam-export-gerber-{name}-{}",
+      std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create the scratch directory");
+    Self(dir)
+  }
+
+  fn write(&self, name: &str, contents: &str) -> std::path::PathBuf {
+    let path = self.0.join(name);
+    std::fs::write(&path, contents).expect("write the scratch gerber");
+    path
+  }
+}
+
+impl Drop for Scratch {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_dir_all(&self.0);
+  }
+}
+
+/// Three standard apertures and twelve flashes, four of each aperture, every flash disjoint.
+const THREE_APERTURES_TWELVE_FLASHES: &str = "\
+%FSLAX46Y46*%
+%MOMM*%
+%TF.FileFunction,Copper,L1,Top*%
+%LPD*%
+%ADD10C,1.000000*%
+%ADD11R,2.000000X1.000000*%
+%ADD12C,0.500000*%
+G01*
+D10*
+X10000000Y10000000D03*
+X20000000Y10000000D03*
+X30000000Y10000000D03*
+X40000000Y10000000D03*
+D11*
+X10000000Y20000000D03*
+X20000000Y20000000D03*
+X30000000Y20000000D03*
+X40000000Y20000000D03*
+D12*
+X10000000Y30000000D03*
+X20000000Y30000000D03*
+X30000000Y30000000D03*
+X40000000Y30000000D03*
+M02*
+";
+
+/// The points of `written` all lie on `read` and the points of `read` all lie on `written`, each
+/// within `tolerance` millimetres. Both sets are framed to their own lower-left corner first, because
+/// a document import places its geometry at a margin; the framing translates the whole set, so the
+/// relative position of a flash and its region is still compared. Boundaries are matched by shape and
+/// not by index: a region builder is free to emit the same boundaries in another order.
+fn assert_coincident(written: &[Contour], read: &[Contour], what: &str, tolerance: f64) {
+  assert_eq!(written.len(), read.len(), "{what}: boundary count");
+  let w = framed(written);
+  let r = framed(read);
+  let nearest_any = |point: Point2, shapes: &[Vec<Point2>]| {
+    shapes
+      .iter()
+      .map(|shape| nearest(point, shape))
+      .fold(f64::INFINITY, f64::min)
+  };
+  for (i, shape) in w.iter().enumerate() {
+    for p in shape {
+      let d = nearest_any(*p, &r);
+      assert!(
+        d <= tolerance,
+        "{what}/{i}: written point {p:?} is {d:.6}mm from the read shape"
+      );
+    }
+  }
+  for (i, shape) in r.iter().enumerate() {
+    for p in shape {
+      let d = nearest_any(*p, &w);
+      assert!(
+        d <= tolerance,
+        "{what}/{i}: read point {p:?} is {d:.6}mm from the written shape"
+      );
+    }
+  }
+}
+
+/// S12 · `G-EXP-14`: a document imported from a file with three apertures and twelve flashes exports
+/// a Gerber whose text declares exactly three `%ADD` and twelve `D03`, and whose imaged regions
+/// coincide with the original's within 1e-3 mm.
+///
+/// The source is built inline (the repository's `fixtures/` are read-only and carry no such file) and
+/// goes through the real reader: `cam-import` images the flashes into contours and keeps the
+/// aperture table, and `cam-export` writes the document back. The imaged comparison is the honest
+/// acceptance a writer can have: the exported file is parsed again and both images are compared as
+/// shapes.
+#[test]
+fn an_imported_three_aperture_twelve_flash_layer_exports_three_adds_and_twelve_d03s() {
+  let scratch = Scratch::new("apertures");
+  let source = scratch.write("inline.gbr", THREE_APERTURES_TWELVE_FLASHES);
+  let import = cam_import::import_artifact(&source, &cam_import::ImportOptions::default())
+    .expect("the inline source imports");
+  let document = import.document;
+
+  let bytes = export_bytes(&document, Format::Gerber).expect("export");
+  let text = String::from_utf8(bytes).expect("utf8");
+  let adds = text.lines().filter(|line| line.starts_with("%ADD")).count();
+  let flashes = text.matches("D03*").count();
+  assert_eq!(adds, 3, "three apertures are declared: {text}");
+  assert_eq!(flashes, 12, "twelve flashes are stamped: {text}");
+
+  let original = cam_gerber::parse(THREE_APERTURES_TWELVE_FLASHES).expect("parse the source");
+  let original = original.image(TOL).expect("image the source");
+  let exported = cam_gerber::parse(&text).expect("the exported file parses");
+  let exported = exported.image(TOL).expect("image the export");
+  assert_coincident(
+    &original.boundaries,
+    &exported.boundaries,
+    "apertures and flashes",
+    TOL.epsilon,
+  );
+}

@@ -14,7 +14,7 @@ pub(crate) struct ExportArgs {
   pub(crate) out: Option<PathBuf>,
 }
 
-/// Write the document's geometry back out as DXF or SVG.
+/// Write the document's geometry back out as DXF, SVG, Gerber or Excellon.
 ///
 /// The inverse of `import`, and deliberately as small: it reads one document, asks `cam-export` for the
 /// bytes and writes them, or prints them. It takes no layer, no tolerance and no toolpath flag, because
@@ -49,7 +49,7 @@ pub(crate) fn export_args(rest: &[String]) -> Result<ExportArgs, Failure> {
         let value = option_value(rest, index, "--format")?;
         args.format = Some(
           cam_export::Format::from_name(value)
-            .ok_or_else(|| Failure::input(format!("export writes dxf or svg, not {value:?}")))?,
+            .ok_or_else(|| Failure::input(format!("export writes dxf, svg, gerber or excellon, not {value:?}")))?,
         );
         index += 2;
       }
@@ -91,7 +91,7 @@ pub(crate) fn export_document(
 ) -> Result<(), Failure> {
   let format = args
     .format
-    .ok_or_else(|| Failure::input("export requires --format dxf or svg"))?;
+    .ok_or_else(|| Failure::input("export requires --format dxf, svg, gerber or excellon"))?;
   let bytes = cam_export::export_bytes(document, format).map_err(|error| match document_path {
     Some(path) => Failure::input(format!("{}: {error}", path.display())),
     None => Failure::input(error.to_string()),

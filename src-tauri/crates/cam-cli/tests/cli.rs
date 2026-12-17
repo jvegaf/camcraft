@@ -262,6 +262,22 @@ fn export_writes_the_document_back_out_in_both_formats() {
     to_stdout.stdout
   );
 
+  // Gerber is written too, from the same document (148 T6, S12). This document has no aperture
+  // table, so reaching the writer is what the region in the text proves.
+  let gerber_out = directory.join("part.gbr");
+  let gerber = run(&[
+    "export",
+    document.to_str().expect("utf8"),
+    "--format",
+    "gerber",
+    "--out",
+    gerber_out.to_str().expect("utf8"),
+  ]);
+  assert_eq!(gerber.code, 0, "gerber: {}", gerber.stderr);
+  let written = std::fs::read_to_string(&gerber_out).expect("the gerber was written");
+  assert!(written.contains("%FSLAX46Y46*%"), "gerber: {written}");
+  assert!(written.contains("G36*"), "gerber: {written}");
+
   // A format this build does not write is refused by name, not guessed from an extension.
   let refused = run(&[
     "export",
