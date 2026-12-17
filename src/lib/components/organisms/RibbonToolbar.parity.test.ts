@@ -41,6 +41,8 @@ const handlers = () => ({
   onExportGcode: vi.fn(),
   // 148 T1 (S1): the document export rides both states like every other File action.
   onExportDocument: vi.fn(),
+  // 148 T2 (S3): the print rides both states too, as the File action it is.
+  onPrintPdf: vi.fn(),
   onSettings: vi.fn(),
   onToolLibrary: vi.fn()
 });
@@ -141,6 +143,8 @@ describe('RibbonToolbar parity', () => {
     expect(expanded).toContain('Export G-code');
     // 148 T1 (S1): the document export is in both states too.
     expect(expanded).toContain('Export DXF');
+    // 148 T2 (S3): and so is the print.
+    expect(expanded).toContain('Print (PDF)');
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {

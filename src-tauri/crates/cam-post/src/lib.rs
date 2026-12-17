@@ -55,6 +55,27 @@ pub const MARLIN_POST: &str = include_str!("../posts/marlin.pp");
 /// This definition is project data, not vendored from any third-party source.
 pub const REPETIER_POST: &str = include_str!("../posts/repetier.pp");
 
+/// The prefix a post path carries when it names a built-in post by its id instead of a file on
+/// disk (`builtin:grbl`), the address the host's catalog gives the embedded dialects (148 T2, S4).
+pub const BUILTIN_PATH_PREFIX: &str = "builtin:";
+
+/// The built-in posts, as `(id, text)` pairs in the order the host's catalog lists them.
+pub const BUILTIN_POSTS: &[(&str, &str)] = &[
+  ("grbl", GRBL_POST),
+  ("marlin", MARLIN_POST),
+  ("repetier", REPETIER_POST),
+];
+
+/// The built-in post the path names, when it is a `{BUILTIN_PATH_PREFIX}<id>` address for one of
+/// [`BUILTIN_POSTS`]; `None` for a plain file path and for a `builtin:` id that names nothing.
+pub fn builtin_post(path: &str) -> Option<&'static str> {
+  let id = path.strip_prefix(BUILTIN_PATH_PREFIX)?;
+  BUILTIN_POSTS
+    .iter()
+    .find(|(name, _)| *name == id)
+    .map(|(_, text)| *text)
+}
+
 /// The unit system a post-processor expects in its output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PostUnits {

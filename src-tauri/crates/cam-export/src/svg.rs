@@ -425,7 +425,10 @@ fn write_slot_path(
 }
 
 /// The stadium contour for a slot, matching the historical import/export shape.
-fn slot_contour(from: Point2, to: Point2, radius: f64) -> Option<Contour> {
+///
+/// `pub(crate)` because the PDF print draws the same stadium (`pdf.rs`): one geometry conversion,
+/// two writers, so the two cannot disagree about what a slot is.
+pub(crate) fn slot_contour(from: Point2, to: Point2, radius: f64) -> Option<Contour> {
   let dx = to.x - from.x;
   let dy = to.y - from.y;
   let len = (dx * dx + dy * dy).sqrt();

@@ -32,6 +32,18 @@ let loading = $state(false);
 let error = $state('');
 let program = $state<ProgramText | null>(null);
 
+// 148 T2 (S4 · G-EXP-05): the post selector. The catalog the `list_posts` command answers — the
+// crate's embedded dialects plus every `.pp` in the app's data dir, no path typed anywhere — is
+// what the selector lists; choosing an entry validates it with `parse_post` through `select_post`
+// **before** anything becomes current, and a refusal leaves the current post exactly as it was.
+type PostEntry = { name: string; path: string; builtin: boolean };
+type SettingsAnswer = { theme: string; postProcessorPath?: string | null };
+
+let posts = $state<PostEntry[]>([]);
+let currentPost = $state<string | null>(null);
+let previousPost = $state<string | null>(null);
+let postError = $state('');
+
 const closeButton = iconButtonRecipe({ size: 'md' });
 
 function handleKeydown(ev: KeyboardEvent) {
@@ -62,6 +74,10 @@ async function readProgram() {
     });
     if (mine !== generation) return;
     program = read;
+    // The current post travels with the settings the read already fetched, so the selector shows
+    // the dialect this text was emitted in without a second command.
+    currentPost = settings.postProcessorPath ?? null;
+    previousPost = currentPost;
   } catch (e) {
     if (mine !== generation) return;
     const refusal = normalizeCommandRefusal(e);
@@ -69,6 +85,42 @@ async function readProgram() {
     program = null;
   } finally {
     if (mine === generation) loading = false;
+  }
+}
+
+// The catalog is a listing, not the program: its failure is said on its own line and never hides
+// or replaces the program text, which the window can still read with a remembered post.
+async function loadPosts() {
+  try {
+    const catalog = await invoke<{ schema: string; posts: PostEntry[] }>(
+      'list_posts'
+    );
+    posts = catalog.posts;
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    postError = `${refusal.code}: ${refusal.message}`;
+    posts = [];
+  }
+}
+
+async function handlePostChange(event: Event) {
+  const path = (event.currentTarget as HTMLSelectElement).value;
+  if (!path || path === previousPost) return;
+  try {
+    const settings = await invoke<SettingsAnswer>('select_post', {
+      request: { path }
+    });
+    postError = '';
+    currentPost = settings.postProcessorPath ?? path;
+    previousPost = currentPost;
+    // The dialect changed, so what the editor shows is re-read through it.
+    void readProgram();
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    postError = `${refusal.code}: ${refusal.message}`;
+    // The command refused before storing anything, so the current post is unchanged and the
+    // select goes back to it — the refusal names the file, the selection names the truth.
+    currentPost = previousPost;
   }
 }
 
@@ -80,7 +132,16 @@ $effect(() => {
   if (workbenchState.programOpen) {
     program = null;
     error = '';
+    // The selector starts blank until the settings answer names the current post: nothing is
+    // preselected that this session has not confirmed.
+    currentPost = null;
+    previousPost = null;
     void readProgram();
+    // The catalog is re-read on every opening too: a `.pp` the operator copied into the data dir
+    // while the window was closed appears the next time it opens.
+    posts = [];
+    postError = '';
+    void loadPosts();
   }
 });
 
@@ -198,6 +259,41 @@ const footerStatus = css({
   flex: '1',
   minW: '0'
 });
+const picker = css({
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  minW: '0'
+});
+const pickerLabel = css({
+  m: '0',
+  textStyle: 'small',
+  color: 'textDim',
+  flex: 'none'
+});
+const pickerSelect = css({
+  maxW: '280px',
+  minW: '0',
+  textStyle: 'small',
+  color: 'text',
+  bg: 'app',
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'hairline',
+  borderRadius: 'full',
+  px: '10px',
+  py: '4px'
+});
+const postRefusal = css({
+  m: '0',
+  px: '16px',
+  py: '6px',
+  textStyle: 'small',
+  color: 'danger',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis'
+});
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
@@ -220,6 +316,25 @@ const footerStatus = css({
         {#if program}
           <span class={count}>{program.lines} lines · {program.blocks} blocks</span>
         {/if}
+        <!-- 148 T2 (S4 · G-EXP-05): the post selector. What it lists is the `list_posts` catalog;
+             choosing runs the command that validates before making anything current, and its
+             refusal is the one shown below the bar, naming the file. -->
+        {#if posts.length > 0}
+          <div class={picker}>
+            <label class={pickerLabel} for="post-selector">Post</label>
+            <select
+              id="post-selector"
+              aria-label="Post-processor"
+              class={pickerSelect}
+              bind:value={currentPost}
+              onchange={handlePostChange}
+            >
+              {#each posts as post (post.path)}
+                <option value={post.path}>{post.name}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
         <span class={spacer}></span>
         <button
           type="button"
@@ -238,6 +353,11 @@ const footerStatus = css({
           <Glyph name="close" />
         </button>
       </div>
+
+      {#if postError}
+        <!-- The catalog's own refusal, verbatim; the program body below is untouched by it. -->
+        <p class={postRefusal} role="alert">{postError}</p>
+      {/if}
 
       <div class={body}>
         {#if program}

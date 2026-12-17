@@ -477,6 +477,32 @@ async function handleExportDocument() {
   }
 }
 
+// 148 T2 (S3 · G-EXP-04): the print. One save dialog and one command: the export crate's own PDF
+// producer, one page per toolpath, each page carrying the toolpath's geometry and its bounds. The
+// page repeats the code and the message the command answered with (`pdf_refused: <reason>`),
+// never its own re-wording, and a cancelled dialog invokes nothing and changes nothing.
+type PdfFile = {
+  schema: string;
+  path: string;
+  bytes: number;
+};
+
+async function handlePrintPdf() {
+  try {
+    const target = await save({
+      filters: [{ name: 'PDF document', extensions: ['pdf'] }]
+    });
+    if (!target) return;
+    const written = await invoke<PdfFile>('pdf_print_write', {
+      request: { outPath: target }
+    });
+    setStatus(`Printed: ${written.path} · ${written.bytes} bytes`, 'ok');
+  } catch (e) {
+    const refusal = normalizeCommandRefusal(e);
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  }
+}
+
 // 148 T1 (S2 · G-EXP-03): the view capture. The bytes are the canvas's own `toDataURL` payload —
 // no re-render — decoded to what the host command writes, captured only after the save dialog
 // returns, so the framing inside the file is the framing on screen at the moment of saving. A
@@ -555,6 +581,7 @@ function handleBack() {
         onImport={handleOpenBoardSources}
         onExportGcode={handleExportGcode}
         onExportDocument={handleExportDocument}
+        onPrintPdf={handlePrintPdf}
         onSaveView={handleSaveView}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}

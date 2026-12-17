@@ -968,6 +968,114 @@ describe('workbench page', () => {
     expect(workbenchState.statusMessage).toBe('Ready');
   });
 
+  // 148 T2 (S3 · G-EXP-04): the print. One save dialog and one command — the export crate's own
+  // PDF producer — and the page repeats the refusal the command answers with instead of
+  // restating its rules.
+  const pdfFile = {
+    schema: 'cam-pdf-file@1',
+    path: '/tmp/out.pdf',
+    bytes: 1240
+  };
+
+  function bridgeWithPdfFile() {
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(camContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'pdf_print_write':
+          return Promise.resolve(pdfFile);
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+  }
+
+  it('prints the document through the save dialog and reports the write', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/out.pdf');
+    bridgeWithPdfFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Print (PDF)' }));
+
+    // The dialog offers the one format this command writes; a cancelled dialog invokes nothing
+    // and changes nothing.
+    await waitFor(() =>
+      expect(dialog.save).toHaveBeenCalledWith({
+        filters: [{ name: 'PDF document', extensions: ['pdf'] }]
+      })
+    );
+    // The request shape is the Rust `PdfPrintRequest`:
+    // `{ request: { outPath } }`, camelCase by its `serde(rename_all = "camelCase")`.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('pdf_print_write', {
+        request: { outPath: '/tmp/out.pdf' }
+      })
+    );
+    const status = within(screen.getByLabelText('Status bar'));
+    await waitFor(() => expect(status.getByText(/out\.pdf/)).toBeTruthy());
+    expect(status.getByText(/1240 bytes/)).toBeTruthy();
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('names the print refusal verbatim and invokes the write only through the command', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/out.pdf');
+    const refusal = {
+      code: 'pdf_refused',
+      message:
+        'pdf refused: toolpath "TP1" names entity "E2", which the document does not hold'
+    };
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'pdf_print_write') return Promise.reject(refusal);
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Print (PDF)' }));
+
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+    // The reason the print refused, verbatim: the page never re-words it.
+    expect(workbenchState.statusMessage).toContain(refusal.message);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /pdf refused: toolpath/
+      )
+    ).toBeTruthy();
+  });
+
+  it('does nothing at all when the print dialog is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.save).mockResolvedValue(null);
+    bridgeWithPdfFile();
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('document_status'));
+    await user.click(screen.getByRole('button', { name: 'Print (PDF)' }));
+    await waitFor(() => expect(dialog.save).toHaveBeenCalled());
+
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'pdf_print_write'
+    );
+    expect(workbenchState.statusMessage).toBe('Ready');
+  });
+
   // 131 T1 (S2): `New project` no longer creates an empty document that the viewport answers with a
   // made-up scene. It asks for the Gerber/Excellon folder and imports it, exactly like the ribbon's
   // folder action.

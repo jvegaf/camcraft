@@ -154,8 +154,7 @@ fn render(
        a .pp file first",
     )
   })?;
-  let post_text = fs::read_to_string(post_path)
-    .map_err(|error| CommandErrorDto::new("post_unreadable", format!("{post_path}: {error}")))?;
+  let post_text = resolve_post_text(post_path)?;
   let post = parse_post(&post_text)
     .map_err(|error| CommandErrorDto::new("post_invalid", format!("{post_path}: {error}")))?;
 
@@ -190,6 +189,20 @@ fn render(
   emit(&post, &stream, &meta)
     .map(|emitted| (emitted, stream))
     .map_err(|error| CommandErrorDto::new("program_emit_failed", error.to_string()))
+}
+
+/// The text of the post the caller named: an embedded dialect when the path addresses one by its
+/// `builtin:` id (`cam_post::BUILTIN_PATH_PREFIX`, 148 T2, S4), the file's text otherwise.
+///
+/// A plain path keeps exactly its old behavior — read, then `parse_post` refuses what the dialect
+/// cannot parse, naming the file — so the catalog's addresses are the one addition, not a second
+/// validation path.
+fn resolve_post_text(post_path: &str) -> Result<String, CommandErrorDto> {
+  if let Some(text) = cam_post::builtin_post(post_path) {
+    return Ok(text.to_owned());
+  }
+  fs::read_to_string(post_path)
+    .map_err(|error| CommandErrorDto::new("post_unreadable", format!("{post_path}: {error}")))
 }
 
 /// The write's attempt counter, so two writes in the same process and the same nanosecond still pick

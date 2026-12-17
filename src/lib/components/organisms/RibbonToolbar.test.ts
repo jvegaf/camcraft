@@ -264,6 +264,53 @@ describe('RibbonToolbar', () => {
     expect(onExportDocument).toHaveBeenCalledTimes(1);
   });
 
+  // 148 T2 (S3 · G-EXP-04): the print is a File action like the document export — one save dialog,
+  // one command — so it rides the same group and reaches the page's handler the same way.
+  it('renders Print (PDF) in the File group next to Export DXF and calls its handler', async () => {
+    const user = userEvent.setup();
+    const onPrintPdf = vi.fn();
+    render(RibbonToolbar, {
+      onSaveAs: vi.fn(),
+      onExportDocument: vi.fn(),
+      onPrintPdf
+    });
+
+    const file = screen.getByRole('group', { name: 'File' });
+    expect(
+      within(file)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual(['New', 'Open', 'Save', 'Save as', 'Export DXF', 'Print (PDF)']);
+
+    const button = within(file).getByRole('button', { name: 'Print (PDF)' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    await user.click(button);
+    expect(onPrintPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders Print (PDF) in the collapsed mini row when a handler is provided', async () => {
+    const user = userEvent.setup();
+    const onPrintPdf = vi.fn();
+    render(RibbonToolbar, {
+      collapsed: true,
+      onPrintPdf
+    });
+
+    const row = screen.getByRole('group', { name: 'Home commands, collapsed' });
+    const button = within(row).getByRole('button', { name: 'Print (PDF)' });
+    expect(button.querySelector('svg')).not.toBeNull();
+    await user.click(button);
+    expect(onPrintPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits Print (PDF) on a page that has no such handler', () => {
+    render(RibbonToolbar, { onSave: vi.fn(), onSaveAs: vi.fn() });
+
+    expect(screen.queryByRole('button', { name: 'Print (PDF)' })).toBeNull();
+    // The File group's own commands keep rendering.
+    expect(screen.getByRole('button', { name: 'Save as' })).toBeTruthy();
+  });
+
   // The collapsed row keeps the same command set as the band (124 T6, S2), so the new File command
   // is in both states, glyph and all.
   it('renders Export DXF in the collapsed mini row when a handler is provided', async () => {

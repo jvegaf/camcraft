@@ -52,6 +52,8 @@ interface Props {
   onExportGcode?: () => void;
   /** 148 T1 (S1): the document export, a File action like Save as. */
   onExportDocument?: () => void;
+  /** 148 T2 (S3 · G-EXP-04): the PDF print, a File action like the document export. */
+  onPrintPdf?: () => void;
   /** 148 T1 (S2): the view capture, a command on the mounted canvas like the zoom commands. */
   onSaveView?: () => void;
   onSettings?: () => void;
@@ -70,6 +72,7 @@ let {
   onImport,
   onExportGcode,
   onExportDocument,
+  onPrintPdf,
   onSaveView,
   onSettings,
   onToolLibrary,
@@ -467,6 +470,16 @@ async function handleTheme() {
               onclick={onExportDocument}
             />
           {/if}
+          {#if onPrintPdf}
+            <!-- The set has no printer glyph (137 T4); the print writes a file like the export,
+                 so it borrows the export glyph in the same solid language. -->
+            <RibbonCommand
+              icon="export-file"
+              label="Print (PDF)"
+              size="mini"
+              onclick={onPrintPdf}
+            />
+          {/if}
           <div class={miniSep} aria-hidden="true"></div>
           {#if onImport}
             <RibbonCommand
@@ -601,6 +614,16 @@ async function handleTheme() {
               icon="export-file"
               label="Export DXF"
               onclick={onExportDocument}
+            />
+          {/if}
+          <!-- 148 T2 (S3 · G-EXP-04): the print beside the document export — the document goes to
+               paper the way it went to the drawing. The refusal rules (`pdf_refused` naming the
+               export crate's reason) are the command's, not this button's, so it stays enabled. -->
+          {#if onPrintPdf}
+            <RibbonCommand
+              icon="export-file"
+              label="Print (PDF)"
+              onclick={onPrintPdf}
             />
           {/if}
         </RibbonGroup>

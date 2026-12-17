@@ -16,6 +16,8 @@ use tauri::{Manager, State};
 
 mod board_geometry;
 mod export;
+mod pdf;
+mod posts;
 mod program;
 mod view;
 
@@ -2105,6 +2107,39 @@ fn view_image_write(
   catch_command_panics(|| view::view_image_write_impl(request))
 }
 
+/// Print the open document to PDF, one page per toolpath, into the path the host's save dialog
+/// returned (148 T2, S3 · G-EXP-04).
+///
+/// The bytes are the export crate's own, and a document the print cannot carry is refused before
+/// the destination is touched, so the file the operator chose is never replaced by nothing.
+#[tauri::command]
+fn pdf_print_write(
+  runtime: State<'_, AppRuntime>,
+  request: pdf::PdfPrintRequest,
+) -> Result<pdf::PdfFileDto, CommandErrorDto> {
+  catch_command_panics(|| pdf::pdf_print_write_impl(&runtime, request))
+}
+
+/// List the posts the window's selector offers: the crate's embedded dialects and every `.pp` in
+/// the app's data directory, by file name (148 T2, S4 · G-EXP-05).
+#[tauri::command]
+fn list_posts(
+  runtime: State<'_, AppRuntime>,
+) -> Result<posts::PostCatalogDto, CommandErrorDto> {
+  catch_command_panics(|| posts::list_posts_impl(&runtime))
+}
+
+/// Validate a chosen post with `parse_post` and, only when it parses, make it the current one
+/// (148 T2, S4 · G-EXP-05). An invalid `.pp` is refused naming the file, and the current post
+/// stays exactly as it was.
+#[tauri::command]
+fn select_post(
+  runtime: State<'_, AppRuntime>,
+  request: posts::PostSelectRequest,
+) -> Result<SettingsDto, CommandErrorDto> {
+  catch_command_panics(|| posts::select_post_impl(&runtime, request))
+}
+
 /// The file the application's tool library lives in, inside its own data directory.
 ///
 /// A library belongs to the application and not to any document (the shell already keeps one
@@ -3252,6 +3287,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     cam_program_write,
     document_export_write,
     view_image_write,
+    pdf_print_write,
+    list_posts,
+    select_post,
     tool_library_tree,
     tool_detail,
     tool_library_save,
@@ -3479,6 +3517,7 @@ fn import_progress_impl(runtime: &AppRuntime) -> Result<ImportProgressDto, Comma
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::posts::{list_posts_impl, select_post_impl, PostCatalogDto, PostSelectRequest};
   use std::fs;
   use std::sync::Arc;
   use std::time::{Duration, Instant};
@@ -11326,6 +11365,380 @@ mod tests {
       b"not an image\n",
       "a refused capture writes no file"
     );
+    let _ = fs::remove_file(&out);
+  }
+
+  // --------------------------------------------------------------------------------------------
+  // 148 T2 (S4 · G-EXP-05): the post-processor catalog. A `.pp` copied into the app's data dir
+  // appears in the selector without its path being typed, the chosen file is validated with
+  // `parse_post` before it is used, and an invalid `.pp` is refused naming the file while the
+  // current post stays exactly as it was.
+  // --------------------------------------------------------------------------------------------
+
+  /// A data directory of this test's own for the posts it writes, removed by the test that made it.
+  fn posts_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+      "camcraft-tauri-posts-{name}-{}-{}",
+      std::process::id(),
+      std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("mkdir");
+    dir
+  }
+
+  /// The catalog as the page receives it.
+  fn catalog_json(result: Result<PostCatalogDto, CommandErrorDto>) -> serde_json::Value {
+    serde_json::to_value(result.expect("the catalog answers")).expect("json")
+  }
+
+  /// The refusal as the page receives it: the stable code and the refusal's own sentence.
+  fn post_refusal_json(
+    result: Result<SettingsDto, CommandErrorDto>,
+  ) -> serde_json::Value {
+    let err = result.expect_err("the command must refuse");
+    serde_json::to_value(&err).expect("json")
+  }
+
+  /// A runtime whose data dir is `dir`, which is how the host finds the posts it catalogs.
+  fn runtime_with_posts(dir: &Path) -> AppRuntime {
+    AppRuntime(
+      Mutex::new(RuntimeState {
+        app: AppState::new(Document::new(Board::default_board())),
+        path: None,
+        extras: BTreeMap::new(),
+        data_dir: Some(dir.to_path_buf()),
+        recents: Vec::new(),
+        settings: SettingsDto::default(),
+      }),
+      AtomicU8::new(IMPORT_STAGE_IDLE),
+    )
+  }
+
+  /// A `.pp` copied into the data dir appears in the catalog without its path being typed, next to
+  /// the posts the crate embeds; an invalid `.pp` is listed too, named by its file, because the
+  /// refusal the criterion asks for happens when it is chosen, not when it is listed.
+  #[test]
+  fn list_posts_lists_the_builtin_posts_and_every_pp_in_the_data_dir() {
+    let dir = posts_dir("catalog");
+    fs::write(dir.join("my-post.pp"), cam_post::GRBL_POST).expect("the valid post writes");
+    fs::write(dir.join("broken.pp"), "this is not a post").expect("the invalid post writes");
+    fs::write(dir.join("notes.txt"), "not a post at all").expect("the non-post writes");
+    let rt = runtime_with_posts(&dir);
+
+    let catalog = catalog_json(list_posts_impl(&rt));
+    assert_eq!(catalog["schema"], "cam-post-catalog@1");
+    let posts = catalog["posts"].as_array().expect("the post list");
+
+    // The embedded posts come first, in the crate's own order, named as the dialect names itself.
+    let names: Vec<&str> = posts
+      .iter()
+      .map(|post| post["name"].as_str().expect("a name"))
+      .collect();
+    let builtin_count = posts
+      .iter()
+      .filter(|post| post["builtin"].as_bool().expect("a builtin flag"))
+      .count();
+    assert_eq!(builtin_count, 3, "the three embedded posts are listed");
+    assert!(
+      names.iter().take(builtin_count).all(|name| !name.is_empty()),
+      "the embedded posts carry the dialect's POST_NAME: {names:?}"
+    );
+
+    // The copied file is there, named by its dialect — and no path was typed anywhere. The name
+    // is the POST_NAME the file itself declares, not the file name. (The entries after the
+    // built-ins are in file-name order, so the file is looked up by its path.)
+    let copied = posts
+      .iter()
+      .find(|post| {
+        post["path"].as_str().expect("a path")
+          == dir.join("my-post.pp").to_str().expect("a plain path")
+      })
+      .expect("the copied .pp is listed");
+    assert_eq!(copied["builtin"], false);
+    assert_eq!(
+      copied["name"],
+      "GRBL (mm) (*.nc)",
+      "the copied .pp is named by its dialect"
+    );
+
+    // The invalid file is listed too, named by its file so the selector can offer it and the
+    // choice-time refusal can name it.
+    let broken = posts
+      .iter()
+      .find(|post| post["path"].as_str().expect("a path").contains("broken.pp"))
+      .expect("the invalid file is listed");
+    assert_eq!(broken["name"], "broken.pp");
+
+    // And a file that is not a post at all is not listed.
+    assert!(
+      !catalog.to_string().contains("notes.txt"),
+      "only .pp files are listed"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// With no data dir or an empty one, the catalog is the embedded posts alone.
+  #[test]
+  fn list_posts_without_a_data_dir_answers_the_builtin_posts() {
+    let rt = AppRuntime(
+      Mutex::new(RuntimeState {
+        app: AppState::new(Document::new(Board::default_board())),
+        path: None,
+        extras: BTreeMap::new(),
+        data_dir: None,
+        recents: Vec::new(),
+        settings: SettingsDto::default(),
+      }),
+      AtomicU8::new(IMPORT_STAGE_IDLE),
+    );
+    let catalog = catalog_json(list_posts_impl(&rt));
+    let posts = catalog["posts"].as_array().expect("the post list");
+    assert_eq!(posts.len(), 3, "the three embedded posts are listed");
+    for post in posts {
+      assert_eq!(post["builtin"], true);
+      assert!(
+        post["path"].as_str().expect("a path").starts_with("builtin:"),
+        "an embedded post is addressed by its builtin id, not a file path"
+      );
+    }
+  }
+
+  /// Choosing a valid `.pp` validates it with `parse_post` and stores it as the current post, in
+  /// the runtime and in the one settings file every preference already uses.
+  #[test]
+  fn select_post_validates_with_parse_post_and_stores_the_choice() {
+    let dir = posts_dir("select-valid");
+    let path = dir.join("my-post.pp");
+    fs::write(&path, cam_post::MARLIN_POST).expect("the post writes");
+    let rt = runtime_with_posts(&dir);
+
+    let settings = select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: path.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("a valid post is accepted");
+    assert_eq!(
+      settings.post_processor_path,
+      Some(path.to_string_lossy().into_owned()),
+      "the chosen file is the current post"
+    );
+
+    // The choice survives on disk, where the next window reads it.
+    let stored = fs::read_to_string(settings_file(&dir)).expect("the settings file exists");
+    assert!(
+      stored.contains(path.to_str().expect("a plain path")),
+      "the settings file carries the chosen post: {stored}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// Choosing a builtin post stores its builtin id, which the program commands resolve back to the
+  /// embedded text without a file on disk.
+  #[test]
+  fn select_post_stores_a_builtin_choice_by_its_id() {
+    let dir = posts_dir("select-builtin");
+    let rt = runtime_with_posts(&dir);
+    let settings = select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: "builtin:grbl".to_owned(),
+      },
+    )
+    .expect("a builtin post is accepted");
+    assert_eq!(settings.post_processor_path, Some("builtin:grbl".to_owned()));
+
+    // The settings file was written with the choice in it.
+    let stored = fs::read_to_string(settings_file(&dir)).expect("the settings file exists");
+    assert!(stored.contains("builtin:grbl"), "stored: {stored}");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// An invalid `.pp` is refused naming the file, and the current post stays exactly as it was —
+  /// in the runtime and in the settings file on disk.
+  #[test]
+  fn select_post_refuses_an_invalid_pp_naming_the_file_and_keeps_the_current_post() {
+    let dir = posts_dir("select-invalid");
+    let broken = dir.join("broken.pp");
+    fs::write(&broken, "this is not a post").expect("the invalid post writes");
+    let rt = runtime_with_posts(&dir);
+    // The current post is already chosen: this is the state a refusal must leave untouched.
+    let current = dir.join("current.pp");
+    fs::write(&current, cam_post::GRBL_POST).expect("the current post writes");
+    select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: current.to_string_lossy().into_owned(),
+      },
+    )
+    .expect("the current post is valid");
+    let before = fs::read(settings_file(&dir)).expect("the settings file exists");
+
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: broken.to_string_lossy().into_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_invalid");
+    assert_eq!(
+      refusal["message"].as_str().expect("a message"),
+      format!(
+        "{}: line 1:1: output line \"this is not a post\" appears before any begin block",
+        broken.to_str().expect("a plain path")
+      )
+    );
+
+    // Nothing about the current post changed: not in the runtime, not on disk.
+    let settings = get_settings_impl(&rt).expect("get");
+    assert_eq!(
+      settings.post_processor_path,
+      Some(current.to_str().expect("a plain path").to_owned()),
+      "the refusal leaves the current post in place"
+    );
+    assert_eq!(
+      fs::read(settings_file(&dir)).expect("the settings file survives"),
+      before,
+      "a refused choice writes no settings"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// A file that cannot be read at all is refused with the unreadable code, naming the file.
+  #[test]
+  fn select_post_refuses_an_unreadable_file_naming_it() {
+    let dir = posts_dir("select-unreadable");
+    let rt = runtime_with_posts(&dir);
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: dir.join("absent.pp").to_string_lossy().into_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_unreadable");
+    assert!(
+      refusal["message"]
+        .as_str()
+        .expect("a message")
+        .contains("absent.pp"),
+      "the refusal names the file: {refusal}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// An unknown builtin id is refused by name; it is a malformed selector payload, not a dialect.
+  #[test]
+  fn select_post_refuses_an_unknown_builtin_id() {
+    let dir = posts_dir("select-builtin-unknown");
+    let rt = runtime_with_posts(&dir);
+    let refusal = post_refusal_json(select_post_impl(
+      &rt,
+      PostSelectRequest {
+        path: "builtin:nope".to_owned(),
+      },
+    ));
+    assert_eq!(refusal["code"], "post_invalid");
+    assert!(
+      refusal["message"]
+        .as_str()
+        .expect("a message")
+        .contains("builtin:nope"),
+      "the refusal names the id: {refusal}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The program commands resolve a builtin choice back to the embedded dialect: the same text
+  /// the same post emits from its file, without any file on disk.
+  #[test]
+  fn the_program_commands_resolve_a_builtin_choice_to_the_embedded_dialect() {
+    let dir = library_dir("builtin-emit");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let from_file = program_text(&rt, &write_post(&dir));
+
+    let from_builtin = program::program_impl(
+      &rt,
+      program::ProgramRequest {
+        post_path: Some("builtin:grbl".to_owned()),
+      },
+    )
+    .expect("the builtin choice emits")
+    .text;
+
+    assert_eq!(
+      from_builtin, from_file,
+      "the builtin choice emits the same program the same post from its file emits"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The catalog and the choice are reachable the way the window reaches them: over IPC, through
+  /// the registration the shell serves.
+  #[test]
+  fn list_posts_and_select_post_are_registered_and_answer_over_ipc() {
+    let dir = posts_dir("ipc");
+    let app = toolpath_app(runtime_with_posts(&dir));
+    let webview = mock_webview(&app);
+
+    let answer = invoke(&webview, "list_posts", serde_json::json!({}))
+      .expect("the registered catalog command answers");
+    assert_eq!(answer["schema"], "cam-post-catalog@1");
+
+    let broken = dir.join("broken.pp");
+    fs::write(&broken, "this is not a post").expect("the invalid post writes");
+    let rejection = invoke(
+      &webview,
+      "select_post",
+      request_body(serde_json::json!({ "path": broken.to_string_lossy() })),
+    )
+    .expect_err("an invalid .pp is refused over IPC");
+    assert_eq!(rejection["code"], "post_invalid");
+    assert!(
+      rejection["message"]
+        .as_str()
+        .expect("a message")
+        .contains("broken.pp"),
+      "the IPC refusal names the file: {rejection}"
+    );
+    // And the refusal left no choice behind.
+    let settings = invoke(&webview, "get_settings", serde_json::json!({}))
+      .expect("settings answer");
+    assert_eq!(settings["postProcessorPath"], serde_json::Value::Null);
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// The print command is reachable the way the window reaches it: over IPC, through the
+  /// registration the shell serves, and it writes a real PDF (148 T2, S3 · G-EXP-04).
+  #[test]
+  fn pdf_print_write_is_registered_and_writes_a_real_pdf_over_ipc() {
+    let app = toolpath_app(runtime_with(program_document()));
+    let webview = mock_webview(&app);
+    let out = unique_temporary("pdf");
+
+    let answer = invoke(
+      &webview,
+      "pdf_print_write",
+      request_body(serde_json::json!({
+        "outPath": out.to_string_lossy(),
+      })),
+    )
+    .expect("the registered print command answers");
+    assert_eq!(answer["schema"], "cam-pdf-file@1");
+
+    let bytes = fs::read(&out).expect("the print wrote the file");
+    assert!(bytes.starts_with(b"%PDF"), "the file is a real PDF");
     let _ = fs::remove_file(&out);
   }
 }
