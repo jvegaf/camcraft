@@ -3479,6 +3479,12 @@ fn catch_command_panics<T>(
 /// install, a portable copy or a second profile run without touching the real one.
 const DATA_DIR_ENV: &str = "CAMCRAFT_DATA_DIR";
 
+/// The environment variable an external e2e harness uses to seed the window before it shows.
+///
+/// Debug builds only: a release binary compiles none of the code that reads it.
+#[cfg(debug_assertions)]
+const E2E_SCRIPT_ENV: &str = "CAMCRAFT_E2E_SCRIPT";
+
 /// Choose the data directory once: the environment override, else `app_data_dir()/camcraft`.
 ///
 /// Split from `setup` as a pure decision so the choice is testable without a window or an
@@ -3488,6 +3494,88 @@ fn data_dir_from(override_dir: Option<PathBuf>, app_data_dir: Option<PathBuf>) -
     Some(dir) if !dir.as_os_str().is_empty() => Some(dir),
     _ => app_data_dir.map(|dir| dir.join("camcraft")),
   }
+}
+
+/// The script `CAMCRAFT_E2E_SCRIPT` names, if the value is set and not empty.
+///
+/// Split from the environment read so the unset decision is testable without mutating the
+/// process-wide environment other tests share.
+#[cfg(debug_assertions)]
+fn e2e_script_from(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+  value.filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+/// Read the e2e seed script from the environment.
+#[cfg(debug_assertions)]
+fn e2e_script_from_env() -> Option<PathBuf> {
+  e2e_script_from(std::env::var_os(E2E_SCRIPT_ENV))
+}
+
+/// Run the e2e seed script and install its document into `runtime` before the window shows.
+///
+/// Debug builds only. `None` (the variable unset) changes nothing. The script runs in the engine's
+/// file mode, the one that reads the document from its `open` line, and its reports, notices and
+/// any refusal go to stderr. A failed run leaves the runtime on its default document and answers
+/// the failure so a caller (or a test) can see it was reported, never silently swallowed.
+#[cfg(debug_assertions)]
+fn seed_from_e2e_script(runtime: &AppRuntime, script: Option<&Path>) -> Option<cam_cli::Failure> {
+  let script = script?;
+  let mut reports = Vec::new();
+  let mut notices = Vec::new();
+  let outcome = e2e_script_document(script, &mut reports, &mut notices);
+  eprint!("{}", String::from_utf8_lossy(&reports));
+  eprint!("{}", String::from_utf8_lossy(&notices));
+  match outcome {
+    Ok(document) => {
+      if let Ok(mut state) = runtime.0.lock() {
+        state.app.replace_document(document);
+      }
+      None
+    }
+    Err(failure) => {
+      eprintln!("{E2E_SCRIPT_ENV} {}: {failure}", script.display());
+      Some(failure)
+    }
+  }
+}
+
+/// Run `script` in file mode and answer the document it produced.
+///
+/// File mode keeps its document private until the script's own `save`, so the script is copied to a
+/// scratch directory with one `save` appended: the engine then writes exactly the document the
+/// script built, and the harness reads it back with the same loader `open` uses. The scratch
+/// directory is removed whether the run succeeded or not.
+#[cfg(debug_assertions)]
+fn e2e_script_document(
+  script: &Path,
+  reports: &mut Vec<u8>,
+  notices: &mut Vec<u8>,
+) -> Result<Document, cam_cli::Failure> {
+  let text = fs::read_to_string(script)
+    .map_err(|error| cam_cli::Failure::input(format!("{}: {error}", script.display())))?;
+  let nanos = std::time::SystemTime::now()
+    .duration_since(std::time::UNIX_EPOCH)
+    .map(|elapsed| elapsed.as_nanos())
+    .unwrap_or_default();
+  let scratch = std::env::temp_dir().join(format!("camcraft-e2e-{}-{nanos}", std::process::id()));
+  fs::create_dir_all(&scratch)
+    .map_err(|error| cam_cli::Failure::input(format!("{}: {error}", scratch.display())))?;
+  let seeded_script = scratch.join("seed.cam");
+  let seeded_document = scratch.join("seed.cmc");
+  let mut lines = text;
+  if !lines.is_empty() && !lines.ends_with('\n') {
+    lines.push('\n');
+  }
+  lines.push_str(&format!("save \"{}\"\n", seeded_document.display()));
+  let outcome = (|| {
+    fs::write(&seeded_script, lines).map_err(|error| {
+      cam_cli::Failure::input(format!("{}: {error}", seeded_script.display()))
+    })?;
+    cam_cli::script::run_script_to(&seeded_script, reports, notices)?;
+    cam_cli::open(&seeded_document)
+  })();
+  let _ = fs::remove_dir_all(&scratch);
+  outcome
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -3525,6 +3613,13 @@ pub fn run() {
           state.recents = recents;
           state.settings = settings;
         }
+      }
+      // Debug-only e2e seed: an external harness opens the window in a state it chose, with no
+      // user input. A release build compiles this block away, so the variable is ignored there.
+      #[cfg(debug_assertions)]
+      {
+        let runtime = app.state::<AppRuntime>();
+        let _ = seed_from_e2e_script(&runtime, e2e_script_from_env().as_deref());
       }
       // 145 T4 (S11): the window opens where the last session closed it, and the theme it closed
       // with was already restored through `get_settings` by the page. A geometry that is absent or
@@ -12642,5 +12737,92 @@ mod tests {
       "cam-cli derived Z-{derived}, the calculator answered {answered}"
     );
     let _ = fs::remove_dir_all(&directory);
+  }
+
+  /// Write one `.cam` script into `dir` and answer its path.
+  fn e2e_script_file(dir: &Path, name: &str, text: &str) -> PathBuf {
+    let path = dir.join(format!("{name}.cam"));
+    fs::write(&path, text).expect("the e2e script is written");
+    path
+  }
+
+  /// Save the document the e2e script opens, and answer its path.
+  fn e2e_seed_document(dir: &Path) -> PathBuf {
+    let path = dir.join("seed.cmc");
+    cam_store::document::save_document(&path, &Document::new(Board::default_board()))
+      .expect("the seed document is saved");
+    path
+  }
+
+  #[test]
+  fn e2e_script_seeds_the_runtime_with_the_document_it_built() {
+    let dir = unique_temporary_dir("e2e-seed");
+    let document_path = e2e_seed_document(&dir);
+    let script_path = e2e_script_file(
+      &dir,
+      "seed",
+      &format!("open \"{}\"\nsheet 100 50\n", document_path.display()),
+    );
+
+    let rt = runtime();
+    let failure = seed_from_e2e_script(&rt, Some(&script_path));
+    assert!(failure.is_none(), "the seed script runs: {failure:?}");
+
+    let state = rt.0.lock().expect("state");
+    let nesting = state
+      .app
+      .document()
+      .nesting
+      .as_ref()
+      .expect("the script authored nesting");
+    assert_eq!(nesting.sheets.len(), 1);
+    assert_eq!(nesting.sheets[0].width, Length::from_mm(100.0));
+    assert_eq!(nesting.sheets[0].height, Length::from_mm(50.0));
+    drop(state);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn e2e_script_unset_changes_nothing() {
+    assert_eq!(e2e_script_from(None), None);
+    assert_eq!(e2e_script_from(Some(std::ffi::OsString::new())), None);
+
+    let rt = runtime();
+    let before = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert!(seed_from_e2e_script(&rt, None).is_none());
+    let after = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert_eq!(before, after);
+  }
+
+  #[test]
+  fn a_failing_e2e_script_reports_and_leaves_the_default_document() {
+    let dir = unique_temporary_dir("e2e-failure");
+    let document_path = e2e_seed_document(&dir);
+    let script_path = e2e_script_file(
+      &dir,
+      "failure",
+      &format!(
+        "open \"{}\"\nsheet 100 50\nnot_a_command\n",
+        document_path.display()
+      ),
+    );
+
+    let rt = runtime();
+    let before = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    let failure =
+      seed_from_e2e_script(&rt, Some(&script_path)).expect("the failure is reported");
+    assert!(failure.message.starts_with("line 3:1:"), "{}", failure.message);
+    assert!(
+      failure.message.contains("unknown script command"),
+      "{}",
+      failure.message
+    );
+    let after = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert_eq!(before, after);
+    let _ = fs::remove_dir_all(&dir);
   }
 }
