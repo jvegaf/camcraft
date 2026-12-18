@@ -3485,6 +3485,14 @@ const DATA_DIR_ENV: &str = "CAMCRAFT_DATA_DIR";
 #[cfg(debug_assertions)]
 const E2E_SCRIPT_ENV: &str = "CAMCRAFT_E2E_SCRIPT";
 
+/// The environment variable an external e2e harness uses to open a board before the window shows.
+///
+/// It names a fabrication folder or one loose Gerber/Excellon artefact, and it is read before
+/// [`E2E_SCRIPT_ENV`] so a script that runs with both set operates on the imported board. Debug
+/// builds only, like the script seed.
+#[cfg(debug_assertions)]
+const E2E_BOARD_ENV: &str = "CAMCRAFT_E2E_BOARD";
+
 /// Choose the data directory once: the environment override, else `app_data_dir()/camcraft`.
 ///
 /// Split from `setup` as a pure decision so the choice is testable without a window or an
@@ -3509,6 +3517,50 @@ fn e2e_script_from(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
 #[cfg(debug_assertions)]
 fn e2e_script_from_env() -> Option<PathBuf> {
   e2e_script_from(std::env::var_os(E2E_SCRIPT_ENV))
+}
+
+/// The board `CAMCRAFT_E2E_BOARD` names, if the value is set and not empty.
+///
+/// Split from the environment read for the same reason as [`e2e_script_from`].
+#[cfg(debug_assertions)]
+fn e2e_board_from(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+  value.filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+/// Read the e2e seed board from the environment.
+#[cfg(debug_assertions)]
+fn e2e_board_from_env() -> Option<PathBuf> {
+  e2e_board_from(std::env::var_os(E2E_BOARD_ENV))
+}
+
+/// Import the board `CAMCRAFT_E2E_BOARD` names into `runtime`, and answer whether one is open.
+///
+/// Debug builds only. `None` (the variable unset) changes nothing and answers `false`. The import is
+/// the window's own `open_board_sources` adapter, so a folder and a loose artefact behave exactly as
+/// they do from the page, and the imported/unrecognized/warning counts go to stderr. A failed import
+/// is reported there too and leaves the runtime's document as it was, so the default document (or a
+/// board seeded by an earlier call) survives.
+#[cfg(debug_assertions)]
+fn seed_from_e2e_board(runtime: &AppRuntime, board: Option<&Path>) -> bool {
+  let Some(board) = board else {
+    return false;
+  };
+  match open_board_sources_impl(runtime, board.to_string_lossy().into_owned(), true) {
+    Ok(sources) => {
+      eprintln!(
+        "{E2E_BOARD_ENV} {}: imported {}, unrecognized {}, warnings {}",
+        board.display(),
+        sources.imported_count,
+        sources.unrecognized_count,
+        sources.warning_count
+      );
+      true
+    }
+    Err(error) => {
+      eprintln!("{E2E_BOARD_ENV} {}: {}", board.display(), error.message);
+      false
+    }
+  }
 }
 
 /// Run the e2e seed script and install its document into `runtime` before the window shows.
@@ -3536,6 +3588,50 @@ fn seed_from_e2e_script(runtime: &AppRuntime, script: Option<&Path>) -> Option<c
       eprintln!("{E2E_SCRIPT_ENV} {}: {failure}", script.display());
       Some(failure)
     }
+  }
+}
+
+/// Run the e2e seed script on the document already open in `runtime`.
+///
+/// This is the window's scripting path ([`script::script_run_impl`]), not the file mode
+/// [`seed_from_e2e_script`] uses: `open` is a no-op because the board is already open, and `save` is
+/// refused because the host owns the document. That is what lets a script operate on a board seeded
+/// by [`seed_from_e2e_board`] instead of opening a second document of its own.
+#[cfg(debug_assertions)]
+fn seed_from_e2e_script_on_open(
+  runtime: &AppRuntime,
+  script: Option<&Path>,
+) -> Option<CommandErrorDto> {
+  let script = script?;
+  match script::script_run_impl(
+    runtime,
+    script::ScriptRunRequest {
+      script_path: script.to_string_lossy().into_owned(),
+    },
+  ) {
+    Ok(run) => {
+      eprint!("{}", run.report);
+      eprint!("{}", run.notices);
+      None
+    }
+    Err(error) => {
+      eprintln!("{E2E_SCRIPT_ENV} {}: {}", script.display(), error.message);
+      Some(error)
+    }
+  }
+}
+
+/// Seed `runtime` from the e2e environment before the window shows.
+///
+/// Order: `CAMCRAFT_E2E_BOARD` first, then `CAMCRAFT_E2E_SCRIPT`. The board is what the script can
+/// operate on, so it has to be open before the script runs: with both set the script runs hosted on
+/// the imported board, and with only the script set the existing file-mode seed is unchanged.
+#[cfg(debug_assertions)]
+fn seed_from_e2e(runtime: &AppRuntime, board: Option<&Path>, script: Option<&Path>) {
+  if seed_from_e2e_board(runtime, board) {
+    let _ = seed_from_e2e_script_on_open(runtime, script);
+  } else {
+    let _ = seed_from_e2e_script(runtime, script);
   }
 }
 
@@ -3619,7 +3715,11 @@ pub fn run() {
       #[cfg(debug_assertions)]
       {
         let runtime = app.state::<AppRuntime>();
-        let _ = seed_from_e2e_script(&runtime, e2e_script_from_env().as_deref());
+        seed_from_e2e(
+          &runtime,
+          e2e_board_from_env().as_deref(),
+          e2e_script_from_env().as_deref(),
+        );
       }
       // 145 T4 (S11): the window opens where the last session closed it, and the theme it closed
       // with was already restored through `get_settings` by the page. A geometry that is absent or
@@ -12823,6 +12923,87 @@ mod tests {
     let after = serde_json::to_value(rt.0.lock().expect("state").app.document())
       .expect("the document serializes");
     assert_eq!(before, after);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn e2e_board_seeds_the_runtime_with_the_folder_layers() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      corpus.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      corpus.display()
+    );
+
+    let rt = runtime();
+    assert!(seed_from_e2e_board(&rt, Some(&corpus)), "the board folder imports");
+
+    let state = rt.0.lock().expect("state");
+    assert_eq!(
+      state.app.document().layers.len(),
+      8,
+      "every imported fabrication artefact is a layer"
+    );
+  }
+
+  #[test]
+  fn e2e_board_unset_changes_nothing() {
+    assert_eq!(e2e_board_from(None), None);
+    assert_eq!(e2e_board_from(Some(std::ffi::OsString::new())), None);
+
+    let rt = runtime();
+    let before = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert!(!seed_from_e2e_board(&rt, None));
+    let after = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert_eq!(before, after);
+  }
+
+  #[test]
+  fn a_bad_e2e_board_path_reports_and_leaves_the_default_document() {
+    let dir = unique_temporary_dir("e2e-board-missing");
+    let missing = dir.join("not-a-board");
+
+    let rt = runtime();
+    let before = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert!(
+      !seed_from_e2e_board(&rt, Some(&missing)),
+      "a missing board does not seed"
+    );
+    let after = serde_json::to_value(rt.0.lock().expect("state").app.document())
+      .expect("the document serializes");
+    assert_eq!(before, after);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn e2e_board_is_seeded_before_the_script_so_the_script_sees_it() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/corpus/kicad-2l-simple");
+    assert!(
+      corpus.is_dir(),
+      "fixtures/corpus is part of the repository: {} is missing",
+      corpus.display()
+    );
+    let dir = unique_temporary_dir("e2e-board-script");
+    // Hosted on the open board: no `open` of its own, and the mutation lands on the board.
+    let script_path = e2e_script_file(&dir, "on-board", "sheet 100 50\n");
+
+    let rt = runtime();
+    seed_from_e2e(&rt, Some(&corpus), Some(&script_path));
+
+    let state = rt.0.lock().expect("state");
+    assert_eq!(
+      state.app.document().layers.len(),
+      8,
+      "the script ran on the imported board instead of replacing it"
+    );
+    assert!(
+      state.app.document().nesting.is_some(),
+      "the script authored nesting on the board"
+    );
+    drop(state);
     let _ = fs::remove_dir_all(&dir);
   }
 }
