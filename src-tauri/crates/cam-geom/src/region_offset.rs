@@ -150,14 +150,36 @@ impl Region {
       // Even depth: material lies inside this boundary, so it shrinks. Odd depth: the boundary is a
       // hole, material lies outside it, and it has to grow for the material to recede from it.
       let signed = if depth % 2 == 0 { -distance } else { distance };
+      let mut used_flattened_input = false;
       let offset = match offset_contour(boundary, signed, &options) {
         Ok(offset) => offset,
         Err(err) if is_collapse_error(&err) => {
-          // A boundary that collapses under offset simply disappears.
-          continue;
+          // A boundary can collapse for a local reason -- a corner arc narrower than the
+          // distance, which `offset_contour` can only report for the whole contour. Retry the
+          // same boundary with its arcs tessellated: the distance proof below still measures
+          // every piece against the original boundary, so a retry that really over-shrinks is
+          // dropped exactly as before.
+          let points = boundary.tessellate(options.tolerance);
+          let Ok(flattened_boundary) = Contour::from_points(&points, true) else {
+            continue;
+          };
+          match offset_contour(&flattened_boundary, signed, &options) {
+            Ok(offset) => {
+              used_flattened_input = true;
+              offset
+            }
+            Err(err) if is_collapse_error(&err) => continue,
+            Err(err) => return Err(err),
+          }
         }
         Err(err) => return Err(err),
       };
+      if used_flattened_input {
+        flattened = true;
+        if !warnings.contains(&OffsetWarning::Flattened) {
+          warnings.push(OffsetWarning::Flattened);
+        }
+      }
       flattened |= offset.flattened;
       warnings.extend(offset.warnings);
       boundaries.push(offset.contour);

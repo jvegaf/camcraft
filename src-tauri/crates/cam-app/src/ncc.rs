@@ -366,11 +366,14 @@ fn outline_region_to_board(
     Region::new(vec![outline.boundaries[outer_idx].clone()])?,
     tolerance,
   )?;
+  // The stroke material is the region's material area: the signed areas add up, so an inner
+  // hole subtracts from the outer loop instead of inflating the sum as if it were more material.
   let stroke_area: f64 = outline
     .boundaries
     .iter()
-    .map(|b| b.signed_area().abs())
-    .sum::<f64>();
+    .map(|b| b.signed_area())
+    .sum::<f64>()
+    .abs();
   // If stroke material is much smaller than the outer filled area, it's a stroked outline.
   let filled_area = outline.boundaries[outer_idx].signed_area().abs();
   if stroke_area >= filled_area * 0.8 {

@@ -797,3 +797,23 @@ fn measure_ncc_large_plate_kicad_large_pours() {
   assert!(!clipped.boundaries.is_empty());
 }
 
+#[test]
+fn rings_fill_the_corpus_board() {
+  // The board region the corpus outline describes is a real 15 x 40 mm plate, so a 0.135 mm tool
+  // at 60% overlap has hundreds of concentric rings to cut. A collapse to a handful of rings (or
+  // to none) means the offset chain stopped early, not that the plate is exhausted.
+  let tol = TolerancePolicy::standard();
+  let board = board_region_from_outline("kicad-2l-simple", tol).expect("a corpus board boundary");
+  let fill = ncc_fill_rings(&board, 0.135, 0.6, tol).expect("the board fills without an offset error");
+  assert!(
+    fill.contours.len() >= 50,
+    "the 0.135 mm tool at 60% overlap fills a 15 x 40 mm plate with at least 50 rings, got {}",
+    fill.contours.len()
+  );
+  // The rings are a region the rest of the pipeline will normalize and clip, so they must chain
+  // closed as one: a count alone would accept rings that overlap each other.
+  Region::new(fill.contours)
+    .expect("the fill is a region")
+    .normalize(tol)
+    .expect("the fill chains closed as one region");
+}

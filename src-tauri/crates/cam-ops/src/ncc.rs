@@ -102,8 +102,13 @@ pub struct NccFill {
 /// The first ring is inset by `tool_diameter / 2` from the envelope boundary so the tool stays
 /// inside the clearable area. Subsequent rings step inward by `tool_diameter * (1.0 - overlap)`.
 /// Offsets are computed from the original envelope region, not accumulated from the previous ring,
-/// so stepover is exact. Rings that collapse because the area is exhausted are omitted; the first
-/// ring must fit.
+/// so stepover is exact while that chain lasts. A pinch in the envelope (a notch closing, an island
+/// meeting a wall) makes the distance proof drop a whole contour even though most of the region is
+/// still clearable; the fill then continues from the last good ring with a halved step. A smaller
+/// step only increases overlap, so it can never cut where the previous ring did not, and it clears
+/// the remainder instead of ending at the first pinch. A candidate ring that would not shrink the
+/// region is a spent sliver and ends the fill; rings that collapse because the area is exhausted
+/// are omitted, and the first ring must fit.
 ///
 /// Independent island components are filled in parallel (E4.4) and merged in a stable deterministic
 /// order, so the output is identical regardless of `RAYON_NUM_THREADS`.
@@ -170,6 +175,7 @@ fn fill_component(
   let mut contours = Vec::new();
   let mut flattened = false;
   let mut index = 0usize;
+  let mut last_region: Option<Region> = None;
   loop {
     let distance = inset + index as f64 * stepover;
     let offset = match envelope.offset(distance, tolerance) {
@@ -195,8 +201,46 @@ fn fill_component(
       break;
     }
     flattened |= offset.flattened;
-    contours.extend(offset.region.boundaries);
+    let region = offset.region;
+    contours.extend(region.boundaries.iter().cloned());
+    last_region = Some(region);
     index += 1;
+  }
+
+  // The chain above is exact while it lasts, but the distance proof drops a whole contour at a
+  // pinch (a notch closing, an island meeting a wall) and the rest of the envelope is still
+  // there. Continue from the last good ring with a reduced step: a smaller stepover only adds
+  // overlap, so it can never cut where the previous ring did not, and it lets the proof cross
+  // the pinch one local offset at a time instead of losing every remaining ring.
+  if let Some(mut region) = last_region {
+    let floor = tolerance.chord.max(tolerance.epsilon);
+    let mut step = stepover / 2.0;
+    while step >= floor {
+      let before: f64 = region.boundaries.iter().map(|b| b.signed_area()).sum::<f64>().abs();
+      match region.offset(step, tolerance) {
+        // An inward offset always removes material. A ring that does not shrink the region is
+        // the offset wrapping around a sliver that is already spent, and keeping it would make
+        // the fill self-overlap; the region is exhausted there.
+        Ok(offset)
+          if !offset.region.boundaries.is_empty()
+            && offset
+              .region
+              .boundaries
+              .iter()
+              .map(|b| b.signed_area())
+              .sum::<f64>()
+              .abs()
+              < before =>
+        {
+          flattened |= offset.flattened;
+          region = offset.region;
+          contours.extend(region.boundaries.iter().cloned());
+        }
+        // Too wide for this pinch, or nothing left: halve. Below the floor the remaining
+        // slivers are narrower than the kernel resolves, so the fill ends there.
+        Ok(_) | Err(_) => step /= 2.0,
+      }
+    }
   }
 
   Ok(NccFill {

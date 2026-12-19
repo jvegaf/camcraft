@@ -249,3 +249,138 @@ fn ncc_still_reports_a_clearing_failure_the_way_it_always_has() {
     "the failure text is the CLI's, not the derivation's"
   );
 }
+
+/// A board outline drawn as a stroke ring: an outer contour and an inner hole contour, the shape a
+/// Gerber profile layer composes (a 0.1 mm aperture swept along the edge). The board is the interior
+/// the ring encloses, not the 0.1 mm band between its two loops, so clearing it must produce a fill,
+/// not an empty pass.
+fn stroked_ring_document() -> Document {
+  let mut document = Document::new(cam_model::Job {
+    width: Length::from_mm(15.275),
+    height: Length::from_mm(40.0),
+    thickness: Length::from_mm(1.6),
+    origin: OriginCorner::BottomLeft,
+    side_up: BoardSideUp::Top,
+  });
+  document.layers.push(Layer {
+    id: "L1".to_owned(),
+    name: "outline".to_owned(),
+    role: LayerRole::Outline,
+    side: Side::Both,
+    color: "#00ff00".to_owned(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![
+      Entity {
+        id: "E1".to_owned(),
+        kind: EntityKind::Contour {
+          contour: rectangle(0.0, 0.0, 15.275, 40.0),
+        },
+        source: Provenance::default(),
+      },
+      Entity {
+        id: "E2".to_owned(),
+        kind: EntityKind::Contour {
+          contour: rectangle(0.1, 0.1, 15.175, 39.9).reverse(),
+        },
+        source: Provenance::default(),
+      },
+    ],
+  });
+  document.layers.push(Layer {
+    id: "L2".to_owned(),
+    name: "top".to_owned(),
+    role: LayerRole::CopperTop,
+    side: Side::Top,
+    color: "#cc0000".to_owned(),
+    visible: true,
+    apertures: Vec::new(),
+    source: Provenance::default(),
+    entities: vec![Entity {
+      id: "E3".to_owned(),
+      kind: EntityKind::Contour {
+        contour: rectangle(6.0, 18.0, 9.0, 22.0),
+      },
+      source: Provenance::default(),
+    }],
+  });
+  document.toolpaths.push(Toolpath {
+    id: "TP1".to_owned(),
+    name: "Top clear".to_owned(),
+    entity_ids: vec!["E1".to_owned(), "E2".to_owned(), "E3".to_owned()],
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::NonCopperClear(NonCopperClearParams {
+      overlap: 0.6,
+      margin: Length::from_mm(0.0),
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset: None,
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+      rest: false,
+    }),
+  });
+  document
+}
+
+/// The `(contours, moves)` a one-line ncc report states, so a test asserts the numbers and not a
+/// snapshot of the wording.
+fn report_counts(report: &str) -> (usize, usize) {
+  let line = report
+    .lines()
+    .find(|line| line.starts_with("ncc Top clear:"))
+    .unwrap_or_else(|| panic!("the report names the clearing toolpath: {report:?}"));
+  let numbers: Vec<usize> = line
+    .split(|c: char| !c.is_ascii_digit())
+    .filter(|part| !part.is_empty())
+    .map(|part| part.parse().expect("a count"))
+    .collect();
+  assert_eq!(numbers.len(), 2, "one contour count and one move count in {line:?}");
+  (numbers[0], numbers[1])
+}
+
+#[test]
+fn ncc_clears_the_interior_of_a_stroked_outline() {
+  let directory = scratch("stroked-ring");
+  let document = write_named(&directory, "ring.cmc", &stroked_ring_document());
+  let path = document.to_string_lossy().into_owned();
+
+  let output = run(&["ncc", &path, "--diameter", "0.135"]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let (contours, moves) = report_counts(&stdout(&output));
+  assert!(
+    contours > 0 && moves > 0,
+    "clearing the board interior of a stroked ring yields contours, got {contours} contour(s), {moves} move(s)"
+  );
+
+  let post = directory.join("post.pp");
+  std::fs::write(&post, POST).expect("post writes");
+  let out = directory.join("ring.nc");
+  let output = run(&[
+    "ncc",
+    &path,
+    "--post",
+    &post.to_string_lossy(),
+    "--out",
+    &out.to_string_lossy(),
+    "--diameter",
+    "0.135",
+    "--tool",
+    "1",
+    "--feed",
+    "120",
+    "--plunge",
+    "25",
+    "--spindle",
+    "1000",
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let program = std::fs::read_to_string(&out).expect("the program is on disk");
+  assert!(
+    program.lines().any(|line| line.contains("G01") && line.contains('Z')),
+    "the program plunges into the cleared interior:\n{program}"
+  );
+}
