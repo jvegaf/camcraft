@@ -633,7 +633,7 @@ Forma de los payloads (`src-tauri/src/lib.rs`):
 El registro `invoke_handler` (`src-tauri/src/lib.rs:invoke_handler`, líneas 3572-3632) enumera
 **57** comandos, y hay exactamente 57 entradas — y 58 atributos `#[tauri::command]` en el archivo:
 el que no está en el registro es `panic_probe`, que sólo registra el arnés de prueba de pánicos
-(`app_with_panic_probe`, `src-tauri/src/lib.rs:11866`), nunca la aplicación. Por grupos:
+(`app_with_panic_probe`, `src-tauri/src/lib.rs:12061`), nunca la aplicación. Por grupos:
 
 - Documento y archivos: 11 (los 9 anteriores más `settings_export` y `settings_import`).
 - Estado CAM: 8.

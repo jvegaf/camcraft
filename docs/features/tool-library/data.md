@@ -48,7 +48,7 @@ host Tauri:
 |---|---|---|
 | `save_tool` (`tool_edit.rs:250`) | Una herramienta: valida, abre transacción y hace tres *upserts* | `tool_library_save`, `_create` y `_duplicate` (`src-tauri/src/lib.rs:2021`, `:2029`, `:2037`); también `cam-cli tools add` |
 | `replace_tools` (`tool_edit.rs:310`) | La biblioteca entera: valida **todas** las herramientas antes de borrar nada y escribe todas en una transacción | `tool_library_import`, en los dos modos (`src-tauri/src/lib.rs:2052`) |
-| `remove_tool` (`tool_edit.rs:313`) | Una herramienta y sus datos de corte | solo los tests del store (`cam-store/tests/tool_edit.rs:195`); **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:3572`) |
+| `remove_tool` (`tool_edit.rs:313`) | Una herramienta y sus datos de corte | solo los tests del store (`cam-store/tests/tool_edit.rs:195`); **ningún comando Tauri** (`invoke_handler`, `src-tauri/src/lib.rs:3767`) |
 | `put_geometry`, `put_cutting_data` (`tools.rs:665`, `:734`) | Una fila suelta, sin validar y sin transacción | solo los tests del host y del store |
 | `put_material`, `put_machine` (`tools.rs:893`, `:906`) | Una fila de `material` o `machine` | solo los tests del store: no hay comando |
 
