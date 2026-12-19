@@ -57,6 +57,32 @@ Cuatro bloques, siempre en este orden:
   guardados sólo como historia.
 - **`reports/`** — mediciones que sobreviven a la sesión que las hizo.
 
+## El espejo en Engram (lo que lee el sidebar)
+
+El sidebar de Engram **no lee el filesystem**: su línea `ODD 3/8 done` sale de memorias cuyo
+`topic_key` es exactamente `odd/<NNN>-<slug>/tasks` y cuyo contenido tiene una forma canónica: un
+encabezado `# ODD Feature: <título>`, **una** sección `## Tasks`, y una línea por tarea como ésta,
+con el estado en `pending`, `in_progress`, `blocked`, `done` o `cancelled`.
+
+```
+- [ ] `T1` **in_progress** — qué entrega la tarea
+```
+
+Cualquier otra forma se cuenta como diagnóstico y la ficha no aparece, que es por qué un repo con
+cuarenta documentos puede decir `ODD no tracked feature`.
+
+`scripts/odd-mirror.mjs` proyecta los documentos de `tasks/` a esa forma y los guarda en Engram sin
+perder lo que ya estaba guardado ahí (va debajo de `## Source`, fuera de lo que el sidebar lee):
+
+- `just odd-mirror-dry` imprime lo que escribiría, sin escribir nada.
+- `just odd-mirror` espeja las fichas abiertas; `node scripts/odd-mirror.mjs --all` espeja también las
+delivered y `--only 141,142` las nombra una por una.
+
+El documento del repo sigue siendo el registro: se edita él y se vuelve a correr el espejo. El estado
+sale de la columna `estado` de [`tasks/INDEX.md`](tasks/INDEX.md), del commit anotado en la línea de la
+tarea y de las palabras de estado de esa línea — nunca de una suposición: una ficha sin fila en el
+índice no se espeja, y el comando lo dice nombrando el archivo.
+
 ## Cómo se empieza una tarea nueva
 
 1. Tomá el número siguiente al más alto de `tasks/`.
