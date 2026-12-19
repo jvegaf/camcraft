@@ -95,6 +95,13 @@ pub struct NccFill {
   pub contours: Vec<Contour>,
   /// True when some ring was rebuilt as straight segments.
   pub flattened: bool,
+  /// Why this fill is a partial clear, when an offset retry could not resolve a pinch.
+  ///
+  /// `None` means the fill reached the end of the material: every remaining sliver is narrower
+  /// than the fill can resolve. `Some(reason)` means material the tool should still cut remains,
+  /// so a caller that treats the fill as a complete clear would be reporting success for a
+  /// partial one.
+  pub degraded: Option<String>,
 }
 
 /// Fill a non-copper envelope with concentric offset rings (E4.2, Standard/Rings fill).
@@ -111,7 +118,8 @@ pub struct NccFill {
 /// are omitted, and the first ring must fit. A boundary that collapses under its offset is retried
 /// with its arcs tessellated before it is dropped, so a corner narrower than the step does not end
 /// the fill; the kernel's distance proof still measures the retried pieces against the original
-/// boundary.
+/// boundary. When the halved-step retry still leaves material larger than the tool's own footprint,
+/// the fill carries the reason in [`NccFill::degraded`] instead of looking like a complete clear.
 ///
 /// Independent island components are filled in parallel (E4.4) and merged in a stable deterministic
 /// order, so the output is identical regardless of `RAYON_NUM_THREADS`.
@@ -141,6 +149,7 @@ pub fn ncc_fill_rings(
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   }
 
@@ -156,14 +165,21 @@ pub fn ncc_fill_rings(
   filled.sort_by_key(|(idx, _)| *idx);
   let mut contours = Vec::new();
   let mut flattened = false;
+  let mut degraded: Vec<String> = Vec::new();
   for (_, fill) in filled {
     flattened |= fill.flattened;
+    if let Some(reason) = fill.degraded {
+      if !degraded.contains(&reason) {
+        degraded.push(reason);
+      }
+    }
     contours.extend(fill.contours);
   }
 
   Ok(NccFill {
     contours,
     flattened,
+    degraded: (!degraded.is_empty()).then(|| degraded.join("; ")),
   })
 }
 
@@ -177,6 +193,7 @@ fn fill_component(
   let stepover = tool_diameter * (1.0 - overlap);
   let mut contours = Vec::new();
   let mut flattened = false;
+  let mut degraded: Option<String> = None;
   let mut index = 0usize;
   let mut last_region: Option<Region> = None;
   loop {
@@ -199,6 +216,7 @@ fn fill_component(
         return Ok(NccFill {
           contours: Vec::new(),
           flattened: false,
+          degraded: None,
         });
       }
       break;
@@ -218,7 +236,9 @@ fn fill_component(
   if let Some(mut region) = last_region {
     let floor = tolerance.chord.max(tolerance.epsilon);
     let mut step = stepover / 2.0;
+    let mut last_step = step;
     while step >= floor {
+      last_step = step;
       let before: f64 = region.boundaries.iter().map(|b| b.signed_area()).sum::<f64>().abs();
       match region.offset_retrying_tessellated(step, tolerance) {
         // An inward offset always removes material. A ring that does not shrink the region is
@@ -244,11 +264,27 @@ fn fill_component(
         Ok(_) | Err(_) => step /= 2.0,
       }
     }
+    // Ending the retry is not proof of completion: a pinch can leave a whole lobe behind, and
+    // the offset then refuses at every step down to the floor. Material larger than the tool's
+    // own footprint is material the tool should have cut, so the fill is a partial clear.
+    let remaining: f64 = region
+      .boundaries
+      .iter()
+      .map(|b| b.signed_area())
+      .sum::<f64>()
+      .abs();
+    if remaining > inset * inset {
+      degraded = Some(format!(
+        "an offset retry could not resolve a pinch: {remaining:.6} mm² of material remain at \
+         offset step {last_step:.6} mm"
+      ));
+    }
   }
 
   Ok(NccFill {
     contours,
     flattened,
+    degraded,
   })
 }
 
@@ -432,12 +468,14 @@ pub fn ncc_fill_lines(
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   }
   let Some(bounds) = region_bounds(envelope) else {
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   };
   let stepover = tool_diameter * (1.0 - overlap);
@@ -476,6 +514,7 @@ pub fn ncc_fill_lines(
   Ok(NccFill {
     contours,
     flattened: false,
+    degraded: None,
   })
 }
 
@@ -503,6 +542,7 @@ pub fn ncc_fill_seed(
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   }
 
@@ -510,12 +550,14 @@ pub fn ncc_fill_seed(
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   };
   let Some(bounds) = region_bounds(envelope) else {
     return Ok(NccFill {
       contours: Vec::new(),
       flattened: false,
+      degraded: None,
     });
   };
   let max_r = ((bounds.max.x - bounds.min.x).powi(2) + (bounds.max.y - bounds.min.y).powi(2))
@@ -559,6 +601,7 @@ pub fn ncc_fill_seed(
   Ok(NccFill {
     contours,
     flattened,
+    degraded: None,
   })
 }
 

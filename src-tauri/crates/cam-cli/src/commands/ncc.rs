@@ -97,6 +97,7 @@ struct NccRun {
   name: String,
   contours: usize,
   moves: Vec<cam_move::Move>,
+  degraded: Option<String>,
 }
 
 /// `cam-cli ncc <document>`: non-copper clearing for the document's NonCopperClear toolpaths.
@@ -125,8 +126,13 @@ pub fn run(rest: &[String]) -> Result<(), Failure> {
     }
     let mut report = String::new();
     for run in &runs {
+      let degraded = run
+        .degraded
+        .as_deref()
+        .map(|reason| format!(" degraded: {reason}"))
+        .unwrap_or_default();
       report.push_str(&format!(
-        "ncc {}: {} contour(s), {} move(s)\n",
+        "ncc {}: {} contour(s), {} move(s){degraded}\n",
         run.name,
         run.contours,
         run.moves.len()
@@ -213,6 +219,7 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
       name: toolpath.name.clone(),
       contours: cleared.contours.len(),
       moves: cleared.moves,
+      degraded: cleared.degraded,
     });
   }
 

@@ -333,13 +333,38 @@ fn report_counts(report: &str) -> (usize, usize) {
     .lines()
     .find(|line| line.starts_with("ncc Top clear:"))
     .unwrap_or_else(|| panic!("the report names the clearing toolpath: {report:?}"));
-  let numbers: Vec<usize> = line
+  // A degraded clear appends its reason, and the reason carries numbers too; the counts are the
+  // part before that suffix.
+  let counts = line.split(" degraded: ").next().unwrap_or(line);
+  let numbers: Vec<usize> = counts
     .split(|c: char| !c.is_ascii_digit())
     .filter(|part| !part.is_empty())
     .map(|part| part.parse().expect("a count"))
     .collect();
   assert_eq!(numbers.len(), 2, "one contour count and one move count in {line:?}");
   (numbers[0], numbers[1])
+}
+
+#[test]
+fn ncc_reports_a_degraded_clear_in_its_report_line() {
+  // The stroked-ring board is a real pinch: the halved-step retry cannot recover all of it, so
+  // the clear is partial and the report has to say so instead of printing counts alone.
+  let directory = scratch("degraded-report");
+  let document = write_named(&directory, "ring.cmc", &stroked_ring_document());
+  let path = document.to_string_lossy().into_owned();
+
+  let output = run(&["ncc", &path, "--diameter", "0.135"]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let report = stdout(&output);
+  let line = report
+    .lines()
+    .find(|line| line.starts_with("ncc Top clear:"))
+    .unwrap_or_else(|| panic!("the report names the clearing toolpath: {report:?}"));
+  assert!(
+    line.contains(" degraded: "),
+    "a partial clear is not reported as a clean success: {line}"
+  );
+  assert!(line.contains("pinch"), "the reason names the pinch: {line}");
 }
 
 #[test]
