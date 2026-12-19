@@ -94,7 +94,7 @@ eso cierra la omisión accidental, no acredita que una persona haya confirmado.
 
 ## B2 · Webview → Rust (IPC)
 
-La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:3572`–`:3632`): esos son los comandos que
+La frontera está en `invoke_handler` (`src-tauri/src/lib.rs:3767`–`:3828`): esos son los comandos que
 la página puede llamar, y ninguna otra cosa existe. La tabla no selecciona por tener argumento sino por
 lo que el argumento alcanza: entra la fila cuyo argumento **nombra algo que está fuera del documento
 abierto** —una ruta del sistema de archivos, un fichero `.pp`, un id de la biblioteca de herramientas,

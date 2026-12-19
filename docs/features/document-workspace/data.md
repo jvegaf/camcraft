@@ -54,7 +54,7 @@ juntas (`src-tauri/src/lib.rs:944`, `:953`) y un import sobre un documento en bl
 
 La regla la fijan `opening_and_saving_keeps_the_archive_entries_this_build_does_not_interpret`
 (`src-tauri/src/lib.rs:3478`) —el ciclo completo por los comandos, guardado en el sitio y guardado como— y
-`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:5643`): un documento que el modelo
+`a_refused_save_writes_nothing_and_keeps_no_archive_entry_of_its_own` (`src-tauri/src/lib.rs:5838`): un documento que el modelo
 rechaza no escribe nada, ni las entradas. Además, `unknown_archive_entries_survive_a_load_and_save_cycle`
 cubre el round trip del propio store (`src-tauri/crates/cam-store/tests/document.rs:142-160`).
 

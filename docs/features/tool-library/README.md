@@ -209,7 +209,7 @@ Las cuatro acciones viven en el panel, porque es el único componente que invoca
 
 El modal solo dibuja lo que respalda un comando. Siguen sin existir: **borrar** una herramienta (el
 store tiene `remove_tool`, `cam-store/src/tool_edit.rs:313`, pero ningún comando lo expone — la lista de
-`invoke_handler`, `src-tauri/src/lib.rs:3572`, no lo registra), el panel `Used by`, el selector de fuente
+`invoke_handler`, `src-tauri/src/lib.rs:3767`, no lo registra), el panel `Used by`, el selector de fuente
 de biblioteca y la edición de los avances o de `spindle_dir`.
 
 Tampoco hay confirmación al cerrar: `Close`, `Escape` y el clic en el fondo cierran el modal
