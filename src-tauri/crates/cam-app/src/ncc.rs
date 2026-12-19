@@ -366,6 +366,7 @@ fn outline_region_to_board(
     Region::new(vec![outline.boundaries[outer_idx].clone()])?,
     tolerance,
   )?;
+  let outer = &outline.boundaries[outer_idx];
   // The stroke material is the region's material area: the signed areas add up, so an inner
   // hole subtracts from the outer loop instead of inflating the sum as if it were more material.
   let stroke_area: f64 = outline
@@ -374,13 +375,38 @@ fn outline_region_to_board(
     .map(|b| b.signed_area())
     .sum::<f64>()
     .abs();
-  // If stroke material is much smaller than the outer filled area, it's a stroked outline.
-  let filled_area = outline.boundaries[outer_idx].signed_area().abs();
-  if stroke_area >= filled_area * 0.8 {
-    return Ok(outline.clone());
-  }
-  match boolean::combine(&outer_filled, outline, boolean::BooleanOp::Difference, tolerance)? {
-    boolean::Combined::Empty => Ok(outline.clone()),
-    boolean::Combined::Region { region, .. } => Ok(region),
+  // The width a stroke of this material would have: its area spread along the outer boundary.
+  // The area ratio alone cannot tell a thin stroke ring from a filled profile with a large cutout
+  // -- both leave material far below the outer area -- so the geometry decides instead.
+  let band_width = stroke_area / outer.perimeter();
+  // What the inner loops enclose: the outer interior less the outline material.
+  let enclosed = match boolean::combine(
+    &outer_filled,
+    outline,
+    boolean::BooleanOp::Difference,
+    tolerance,
+  )? {
+    boolean::Combined::Empty => return Ok(outer_filled),
+    boolean::Combined::Region { region, .. } => region,
+  };
+  // A stroke's inner loops sit one band width from the outer loop all the way round; a cutout's
+  // do not, however similar their areas are. So compare every inner vertex's distance to the outer
+  // boundary with that width: within a tenth of it everywhere is a stroke, and the board is what
+  // the ring encloses; anything else is a filled profile, and the board is its outer interior.
+  let stroke = enclosed
+    .boundaries
+    .iter()
+    .flat_map(|boundary| boundary.vertices())
+    .all(|vertex| {
+      outer_filled
+        .distance_to_boundary(vertex.point, tolerance)
+        .is_some_and(|answer| {
+          answer.distance >= band_width * 0.9 && answer.distance <= band_width * 1.1
+        })
+    });
+  if stroke {
+    Ok(enclosed)
+  } else {
+    Ok(outer_filled)
   }
 }

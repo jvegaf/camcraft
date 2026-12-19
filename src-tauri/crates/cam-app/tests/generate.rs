@@ -2350,3 +2350,59 @@ fn a_rest_pass_ignores_the_passes_of_other_layers() {
     "a cross-layer prior pass holds nothing back"
   );
 }
+
+/// A filled board profile (outer loop) with a large internal cutout (inner loop) is not a stroke
+/// band, so the board is the outer loop's interior: clearing must reach the material between the
+/// cutout and the outer edge instead of stopping at the cutout.
+#[test]
+fn a_filled_board_outline_with_a_large_cutout_clears_the_outer_interior() {
+  let mut document = document_with_non_copper_clear(Length::ZERO, None);
+  document.board = Board {
+    width: Length::from_mm(15.275),
+    height: Length::from_mm(40.0),
+    ..board()
+  };
+  // Outer 15.275 x 40 (611 mm²) and a 12.7 x 39.3 cutout (~499 mm²): the material left is a
+  // ~1 mm band, the area ratio a thin stroke also has, but the cutout is not a stroke.
+  document.layers[0].entities = vec![
+    Entity {
+      id: "E1".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 15.275, 40.0),
+      },
+      source: Provenance::default(),
+    },
+    Entity {
+      id: "E4".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(1.2875, 0.35, 13.9875, 39.65).reverse(),
+      },
+      source: Provenance::default(),
+    },
+  ];
+  document.toolpaths[0].entity_ids = vec!["E1".into(), "E4".into(), "E2".into()];
+  let toolpath = &document.toolpaths[0];
+  let Operation::NonCopperClear(params) = &toolpath.operation else {
+    unreachable!("the fixture is a clearing toolpath")
+  };
+  let cleared = clear_non_copper(
+    &document,
+    toolpath,
+    params,
+    Length::from_mm(0.135),
+    TolerancePolicy::default(),
+    &[],
+  )
+  .expect("the board clears");
+  let min_x = cleared
+    .contours
+    .iter()
+    .flat_map(|contour| contour.vertices())
+    .map(|vertex| vertex.point.x)
+    .fold(f64::INFINITY, f64::min);
+  assert!(
+    min_x < 1.0,
+    "the clear reaches the material between the cutout (x = 1.2875) and the outer edge (x = 0), \
+     got min x = {min_x}"
+  );
+}
