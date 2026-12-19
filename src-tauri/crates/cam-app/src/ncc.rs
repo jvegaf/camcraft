@@ -393,17 +393,22 @@ fn outline_region_to_board(
   // do not, however similar their areas are. So compare every inner vertex's distance to the outer
   // boundary with that width: within a tenth of it everywhere is a stroke, and the board is what
   // the ring encloses; anything else is a filled profile, and the board is its outer interior.
-  let stroke = enclosed
-    .boundaries
-    .iter()
-    .flat_map(|boundary| boundary.vertices())
-    .all(|vertex| {
-      outer_filled
-        .distance_to_boundary(vertex.point, tolerance)
-        .is_some_and(|answer| {
-          answer.distance >= band_width * 0.9 && answer.distance <= band_width * 1.1
-        })
-    });
+  // A stroke band 0.1 mm wide is a stroke; a cutout inset a millimetre or more is not, even when
+  // its offset is uniform. The corpus outline band is 0.05 to 0.11 mm, so half a millimetre is a
+  // generous ceiling that still excludes any real board frame.
+  const MAX_STROKE_WIDTH_MM: f64 = 0.5;
+  let stroke = band_width <= MAX_STROKE_WIDTH_MM
+    && enclosed
+      .boundaries
+      .iter()
+      .flat_map(|boundary| boundary.vertices())
+      .all(|vertex| {
+        outer_filled
+          .distance_to_boundary(vertex.point, tolerance)
+          .is_some_and(|answer| {
+            answer.distance >= band_width * 0.9 && answer.distance <= band_width * 1.1
+          })
+      });
   if stroke {
     Ok(enclosed)
   } else {

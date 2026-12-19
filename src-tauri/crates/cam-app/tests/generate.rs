@@ -2406,3 +2406,67 @@ fn a_filled_board_outline_with_a_large_cutout_clears_the_outer_interior() {
      got min x = {min_x}"
   );
 }
+
+/// A filled board profile whose cutout is a uniform inset of the outer loop: every inner vertex
+/// sits the same distance from the outer boundary, which the width-ratio test alone reads as a
+/// stroke band. It is not one -- a stroke is a fraction of a millimetre wide -- so the board is the
+/// outer loop's interior and clearing must reach the material around the cutout.
+#[test]
+fn a_filled_board_outline_with_a_uniformly_inset_cutout_clears_the_outer_interior() {
+  let mut document = document_with_non_copper_clear(Length::ZERO, None);
+  document.board = Board {
+    width: Length::from_mm(15.275),
+    height: Length::from_mm(40.0),
+    ..board()
+  };
+  // Outer 15.275 x 40 (611 mm²) and a uniform 2 mm inset cutout: the material band is ~1.86 mm,
+  // wide enough to be a board frame yet inside the 0.9..1.1 width ratio the stroke test allows.
+  document.layers[0].entities = vec![
+    Entity {
+      id: "E1".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(0.0, 0.0, 15.275, 40.0),
+      },
+      source: Provenance::default(),
+    },
+    Entity {
+      id: "E4".into(),
+      kind: EntityKind::Contour {
+        contour: rectangle(2.0, 2.0, 13.275, 38.0).reverse(),
+      },
+      source: Provenance::default(),
+    },
+  ];
+  document.layers[1].entities = vec![Entity {
+    id: "E2".into(),
+    kind: EntityKind::Contour {
+      contour: rectangle(6.0, 6.0, 8.0, 8.0),
+    },
+    source: Provenance::default(),
+  }];
+  document.toolpaths[0].entity_ids = vec!["E1".into(), "E4".into(), "E2".into()];
+  let toolpath = &document.toolpaths[0];
+  let Operation::NonCopperClear(params) = &toolpath.operation else {
+    unreachable!("the fixture is a clearing toolpath")
+  };
+  let cleared = clear_non_copper(
+    &document,
+    toolpath,
+    params,
+    Length::from_mm(0.135),
+    TolerancePolicy::default(),
+    &[],
+  )
+  .expect("the board clears");
+  let min_x = cleared
+    .contours
+    .iter()
+    .flat_map(|contour| contour.vertices())
+    .map(|vertex| vertex.point.x)
+    .fold(f64::INFINITY, f64::min);
+  assert!(
+    min_x < 1.0,
+    "the clear reaches the material between the cutout (x = 2) and the outer edge (x = 0), \
+     got min x = {min_x}"
+  );
+}
