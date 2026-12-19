@@ -20,6 +20,13 @@ check-gaps-states:
 records:
   ./scripts/check-records.sh
 
+# Espeja las fichas de `odd/tasks/` en Engram, en la forma que lee su sidebar
+odd-mirror:
+  node scripts/odd-mirror.mjs
+
+odd-mirror-dry:
+  node scripts/odd-mirror.mjs --dry-run
+
 check-worktree:
   @./scripts/check-worktree.sh
 
