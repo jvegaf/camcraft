@@ -34,6 +34,11 @@ pub struct ClearedNonCopper {
   pub contours: Vec<Contour>,
   /// The moves that follow those contours at the requested depth.
   pub moves: Vec<Move>,
+  /// Why the fill is a partial clear, when an offset retry could not resolve a pinch.
+  ///
+  /// `None` means the fill reached the end of the material. `Some(reason)` means the tool should
+  /// still cut material the fill left behind, so a caller must not report the clear as complete.
+  pub degraded: Option<String>,
 }
 
 /// One clearing pass already cut on the layer: the paths its tool followed and that tool's
@@ -211,6 +216,7 @@ pub fn clear_non_copper(
     tolerance,
   )
   .map_err(fail)?;
+  let degraded = raw_fill.degraded;
   // The keep-out is what the tool centre must stay out of: the protected copper shrunk by the tool
   // radius, so the tool's edge reaches the copper and no further.
   let clip_keepout = if keep_out.boundaries.is_empty() {
@@ -272,7 +278,11 @@ pub fn clear_non_copper(
     connect_moves(&mut moves);
   }
 
-  Ok(ClearedNonCopper { contours, moves })
+  Ok(ClearedNonCopper {
+    contours,
+    moves,
+    degraded,
+  })
 }
 
 /// Difference `region` against `keep_out`, keeping `region` when the keep-out holds nothing.

@@ -431,6 +431,46 @@ fn ncc_fill_rings_handle_island_region() {
 }
 
 #[test]
+fn ncc_fill_rings_marks_a_pinch_the_retry_cannot_resolve_as_degraded() {
+  // A dumbbell: two 20 x 20 mm lobes joined by a 0.5 mm neck, cut with a 0.135 mm tool. The
+  // distance proof drops the ring that has to cross the neck, and the halved-step retry cannot
+  // recover the far lobe, so most of the region is left uncut. A partial clear must say so
+  // instead of looking like a clean success.
+  let left = rect(0.0, 0.0, 20.0, 20.0);
+  let right = rect(25.0, 0.0, 45.0, 20.0);
+  let neck = rect(20.0, 9.75, 25.0, 10.25);
+  let region = Region::new(vec![left, right, neck])
+    .expect("region")
+    .normalize(TOLERANCE)
+    .expect("normalize")
+    .region;
+  let fill = ncc_fill_rings(&region, 0.135, 0.5, TOLERANCE).expect("fill");
+  assert!(
+    !fill.contours.is_empty(),
+    "the tool fits in both lobes, so the fill cuts something"
+  );
+  let reason = fill
+    .degraded
+    .as_deref()
+    .expect("the unresolved pinch is reported as degraded, not hidden behind success");
+  assert!(
+    reason.contains("pinch"),
+    "the reason names the pinch: {reason}"
+  );
+}
+
+#[test]
+fn ncc_fill_rings_reports_no_degradation_when_the_fill_completes() {
+  let board = region_from_contours(vec![rect(0.0, 0.0, 100.0, 100.0)]);
+  let fill = ncc_fill_rings(&board, 6.0, 0.5, TOLERANCE).expect("fill");
+  assert!(
+    fill.degraded.is_none(),
+    "a complete fill carries no degraded marker: {:?}",
+    fill.degraded
+  );
+}
+
+#[test]
 fn ncc_fill_rings_reject_invalid_params() {
   let envelope = region_from_contours(vec![rect(0.0, 0.0, 10.0, 10.0)]);
   assert!(ncc_fill_rings(&envelope, 0.0, 0.5, TOLERANCE).is_err());
