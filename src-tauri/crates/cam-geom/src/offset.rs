@@ -146,10 +146,57 @@ pub fn offset_contour(
     });
   }
 
+  let force_flatten = matches!(options.tolerance.arc, crate::ArcPolicy::Flatten { .. });
+  let flatten_chord = match options.tolerance.arc {
+    crate::ArcPolicy::Flatten { chord } => chord,
+    crate::ArcPolicy::Preserve => options.tolerance.chord,
+  };
+  let flatten_policy = options.tolerance.with_chord(flatten_chord);
+  let candidate_has_arcs = candidate.has_arcs();
+  let sampled = candidate.tessellate(flatten_policy);
+  let (resolved, flattened) = match remove_self_intersections(&sampled, options.tolerance) {
+    Some(cleaned) => {
+      // The offset crosses itself. The arrangement can cut the candidate against itself and keep
+      // the curve, so it is asked first whenever the candidate carries an arc; the sampled cleanup
+      // stays as the fallback, because it is the contract this reader had before arrangements were
+      // available.
+      //
+      // It is asked under the caller's own policy. It used to be handed
+      // `with_epsilon(options.tolerance.chord)`, which asked for a *coarser* arrangement by raising
+      // the comparison tolerance to the chord error — a shortcut that only worked while the
+      // arrangement's own bands were scaled from `epsilon`. It is not a knob: the arrangement's
+      // granularity is the kernel's resolution, and a caller's chord error says how finely to
+      // *tessellate*, never how far apart two pieces may be before the kernel stops telling them
+      // apart.
+      if !force_flatten && candidate_has_arcs {
+        match arrangement_resolution(&candidate, options.tolerance) {
+          Some(surviving) => (surviving, false),
+          None => (Contour::from_points(&cleaned, true)?, true),
+        }
+      } else {
+        (Contour::from_points(&cleaned, true)?, true)
+      }
+    }
+    None if force_flatten && candidate_has_arcs => {
+      (Contour::from_points(&sampled, true)?, true)
+    }
+    None => (candidate, false),
+  };
+  if flattened {
+    warnings.push(OffsetWarning::Flattened);
+  }
+
   // Guard against the classic offset failure: shrinking past the shape's own width produces a
   // valid-looking contour that has passed *through* the shape and come out mirrored. Every vertex of
   // a shrinking offset must remain at a sensible distance from the original boundary; a vertex far
   // closer than the offset distance means the offset crossed the shape.
+  //
+  // The guard is applied to `resolved`, the contour the self-intersection removal actually kept,
+  // not to the raw candidate: at a sub-tool-width slit the candidate crosses itself and the cleanup
+  // cuts the uncuttable sliver away, so guarding the raw candidate would refuse the whole wide
+  // remainder for the one piece that cannot move. Guarding the resolved piece keeps the safety
+  // argument (the geometry that is returned is the geometry that is measured) without discarding
+  // the cuttable area.
   //
   // This is a safety guard, not a topological solution: a full arrangement-based offset with
   // skeleton handling is future work, and refusing loudly is the correct M0 behaviour.
@@ -167,7 +214,7 @@ pub fn offset_contour(
       .with_epsilon(options.tolerance.epsilon);
     let boundary = contour.tessellate(guard);
     let threshold = signed.abs() * 0.5;
-    for vertex in candidate.vertices() {
+    for vertex in resolved.vertices() {
       if distance_to_boundary(vertex.point, &boundary) < threshold {
         return Err(GeomError::OffsetCollapsed {
           reason: "the offset passed through the shape instead of inside it",
@@ -176,54 +223,9 @@ pub fn offset_contour(
     }
   }
 
-  let force_flatten = matches!(options.tolerance.arc, crate::ArcPolicy::Flatten { .. });
-  let flatten_chord = match options.tolerance.arc {
-    crate::ArcPolicy::Flatten { chord } => chord,
-    crate::ArcPolicy::Preserve => options.tolerance.chord,
-  };
-  let flatten_policy = options.tolerance.with_chord(flatten_chord);
-
-  let sampled = candidate.tessellate(flatten_policy);
-  let Some(cleaned) = remove_self_intersections(&sampled, options.tolerance) else {
-    if force_flatten && candidate.has_arcs() {
-      let flattened = Contour::from_points(&sampled, true)?;
-      warnings.push(OffsetWarning::Flattened);
-      return Ok(Offset {
-        contour: flattened,
-        flattened: true,
-        warnings,
-      });
-    }
-    return Ok(Offset {
-      contour: candidate,
-      flattened: false,
-      warnings,
-    });
-  };
-  // The offset crosses itself. The arrangement can cut the candidate against itself and keep the
-  // curve, so it is asked first whenever the candidate carries an arc; the sampled cleanup stays as
-  // the fallback, because it is the contract this reader had before arrangements were available.
-  //
-  // It is asked under the caller's own policy. It used to be handed
-  // `with_epsilon(options.tolerance.chord)`, which asked for a *coarser* arrangement by raising the
-  // comparison tolerance to the chord error — a shortcut that only worked while the arrangement's own
-  // bands were scaled from `epsilon`. It is not a knob: the arrangement's granularity is the kernel's
-  // resolution, and a caller's chord error says how finely to *tessellate*, never how far apart two
-  // pieces may be before the kernel stops telling them apart.
-  if !force_flatten && candidate.has_arcs() {
-    if let Some(surviving) = arrangement_resolution(&candidate, options.tolerance) {
-      return Ok(Offset {
-        contour: surviving,
-        flattened: false,
-        warnings,
-      });
-    }
-  }
-  let flattened = Contour::from_points(&cleaned, true)?;
-  warnings.push(OffsetWarning::Flattened);
   Ok(Offset {
-    contour: flattened,
-    flattened: true,
+    contour: resolved,
+    flattened,
     warnings,
   })
 }
