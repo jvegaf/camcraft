@@ -90,8 +90,8 @@ fn emits_a_profile_program_byte_for_byte() {
     "N10T1M06",
     "N20S18000M03",
     "N30G00X10.0000Y10.0000",
-    "N40G01Z-1.0000F100.0",
-    "N50G01X30.0000",
+    "N40G01Z-1.0000F30.0",
+    "N50G01X30.0000F100.0",
     "N60G01Y20.0000",
     "N70G00Z5.0000",
     "N80G00Z5.0000",
@@ -111,9 +111,9 @@ fn a_conditional_variable_is_emitted_once_per_change() {
     .iter()
     .filter(|line| line.contains('F'))
     .count();
-  // The profile changes depth once, so the feed word appears on the plunge only: the following
-  // feed moves repeat no rate.
-  assert_eq!(feed_mentions, 1, "{}", emitted.text);
+  // The profile changes depth once: the plunge writes the plunge rate and the first cutting move
+  // restores the XY feed. The feed moves after that repeat no rate.
+  assert_eq!(feed_mentions, 2, "{}", emitted.text);
 }
 
 #[test]
@@ -124,7 +124,11 @@ fn an_arc_emits_g3_with_incremental_centre_offsets() {
     .into_iter()
     .find(|line| line.contains("G03"))
     .expect("an arc line");
-  assert_eq!(arc_line, "N50G03X10.0000I5.0000J0.0000", "{}", emitted.text);
+  assert_eq!(
+    arc_line, "N50G03X10.0000I5.0000J0.0000F100.0",
+    "{}",
+    emitted.text
+  );
 }
 
 #[test]
@@ -359,8 +363,8 @@ fn a_helix_emits_its_helical_block_with_a_z_that_changes_each_turn() {
     "N10T1M06",
     "N20S18000M03",
     "N30G00X14.0000Y10.0000",
-    "N40G01Z0.0000F100.0",
-    "N50G03Z-2.0000I-4.0000J0.0000",
+    "N40G01Z0.0000F30.0",
+    "N50G03Z-2.0000I-4.0000J0.0000F100.0",
     "N60G03Z-4.0000I-4.0000J0.0000",
     "N70G00Z5.0000",
     "N80G00Z5.0000",

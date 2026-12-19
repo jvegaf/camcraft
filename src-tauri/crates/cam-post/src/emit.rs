@@ -657,7 +657,7 @@ impl<'a> Writer<'a> {
     let key = name.trim().to_ascii_uppercase();
     if let Some(spec) = self.by_source.get(&key).cloned() {
       let value = self
-        .numeric_source(&key, site)
+        .numeric_source(&key, kind, site)
         .ok_or_else(|| EmitError::UnknownVariable {
           block: kind,
           name: key.clone(),
@@ -698,7 +698,7 @@ impl<'a> Writer<'a> {
   }
 
   /// Numeric value of a source field, already converted to the post-processor's units.
-  fn numeric_source(&self, source: &str, site: &Site) -> Option<f64> {
+  fn numeric_source(&self, source: &str, kind: BlockKind, site: &Site) -> Option<f64> {
     let upper = source.trim().to_ascii_uppercase();
     let to_output = |value: f64| -> f64 {
       match self.post.units {
@@ -724,7 +724,17 @@ impl<'a> Writer<'a> {
         .arc_center
         .map(|center| to_output(center.y - site.from.y.mm())),
       "RADIUS" | "R" => site.arc_radius.map(to_output),
-      "F" | "FC" => segment.map(|segment| segment.feed_rate),
+      // `[F]` is the rate that drives the move, and a plunge block descends through the material at
+      // the plunge rate, not the XY feed: a post that writes its plunge as `G01[Z][F]` must still
+      // tell the machine how fast to push the tool down. `[FP]` names the plunge rate directly.
+      "F" => segment.map(|segment| {
+        if kind == BlockKind::PlungeMove {
+          segment.plunge_rate
+        } else {
+          segment.feed_rate
+        }
+      }),
+      "FC" => segment.map(|segment| segment.feed_rate),
       "FP" => segment.map(|segment| segment.plunge_rate),
       "S" => segment.map(|segment| f64::from(segment.spindle_speed)),
       "T" => segment.map(|segment| f64::from(segment.tool_number)),
