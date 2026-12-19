@@ -108,7 +108,10 @@ pub struct NccFill {
 /// step only increases overlap, so it can never cut where the previous ring did not, and it clears
 /// the remainder instead of ending at the first pinch. A candidate ring that would not shrink the
 /// region is a spent sliver and ends the fill; rings that collapse because the area is exhausted
-/// are omitted, and the first ring must fit.
+/// are omitted, and the first ring must fit. A boundary that collapses under its offset is retried
+/// with its arcs tessellated before it is dropped, so a corner narrower than the step does not end
+/// the fill; the kernel's distance proof still measures the retried pieces against the original
+/// boundary.
 ///
 /// Independent island components are filled in parallel (E4.4) and merged in a stable deterministic
 /// order, so the output is identical regardless of `RAYON_NUM_THREADS`.
@@ -178,7 +181,7 @@ fn fill_component(
   let mut last_region: Option<Region> = None;
   loop {
     let distance = inset + index as f64 * stepover;
-    let offset = match envelope.offset(distance, tolerance) {
+    let offset = match envelope.offset_retrying_tessellated(distance, tolerance) {
       Ok(offset) => offset,
       Err(err) => {
         if is_clearance_exhausted(&err) {
@@ -217,7 +220,7 @@ fn fill_component(
     let mut step = stepover / 2.0;
     while step >= floor {
       let before: f64 = region.boundaries.iter().map(|b| b.signed_area()).sum::<f64>().abs();
-      match region.offset(step, tolerance) {
+      match region.offset_retrying_tessellated(step, tolerance) {
         // An inward offset always removes material. A ring that does not shrink the region is
         // the offset wrapping around a sliver that is already spent, and keeping it would make
         // the fill self-overlap; the region is exhausted there.

@@ -125,6 +125,32 @@ impl Region {
     distance: f64,
     tolerance: TolerancePolicy,
   ) -> Result<RegionOffset, GeomError> {
+    self.offset_with_retry(distance, tolerance, false)
+  }
+
+  /// Like [`Region::offset`], but a boundary that collapses is retried with its arcs tessellated
+  /// before it is dropped.
+  ///
+  /// A boundary can collapse for a local reason -- a corner arc narrower than the distance, which
+  /// [`offset_contour`] can only report for the whole contour. A caller that must keep clearing the
+  /// rest of the material past that corner wants the retry; a caller whose rings end where the
+  /// offset ends does not, because a retry can find material past a corner the offset has already
+  /// consumed. The retry is not a different proof: the distance proof below still measures every
+  /// piece against `self`, the original boundary, never the tessellated retry.
+  pub fn offset_retrying_tessellated(
+    &self,
+    distance: f64,
+    tolerance: TolerancePolicy,
+  ) -> Result<RegionOffset, GeomError> {
+    self.offset_with_retry(distance, tolerance, true)
+  }
+
+  fn offset_with_retry(
+    &self,
+    distance: f64,
+    tolerance: TolerancePolicy,
+    retry_tessellated: bool,
+  ) -> Result<RegionOffset, GeomError> {
     if !distance.is_finite() {
       return Err(GeomError::EditRefused {
         reason: "a region offset needs a finite distance",
@@ -153,12 +179,10 @@ impl Region {
       let mut used_flattened_input = false;
       let offset = match offset_contour(boundary, signed, &options) {
         Ok(offset) => offset,
-        Err(err) if is_collapse_error(&err) => {
-          // A boundary can collapse for a local reason -- a corner arc narrower than the
-          // distance, which `offset_contour` can only report for the whole contour. Retry the
-          // same boundary with its arcs tessellated: the distance proof below still measures
-          // every piece against the original boundary, so a retry that really over-shrinks is
-          // dropped exactly as before.
+        Err(err) if is_collapse_error(&err) && retry_tessellated => {
+          // Retry the same boundary with its arcs tessellated: the distance proof below still
+          // measures every piece against the original boundary, so a retry that really
+          // over-shrinks is dropped exactly as before.
           let points = boundary.tessellate(options.tolerance);
           let Ok(flattened_boundary) = Contour::from_points(&points, true) else {
             continue;
@@ -172,6 +196,8 @@ impl Region {
             Err(err) => return Err(err),
           }
         }
+        // A boundary that collapses under offset simply disappears.
+        Err(err) if is_collapse_error(&err) => continue,
         Err(err) => return Err(err),
       };
       if used_flattened_input {
