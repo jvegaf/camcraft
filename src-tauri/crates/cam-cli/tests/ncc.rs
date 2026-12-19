@@ -346,9 +346,10 @@ fn report_counts(report: &str) -> (usize, usize) {
 }
 
 #[test]
-fn ncc_reports_a_degraded_clear_in_its_report_line() {
-  // The stroked-ring board is a real pinch: the halved-step retry cannot recover all of it, so
-  // the clear is partial and the report has to say so instead of printing counts alone.
+fn ncc_reports_a_complete_clear_in_its_report_line() {
+  // The stroked-ring board used to be a real pinch the halved-step retry could not recover, so
+  // the report carried a degraded marker. The fill now continues on every piece an offset
+  // keeps, so the clear completes and the report is counts alone.
   let directory = scratch("degraded-report");
   let document = write_named(&directory, "ring.cmc", &stroked_ring_document());
   let path = document.to_string_lossy().into_owned();
@@ -361,10 +362,9 @@ fn ncc_reports_a_degraded_clear_in_its_report_line() {
     .find(|line| line.starts_with("ncc Top clear:"))
     .unwrap_or_else(|| panic!("the report names the clearing toolpath: {report:?}"));
   assert!(
-    line.contains(" degraded: "),
-    "a partial clear is not reported as a clean success: {line}"
+    !line.contains(" degraded: "),
+    "a complete clear carries no degraded marker: {line}"
   );
-  assert!(line.contains("pinch"), "the reason names the pinch: {line}");
 }
 
 #[test]
