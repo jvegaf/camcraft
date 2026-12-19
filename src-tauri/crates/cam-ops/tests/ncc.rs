@@ -857,3 +857,41 @@ fn rings_fill_the_corpus_board() {
     .normalize(tol)
     .expect("the fill chains closed as one region");
 }
+
+#[test]
+fn ncc_fill_rings_clears_every_lobe_of_a_pinched_component() {
+  // A 30 x 12 mm plate with a 2 x 11.6 mm hole whose long edges come within 0.2 mm of the plate
+  // boundary. The first inset splits the material at that pinch into a left and a right lobe, and
+  // the tool (0.4 mm) fits in both. A fill that follows only one surviving loop leaves the other
+  // lobe behind and reports the pinch as degraded; every lobe must be filled and the fill must not
+  // be marked degraded.
+  let tol = TolerancePolicy::standard();
+  let region = region_from_contours(vec![
+    rect(0.0, 0.0, 30.0, 12.0),
+    rect(4.0, 0.2, 6.0, 11.8),
+  ]);
+  let tool = 0.4;
+  let fill = ncc_fill_rings(&region, tool, 0.5, tol).expect("the plate fills");
+
+  let rings_in = |lobe: &Region| {
+    fill
+      .contours
+      .iter()
+      .filter(|contour| {
+        contour
+          .vertices()
+          .iter()
+          .all(|vertex| lobe.contains(vertex.point, tol))
+      })
+      .count()
+  };
+  let left = Region::new(vec![rect(-0.01, -0.01, 4.01, 12.01)]).expect("left lobe");
+  let right = Region::new(vec![rect(5.99, -0.01, 30.01, 12.01)]).expect("right lobe");
+  assert!(rings_in(&left) > 0, "the left lobe is cleared: {:?}", fill.degraded);
+  assert!(rings_in(&right) > 0, "the right lobe is cleared: {:?}", fill.degraded);
+  assert!(
+    fill.degraded.is_none(),
+    "both lobes are cleared, so nothing is left to report degraded: {:?}",
+    fill.degraded
+  );
+}
