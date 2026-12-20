@@ -1,7 +1,7 @@
 //! Behaviour tests for the post-processor parser (A5, A7).
 //!
 //! The fixture below is authored for this project: no third-party `.pp` file is vendored (A7). It covers
-//! all thirteen directives and all twenty output blocks — the four helical kinds M6 added included, so
+//! all fourteen directives and all twenty output blocks — the four helical kinds M6 added included, so
 //! `every_block_is_parsed` still means what it says (D-M6-8).
 
 use cam_post::{parse_post, BlockKind, EmissionMode, PostUnits};
@@ -21,6 +21,7 @@ SUBSTITUTE = "({)}"
 ROTARY_WRAP_X = "-A"
 ROTARY_WRAP_Y = "-A"
 RAPID_PLUNGE_TO_STARTZ = NO
+ARC_LINEARIZATION = 64
 PRINT_DIRECT = "YES"
 
 VAR LINE_NUMBER = [N|A|N|1.0]
@@ -125,6 +126,7 @@ fn every_directive_is_parsed() {
   assert_eq!(post.rotary_wrap_x.as_deref(), Some("-A"));
   assert_eq!(post.rotary_wrap_y.as_deref(), Some("-A"));
   assert!(!post.rapid_plunge_to_start_z);
+  assert_eq!(post.arc_linearization, Some(64));
   assert!(post.print_direct);
 }
 

@@ -150,6 +150,19 @@ fn apply_directive(
     "ROTARY_WRAP_X" => post.rotary_wrap_x = Some(unquote_or_bare(value, number)?),
     "ROTARY_WRAP_Y" => post.rotary_wrap_y = Some(unquote_or_bare(value, number)?),
     "RAPID_PLUNGE_TO_STARTZ" => post.rapid_plunge_to_start_z = parse_flag(value, number, line, 0)?,
+    "ARC_LINEARIZATION" => {
+      let steps = parse_integer(value, number, line, 0)?;
+      if steps <= 0 || steps > i64::from(u32::MAX) {
+        return Err(PostError::new(
+          number,
+          column_of(line, "=") + 2,
+          format!(
+            "ARC_LINEARIZATION must be a positive number of segments per circle, found {steps}"
+          ),
+        ));
+      }
+      post.arc_linearization = Some(steps as u32);
+    }
     "PRINT_DIRECT" => post.print_direct = parse_flag(value, number, line, 1)?,
     "DWELL_UNIT" => {
       let unit = unquote(value, number)?;
@@ -185,7 +198,7 @@ fn apply_directive(
           "unknown directive {other:?}; expected one of POST_NAME, FILE_EXTENSION, UNITS, \
            LINE_ENDING, LINE_NUMBER_START, LINE_NUMBER_INCREMENT, LINE_NUMBER_MAXIMUM, \
            DIRECT_OUTPUT, SUBSTITUTE, ROTARY_WRAP_X, ROTARY_WRAP_Y, RAPID_PLUNGE_TO_STARTZ, \
-           PRINT_DIRECT, TOOLCHANGE_STYLE or VAR"
+           ARC_LINEARIZATION, PRINT_DIRECT, TOOLCHANGE_STYLE or VAR"
         ),
       ))
     }
