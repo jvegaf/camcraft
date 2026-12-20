@@ -27,6 +27,17 @@ begin FIRST_FEED_MOVE\n\"G01[X][Y]\"\n\
 begin FEED_MOVE\n\"G01[X][Y]\"\n\
 begin FOOTER\n\"M30\"\n";
 
+/// A post that writes Z too, so a chord's depth is visible in the program.
+const POST_WITH_Z: &str = "\
+POST_NAME = \"linearization fixture with Z\"\n\
+VAR X_POSITION = [X|A|X|1.4]\n\
+VAR Y_POSITION = [Y|A|Y|1.4]\n\
+VAR Z_POSITION = [Z|A|Z|1.4]\n\
+begin HEADER\n\"( test )\"\n\
+begin FIRST_FEED_MOVE\n\"G01[X][Y][Z]\"\n\
+begin FEED_MOVE\n\"G01[X][Y][Z]\"\n\
+begin FOOTER\n\"M30\"\n";
+
 /// The tool starts at the origin at clearance height and cuts a half circle of radius 5 about
 /// `(5, 0)`, from `(0, 0)` to `(10, 0)`, at that same height.
 fn arc_stream(ccw: bool) -> MoveStream {
@@ -40,6 +51,27 @@ fn arc_stream(ccw: bool) -> MoveStream {
     spindle_speed: 12_000,
     moves: vec![Move::Arc {
       to: Point3::new(10.0, 0.0, 5.0),
+      center: Point2::new(5.0, 0.0),
+      ccw,
+    }],
+  });
+  stream
+}
+
+/// The same half circle, but descending from `Z0` to `Z-1`: an arc that is also a helix, so a
+/// chord has to follow it in Z as well as in XY. The stream starts at `Z0`, so the first move is the
+/// arc itself and every emitted line belongs to it.
+fn helical_arc_stream(ccw: bool) -> MoveStream {
+  let mut stream = MoveStream::new(Length::from_mm(0.0), Point2::new(0.0, 0.0));
+  stream.segments.push(Segment {
+    name: "Helical arc".to_owned(),
+    tool_number: 1,
+    tool: ToolShape::cylinder(Length::from_mm(3.0)),
+    feed_rate: 100.0,
+    plunge_rate: 30.0,
+    spindle_speed: 12_000,
+    moves: vec![Move::Arc {
+      to: Point3::new(10.0, 0.0, -1.0),
       center: Point2::new(5.0, 0.0),
       ccw,
     }],
@@ -61,6 +93,18 @@ fn xy(line: &str) -> (f64, f64) {
   (
     x.parse().expect("an X number"),
     after_y.parse().expect("a Y number"),
+  )
+}
+
+/// The X/Y/Z words of one emitted line, in millimetres as written.
+fn xyz(line: &str) -> (f64, f64, f64) {
+  let after_x = line.split_once('X').expect("an X word").1;
+  let (x, after_y) = after_x.split_once('Y').expect("a Y word");
+  let (y, after_z) = after_y.split_once('Z').expect("a Z word");
+  (
+    x.parse().expect("an X number"),
+    y.parse().expect("a Y number"),
+    after_z.parse().expect("a Z number"),
   )
 }
 
@@ -123,6 +167,44 @@ fn an_arc_linearizes_to_segments_on_its_circle_keeping_both_endpoints() {
       "chord {pair:?} deviates {chord_sagitta} mm, more than {sagitta}"
     );
   }
+}
+
+#[test]
+fn a_helical_arc_interpolates_z_from_start_to_destination() {
+  let steps = 16;
+  let post = parse_post(&format!("ARC_LINEARIZATION = {steps}\n{POST_WITH_Z}"))
+    .expect("the post with arc linearization parses");
+  let lines: Vec<String> = emit(&post, &helical_arc_stream(true), &ProgramMeta::default())
+    .expect("the program emits")
+    .text
+    .lines()
+    .map(str::to_owned)
+    .collect();
+  let chords: Vec<(f64, f64, f64)> = lines
+    .iter()
+    .filter(|line| line.starts_with("G01"))
+    .map(|line| xyz(line))
+    .collect();
+  // Half a circle at 16 segments per full circle is 8 chords, ending at the destination.
+  assert_eq!(chords.len(), 8, "{}", lines.join("\n"));
+  assert_eq!(
+    *chords.last().expect("a chord"),
+    (10.0, 0.0, -1.0),
+    "the last chord ends at the destination in X, Y and Z: {}",
+    lines.join("\n")
+  );
+
+  // Z descends with the helix instead of jumping to its final depth on the first chord: the first
+  // interior Z is one of eight steps down, not -1.
+  let mut zs = vec![0.0];
+  zs.extend(chords.iter().map(|chord| chord.2));
+  for pair in zs.windows(2) {
+    assert!(pair[1] < pair[0], "Z descends at every chord: {zs:?}");
+  }
+  assert!(
+    (zs[1] - (-0.125)).abs() < 1e-4,
+    "the first chord is one step down, not at the destination: {zs:?}"
+  );
 }
 
 #[test]

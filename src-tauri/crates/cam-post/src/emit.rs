@@ -870,7 +870,9 @@ fn linearize_moves(moves: &[Move], mut from: Point3, steps_per_circle: u32) -> V
 /// Every interior point is computed on the arc's own circle, so one chord subtends at most
 /// `2*pi / steps` and its greatest deviation from the arc is the sagitta
 /// `r (1 - cos(pi / steps))`. The first chord starts where the tool already is and the last one ends
-/// exactly at the arc's destination, which keeps both endpoints of the original move.
+/// exactly at the arc's destination, which keeps both endpoints of the original move. An arc that
+/// also descends interpolates Z by the same fraction, so a helix keeps its slope instead of
+/// jumping to its final depth on the first chord.
 fn linearize_arc(
   from: Point3,
   to: Point3,
@@ -902,12 +904,13 @@ fn linearize_arc(
     if index == count {
       moves.push(Move::Feed { to });
     } else {
-      let angle = start + sweep * (index as f64 / count as f64);
+      let fraction = index as f64 / count as f64;
+      let angle = start + sweep * fraction;
       moves.push(Move::Feed {
         to: Point3::new(
           center.x + radius * angle.cos(),
           center.y + radius * angle.sin(),
-          to.z.mm(),
+          from.z.mm() + (to.z.mm() - from.z.mm()) * fraction,
         ),
       });
     }
