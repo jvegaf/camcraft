@@ -2801,7 +2801,25 @@ fn combine_with_indexed(
         _ => d4p += 1,
       }
     }
-    if d3 == 0 && d4p == 0 && (2..=RETRY_REPAIR_MAX_DEGREE1).contains(&d1) {
+    // A degree-4 vertex is an ordinary crossing of a valid arrangement, not an ambiguity by itself,
+    // so it must not veto pairing the dangling ends around it. What it does change is how wide the
+    // pairing window may be: with crossings present, the comparison tolerance would let two ends of
+    // unrelated contours be paired across a real gap. The arithmetic window is safe because a gap of
+    // a few weld bands is the input's coordinate quantization (a 1 nm fabrication grid turns one
+    // junction into ends sqrt(2), sqrt(5), 2, ... nm apart), not geometry the board contains, and the
+    // finest feature the kernel keeps apart is 47 nm (task 115). A degree-3 vertex stays a veto: it
+    // is a T-junction the walk cannot pair, and closing it would join a contour to the middle of
+    // another.
+    let pairing_window = if d3 != 0 {
+      None
+    } else if d4p == 0 {
+      Some(tolerance.epsilon.max(numerical_band(tolerance) * JOIN_LIMIT) + 1e-12)
+    } else {
+      Some(numerical_band(tolerance) * JOIN_LIMIT + 1e-12)
+    };
+    if let Some(join_limit) =
+      pairing_window.filter(|_| (2..=RETRY_REPAIR_MAX_DEGREE1).contains(&d1))
+    {
       let mut s3 = segments.clone();
       let d1_points: Vec<Point2> = vertices
         .iter()
@@ -2826,11 +2844,9 @@ fn combine_with_indexed(
       //   disputed half of the expression rather than a settled one. It is inventoried as class (c),
       //   row B15 of task 121, and it closes with a measurement of every pair the repair actually
       //   closes under the two windows, which task 121 T4 owes. Until then this comment describes what
-      //   runs and does not claim the window is four micrometres when it is ten.
-      let join_limit = tolerance
-        .epsilon
-        .max(numerical_band(tolerance) * JOIN_LIMIT)
-        + 1e-12;
+      //   runs and does not claim the window is four micrometres when it is ten. That window is the
+      //   one for a pure degree-1/2 graph (`d4p == 0`); with crossings the `pairing_window` above is
+      //   the arithmetic term alone.
       let mut changed = false;
       for (i, &p1) in d1_points.iter().enumerate() {
         let mut best_j = None;

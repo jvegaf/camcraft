@@ -140,7 +140,7 @@ cerrado (G0.1); lo que queda de la fase son bordes del arrangement, no el motor.
   conmutatividad, idempotencia, determinismo y las dos de De Morgan, con 128 casos).
   **La reapertura del 2026-11-11 y su lección siguen en pie.** Construyendo el flash de una apertura
   circular de Gerber, `combine` rechazaba con "the arrangement revisits a piece" **todo** círculo hecho
-  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3464`) agrupaba las piezas
+  de dos semicircunferencias que nada cortara: `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3480`) agrupaba las piezas
   por par de extremos, y las dos semicircunferencias de un mismo círculo comparten exactamente los dos
   puntos de costura, así que borraba una. El defecto era del motor y no del primitivo, y lo arregló
   `c3c1fb0`: dos piezas son la misma arista sólo si son la misma curva recorrida en el mismo sentido.
@@ -602,7 +602,7 @@ se re-litiga por sus méritos.
   clasificando el lado material con probing y preservando arcos: `cut_fractions`
   (`src-tauri/crates/cam-geom/src/boolean.rs:450`), `material_side` (`src-tauri/crates/cam-geom/src/boolean.rs:819`), `assemble` (`src-tauri/crates/cam-geom/src/boolean.rs:1169`),
   `survives_the_bulge` (`src-tauri/crates/cam-geom/src/boolean.rs:1698`), con la selección de tramos expuesta en `combine` (`src-tauri/crates/cam-geom/src/boolean.rs:3045`) y el
-  descarte de piezas repetidas en `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3464`). La alternativa sigue descartada y no está
+  descarte de piezas repetidas en `dedup_pieces` (`src-tauri/crates/cam-geom/src/boolean.rs:3480`). La alternativa sigue descartada y no está
   instalada (`grep -rn 'i_overlay\|clipper' Cargo.toml src-tauri/crates/*/Cargo.toml` → cero), y
   `proptest` está en el workspace (`Cargo.toml:53`) con las siete propiedades de 128 casos de §3
   (G0.1). _Umbral de abandono:_ el «corpus de 200 operaciones booleanas contra áreas conocidas»

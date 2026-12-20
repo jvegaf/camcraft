@@ -895,3 +895,76 @@ fn ncc_fill_rings_clears_every_lobe_of_a_pinched_component() {
     fill.degraded
   );
 }
+
+/// The corpus top clear's unresolved remainder: a 66.4 mm² wide area joined to the rest of its
+/// boundary through a 15 µm slit (two walls 15 µm apart, capped by a 15 µm bridge).
+///
+/// It is the exact boundary the fill stalled on, so a fix that clears it is a fix for the corpus.
+fn corpus_slit_witness() -> Region {
+  let points = [
+    (16.141217301746355, 27.665137388407523),
+    (18.2925000000001, 27.67965904775582),
+    (18.2925000000001, 16.142500000000112),
+    (18.307500000000033, 16.14250000000011),
+    (18.307500000000033, 27.642500000000247),
+    (20.46491050115359, 27.642500000000148),
+    (20.459525462992982, 43.00803900234193),
+    (16.44993274750928, 42.95734787913168),
+    (16.141872206141986, 43.00522966624474),
+  ];
+  let vertices: Vec<Point2> = points.iter().map(|&(x, y)| Point2::new(x, y)).collect();
+  Region::new(vec![Contour::from_points(&vertices, true).expect("the witness")])
+    .expect("the witness is one boundary")
+}
+
+#[test]
+fn ncc_fill_rings_clears_a_wide_area_joined_through_a_sub_tool_slit() {
+  // The corpus witness: one 66 mm² lobe plus a 15 µm tail, cut with a 0.135 mm tool. The tail is
+  // narrower than the tool, so it cannot be cut, but the lobe can. Before the fix the offset's
+  // whole-contour guard refused the lobe because the tail cannot move, the fill gave up, and the
+  // whole remainder was reported as uncuttable (or, when the region was the first ring, silently
+  // returned nothing).
+  let region = corpus_slit_witness();
+  // The policy the corpus run uses: the kernel's standard floor.
+  let fill =
+    ncc_fill_rings(&region, 0.135, 0.5, TolerancePolicy::standard()).expect("the witness fills");
+
+  assert!(
+    !fill.contours.is_empty(),
+    "the wide lobe is cuttable and must be filled; the fill produced nothing: {:?}",
+    fill.degraded
+  );
+  // The slit is not cuttable: no ring may be sent into it.
+  let into_slit = fill
+    .contours
+    .iter()
+    .flat_map(|contour| contour.vertices())
+    .any(|vertex| vertex.point.y < 27.6);
+  assert!(
+    !into_slit,
+    "the 15 µm slit is narrower than the tool, so no ring may enter it"
+  );
+  // The lobe lies on both sides of the slit: the rings have to reach both.
+  let left = fill.contours.iter().any(|contour| {
+    contour
+      .vertices()
+      .iter()
+      .any(|vertex| vertex.point.x < 18.2925 && vertex.point.y > 28.0)
+  });
+  let right = fill.contours.iter().any(|contour| {
+    contour
+      .vertices()
+      .iter()
+      .any(|vertex| vertex.point.x > 18.3075 && vertex.point.y > 28.0)
+  });
+  assert!(
+    left && right,
+    "the rings must reach both sides of the slit: left={left} right={right}"
+  );
+  // What is left is only the slit, which the tool cannot cut: nothing wide remains to report.
+  assert!(
+    fill.degraded.is_none(),
+    "only the uncuttable slit remains, so the fill is complete: {:?}",
+    fill.degraded
+  );
+}
