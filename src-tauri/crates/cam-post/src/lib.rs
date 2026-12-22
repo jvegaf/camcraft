@@ -2,7 +2,7 @@
 //!
 //! # The dialect
 //!
-//! The dialect is data, not code: a `.pp` file declares thirteen directives and twenty output blocks, and both
+//! The dialect is data, not code: a `.pp` file declares fourteen directives and twenty output blocks, and both
 //! the parser and the emitter know all of them — `cam_post::parse_post` answers a summary the CLI prints and
 //! `cam_post::emit` refuses a block it cannot fill. A post-processor is plain text:
 //!
@@ -39,7 +39,7 @@ mod reader;
 use std::collections::BTreeMap;
 
 pub use emit::{emit, end_park, EmitError, Emitted, EndPark, ProgramMeta};
-pub use parser::parse_post;
+pub use parser::{parse_post, ARC_LINEARIZATION_MAX};
 pub use reader::{read_gcode, ReadError};
 
 /// Built-in GRBL post-processor (millimetres), authored for this project.
@@ -309,6 +309,12 @@ pub struct PostProcessor {
   /// emitter sends a descent through the rapid blocks — `G0`, no feed word — instead of the plunge
   /// block (O17, S5); every shipped post declares `NO` and keeps its bytes.
   pub rapid_plunge_to_start_z: bool,
+  /// `ARC_LINEARIZATION`: segments per full circle used to replace every `Move::Arc` with a
+  /// polyline. `None` (the default) keeps the arcs, so a post that does not declare it writes the
+  /// same bytes it always did. A target that cannot read `G02`/`G03` declares it, and the chord
+  /// deviation of one segment is then the arc's sagitta, `r (1 - cos(pi / steps))`. The accepted
+  /// range is 1 to [`ARC_LINEARIZATION_MAX`].
+  pub arc_linearization: Option<u32>,
   /// `PRINT_DIRECT`.
   pub print_direct: bool,
   /// `TOOLCHANGE_STYLE`: how tool changes are emitted (E5.4). Default preserves legacy block emission.
@@ -336,6 +342,7 @@ impl Default for PostProcessor {
       rotary_wrap_x: None,
       rotary_wrap_y: None,
       rapid_plunge_to_start_z: false,
+      arc_linearization: None,
       print_direct: false,
       toolchange_style: ToolchangeStyle::Standard,
       dwell_unit: DwellUnit::default(),

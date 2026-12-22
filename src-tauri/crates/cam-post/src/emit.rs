@@ -293,7 +293,14 @@ impl<'a> Writer<'a> {
       let mut first_cw_helix_of_segment = true;
       let mut first_ccw_helix_of_segment = true;
 
-      for movement in &segment.moves {
+      // A post that asks for arc linearization expands the segment's arcs into chords before the
+      // block dispatch, so the chords ride the ordinary feed blocks and every first-* flag keeps
+      // its meaning. `None` iterates the moves themselves, byte for byte as before.
+      let expanded: Option<Vec<Move>> = self
+        .post
+        .arc_linearization
+        .map(|steps| linearize_moves(&segment.moves, self.previous, steps));
+      for movement in expanded.as_deref().unwrap_or(&segment.moves) {
         let from = self.previous;
         let to = movement.destination();
         let (center, radius) = match movement {
@@ -837,6 +844,78 @@ fn rapid_block_kind(first_of_program: &mut bool, first_of_segment: &mut bool) ->
   } else {
     BlockKind::RapidMove
   }
+}
+
+/// Replace every arc in `moves` by chords at `steps_per_circle`, tracking the position each move
+/// starts from so a chord's endpoints stay on its own arc.
+fn linearize_moves(moves: &[Move], mut from: Point3, steps_per_circle: u32) -> Vec<Move> {
+  let mut out = Vec::with_capacity(moves.len());
+  for movement in moves {
+    match *movement {
+      Move::Arc { to, center, ccw } => {
+        out.extend(linearize_arc(from, to, center, ccw, steps_per_circle));
+        from = to;
+      }
+      other => {
+        out.push(other);
+        from = other.destination();
+      }
+    }
+  }
+  out
+}
+
+/// Replace one arc by chords at `steps_per_circle` segments per full circle.
+///
+/// Every interior point is computed on the arc's own circle, so one chord subtends at most
+/// `2*pi / steps` and its greatest deviation from the arc is the sagitta
+/// `r (1 - cos(pi / steps))`. The first chord starts where the tool already is and the last one ends
+/// exactly at the arc's destination, which keeps both endpoints of the original move. An arc that
+/// also descends interpolates Z by the same fraction, so a helix keeps its slope instead of
+/// jumping to its final depth on the first chord.
+fn linearize_arc(
+  from: Point3,
+  to: Point3,
+  center: cam_geom::Point2,
+  ccw: bool,
+  steps_per_circle: u32,
+) -> Vec<Move> {
+  let radius = from.xy().distance_to(center);
+  if steps_per_circle == 0 || radius == 0.0 {
+    return vec![Move::Feed { to }];
+  }
+  let start = (from.y.mm() - center.y).atan2(from.x.mm() - center.x);
+  let end = (to.y.mm() - center.y).atan2(to.x.mm() - center.x);
+  let full = 2.0 * std::f64::consts::PI;
+  let mut sweep = end - start;
+  if ccw {
+    while sweep <= 0.0 {
+      sweep += full;
+    }
+  } else {
+    while sweep >= 0.0 {
+      sweep -= full;
+    }
+  }
+  let step = full / f64::from(steps_per_circle);
+  let count = ((sweep.abs() / step).ceil() as usize).max(1);
+  let mut moves = Vec::with_capacity(count);
+  for index in 1..=count {
+    if index == count {
+      moves.push(Move::Feed { to });
+    } else {
+      let fraction = index as f64 / count as f64;
+      let angle = start + sweep * fraction;
+      moves.push(Move::Feed {
+        to: Point3::new(
+          center.x + radius * angle.cos(),
+          center.y + radius * angle.sin(),
+          from.z.mm() + (to.z.mm() - from.z.mm()) * fraction,
+        ),
+      });
+    }
+  }
+  moves
 }
 
 /// Index the post-processor's `VAR` declarations by the field their blocks reference.
