@@ -4,7 +4,7 @@
 //! all fourteen directives and all twenty output blocks — the four helical kinds M6 added included, so
 //! `every_block_is_parsed` still means what it says (D-M6-8).
 
-use cam_post::{parse_post, BlockKind, EmissionMode, PostUnits};
+use cam_post::{parse_post, BlockKind, EmissionMode, PostUnits, ARC_LINEARIZATION_MAX};
 
 const FIXTURE: &str = r#"
 + CamPilot fixture post-processor
@@ -265,4 +265,23 @@ fn flags_accept_both_yes_no_and_quoted_forms() {
 fn a_block_content_line_is_unquoted() {
   let post = parse_post("begin HEADER\n\"G00 X0 Y0\"\n").expect("parses");
   assert_eq!(post.block(BlockKind::Header), ["G00 X0 Y0".to_owned()]);
+}
+
+#[test]
+fn arc_linearization_at_the_maximum_is_accepted() {
+  let post = parse_post(&format!("ARC_LINEARIZATION = {ARC_LINEARIZATION_MAX}\n"))
+    .expect("the maximum resolution parses");
+  assert_eq!(post.arc_linearization, Some(ARC_LINEARIZATION_MAX));
+}
+
+#[test]
+fn arc_linearization_above_the_maximum_is_refused_naming_the_bound() {
+  let above = u64::from(ARC_LINEARIZATION_MAX) + 1;
+  let error = parse_post(&format!("ARC_LINEARIZATION = {above}\n"))
+    .expect_err("a resolution above the maximum is refused");
+  assert!(error.message.contains("ARC_LINEARIZATION"), "{error}");
+  assert!(
+    error.message.contains(&ARC_LINEARIZATION_MAX.to_string()),
+    "the refusal names the accepted maximum: {error}"
+  );
 }

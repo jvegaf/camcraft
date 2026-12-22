@@ -39,7 +39,7 @@ mod reader;
 use std::collections::BTreeMap;
 
 pub use emit::{emit, end_park, EmitError, Emitted, EndPark, ProgramMeta};
-pub use parser::parse_post;
+pub use parser::{parse_post, ARC_LINEARIZATION_MAX};
 pub use reader::{read_gcode, ReadError};
 
 /// Built-in GRBL post-processor (millimetres), authored for this project.
@@ -312,7 +312,8 @@ pub struct PostProcessor {
   /// `ARC_LINEARIZATION`: segments per full circle used to replace every `Move::Arc` with a
   /// polyline. `None` (the default) keeps the arcs, so a post that does not declare it writes the
   /// same bytes it always did. A target that cannot read `G02`/`G03` declares it, and the chord
-  /// deviation of one segment is then the arc's sagitta, `r (1 - cos(pi / steps))`.
+  /// deviation of one segment is then the arc's sagitta, `r (1 - cos(pi / steps))`. The accepted
+  /// range is 1 to [`ARC_LINEARIZATION_MAX`].
   pub arc_linearization: Option<u32>,
   /// `PRINT_DIRECT`.
   pub print_direct: bool,

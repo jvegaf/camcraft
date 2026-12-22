@@ -4,6 +4,15 @@ use crate::{
   BlockKind, DwellUnit, EmissionMode, PostError, PostProcessor, PostUnits, ToolchangeStyle, VarSpec,
 };
 
+/// The largest accepted `ARC_LINEARIZATION`, in segments per full circle.
+///
+/// The value is a resolution, not a workload setting: FlatCAM's default is 64 segments per circle
+/// and a chord at that count already deviates from the arc by `r (1 - cos(pi / 64))`, about
+/// 0.0012 of the radius. 4096 is 64 times finer still, so it is far beyond any useful cut, while
+/// keeping the polyline an arc can expand to (at most one segment per step, per circle) small
+/// enough to build in memory instead of accepting a number that would reserve billions of moves.
+pub const ARC_LINEARIZATION_MAX: u32 = 4096;
+
 /// Comment markers seen in the dialect: `+` in shipped files, `|` in the versioned store.
 fn is_comment(line: &str) -> bool {
   line.starts_with('+') || line.starts_with('|')
@@ -152,12 +161,21 @@ fn apply_directive(
     "RAPID_PLUNGE_TO_STARTZ" => post.rapid_plunge_to_start_z = parse_flag(value, number, line, 0)?,
     "ARC_LINEARIZATION" => {
       let steps = parse_integer(value, number, line, 0)?;
-      if steps <= 0 || steps > i64::from(u32::MAX) {
+      if steps <= 0 {
         return Err(PostError::new(
           number,
           column_of(line, "=") + 2,
           format!(
             "ARC_LINEARIZATION must be a positive number of segments per circle, found {steps}"
+          ),
+        ));
+      }
+      if steps > i64::from(ARC_LINEARIZATION_MAX) {
+        return Err(PostError::new(
+          number,
+          column_of(line, "=") + 2,
+          format!(
+            "ARC_LINEARIZATION must be between 1 and {ARC_LINEARIZATION_MAX} segments per circle, found {steps}"
           ),
         ));
       }
