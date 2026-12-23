@@ -150,4 +150,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 150 | [tramo7-cierre](150-tramo7-cierre.md)                                                    | delivered (T1; O34; linaje nativo pendiente)                                  | 2026-12-17 | `e96908d`     |
 | 151 | [arc-linearization-hardening](151-arc-linearization-hardening.md)                   | delivered                                                                     | 2026-12-22 | `9326a15`     |
 | 152 | [operation-coverage-and-post-preference](152-operation-coverage-and-post-preference.md) | delivered                                                                     | 2026-12-22 | `2cfda8a`     |
-| 153 | [ncc-fill-fragmentation](153-ncc-fill-fragmentation.md)                             | open                                                                          | 2026-12-23 | `—`           |
+| 153 | [ncc-fill-fragmentation](153-ncc-fill-fragmentation.md)                             | open                                                                          | 2026-12-23 | `3e1f4b9`     |
