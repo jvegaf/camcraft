@@ -123,6 +123,19 @@ pub enum EmitError {
     /// The rapid block the plunge would have ridden.
     block: BlockKind,
   },
+  /// The post's arc-linearization resolution is zero segments per circle.
+  ///
+  /// `PostProcessor.arc_linearization` is public, so a caller can set `Some(0)` without the
+  /// parser's range check. Zero steps cannot describe a polyline; the emit refuses by name
+  /// instead of silently writing one straight feed and reporting success.
+  #[error(
+    "post-processor {post_name:?} asks for ARC_LINEARIZATION = 0 segments per circle, which is \
+     not a resolution; refusing to emit one straight feed in place of the arc"
+  )]
+  ArcLinearizationZero {
+    /// The post-processor's display name.
+    post_name: String,
+  },
   /// A block line has an unterminated variable reference.
   #[error("block {block:?} has an unterminated variable reference in {line:?}")]
   UnterminatedReference {
@@ -143,6 +156,14 @@ pub fn emit(
   // literal-spindle header can only ever emit M3, and a post that declares its own SPINDLE_ON
   // variable shadows the built-in and would emit its own word (R4-003, R4-001). Either way the
   // emit refuses instead of silently running the spindle the wrong way.
+  // `arc_linearization` is a public field, so direct construction can carry a resolution the
+  // parser would have refused. Zero steps used to collapse an arc into one straight feed while
+  // the emit reported success; refuse it up front so the invalid state is visible.
+  if post.arc_linearization == Some(0) {
+    return Err(EmitError::ArcLinearizationZero {
+      post_name: post.post_name.clone(),
+    });
+  }
   if meta.spindle_ccw
     && (!post
       .block(BlockKind::Header)
@@ -293,21 +314,19 @@ impl<'a> Writer<'a> {
       let mut first_cw_helix_of_segment = true;
       let mut first_ccw_helix_of_segment = true;
 
-      // A post that asks for arc linearization expands the segment's arcs into chords before the
-      // block dispatch, so the chords ride the ordinary feed blocks and every first-* flag keeps
-      // its meaning. `None` iterates the moves themselves, byte for byte as before.
-      let expanded: Option<Vec<Move>> = self
-        .post
-        .arc_linearization
-        .map(|steps| linearize_moves(&segment.moves, self.previous, steps));
-      for movement in expanded.as_deref().unwrap_or(&segment.moves) {
+      // A post that asks for arc linearization expands the segment's arcs into chords as the
+      // dispatch reaches them, so the chords ride the ordinary feed blocks and every first-* flag
+      // keeps its meaning. `None` iterates the moves themselves, byte for byte as before.
+      let expanded =
+        LinearizedMoves::new(&segment.moves, self.previous, self.post.arc_linearization);
+      for movement in expanded {
         let from = self.previous;
         let to = movement.destination();
         let (center, radius) = match movement {
           Move::Arc { center, to, .. } | Move::Helix { center, to, .. } => {
-            let radius = from.xy().distance_to(*center);
+            let radius = from.xy().distance_to(center);
             let _ = to;
-            (Some(*center), Some(radius))
+            (Some(center), Some(radius))
           }
           _ => (None, None),
         };
@@ -344,7 +363,7 @@ impl<'a> Writer<'a> {
             }
           }
           Move::Arc { ccw, .. } => {
-            if *ccw {
+            if ccw {
               if first_ccw_of_segment {
                 first_ccw_of_segment = false;
                 BlockKind::FirstCcwArcMove
@@ -361,7 +380,7 @@ impl<'a> Writer<'a> {
           // A helix has its own four kinds rather than reusing the arcs': its block carries the Z the
           // descent needs, and a post that defines the arcs alone cannot express one (D-M6-8).
           Move::Helix { ccw, .. } => {
-            if *ccw {
+            if ccw {
               if first_ccw_helix_of_segment {
                 first_ccw_helix_of_segment = false;
                 BlockKind::FirstCcwHelixMove
@@ -846,23 +865,63 @@ fn rapid_block_kind(first_of_program: &mut bool, first_of_segment: &mut bool) ->
   }
 }
 
-/// Replace every arc in `moves` by chords at `steps_per_circle`, tracking the position each move
-/// starts from so a chord's endpoints stay on its own arc.
-fn linearize_moves(moves: &[Move], mut from: Point3, steps_per_circle: u32) -> Vec<Move> {
-  let mut out = Vec::with_capacity(moves.len());
-  for movement in moves {
-    match *movement {
-      Move::Arc { to, center, ccw } => {
-        out.extend(linearize_arc(from, to, center, ccw, steps_per_circle));
-        from = to;
+/// A segment's moves, with each arc replaced by chords only when the dispatch reaches it.
+///
+/// `ARC_LINEARIZATION` caps one arc's resolution, not the segment's: expanding the whole segment
+/// before dispatch holds arcs times steps moves at once, so a segment of many arcs at the maximum
+/// costs memory no single arc accounts for (task 151, S2). One arc's chords are alive at a time, in
+/// a buffer reused across arcs, and each chord is dispatched as it is produced.
+struct LinearizedMoves<'a> {
+  moves: &'a [Move],
+  /// The next move to read.
+  next: usize,
+  /// Where the next move starts, so a chord's endpoints stay on its own arc.
+  from: Point3,
+  /// Segments per circle, or `None` to iterate the moves unchanged.
+  steps: Option<u32>,
+  /// The current arc's chords, and how many have been dispatched.
+  chords: Vec<Move>,
+  chord: usize,
+}
+
+impl<'a> LinearizedMoves<'a> {
+  fn new(moves: &'a [Move], from: Point3, steps: Option<u32>) -> Self {
+    Self {
+      moves,
+      next: 0,
+      from,
+      steps,
+      chords: Vec::new(),
+      chord: 0,
+    }
+  }
+}
+
+impl Iterator for LinearizedMoves<'_> {
+  type Item = Move;
+
+  fn next(&mut self) -> Option<Move> {
+    loop {
+      if let Some(chord) = self.chords.get(self.chord) {
+        self.chord += 1;
+        return Some(*chord);
       }
-      other => {
-        out.push(other);
-        from = other.destination();
+      let movement = *self.moves.get(self.next)?;
+      self.next += 1;
+      match (movement, self.steps) {
+        (Move::Arc { to, center, ccw }, Some(steps)) => {
+          self.chords.clear();
+          self.chord = 0;
+          linearize_arc(self.from, to, center, ccw, steps, &mut self.chords);
+          self.from = to;
+        }
+        (other, _) => {
+          self.from = other.destination();
+          return Some(other);
+        }
       }
     }
   }
-  out
 }
 
 /// Replace one arc by chords at `steps_per_circle` segments per full circle.
@@ -879,10 +938,12 @@ fn linearize_arc(
   center: cam_geom::Point2,
   ccw: bool,
   steps_per_circle: u32,
-) -> Vec<Move> {
+  out: &mut Vec<Move>,
+) {
   let radius = from.xy().distance_to(center);
-  if steps_per_circle == 0 || radius == 0.0 {
-    return vec![Move::Feed { to }];
+  if radius == 0.0 {
+    out.push(Move::Feed { to });
+    return;
   }
   let start = (from.y.mm() - center.y).atan2(from.x.mm() - center.x);
   let end = (to.y.mm() - center.y).atan2(to.x.mm() - center.x);
@@ -899,14 +960,14 @@ fn linearize_arc(
   }
   let step = full / f64::from(steps_per_circle);
   let count = ((sweep.abs() / step).ceil() as usize).max(1);
-  let mut moves = Vec::with_capacity(count);
+  out.reserve(count);
   for index in 1..=count {
     if index == count {
-      moves.push(Move::Feed { to });
+      out.push(Move::Feed { to });
     } else {
       let fraction = index as f64 / count as f64;
       let angle = start + sweep * fraction;
-      moves.push(Move::Feed {
+      out.push(Move::Feed {
         to: Point3::new(
           center.x + radius * angle.cos(),
           center.y + radius * angle.sin(),
@@ -915,7 +976,6 @@ fn linearize_arc(
       });
     }
   }
-  moves
 }
 
 /// Index the post-processor's `VAR` declarations by the field their blocks reference.

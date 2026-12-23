@@ -263,3 +263,18 @@ fn a_non_positive_step_count_is_refused_by_name() {
     "the refusal names the directive: {error}"
   );
 }
+
+#[test]
+fn a_zero_step_resolution_set_directly_is_refused_instead_of_emitting_one_feed() {
+  // `arc_linearization` is a public field, so a caller can bypass the parser's range check. Zero
+  // steps used to fall through `linearize_arc` as a single straight feed while the emit reported
+  // success; the invalid resolution must be visible instead.
+  let mut post = post(None).expect("the post parses");
+  post.arc_linearization = Some(0);
+  let error = emit(&post, &arc_stream(true), &ProgramMeta::default())
+    .expect_err("zero steps is not a resolution");
+  assert!(
+    error.to_string().contains("ARC_LINEARIZATION"),
+    "the refusal names the directive: {error}"
+  );
+}
