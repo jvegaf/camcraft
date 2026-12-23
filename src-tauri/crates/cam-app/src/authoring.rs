@@ -471,31 +471,41 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
     .find(|layer| layer.entities.iter().any(|entity| entity.id == entity_id))
 }
 
-/// The entity kind an operation consumes, or the operation's own name and the reason nothing authors
-/// it.
+/// The row each operation occupies, written once.
 ///
-/// The match is exhaustive over [`Operation`], and every authorable arm answers with the
-/// [`OPERATION_REQUIREMENTS`] row the operation occupies instead of spelling the pairing a second
-/// time. That is what makes a new operation a compile error rather than a wrong refusal: until it is
-/// given an answer here — the row it consumes, or its own name and the reason a refusal carries —
-/// this function does not build, and it can never be refused in another operation's words.
+/// `consumes` and `operation_row` are generated from this list. Four rows consume the same
+/// entity kind (isolation, non-copper clearing, cutout and panelize all cut contours), so an arm
+/// wired to a sibling row still compiles and still agrees with the guard: what catches that is the
+/// test in `tests/toolpath_authoring.rs` that holds each resolved row against the variant's own
+/// serde tag, never a word written beside the row.
 ///
-/// The table stays the one published source: [`authorable_operations_for_layer`] projects it for
-/// `cam_context`, so the guard and the published matrix cannot disagree about what an operation
-/// needs. The reason for the one operation the table does not name is [`crate::generate`]'s own, so
-/// the two refusals agree.
-fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
-  match operation {
-    Operation::Isolation(_) => Ok(ISOLATION.consumes),
-    Operation::NonCopperClear(_) => Ok(NON_COPPER_CLEAR.consumes),
-    Operation::Cutout(_) => Ok(CUTOUT.consumes),
-    Operation::Drilling(_) => Ok(DRILLING.consumes),
-    Operation::Panelize(_) => Ok(PANELIZE.consumes),
-    Operation::Paint(_) => Err((
-      "Paint",
-      "cam-ops has no solder-mask paint strategy to call",
-    )),
-  }
+/// The list is exhaustive over [`Operation`] apart from the one operation with no strategy at all
+/// ([`Operation::Paint`], refused below): a variant the list does not name leaves the match
+/// non-exhaustive, and an entry the model does not have is a compile error too. The table stays the
+/// one published source: [`authorable_operations_for_layer`] projects it for `cam_context`, so the
+/// guard and the published matrix cannot disagree about what an operation needs.
+macro_rules! operation_rows {
+  ($($variant:ident => $row:ident),* $(,)?) => {
+    /// The matrix row `operation` occupies, or `None` for an operation with no strategy at all.
+    ///
+    /// The pairing is public so a test can hold it against the variant's own serde tag: four rows
+    /// consume the same entity kind, so a variant wired to a sibling row would otherwise compile
+    /// and agree with the guard.
+    pub fn operation_row(operation: &Operation) -> Option<&'static OperationRequirement> {
+      match operation {
+        $(Operation::$variant(_) => Some(&$row),)*
+        Operation::Paint(_) => None,
+      }
+    }
+
+    fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
+      operation_row(operation).map(|row| row.consumes).ok_or((
+        // The reason is [`crate::generate`]'s own, so the two refusals agree.
+        "Paint",
+        "cam-ops has no solder-mask paint strategy to call",
+      ))
+    }
+  };
 }
 
 /// What one authorable operation needs from the object it consumes.
@@ -572,6 +582,14 @@ const PANELIZE: OperationRequirement = OperationRequirement {
   operation: "panelize",
   consumes: Consumes::Contour,
 };
+
+operation_rows![
+  Isolation => ISOLATION,
+  NonCopperClear => NON_COPPER_CLEAR,
+  Cutout => CUTOUT,
+  Drilling => DRILLING,
+  Panelize => PANELIZE,
+];
 
 /// Every operation authoring can compute, and the entity kind each one consumes.
 ///
