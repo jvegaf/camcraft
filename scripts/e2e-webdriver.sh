@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+# Maneja la ventana Tauri real con WebDriver (tauri-driver + WebKitWebDriver) sobre sway headless.
+#
+#   scripts/e2e-webdriver.sh                       # ayuda; no arranca nada
+#   scripts/e2e-webdriver.sh run <flujo.sh> [args]  # un flujo e2e sobre una sesión WebDriver
+#
+# El flujo corre con `set -euo pipefail`, recibe sus args en `$@` y tiene disponibles los helpers
+# `wd_url`, `wd_find`, `wd_click`, `wd_type`, `wd_actions_tab`, `wd_source`, `wd_screenshot` y
+# `wd_delete` (ver `usage`). La limpieza (borrar sesión, matar driver y sway) siempre corre en un
+# trap EXIT con cada pid protegido.
+#
+# Entorno verificado en esta máquina: `tauri-driver --port 4444 --native-driver /usr/bin/WebKitWebDriver`
+# responde `GET /status` con `{"value":{"ready":true,...}}`; `WebKitWebDriver` viene del paquete
+# webkitgtk-6.0 (binario /bin/WebKitWebDriver) y sí habla con el runtime webkit2gtk-4.1 de Tauri.
+# Los endpoints de elemento exigen `Content-Type: application/json` incluso con cuerpo vacío.
+#
+# El binario de la app (`CAMCRAFT_E2E_APP`, por defecto target/debug/camcraft) NO se construye aquí:
+# este arnés no tiene una segunda ruta de build. El binario lo produce `just ui-review svelte-workbench`,
+# que embebe la ruta /workbench en el bundle de assets; un `cargo build` normal cargaría devUrl
+# (http://localhost:1420) y la ventana no abriría el workbench. Si falta o es más viejo que `src/`,
+# el script se niega y nombra ese comando.
+#
+# Semillas de sólo-debug: `CAMCRAFT_E2E_BOARD` y `CAMCRAFT_E2E_SCRIPT` se reenvían al proceso de la
+# app tal como vengan del entorno del llamador; sin ellas la ventana arranca vacía. El diálogo nativo
+# de archivos de GTK sigue fuera del alcance de WebDriver, así que la forma de abrir archivos es esa.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+W=${W:-1440}
+H=${H:-900}
+PORT=4444
+NATIVE_DRIVER=/usr/bin/WebKitWebDriver
+APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
+
+WD_BASE_URL="http://127.0.0.1:$PORT"
+WD_SESSION_ID=""
+WD_SESSION_ACTIVE=0
+
+usage() {
+  cat <<'TXT'
+uso:
+  scripts/e2e-webdriver.sh                        muestra esta ayuda (no arranca nada)
+  scripts/e2e-webdriver.sh run <flujo.sh> [args]   corre un flujo e2e sobre una sesión WebDriver
+
+el flujo corre con `set -euo pipefail`, recibe sus args en `$@` y puede usar:
+  wd_url                          imprime la URL que ve la app
+  wd_find <css|xpath> <valor>      imprime el id del elemento
+  wd_click <id>                   hace click en el elemento
+  wd_type <id> <texto>             escribe texto en el elemento
+  wd_actions_tab                  manda una tecla Tab por POST /actions
+  wd_source <ruta>                guarda el DOM en <ruta>
+  wd_screenshot <ruta>            guarda un PNG en <ruta>
+  wd_delete                       borra la sesión WebDriver
+
+variables:
+  CAMCRAFT_E2E_APP                binario de la app (por defecto target/debug/camcraft)
+  CAMCRAFT_E2E_BOARD              tablero sembrado al abrir (sólo debug)
+  CAMCRAFT_E2E_SCRIPT             script sembrado al abrir (sólo debug)
+  W, H                            tamaño de la salida headless (1440x900)
+TXT
+}
+
+# --- llamadas WebDriver ---------------------------------------------------
+# `wd_call <método> <ruta> [json]` imprime la respuesta cruda y falla si `.value.error` viene en ella:
+# un helper que devolviera esa respuesta como si fuera un elemento escondería el error real.
+wd_call() {
+  local method=$1 path=$2 body=${3:-} resp
+  local args=(-sS -X "$method" -H 'Content-Type: application/json')
+  [[ -n "$body" ]] && args+=(--data "$body")
+  if ! resp=$(curl "${args[@]}" "$WD_BASE_URL$path" 2>&1); then
+    echo "wd: falló curl $method $path: $resp" >&2
+    return 1
+  fi
+  if jq -e '.value.error' >/dev/null 2>&1 <<<"$resp"; then
+    jq -r '.value.message // .value.error' <<<"$resp" >&2
+    return 1
+  fi
+  printf '%s' "$resp"
+}
+
+wd_url() {
+  wd_call GET "/session/$WD_SESSION_ID/url" | jq -r '.value'
+}
+
+wd_find() { # css|xpath valor
+  local using=$1 value=$2 strategy payload resp id
+  case "$using" in
+    css) strategy="css selector" ;;
+    xpath) strategy="xpath" ;;
+    *) echo "wd_find: selector desconocido: $using (css|xpath)" >&2; return 2 ;;
+  esac
+  payload=$(jq -cn --arg u "$strategy" --arg v "$value" '{using: $u, value: $v}')
+  resp=$(wd_call POST "/session/$WD_SESSION_ID/element" "$payload") || return 1
+  id=$(jq -r '.value["element-6066-11e4-a52e-4f735466cecf"] // empty' <<<"$resp")
+  [[ -n "$id" ]] || { echo "wd_find: la respuesta no trae id de elemento" >&2; return 1; }
+  printf '%s\n' "$id"
+}
+
+wd_click() { # id
+  wd_call POST "/session/$WD_SESSION_ID/element/$1/click" '{}' >/dev/null
+}
+
+wd_type() { # id texto
+  local payload
+  payload=$(jq -cn --arg t "$2" '{text: $t, value: ($t | explode)}')
+  wd_call POST "/session/$WD_SESSION_ID/element/$1/value" "$payload" >/dev/null
+}
+
+wd_actions_tab() {
+  wd_call POST "/session/$WD_SESSION_ID/actions" \
+    '{"actions":[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue004"},{"type":"keyUp","value":"\ue004"}]}]}' >/dev/null
+}
+
+wd_source() { # ruta
+  wd_call GET "/session/$WD_SESSION_ID/source" | jq -r '.value' >"$1"
+}
+
+wd_screenshot() { # ruta
+  wd_call GET "/session/$WD_SESSION_ID/screenshot" | jq -r '.value' | base64 -d >"$1"
+}
+
+wd_delete() {
+  [[ "$WD_SESSION_ACTIVE" == 1 ]] || return 0
+  wd_call DELETE "/session/$WD_SESSION_ID" >/dev/null || true
+  WD_SESSION_ACTIVE=0
+}
+
+# Un flujo puede lanzar `bash` y esperar los helpers adentro: se exportan junto con las variables
+# que leen. La sesión vive en este proceso; `wd_delete` en un subproceso no cambia el estado de acá.
+export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE
+export -f wd_call wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete
+
+# --- validación temprana: nada de compositor ni driver antes de esto ------
+mode=${1:-}
+case "$mode" in
+  ""|-h|--help)
+    usage
+    exit 0
+    ;;
+  run)
+    FLOW=${2:-}
+    if [[ -z "$FLOW" ]]; then
+      usage >&2
+      echo "run necesita un archivo de flujo" >&2
+      exit 2
+    fi
+    if [[ ! -f "$FLOW" ]]; then
+      echo "flujo no encontrado: $FLOW" >&2
+      exit 2
+    fi
+    shift 2
+    FLOW_ARGS=("$@")
+    ;;
+  *)
+    echo "modo desconocido: $mode" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
+
+[[ -n "${XDG_RUNTIME_DIR:-}" ]] || { echo "falta XDG_RUNTIME_DIR" >&2; exit 1; }
+
+for cmd in sway swaymsg jq curl base64 tauri-driver; do
+  command -v "$cmd" >/dev/null || { echo "falta comando: $cmd" >&2; exit 1; }
+done
+[[ -x "$NATIVE_DRIVER" ]] || { echo "falta el driver nativo: $NATIVE_DRIVER" >&2; exit 1; }
+
+# El binario es el único que embebe /workbench, y lo produce el arnés visual: no hay segundo build.
+if [[ ! -x "$APP" ]]; then
+  echo "falta el binario $APP; construilo con: just ui-review svelte-workbench" >&2
+  exit 1
+fi
+if [[ -n "$(find "$ROOT/src" -type f -newer "$APP" -print -quit 2>/dev/null)" ]]; then
+  echo "el binario $APP es más viejo que src/; reconstruilo con: just ui-review svelte-workbench" >&2
+  exit 1
+fi
+
+TMP_ROOT=$(mktemp -d)
+
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ -n "${WD_SESSION_ID:-}" && "${WD_SESSION_ACTIVE:-0}" == 1 ]]; then
+    curl -sS -X DELETE -H 'Content-Type: application/json' \
+      "$WD_BASE_URL/session/$WD_SESSION_ID" >/dev/null 2>&1 || true
+  fi
+  [[ -n "${driver_pid:-}" ]] && { kill "$driver_pid" 2>/dev/null || true; wait "$driver_pid" 2>/dev/null || true; }
+  [[ -n "${sway_pid:-}" ]] && { kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" 2>/dev/null || true; }
+  rm -rf "${TMP_ROOT:-}"
+  return "$rc"
+}
+trap cleanup EXIT
+
+# --- sway headless -------------------------------------------------------
+export WLR_BACKENDS=headless WLR_RENDERER=pixman
+# sway ata su socket IPC a $SWAYSOCK si ya está seteado: cada corrida arranca con los suyos.
+unset SWAYSOCK WAYLAND_DISPLAY
+before_wl="$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | sort || true)"
+cat >"$TMP_ROOT/sway.conf" <<CONF
+output HEADLESS-1 resolution ${W}x${H}
+output HEADLESS-1 scale 1
+xwayland disable
+for_window [title="camcraft"] border none
+CONF
+sway -c "$TMP_ROOT/sway.conf" >"$TMP_ROOT/sway.log" 2>&1 &
+sway_pid=$!
+
+sway_sock=""
+wl_display=""
+for _ in $(seq 1 100); do
+  sway_sock="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*."$sway_pid".sock 2>/dev/null | head -1 || true)"
+  wl_display=""
+  while IFS= read -r sock; do
+    [[ -z "$sock" ]] && continue
+    if ! grep -qx "$sock" <<<"$before_wl"; then wl_display="$(basename "$sock")"; break; fi
+  done < <(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | sort || true)
+  [[ -n "$sway_sock" && -n "$wl_display" ]] && break
+  sleep 0.1
+done
+if [[ -z "$sway_sock" || -z "$wl_display" ]]; then
+  echo "sway no arrancó; ver $TMP_ROOT/sway.log" >&2
+  exit 1
+fi
+export SWAYSOCK="$sway_sock" WAYLAND_DISPLAY="$wl_display" GDK_BACKEND=wayland
+
+# --- tauri-driver --------------------------------------------------------
+tauri-driver --port "$PORT" --native-driver "$NATIVE_DRIVER" >"$TMP_ROOT/tauri-driver.log" 2>&1 &
+driver_pid=$!
+
+ready=false
+for _ in $(seq 1 200); do
+  if curl -sS "$WD_BASE_URL/status" 2>/dev/null | jq -e '.value.ready == true' >/dev/null 2>&1; then
+    ready=true; break
+  fi
+  kill -0 "$driver_pid" 2>/dev/null || break
+  sleep 0.1
+done
+if [[ "$ready" != true ]]; then
+  echo "tauri-driver no quedó listo; ver $TMP_ROOT/tauri-driver.log" >&2
+  exit 1
+fi
+
+# La app la lanza tauri-driver con el entorno de este proceso, así que CAMCRAFT_E2E_BOARD y
+# CAMCRAFT_E2E_SCRIPT llegan al binario tal como vinieron del llamador, sin re-exportarlas.
+session_payload=$(jq -cn --arg app "$APP" \
+  '{capabilities: {alwaysMatch: {"tauri:options": {application: $app}}}}')
+session=$(wd_call POST /session "$session_payload")
+WD_SESSION_ID=$(jq -r '.value.sessionId // empty' <<<"$session")
+if [[ -z "$WD_SESSION_ID" ]]; then
+  echo "la sesión WebDriver no devolvió sessionId" >&2
+  exit 1
+fi
+WD_SESSION_ACTIVE=1
+export WD_SESSION_ID WD_SESSION_ACTIVE
+echo "sesión WebDriver: $WD_BASE_URL/session/$WD_SESSION_ID"
+echo "app: $APP  salida: ${W}x${H}  WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
+
+# --- flujo ---------------------------------------------------------------
+set -euo pipefail
+# shellcheck disable=SC1090
+source "$FLOW" "${FLOW_ARGS[@]}"

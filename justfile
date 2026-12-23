@@ -148,3 +148,7 @@ ui-review scene="":
 # Determinismo de una escena Svelte: dos capturas frías y el delta entre ellas.
 ui-review-determinism scene="":
   scripts/ui-review-svelte.sh determinism {{scene}}
+
+# Flujo e2e manejado por WebDriver sobre la ventana Tauri real (sway headless).
+e2e-webdriver flow="":
+  scripts/e2e-webdriver.sh {{flow}}

@@ -38,18 +38,42 @@ export SWAYSOCK=... WAYLAND_DISPLAY=wayland-N
 Captures land in `target/ui-review-diffs/`; references in `fixtures/ui/` are **never written** by the
 tooling.
 
-## Input automation (what exists today)
+## Input automation (WebDriver, verified)
 
-- **Pointer: commands accepted, events NOT delivered.** With `SWAYSOCK` set, `swaymsg seat - cursor
-  set X Y`, `... cursor press button1` and `... cursor release button1` answer `{"success": true}`,
-  but `swaymsg -t get_seats` shows `seat0` with `capabilities: 0` and no devices on the headless
-  backend, so the webview never receives hover or click: a click on a ribbon button changes nothing
-  and no dialog opens (verified by clicking `Open board sources` and `Open board folder` and
-  diffing the captures). A seat needs a real or virtual pointer device for events to flow.
-- **Keyboard: no.** `wtype`/`ydotool`/`wlrctl` are not installed, and installing them needs the
-  human's sudo password. Ask the human to install `wtype` when a flow needs typing; drive dialogs
-  with pointer clicks meanwhile (the GTK folder chooser can be navigated by clicking folders).
-- **WebDriver: not installed** (`tauri-driver`, `WebKitWebDriver`). Do not assume it.
+WebDriver is the input path. `WebKitWebDriver` (package webkitgtk-6.0, binary
+`/bin/WebKitWebDriver`) works against the webkit2gtk-4.1 Tauri runtime, and `tauri-driver` bridges
+it to the app:
+
+```bash
+tauri-driver --port 4444 --native-driver /usr/bin/WebKitWebDriver
+# then POST /session
+# {"capabilities":{"alwaysMatch":{"tauri:options":{"application":"<abs binary>"}}}}
+```
+
+Verified in this session: element lookup by CSS **and** XPath, a click with a visible effect (the
+Browser switched to the Toolpaths tab), `POST /actions` accepted, and `GET /screenshot` returning
+a base64 PNG. Session capabilities include `"browserName":"wry"`, and `GET /url` returns
+`tauri://localhost/workbench`. Element endpoints need `Content-Type: application/json` even for an
+empty body (`-d '{}'` alone fails with «Content-Type header not allowed»).
+
+The reusable driver is `scripts/e2e-webdriver.sh`:
+
+```bash
+scripts/e2e-webdriver.sh run <flow.sh> [args...]
+```
+
+It starts headless sway and `tauri-driver`, creates one session for the app binary, sources the
+flow with `wd_url`, `wd_find`, `wd_click`, `wd_type`, `wd_actions_tab`, `wd_source`,
+`wd_screenshot` and `wd_delete` available, and always cleans up (session, driver, sway) in a
+guarded EXIT trap. The app binary is `CAMCRAFT_E2E_APP` (default `target/debug/camcraft`) and is
+not built by the driver: it must come from `just ui-review svelte-workbench`, which embeds the
+`/workbench` route (a plain `cargo build` would load devUrl).
+
+- `wtype` on sway's headless seat produced no observable effect, and the seat delivers no pointer
+events either (`seat0` has `capabilities: 0`). Do not spend a flow on them; use WebDriver.
+- The native GTK file dialog remains out of reach of WebDriver, so the debug-only seeds
+  `CAMCRAFT_E2E_BOARD` / `CAMCRAFT_E2E_SCRIPT` stay the way to open files. Without them the window
+  starts empty.
 
 ## FlatCAM beside it
 
