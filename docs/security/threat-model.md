@@ -126,8 +126,8 @@ los desarrolla; `update_settings` recibe un valor, pero lo que escribe es `setti
 El camino por el que la aplicación llega a estos comandos existe ya para diez de las once filas de
 la tabla: `open_document` se invoca desde `Open` y desde un reciente
 (`src/routes/workbench/+page.svelte:179`, `:207`), `open_board_sources` (`:231`), `save_document`
-(`src/routes/workbench/+page.svelte:339`, `src/routes/workbench/+page.svelte:362`) y `cam_program_write` (`src/routes/workbench/+page.svelte:448`), que es el que dispara `Export G-code` (129 T6,
-`handleExportGcode`, pasado a la cinta en `src/routes/workbench/+page.svelte:491`); `board_geometry` lo pide el
+(`src/routes/workbench/+page.svelte:339`, `src/routes/workbench/+page.svelte:362`) y `cam_program_write` (`src/routes/workbench/+page.svelte:433`), que es el que dispara `Export G-code` (129 T6,
+`handleExportGcode`, pasado a la cinta en `src/routes/workbench/+page.svelte:694`); `board_geometry` lo pide el
 lienzo (`src/lib/components/organisms/BoardCanvas.svelte:273`), y las cinco filas de la
 biblioteca de herramientas pasan por `src/lib/components/organisms/ToolLibraryPanel.svelte`
 (`tool_detail` `src/lib/components/organisms/ToolLibraryPanel.svelte:119`, `tool_library_save` `src/lib/components/organisms/ToolLibraryPanel.svelte:120`, `tool_library_create` `src/lib/components/organisms/ToolLibraryPanel.svelte:121`,

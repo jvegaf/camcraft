@@ -636,6 +636,177 @@ describe('workbench page', () => {
     );
   });
 
+  // R3-001: a stored post the backend rejects is not a dead end. The error stays on the bar, the
+  // `.pp` picker opens for a replacement, that choice is remembered and the write is retried once.
+  it('recovers from a rejected stored post by offering a replacement and retrying once', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/fresh.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/stale.pp'
+    });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation(
+      (
+        command: string,
+        args?: { request?: { postPath: string; outPath: string } }
+      ) => {
+        if (command === 'cam_program_write') {
+          if (args?.request?.postPath === '/tmp/posts/stale.pp') {
+            return Promise.reject({
+              code: 'post_unreadable',
+              message: '/tmp/posts/stale.pp: no such file'
+            });
+          }
+          return Promise.resolve(programFile);
+        }
+        return bridge?.(command, args);
+      }
+    );
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() =>
+      expect(dialog.open).toHaveBeenCalledWith({
+        multiple: false,
+        filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+      })
+    );
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: {
+          postPath: '/tmp/posts/fresh.pp',
+          outPath: '/tmp/board.gcode'
+        }
+      })
+    );
+    // The replacement is the new preference, not a one-off for this export.
+    expect(invoke).toHaveBeenCalledWith('update_settings', {
+      settings: { theme: 'dark', postProcessorPath: '/tmp/posts/fresh.pp' }
+    });
+    await waitFor(() => expect(workbenchState.statusKind).toBe('ok'));
+    // One offer, one retry: the recovery does not loop.
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+  });
+
+  // R3-001 follow-up (R2-1): the recovery belongs to a refusal the post caused, not to any
+  // failure of the write. An unwritable destination with a valid stored post keeps baseline's
+  // behavior exactly: the error is on the bar, no picker opens, no preference changes, no retry.
+  it('reports an unrelated write failure without offering a post replacement', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/fresh.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/last.pp'
+    });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'cam_program_write') {
+        return Promise.reject({
+          code: 'program_write_failed',
+          message: '/tmp/board.gcode: Permission denied'
+        });
+      }
+      return bridge?.(command, args);
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+    expect(workbenchState.statusMessage).toBe(
+      'Error: program_write_failed: /tmp/board.gcode: Permission denied'
+    );
+    // The stored post was not the failure, so nothing offers to replace it…
+    expect(dialog.open).not.toHaveBeenCalled();
+    // …nothing is remembered over it…
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'update_settings'
+    );
+    // …and the write is not retried.
+    expect(
+      invoke.mock.calls.filter(([command]) => command === 'cam_program_write')
+    ).toHaveLength(1);
+  });
+
+  // R3-001: cancelling the replacement leaves the rejection on the bar, and writes nothing more.
+  it('keeps the rejected stored post error when the replacement picker is cancelled', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue(null);
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/stale.pp'
+    });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'cam_program_write') {
+        return Promise.reject({
+          code: 'post_unreadable',
+          message: '/tmp/posts/stale.pp: no such file'
+        });
+      }
+      return bridge?.(command, args);
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+    expect(workbenchState.statusMessage).toMatch(/post_unreadable/);
+    expect(
+      invoke.mock.calls.filter(([command]) => command === 'cam_program_write')
+    ).toHaveLength(1);
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'update_settings'
+    );
+  });
+
+  // R3-001: a replacement that is rejected too ends on the error, not on another picker.
+  it('does not loop when the replacement post is rejected too', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/fresh.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/stale.pp'
+    });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'cam_program_write') {
+        return Promise.reject({
+          code: 'post_invalid',
+          message: 'the post is not a usable dialect'
+        });
+      }
+      return bridge?.(command, args);
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() =>
+      expect(
+        invoke.mock.calls.filter(([command]) => command === 'cam_program_write')
+      ).toHaveLength(2)
+    );
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    expect(workbenchState.statusKind).toBe('error');
+    expect(workbenchState.statusMessage).toMatch(/post_invalid/);
+  });
+
   // With no stored post there is nothing to reuse, so the export still asks: the same `.pp`
   // dialog, and no invented starting directory.
   it('asks for the post-processor without a starting path when none is stored', async () => {

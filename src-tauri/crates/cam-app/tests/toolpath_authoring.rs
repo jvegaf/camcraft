@@ -1070,11 +1070,18 @@ fn every_operation_resolves_to_the_matrix_row_its_own_serde_tag_names() {
       .any(|requirement| requirement.operation == tag);
 
     match operation_row(&operation) {
-      Some(row) => assert_eq!(
-        row.operation, tag,
-        "{name} is wired to the {:?} row, not its own",
-        row.operation
-      ),
+      Some(row) => {
+        assert_eq!(
+          row.operation, tag,
+          "{name} is wired to the {:?} row, not its own",
+          row.operation
+        );
+        assert!(
+          named_by_the_matrix,
+          "{name} is wired to the {:?} row, which the published matrix does not hold",
+          row.operation
+        );
+      }
       None => assert!(
         !named_by_the_matrix,
         "{name} has no row but the matrix names {tag:?}"
