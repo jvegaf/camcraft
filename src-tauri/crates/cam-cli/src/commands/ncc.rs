@@ -217,7 +217,7 @@ fn ncc_runs(document: &Document, diameter: f64) -> Result<(Vec<NccRun>, usize), 
     });
     runs.push(NccRun {
       name: toolpath.name.clone(),
-      contours: cleared.contours.len(),
+      contours: cleared.paths.len(),
       moves: cleared.moves,
       degraded: cleared.degraded,
     });

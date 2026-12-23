@@ -1,7 +1,8 @@
 //! Behaviour tests for non-copper clearing envelope (E4.1).
 
 use cam_geom::region::Region;
-use cam_geom::{Bounds, Contour, Point2, TolerancePolicy};
+use cam_geom::{Bounds, Contour, Point2, Segment, TolerancePolicy};
+use cam_ops::ncc::join_clear_paths;
 use cam_ops::{
   ncc_fill_lines, ncc_fill_rings, ncc_fill_seed, ncc_rest_region, non_copper_envelope,
   swept_band_region, unite_copper,
@@ -967,4 +968,168 @@ fn ncc_fill_rings_clears_a_wide_area_joined_through_a_sub_tool_slit() {
     "only the uncuttable slit remains, so the fill is complete: {:?}",
     fill.degraded
   );
+}
+
+fn total_length(contours: &[Contour]) -> f64 {
+  contours.iter().map(Contour::perimeter).sum()
+}
+
+fn arc_length(contours: &[Contour]) -> f64 {
+  contours
+    .iter()
+    .flat_map(Contour::segments)
+    .filter_map(|segment| match segment {
+      Segment::Arc(arc) => Some(arc.length()),
+      Segment::Line(_) => None,
+    })
+    .sum()
+}
+
+#[test]
+fn join_clear_paths_splices_touching_fragments_into_one_path() {
+  // Two squares sharing the edge x = 10: the tool can walk from one into the other without
+  // lifting, and the shared edge is where it turns.
+  let left = rect(0.0, 0.0, 10.0, 10.0);
+  let right = rect(10.0, 0.0, 20.0, 10.0);
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 25.0, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let joined = join_clear_paths(
+    &[left.clone(), right.clone()],
+    &keep_out,
+    &limit,
+    1.0,
+    TOLERANCE,
+  )
+  .expect("the fragments join");
+
+  assert_eq!(joined.len(), 1, "touching fragments are one path");
+  assert!(
+    close(
+      total_length(&joined),
+      left.perimeter() + right.perimeter(),
+      100.0
+    ),
+    "a zero-length bridge adds no cut: {} vs {}",
+    total_length(&joined),
+    left.perimeter() + right.perimeter()
+  );
+}
+
+#[test]
+fn join_clear_paths_bridges_a_gap_out_and_back() {
+  let left = rect(0.0, 0.0, 10.0, 10.0);
+  let right = rect(10.5, 0.0, 20.5, 10.0);
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 25.0, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let joined = join_clear_paths(
+    &[left.clone(), right.clone()],
+    &keep_out,
+    &limit,
+    1.0,
+    TOLERANCE,
+  )
+  .expect("the fragments join");
+
+  assert_eq!(joined.len(), 1, "a half-millimetre gap is bridged");
+  // The tool bridges out and comes back, so the gap is cut twice.
+  assert!(
+    close(
+      total_length(&joined),
+      left.perimeter() + right.perimeter() + 1.0,
+      100.0
+    ),
+    "the out-and-back bridge is the only new cut: {}",
+    total_length(&joined)
+  );
+}
+
+#[test]
+fn join_clear_paths_leaves_fragments_apart_when_copper_separates_them() {
+  let left = rect(0.0, 0.0, 10.0, 10.0);
+  let right = rect(10.5, 0.0, 20.5, 10.0);
+  // A copper wall in the gap: a straight bridge would cross it.
+  let wall = region_from_contours(vec![rect(10.1, -1.0, 10.4, 11.0)]);
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 25.0, 15.0)]);
+
+  let joined = join_clear_paths(&[left, right], &wall, &limit, 1.0, TOLERANCE).expect("join");
+
+  assert_eq!(joined.len(), 2, "a bridge across copper is not taken");
+}
+
+#[test]
+fn join_clear_paths_leaves_fragments_apart_when_the_bridge_leaves_the_limit() {
+  let left = rect(0.0, 0.0, 10.0, 10.0);
+  let right = rect(10.5, 0.0, 20.5, 10.0);
+  // The limit ends between them: the bridge would cut outside the clearing boundary.
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 10.2, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let joined = join_clear_paths(&[left, right], &keep_out, &limit, 1.0, TOLERANCE).expect("join");
+
+  assert_eq!(joined.len(), 2, "a bridge outside the limit is not taken");
+}
+
+#[test]
+fn join_clear_paths_splits_arcs_without_losing_them() {
+  let circle = cam_geom::primitive::circle(Point2::new(0.0, 0.0), 5.0).expect("circle");
+  // A square off the circle's shoulder, so the nearest point falls inside an arc, not on a vertex.
+  let square = rect(5.5, 0.5, 7.5, 2.5);
+  let limit = region_from_contours(vec![rect(-10.0, -10.0, 10.0, 10.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let joined = join_clear_paths(
+    &[circle.clone(), square.clone()],
+    &keep_out,
+    &limit,
+    1.0,
+    TOLERANCE,
+  )
+  .expect("the fragments join");
+
+  assert_eq!(joined.len(), 1);
+  assert!(
+    close(arc_length(&joined), circle.perimeter(), 100.0),
+    "splitting an arc keeps every millimetre of it: {} vs {}",
+    arc_length(&joined),
+    circle.perimeter()
+  );
+  assert!(
+    total_length(&joined) >= circle.perimeter() + square.perimeter(),
+    "no fragment is dropped"
+  );
+}
+
+#[test]
+fn join_clear_paths_is_deterministic() {
+  let fragments = vec![
+    rect(0.0, 0.0, 10.0, 10.0),
+    rect(10.0, 0.0, 20.0, 10.0),
+    rect(20.5, 0.0, 30.5, 10.0),
+  ];
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 35.0, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let first = join_clear_paths(&fragments, &keep_out, &limit, 1.0, TOLERANCE).expect("join");
+  let second = join_clear_paths(&fragments, &keep_out, &limit, 1.0, TOLERANCE).expect("join");
+
+  assert_eq!(first, second, "the same input joins the same way");
+}
+
+#[test]
+fn join_clear_paths_rejects_a_non_positive_gap() {
+  let fragment = rect(0.0, 0.0, 10.0, 10.0);
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 15.0, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  assert!(join_clear_paths(
+    &[fragment.clone(), fragment.clone()],
+    &keep_out,
+    &limit,
+    0.0,
+    TOLERANCE
+  )
+  .is_err());
+  assert!(join_clear_paths(&[fragment], &keep_out, &limit, f64::NAN, TOLERANCE).is_err());
 }

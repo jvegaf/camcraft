@@ -9,11 +9,13 @@
 //! side adjacent to copper). Geometry is never tessellated here except where the underlying kernel
 //! already requires it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::f64::consts::TAU;
 
 use cam_geom::boolean::{combine, BooleanOp, Combined};
+use cam_geom::intersect::{intersect, Intersections};
 use cam_geom::region::Region;
-use cam_geom::{Bounds, Contour, GeomError, Point2, TolerancePolicy};
+use cam_geom::{Arc, Bounds, Contour, GeomError, LineSeg, Point2, Segment, TolerancePolicy};
 use cam_model::Job;
 use cam_move::{Move, Point3};
 use cam_units::Length;
@@ -828,6 +830,531 @@ fn find_seed_point(envelope: &Region, tolerance: TolerancePolicy) -> Option<Poin
     }
   }
   None
+}
+
+/// Rejoin the fragments a keep-out clip leaves into long paths.
+///
+/// A ring fill assembled as a region and differenced against a keep-out comes back as thousands
+/// of small closed cells: the material is right, but every cell is cut on its own, so the program
+/// plunges once per cell. The cells tile the same bands, and a cell is within a stepover of the
+/// cells of the neighbouring band, so the tool can stay down and walk from one into the next.
+///
+/// This function builds that walk. Fragments are visited in input order, and each one attaches to
+/// the nearest point of an earlier fragment when that point is within `max_gap` and the straight
+/// bridge stays inside `limit` and outside `keep_out`. The attachment is a splice, not an endpoint
+/// merge: the tool bridges out, cuts the whole fragment in the fragment's own orientation, and
+/// bridges back, so every fragment is still cut exactly as it was and only the bridges are new.
+/// Because a fragment can be entered at any of its points, one path absorbs every fragment that
+/// reaches it, which is what turns a lattice of cells into a handful of continuous cuts.
+///
+/// The result is one closed contour per group of fragments. It is deterministic: candidates are
+/// ordered by distance, then fragment, then segment index, never by hash order.
+///
+/// # Errors
+///
+/// Returns an error when `max_gap` is not positive and finite, or when a joined path cannot be
+/// stored as a contour.
+pub fn join_clear_paths(
+  contours: &[Contour],
+  keep_out: &Region,
+  limit: &Region,
+  max_gap: f64,
+  tolerance: TolerancePolicy,
+) -> Result<Vec<Contour>, GeomError> {
+  if !max_gap.is_finite() || max_gap <= 0.0 {
+    return Err(GeomError::EditRefused {
+      reason: "a path join needs a positive, finite bridge length",
+    });
+  }
+  if contours.len() < 2 {
+    return Ok(contours.to_vec());
+  }
+  let loops: Vec<Vec<Segment>> = contours.iter().map(Contour::segments).collect();
+  if loops.iter().any(|segments| segments.is_empty()) {
+    // A fragment with no segment has nothing to cut and nothing to attach to; joining the rest
+    // would reorder it for no gain, so the input is returned as it is.
+    return Ok(contours.to_vec());
+  }
+
+  // The search grid: a cell is at least a millimetre, so the 3x3 cells around a query cover
+  // `max_gap` in every direction and a short bridge only looks at its own neighbourhood.
+  let cell = max_gap.max(1.0);
+  let reach = (max_gap / cell).ceil() as i64;
+  let mut index: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
+
+  // The attachment of every fragment to an earlier one, or `None` when it starts a path.
+  let mut parents: Vec<Option<JoinEdge>> = vec![None; loops.len()];
+  for (loop_index, segments) in loops.iter().enumerate() {
+    let mut best: Option<(f64, JoinEdge)> = None;
+    for (vertex_index, segment) in segments.iter().enumerate() {
+      let vertex = segment.start_point();
+      let mut candidates: BTreeMap<(usize, usize), (f64, Point2)> = BTreeMap::new();
+      let (cx, cy) = grid_cell(vertex, cell);
+      for gx in cx - reach..=cx + reach {
+        for gy in cy - reach..=cy + reach {
+          for &(other, other_segment) in index.get(&(gx, gy)).map(Vec::as_slice).unwrap_or(&[]) {
+            let candidate = loops[other][other_segment];
+            if !candidate
+              .bounds()
+              .expand(max_gap)
+              .contains(vertex, tolerance)
+            {
+              continue;
+            }
+            let nearest = candidate.nearest_point(vertex);
+            if nearest.distance > max_gap {
+              continue;
+            }
+            let slot = candidates
+              .entry((other, other_segment))
+              .or_insert((f64::INFINITY, nearest.point));
+            if nearest.distance < slot.0 {
+              *slot = (nearest.distance, nearest.point);
+            }
+          }
+        }
+      }
+      let mut ordered: Vec<(f64, usize, usize, Point2)> = candidates
+        .into_iter()
+        .map(|((other, other_segment), (distance, point))| (distance, other, other_segment, point))
+        .collect();
+      ordered.sort_by(|a, b| {
+        a.0
+          .partial_cmp(&b.0)
+          .unwrap_or(std::cmp::Ordering::Equal)
+          .then(a.1.cmp(&b.1))
+          .then(a.2.cmp(&b.2))
+      });
+      for (distance, other, other_segment, point) in ordered {
+        if best.as_ref().is_some_and(|(bound, _)| distance >= *bound) {
+          break;
+        }
+        if !bridge_clears(vertex, point, keep_out, limit, tolerance) {
+          continue;
+        }
+        best = Some((
+          distance,
+          JoinEdge {
+            child: loop_index,
+            child_vertex: vertex_index,
+            parent: other,
+            parent_segment: other_segment,
+            parent_point: point,
+          },
+        ));
+        break;
+      }
+    }
+    parents[loop_index] = best.map(|(_, edge)| edge);
+    // A fragment joins the index only after it has looked at the earlier ones: an attachment is
+    // a tree edge to a fragment already in the walk, never a cycle between two new ones.
+    for (segment_index, segment) in segments.iter().enumerate() {
+      let bounds = segment.bounds();
+      for gx in (bounds.min.x / cell).floor() as i64..=(bounds.max.x / cell).floor() as i64 {
+        for gy in (bounds.min.y / cell).floor() as i64..=(bounds.max.y / cell).floor() as i64 {
+          index
+            .entry((gx, gy))
+            .or_default()
+            .push((loop_index, segment_index));
+        }
+      }
+    }
+  }
+
+  let mut children: Vec<Vec<JoinEdge>> = vec![Vec::new(); loops.len()];
+  for edge in parents.iter().flatten() {
+    children[edge.parent].push(edge.clone());
+  }
+
+  let mut joined = Vec::new();
+  for loop_index in 0..loops.len() {
+    if parents[loop_index].is_some() {
+      continue;
+    }
+    let walk = assemble_joined_path(loop_index, &loops, &children, tolerance)?;
+    joined.push(Contour::from_segments(&walk, true)?);
+  }
+  Ok(joined)
+}
+
+/// One fragment attached to an earlier one at a pair of nearest points.
+#[derive(Clone, Debug)]
+struct JoinEdge {
+  /// The fragment being attached.
+  child: usize,
+  /// The vertex of `child` the walk enters at.
+  child_vertex: usize,
+  /// The fragment it attaches to.
+  parent: usize,
+  /// The segment of `parent` holding the attachment point.
+  parent_segment: usize,
+  /// The attachment point on that segment.
+  parent_point: Point2,
+}
+
+/// One fragment being walked, with the attachment points that fall on it.
+struct WalkFrame {
+  /// The fragment being walked.
+  loop_index: usize,
+  /// Attachment points along the fragment, sorted: a parameter is `segment index + fraction`,
+  /// and a point carries the child leaving from it.
+  points: Vec<(f64, Option<usize>)>,
+  /// Index in `points` the walk entered at.
+  start: usize,
+  /// Attachment points consumed so far, counted from `start`.
+  current: usize,
+  /// The bridge back to the parent point, once this frame is finished, when it was entered as a
+  /// child: the walk cuts the fragment and returns to where it left the parent.
+  return_bridge: Option<(Point2, Point2)>,
+}
+
+/// Walk a fragment and every fragment attached below it into one closed segment list.
+fn assemble_joined_path(
+  root: usize,
+  loops: &[Vec<Segment>],
+  children: &[Vec<JoinEdge>],
+  tolerance: TolerancePolicy,
+) -> Result<Vec<Segment>, GeomError> {
+  let mut out = Vec::new();
+  let mut stack = vec![walk_frame(root, 0.0, None, loops, children)];
+  while !stack.is_empty() {
+    let top = stack.len() - 1;
+    let count = stack[top].points.len();
+    if stack[top].current == count {
+      let frame = stack.pop().expect("the frame is on top");
+      if let Some((from, to)) = frame.return_bridge {
+        if !from.is_near(to, tolerance) {
+          out.push(Segment::Line(LineSeg::new(from, to)));
+        }
+      }
+      continue;
+    }
+    let from = stack[top].points[(stack[top].start + stack[top].current) % count].0;
+    let to = stack[top].points[(stack[top].start + stack[top].current + 1) % count].0;
+    if from != to || count == 1 {
+      out.extend(arc_between(&loops[stack[top].loop_index], from, to)?);
+    }
+    stack[top].current += 1;
+    let child = stack[top].points[(stack[top].start + stack[top].current) % count].1;
+    if let Some(child_index) = child {
+      let loop_index = stack[top].loop_index;
+      let edge = children[loop_index][child_index].clone();
+      let parent_point = edge.parent_point;
+      let child_point = loops[edge.child][edge.child_vertex].start_point();
+      if !parent_point.is_near(child_point, tolerance) {
+        out.push(Segment::Line(LineSeg::new(parent_point, child_point)));
+      }
+      let entry = edge.child_vertex as f64;
+      stack.push(walk_frame(
+        edge.child,
+        entry,
+        Some((child_point, parent_point)),
+        loops,
+        children,
+      ));
+    }
+  }
+  // A slice can land so close to a segment end that its endpoints round to the same point. The
+  // contour model refuses two consecutive vertices at one point, and such a segment cuts nothing,
+  // so it is dropped; its neighbour then ends where the next one starts, because the walk is
+  // contiguous.
+  let mut path: Vec<Segment> = Vec::with_capacity(out.len());
+  for segment in out {
+    if let Some(last) = path.last() {
+      if last.start_point().distance_to(segment.start_point()) == 0.0 {
+        path.pop();
+      }
+    }
+    path.push(segment);
+  }
+  if path.len() > 1 {
+    let first = path[0].start_point();
+    let last = path[path.len() - 1].start_point();
+    if first.distance_to(last) == 0.0 {
+      path.pop();
+    }
+  }
+  Ok(coalesce(path, tolerance))
+}
+
+/// The frame for one fragment: the entry point plus every attachment point of its children, sorted
+/// along the fragment.
+fn walk_frame(
+  loop_index: usize,
+  entry: f64,
+  return_bridge: Option<(Point2, Point2)>,
+  loops: &[Vec<Segment>],
+  children: &[Vec<JoinEdge>],
+) -> WalkFrame {
+  let mut points: Vec<(f64, Option<usize>)> = vec![(entry, None)];
+  for (position, edge) in children[loop_index].iter().enumerate() {
+    let segment = loops[loop_index][edge.parent_segment];
+    let parameter = wrap_parameter(
+      edge.parent_segment as f64 + segment_fraction(segment, edge.parent_point),
+      loops[loop_index].len(),
+    );
+    points.push((parameter, Some(position)));
+  }
+  points.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+  let start = points
+    .iter()
+    .position(|(parameter, _)| *parameter == entry)
+    .expect("the entry point is in the list");
+  WalkFrame {
+    loop_index,
+    points,
+    start,
+    current: 0,
+    return_bridge,
+  }
+}
+
+/// Merge neighbouring segments that are really one curve cut in two.
+///
+/// The walk stops and starts on segments, so one arc of the fill can leave as two pieces with a
+/// point between them. They are the same curve, and cutting them as two moves is a plunge-free but
+/// pointless stop; merging keeps the path and its length identical with fewer moves.
+fn coalesce(segments: Vec<Segment>, tolerance: TolerancePolicy) -> Vec<Segment> {
+  let mut out: Vec<Segment> = Vec::with_capacity(segments.len());
+  for segment in segments {
+    if let Some(last) = out.last_mut() {
+      if let Some(merged) = merge_segments(*last, segment, tolerance) {
+        *last = merged;
+        continue;
+      }
+    }
+    out.push(segment);
+  }
+  out
+}
+
+/// One segment covering both, when they continue the same line or the same arc.
+fn merge_segments(first: Segment, second: Segment, tolerance: TolerancePolicy) -> Option<Segment> {
+  match (first, second) {
+    (Segment::Line(a), Segment::Line(b)) => {
+      if !a.end.is_near(b.start, tolerance) {
+        return None;
+      }
+      let span = a.end - a.start;
+      let next = b.end - b.start;
+      let cross = span.cross(next);
+      if cross.abs() > tolerance.epsilon * (span.length() + next.length()) || span.dot(next) <= 0.0 {
+        return None;
+      }
+      Some(Segment::Line(LineSeg::new(a.start, b.end)))
+    }
+    (Segment::Arc(a), Segment::Arc(b)) => {
+      if !a.center().is_near(b.center(), tolerance)
+        || (a.radius() - b.radius()).abs() > tolerance.epsilon
+        || !a.end_point().is_near(b.start_point(), tolerance)
+        || a.sweep().signum() != b.sweep().signum()
+      {
+        return None;
+      }
+      Arc::new(a.center(), a.radius(), a.start_angle(), a.sweep() + b.sweep())
+        .ok()
+        .map(Segment::Arc)
+    }
+    _ => None,
+  }
+}
+
+/// A loop parameter with a whole-segment fraction folded into the next segment.
+///
+/// A parameter is `segment index + fraction`; at fraction 1 the point is the next segment's
+/// start, and leaving it as `index + 1` can name one past the last segment. Folding keeps every
+/// parameter a real index in `0..count`.
+fn wrap_parameter(parameter: f64, count: usize) -> f64 {
+  let index = parameter.floor();
+  let fraction = parameter - index;
+  if fraction >= 1.0 - 1.0e-12 {
+    ((index as usize + 1) % count) as f64
+  } else if fraction <= 1.0e-12 {
+    (index as usize % count) as f64
+  } else {
+    (index as usize % count) as f64 + fraction
+  }
+}
+
+/// The grid cell a point falls in.
+fn grid_cell(point: Point2, cell: f64) -> (i64, i64) {
+  (
+    (point.x / cell).floor() as i64,
+    (point.y / cell).floor() as i64,
+  )
+}
+
+/// Whether the straight bridge from `from` to `to` may be cut.
+///
+/// A bridge of no length adds nothing, so it is always allowed. Otherwise it must stay inside
+/// `limit` and outside `keep_out`, and it must not cross either boundary anywhere but at its own
+/// ends: an end is allowed to sit on a boundary (that is where a clipped fragment ends), a middle
+/// is not.
+fn bridge_clears(
+  from: Point2,
+  to: Point2,
+  keep_out: &Region,
+  limit: &Region,
+  tolerance: TolerancePolicy,
+) -> bool {
+  if from.is_near(to, tolerance) {
+    return true;
+  }
+  let bridge = Segment::Line(LineSeg::new(from, to));
+  let middle = from.lerp(to, 0.5);
+  if !limit.contains(middle, tolerance) || keep_out.contains(middle, tolerance) {
+    return false;
+  }
+  let bounds = bridge.bounds().expand(tolerance.epsilon);
+  for boundary in keep_out.boundaries.iter().chain(limit.boundaries.iter()) {
+    for wall in boundary.segments() {
+      let wall_bounds = wall.bounds();
+      if bounds.min.x > wall_bounds.max.x
+        || wall_bounds.min.x > bounds.max.x
+        || bounds.min.y > wall_bounds.max.y
+        || wall_bounds.min.y > bounds.max.y
+      {
+        continue;
+      }
+      match intersect(bridge, wall, tolerance) {
+        Intersections::None => {}
+        Intersections::Coincident => return false,
+        other => {
+          if other
+            .points()
+            .into_iter()
+            .any(|point| !point.is_near(from, tolerance) && !point.is_near(to, tolerance))
+          {
+            return false;
+          }
+        }
+      }
+    }
+  }
+  true
+}
+
+/// How far along its segment a point sits, as a fraction in `[0, 1]`.
+fn segment_fraction(segment: Segment, point: Point2) -> f64 {
+  match segment {
+    Segment::Line(line) => {
+      let span = line.end - line.start;
+      let length_squared = span.length_squared();
+      if length_squared <= 0.0 {
+        return 0.0;
+      }
+      ((point - line.start).dot(span) / length_squared).clamp(0.0, 1.0)
+    }
+    Segment::Arc(arc) => {
+      let angle = (point - arc.center()).angle();
+      let mut along = angle - arc.start_angle();
+      if arc.sweep() >= 0.0 {
+        while along < 0.0 {
+          along += TAU;
+        }
+        while along >= TAU {
+          along -= TAU;
+        }
+      } else {
+        while along > 0.0 {
+          along -= TAU;
+        }
+        while along <= -TAU {
+          along += TAU;
+        }
+      }
+      (along / arc.sweep()).clamp(0.0, 1.0)
+    }
+  }
+}
+
+/// Split a segment at a fraction in `(0, 1)` into the part before and the part after.
+fn split_segment(segment: Segment, fraction: f64) -> Result<(Segment, Segment), GeomError> {
+  match segment {
+    Segment::Line(line) => {
+      let point = line.start.lerp(line.end, fraction);
+      Ok((
+        Segment::Line(LineSeg::new(line.start, point)),
+        Segment::Line(LineSeg::new(point, line.end)),
+      ))
+    }
+    Segment::Arc(arc) => {
+      let angle = arc.start_angle() + arc.sweep() * fraction;
+      let head = Arc::new(
+        arc.center(),
+        arc.radius(),
+        arc.start_angle(),
+        arc.sweep() * fraction,
+      )?;
+      let tail = Arc::new(
+        arc.center(),
+        arc.radius(),
+        angle,
+        arc.sweep() * (1.0 - fraction),
+      )?;
+      Ok((Segment::Arc(head), Segment::Arc(tail)))
+    }
+  }
+}
+
+/// The segments of a loop between two parameters, walking forward.
+///
+/// A parameter is `segment index + fraction`, so `from == to` on a loop of one segment is the
+/// whole loop and on a longer one it is nothing.
+fn arc_between(segments: &[Segment], from: f64, to: f64) -> Result<Vec<Segment>, GeomError> {
+  let count = segments.len();
+  let from = wrap_parameter(from, count);
+  let to = wrap_parameter(to, count);
+  let from_index = from.floor() as usize;
+  let to_index = to.floor() as usize;
+  let from_fraction = from - from_index as f64;
+  let to_fraction = to - to_index as f64;
+  if from_index == to_index && from_fraction < to_fraction {
+    return segment_slice(segments[from_index], from_fraction, to_fraction);
+  }
+  let mut out = Vec::new();
+  if from_fraction > 0.0 {
+    out.extend(segment_slice(segments[from_index], from_fraction, 1.0)?);
+  } else {
+    out.push(segments[from_index]);
+  }
+  let mut index = (from_index + 1) % count;
+  while index != to_index {
+    out.push(segments[index]);
+    index = (index + 1) % count;
+  }
+  if to_fraction > 0.0 {
+    out.extend(segment_slice(segments[to_index], 0.0, to_fraction)?);
+  }
+  Ok(out)
+}
+
+/// The part of a segment between two fractions, empty when they meet.
+fn segment_slice(segment: Segment, from: f64, to: f64) -> Result<Vec<Segment>, GeomError> {
+  let from = from.clamp(0.0, 1.0);
+  let to = to.clamp(0.0, 1.0);
+  if to - from <= 1.0e-12 {
+    return Ok(Vec::new());
+  }
+  if from <= 1.0e-12 && to >= 1.0 - 1.0e-12 {
+    return Ok(vec![segment]);
+  }
+  let piece = if from > 0.0 {
+    split_segment(segment, from)?.1
+  } else {
+    segment
+  };
+  let span = if from > 0.0 {
+    (to - from) / (1.0 - from)
+  } else {
+    to
+  };
+  if span >= 1.0 - 1.0e-12 {
+    Ok(vec![piece])
+  } else {
+    let (head, _) = split_segment(piece, span)?;
+    Ok(vec![head])
+  }
 }
 
 /// Convert NCC fill contours to cut moves (E4.8/T8 integration helper).

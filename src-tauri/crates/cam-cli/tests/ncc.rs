@@ -19,7 +19,7 @@ use cam_units::Length;
 const POST: &str = include_str!("../../cam-post/tests/fixtures/post_mm.pp");
 
 /// What `cam-cli ncc` reported for the fixture, without a post-processor.
-const REPORT: &str = "ncc Non-copper clear: 2 contour(s), 22 move(s)\nncc: 1 toolpath(s), 22 move(s)\n";
+const REPORT: &str = "ncc Non-copper clear: 1 contour(s), 21 move(s)\nncc: 1 toolpath(s), 21 move(s)\n";
 
 /// What `cam-cli ncc` wrote for the fixture, through the millimetre post.
 const PROGRAM: &str = "( Non-copper clear )\r\n\
@@ -29,30 +29,29 @@ N10T1M06\r\n\
 N20S18000M03\r\n\
 N30G00X1.0000Y1.0000\r\n\
 N40G01Z-0.1000F30.0\r\n\
-N50G01X7.0000F100.0\r\n\
-N60G01Y5.0000\r\n\
-N70G01X1.0000\r\n\
-N80G01Y1.0000\r\n\
-N90G00Z5.0000\r\n\
-N100G00X5.7000Y1.3000\r\n\
-N110G01Z-0.1000F30.0\r\n\
-N120G01X2.3000\r\n\
-N130G01Y1.8000\r\n\
-N140G01X1.8000\r\n\
-N150G01Y4.2000\r\n\
-N160G01X2.3000\r\n\
-N170G01Y4.7000\r\n\
-N180G01X5.7000\r\n\
-N190G01Y4.2000\r\n\
-N200G01X6.2000\r\n\
-N210G01Y1.8000\r\n\
-N220G01X5.7000\r\n\
-N230G01Y1.3000\r\n\
+N50G01X2.3000F100.0\r\n\
+N60G01Y1.8000\r\n\
+N70G01X1.8000\r\n\
+N80G01Y4.2000\r\n\
+N90G01X2.3000\r\n\
+N100G01Y4.7000\r\n\
+N110G01X5.7000\r\n\
+N120G01Y4.2000\r\n\
+N130G01X6.2000\r\n\
+N140G01Y1.8000\r\n\
+N150G01X5.7000\r\n\
+N160G01Y1.3000\r\n\
+N170G01X2.3000\r\n\
+N180G01Y1.0000\r\n\
+N190G01X7.0000\r\n\
+N200G01Y5.0000\r\n\
+N210G01X1.0000\r\n\
+N220G01Y1.0000\r\n\
+N230G00Z5.0000\r\n\
 N240G00Z5.0000\r\n\
-N250G00Z5.0000\r\n\
-N260G00X0.0000Y0.0000\r\n\
-N270M05\r\n\
-N280M30\r\n";
+N250G00X0.0000Y0.0000\r\n\
+N260M05\r\n\
+N270M30\r\n";
 
 fn binary() -> &'static str {
   env!("CARGO_BIN_EXE_cam-cli")

@@ -31,7 +31,15 @@ use cam_units::Length;
 #[derive(Clone, Debug)]
 pub struct ClearedNonCopper {
   /// The fill contours the cleared area resolved to, after the copper was held out.
+  ///
+  /// One boundary per cell of the fill lattice: this is the exact cut geometry, and it is what a
+  /// rest pass measures its swept band against. `paths` is the same cut joined into long paths.
   pub contours: Vec<Contour>,
+  /// The same cut as continuous paths: the fragments joined wherever the tool can stay down.
+  ///
+  /// Every fragment is still cut, in its own orientation; the join only adds the short bridges
+  /// between them, so a path is what a program plunges for, and the report counts these.
+  pub paths: Vec<Contour>,
   /// The moves that follow those contours at the requested depth.
   pub moves: Vec<Move>,
   /// Why the fill is a partial clear, when an offset retry could not resolve a pinch.
@@ -229,23 +237,38 @@ pub fn clear_non_copper(
   };
   let clipped_region = clipped_to_keepout(fill_region, &clip_keepout, tolerance).map_err(fail)?;
 
+  let mut boundaries = clipped_region.boundaries;
+  // The difference against the keep-out cuts every ring where it meets copper, so the fill comes
+  // back as thousands of tiny cells. Rejoin them: a bridge no longer than the tool's own diameter
+  // crosses material this clear must remove anyway, and one joined path plunges once instead of
+  // once per cell. The join runs before the direction is applied, so Conventional still reverses
+  // the whole path and the two senses stay exact mirrors of each other.
+  let mut paths = cam_ops::ncc::join_clear_paths(
+    &boundaries,
+    &clip_keepout,
+    &region_to_clear,
+    diameter,
+    tolerance,
+  )
+  .map_err(fail)?;
+
   // The fill as produced is the climb sense this clearing has always emitted (O19, S12); the
   // Conventional direction reverses every fill contour relative to it, and nothing else changes.
-  let mut boundaries = clipped_region.boundaries;
   if params.direction == MillingDirection::Conventional {
     boundaries = boundaries
       .into_iter()
       .map(|contour| contour.reverse())
       .collect();
+    paths = paths.into_iter().map(|contour| contour.reverse()).collect();
   }
 
   let mut moves = cam_ops::ncc_moves(
-    &boundaries,
+    &paths,
     params.cut_depth.mm(),
     document.setup.safe_z,
     &document.board,
   )
-    .map_err(fail)?;
+  .map_err(fail)?;
 
   // The contour parameter (O19, S13): besides the fill, one pass over the cleared boundary, held
   // to the same copper keep-out the fill is held to, so the ring follows the clearing limit with
@@ -267,6 +290,7 @@ pub fn clear_non_copper(
       )
       .map_err(fail)?;
       moves.extend(ring_moves);
+      paths.extend(ring.boundaries.iter().cloned());
       contours.extend(ring.boundaries);
     }
   }
@@ -280,6 +304,7 @@ pub fn clear_non_copper(
 
   Ok(ClearedNonCopper {
     contours,
+    paths,
     moves,
     degraded,
   })

@@ -2030,7 +2030,6 @@ fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
     tools: Some(&tools),
   })
   .expect("the fill cuts");
-  let fill_retracts = retract_count_of(&fill);
   let fill_blocks = cutting_blocks_of(&fill);
 
   // contour: one added block, appended after the fill, tracing the cleared boundary at the tool's
@@ -2078,9 +2077,9 @@ fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
     );
   }
 
-  // connect: fewer retracts, and not one cutting move changes.
-  let mut connect_document =
-    document_with_non_copper_clear_islands(ncc_params(MillingDirection::Climb));
+  // connect: fewer retracts, and not one cutting move changes. The fill is already one joined
+  // path, so the retract left to drop is the one before the appended boundary pass.
+  let mut connect_document = contour_document;
   if let Operation::NonCopperClear(params) = &mut connect_document.toolpaths[0].operation {
     params.connect = true;
   }
@@ -2090,17 +2089,17 @@ fn contour_adds_a_boundary_pass_and_connect_drops_inter_island_retracts() {
     tools: Some(&tools),
   })
   .expect("the connected fill cuts");
+  let contour_retracts = retract_count_of(&contour);
   assert!(
-    retract_count_of(&connect) < fill_retracts,
-    "connecting the islands lowers the retract count: {} -> {}",
-    fill_retracts,
+    retract_count_of(&connect) < contour_retracts,
+    "connecting lowers the retract count: {contour_retracts} -> {}",
     retract_count_of(&connect)
   );
   // The blocks join, so compare the cutting moves themselves: every destination, in order.
   let connect_cuts: Vec<(f64, f64, f64)> = cutting_blocks_of(&connect).concat();
-  let fill_cuts: Vec<(f64, f64, f64)> = fill_blocks.concat();
+  let contour_cuts: Vec<(f64, f64, f64)> = contour_blocks.concat();
   assert_eq!(
-    connect_cuts, fill_cuts,
+    connect_cuts, contour_cuts,
     "connecting changes no cutting move"
   );
 }
