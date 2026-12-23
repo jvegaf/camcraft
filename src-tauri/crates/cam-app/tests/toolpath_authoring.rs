@@ -1015,16 +1015,38 @@ fn panelize() -> Operation {
 }
 
 /// Every operation the model can hold, paired with the name a refusal answers with: the Rust variant,
-/// which is the word the refusal's sentence carries. A new variant has to be added here, or the
-/// property below silently stops covering it.
+/// which is the word the refusal's sentence carries.
+///
+/// The list is the only place an operation is named, and the match inside the macro is generated
+/// from it: one arm per entry, no wildcard. A variant the list does not name leaves that match
+/// non-exhaustive, so the property below cannot silently stop covering a new variant; an entry the
+/// model does not have is a compile error too. The witness also checks the pair's name is the
+/// variant's own, since that word is what a refusal's sentence carries.
+macro_rules! every_operation {
+  ($($variant:ident => $sample:expr),* $(,)?) => {{
+    let operations: Vec<(&'static str, Operation)> = vec![
+      $((stringify!($variant), $sample)),*
+    ];
+    fn witnessed(operation: &Operation) -> &'static str {
+      match operation {
+        $(Operation::$variant(_) => stringify!($variant)),*
+      }
+    }
+    for (name, operation) in &operations {
+      assert_eq!(witnessed(operation), *name);
+    }
+    operations
+  }};
+}
+
 fn every_operation() -> Vec<(&'static str, Operation)> {
-  vec![
-    ("Isolation", isolation()),
-    ("NonCopperClear", clearing()),
-    ("Cutout", cutout()),
-    ("Drilling", drilling()),
-    ("Paint", paint()),
-    ("Panelize", panelize()),
+  every_operation![
+    Isolation => isolation(),
+    NonCopperClear => clearing(),
+    Cutout => cutout(),
+    Drilling => drilling(),
+    Paint => paint(),
+    Panelize => panelize(),
   ]
 }
 
