@@ -29,8 +29,20 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W=${W:-1440}
 H=${H:-900}
 PORT=""
-NATIVE_DRIVER=/usr/bin/WebKitWebDriver
+NATIVE_DRIVER=${NATIVE_DRIVER:-/usr/bin/WebKitWebDriver}
 APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
+
+# Techo de tiempo de cada llamada WebDriver en segundos: sin él, un driver colgado dejaba al flujo
+# esperando para siempre. Es por llamada (screenshot incluida), no por corrida.
+WD_CURL_MAX_TIME=30
+# La creación de sesión lanza la app, que siembra CAMCRAFT_E2E_BOARD al abrir: eso tarda más que
+# una llamada de flujo (medido: el siembado del tablero kicad-2l-simple pasa de los 30 s), así que
+# lleva su propio techo.
+WD_SESSION_MAX_TIME=180
+
+# Tab en la codificación de teclas de WebDriver (\uE004 en la spec, §keyboard-actions): el cuerpo
+# del JSON lo lleva como escape literal y el driver lo decodifica.
+WD_KEY_TAB='\ue004'
 
 WD_BASE_URL=""
 WD_SESSION_ID=""
@@ -61,14 +73,35 @@ TXT
 }
 
 # --- llamadas WebDriver ---------------------------------------------------
-# `wd_call <método> <ruta> [json]` imprime la respuesta cruda y falla si `.value.error` viene en ella:
-# un helper que devolviera esa respuesta como si fuera un elemento escondería el error real.
+# `wd_call <método> <ruta> [json]` imprime la respuesta cruda y falla en cuanto algo salió mal, para
+# que un helper que descarta su salida no siga el flujo como si hubiera funcionado:
+#   - curl mismo cortó (sin respuesta, con techo WD_CURL_MAX_TIME),
+#   - el status HTTP no es 2xx (un gateway contesta su error sin WebDriver de por medio),
+#   - el cuerpo no es JSON (el error del gateway arriba llega en HTML),
+#   - o `.value.error` viene en la respuesta.
+# Sin el chequeo de status y de cuerpo, un HTTP 500 no-WebDriver pasaba por éxito y `wd_click`
+# seguía el flujo como si el click hubiera caído.
 wd_call() {
-  local method=$1 path=$2 body=${3:-} resp
-  local args=(-sS -X "$method" -H 'Content-Type: application/json')
+  local method=$1 path=$2 body=${3:-} resp http_code max_time=$WD_CURL_MAX_TIME
+  # Crear sesión lanza la app: lleva el techo más largo (WD_SESSION_MAX_TIME).
+  [[ "$method $path" == "POST /session" ]] && max_time=$WD_SESSION_MAX_TIME
+  local args=(-sS -X "$method" -H 'Content-Type: application/json' --max-time "$max_time")
   [[ -n "$body" ]] && args+=(--data "$body")
-  if ! resp=$(curl "${args[@]}" "$WD_BASE_URL$path" 2>&1); then
+  # `-w` agrega `\n<status>` tras el cuerpo: separar el status sin un pedido extra. Los cuerpos
+  # multi-línea quedan intactos porque el corte es desde la última nueva línea.
+  if ! resp=$(curl "${args[@]}" -w $'\n%{http_code}' "$WD_BASE_URL$path" 2>&1); then
     echo "wd: falló curl $method $path: $resp" >&2
+    return 1
+  fi
+  http_code=${resp##*$'\n'}
+  resp=${resp%$'\n'*}
+  if [[ ! "$http_code" =~ ^2[0-9]{2}$ ]]; then
+    echo "wd: HTTP $http_code en $method $path: $resp" >&2
+    return 1
+  fi
+  # Un cuerpo vacío es válido (DELETE de sesión contesta 204 sin cuerpo); lo que no es JSON no lo es.
+  if [[ -n "$resp" ]] && ! jq -e . >/dev/null 2>&1 <<<"$resp"; then
+    echo "wd: la respuesta de $method $path (HTTP $http_code) no es JSON: $resp" >&2
     return 1
   fi
   if jq -e '.value.error' >/dev/null 2>&1 <<<"$resp"; then
@@ -108,7 +141,7 @@ wd_type() { # id texto
 
 wd_actions_tab() {
   wd_call POST "/session/$WD_SESSION_ID/actions" \
-    '{"actions":[{"type":"key","id":"keyboard","actions":[{"type":"keyDown","value":"\ue004"},{"type":"keyUp","value":"\ue004"}]}]}' >/dev/null
+    "{\"actions\":[{\"type\":\"key\",\"id\":\"keyboard\",\"actions\":[{\"type\":\"keyDown\",\"value\":\"$WD_KEY_TAB\"},{\"type\":\"keyUp\",\"value\":\"$WD_KEY_TAB\"}]}]}" >/dev/null
 }
 
 wd_source() { # ruta
@@ -130,6 +163,37 @@ wd_delete() {
 export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE
 export -f wd_call wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete
 
+# La limpieza se define al nivel del archivo (no dentro de `main`) para que también exista al
+# importar el arnés: los tests la prueban con un TMP_ROOT suyo.
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ -n "${WD_SESSION_ID:-}" && "${WD_SESSION_ACTIVE:-0}" == 1 ]]; then
+    curl -sS --max-time "$WD_CURL_MAX_TIME" -X DELETE -H 'Content-Type: application/json' \
+      "$WD_BASE_URL/session/$WD_SESSION_ID" >/dev/null 2>&1 || true
+  fi
+  [[ -n "${driver_pid:-}" ]] && { kill "$driver_pid" 2>/dev/null || true; wait "$driver_pid" 2>/dev/null || true; }
+  [[ -n "${sway_pid:-}" ]] && { kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" 2>/dev/null || true; }
+  # Los mensajes de fallo mandan a leer sway.log y tauri-driver.log: si la corrida falla, volcar su
+  # cola a stderr antes de borrar el directorio, o el diagnóstico de causa raíz desaparece con él.
+  if [[ "$rc" -ne 0 ]]; then
+    local log
+    for log in "$TMP_ROOT/sway.log" "$TMP_ROOT/tauri-driver.log"; do
+      [[ -s "$log" ]] || continue
+      echo "--- últimas líneas de $log ---" >&2
+      tail -n 15 "$log" >&2
+    done
+  fi
+  rm -rf "${TMP_ROOT:-}"
+  return "$rc"
+}
+
+# --- corrida -------------------------------------------------------------
+# Todo el cuerpo de corrida vive en `main`: al importar el arnés (source) quedan definidos los
+# helpers y las variables exportadas sin arrancar compositor ni driver, que es como los prueban
+# los tests contra un WebDriver de mentira. Sólo la ejecución directa llega acá.
+main() {
+set -euo pipefail
 # --- validación temprana: nada de compositor ni driver antes de esto ------
 mode=${1:-}
 case "$mode" in
@@ -174,21 +238,17 @@ if [[ -n "$(find "$ROOT/src" -type f -newer "$APP" -print -quit 2>/dev/null)" ]]
   echo "el binario $APP es más viejo que src/; reconstruilo con: just ui-review svelte-workbench" >&2
   exit 1
 fi
+# La ruta /workbench queda horneada en la configuración del binario (app.windows[].url de la
+# pasada de ui-review), y el `cargo build` normal no la lleva: en este binario no hay otra fuente
+# del literal. No es hermético y no pretende serlo: no prueba que el bundle embebido sea el de
+# ahora (eso lo cubre la frescura contra src/ de arriba) ni que la ventana lo sirva bien — sólo
+# distingue "construido con la ruta /workbench" de "construido para otra cosa".
+if ! grep -aq '/workbench' "$APP" 2>/dev/null; then
+  echo "el binario $APP no embebe la ruta /workbench: abriría una ventana que no es el workbench y el flujo fallaría en el primer elemento. Construilo con: just ui-review svelte-workbench" >&2
+  exit 1
+fi
 
 TMP_ROOT=$(mktemp -d)
-
-cleanup() {
-  local rc=$?
-  trap - EXIT
-  if [[ -n "${WD_SESSION_ID:-}" && "${WD_SESSION_ACTIVE:-0}" == 1 ]]; then
-    curl -sS -X DELETE -H 'Content-Type: application/json' \
-      "$WD_BASE_URL/session/$WD_SESSION_ID" >/dev/null 2>&1 || true
-  fi
-  [[ -n "${driver_pid:-}" ]] && { kill "$driver_pid" 2>/dev/null || true; wait "$driver_pid" 2>/dev/null || true; }
-  [[ -n "${sway_pid:-}" ]] && { kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" 2>/dev/null || true; }
-  rm -rf "${TMP_ROOT:-}"
-  return "$rc"
-}
 trap cleanup EXIT
 
 # --- sway headless -------------------------------------------------------
@@ -317,7 +377,11 @@ export WD_SESSION_ID WD_SESSION_ACTIVE
 echo "sesión WebDriver: $WD_BASE_URL/session/$WD_SESSION_ID"
 echo "app: $APP  salida: ${W}x${H}  WAYLAND_DISPLAY=$WAYLAND_DISPLAY"
 
-# --- flujo ---------------------------------------------------------------
 set -euo pipefail
 # shellcheck disable=SC1090
 source "$FLOW" "${FLOW_ARGS[@]}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

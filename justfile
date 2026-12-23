@@ -150,5 +150,6 @@ ui-review-determinism scene="":
   scripts/ui-review-svelte.sh determinism {{scene}}
 
 # Flujo e2e manejado por WebDriver sobre la ventana Tauri real (sway headless).
+# `quote()` cita el flujo: una ruta con espacios o metacaracteres llega entera al arnés.
 e2e-webdriver flow="":
-  scripts/e2e-webdriver.sh{{ if flow != "" { " run " + flow } else { "" } }}
+  scripts/e2e-webdriver.sh{{ if flow != "" { " run " + quote(flow) } else { "" } }}

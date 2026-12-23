@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tests del arnés WebDriver (scripts/e2e-webdriver.sh).
 #
-# Corren sin display y sin construir nada: leen el script y la skill, y sólo ejecutan el arnés lo
-# justo para probar que un modo desconocido, un flujo inexistente o la falta de XDG_RUNTIME_DIR se
-# rechazan antes de arrancar sway o tauri-driver. La integración real (un flujo sobre la ventana) es
-# opt-in con `scripts/e2e-webdriver.sh run <flujo.sh>` y no corre acá.
+# Corren sin display y sin construir nada: leen el script y la skill, ejecutan el arnés lo justo
+# para probar que un modo desconocido, un flujo inexistente, la falta de XDG_RUNTIME_DIR o un
+# binario sin la ruta /workbench se rechazan antes de arrancar sway o tauri-driver, y prueban los
+# helpers contra un WebDriver de mentira en loopback (nada fuera de 127.0.0.1). La integración real
+# (un flujo sobre la ventana) es opt-in con `scripts/e2e-webdriver.sh run <flujo.sh>` y no corre acá.
 set -uo pipefail
 # shellcheck source=scripts/tests/lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -44,10 +45,21 @@ else
   fail "la ayuda no lista el modo run"
   sed 's/^/      /' "$WORK/out" >&2
 fi
-if grep -Eq "sway|tauri-driver" "$WORK/out" "$WORK/err"; then
-  fail "la ayuda menciona sway o tauri-driver (no debería arrancar nada)"
+# La ayuda es documentación, no ejecución: ya se probó que sale 0. Lo que importa afirmar acá es
+# que el texto no presente las invocaciones con las que el arnés arrancaría procesos; prohibir las
+# palabras sway o tauri-driver confundiría documentación con ejecución y rechazaría cambios
+# inofensivos del texto de ayuda.
+if grep -Eq "sway -c|tauri-driver --port" "$WORK/out" "$WORK/err"; then
+  fail "la ayuda presenta invocaciones de arranque de procesos"
+  sed 's/^/      /' "$WORK/out" >&2
+  sed 's/^/      /' "$WORK/err" >&2
 else
-  pass "la ayuda no menciona sway ni tauri-driver"
+  pass "la ayuda no presenta invocaciones de arranque de procesos"
+fi
+if grep -Fq "uso:" "$WORK/out"; then
+  pass "la ayuda imprime el bloque de uso"
+else
+  fail "la ayuda no imprime el bloque de uso"
 fi
 
 echo "== un modo desconocido se rechaza antes de arrancar nada =="
@@ -158,14 +170,340 @@ else
 fi
 
 echo "== la receta e2e-webdriver pasa el flujo como modo run =="
-# Un flujo no vacío tiene que llegar como `run <flujo>`: el arnés rechaza cualquier otro modo.
+# Un flujo no vacío tiene que llegar como `run <flujo>`: el arnés rechaza cualquier otro modo. Se
+# afirma semánticamente — el arnés, el modo run y el flujo interpolado — y no una expresión
+# literal: qué tan citado va el flujo no cambia el modo de corrida (lo que la cita sí cambia lo
+# prueba el dry-run de abajo con una ruta con espacios).
 e2e_recipe=$(recipe e2e-webdriver)
-if grep -Eq 'e2e-webdriver\.sh.*" run " \+ flow' <<<"$e2e_recipe"; then
+if grep -Eq 'e2e-webdriver\.sh' <<<"$e2e_recipe"; then
+  pass "la receta invoca el arnés"
+else
+  fail "la receta no invoca el arnés"
+  sed 's/^/      /' <<<"$e2e_recipe" >&2
+fi
+if grep -Eq '" run "' <<<"$e2e_recipe"; then
   pass "la receta pasa run antes del flujo"
 else
   fail "la receta no pasa run antes del flujo"
   sed 's/^/      /' <<<"$e2e_recipe" >&2
 fi
+if grep -Eq '\+[[:space:]]*quote\( *flow *\)|\+[[:space:]]*flow([[:space:]]|})' <<<"$e2e_recipe"; then
+  pass "la receta interpola el flujo"
+else
+  fail "la receta no interpola el flujo"
+  sed 's/^/      /' <<<"$e2e_recipe" >&2
+fi
+
+echo "== just cita el flujo: una ruta con espacios y metacaracteres sobrevive al dry-run =="
+# R1-001: la interpolación sin citar partía la ruta en palabras y dejaba que el shell expandiera
+# metacaracteres. El dry-run muestra la orden sin ejecutarla: la ruta entera tiene que aparecer
+# dentro de una cadena citada por el shell.
+flow_path="$WORK/con espacio\$([ -f /etc/passwd ]).sh"
+if just --dry-run e2e-webdriver "$flow_path" >"$WORK/out" 2>&1; then
+  pass "just evalúa la receta en dry-run"
+else
+  fail "just --dry-run e2e-webdriver no evaluó"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
+if grep -Eq "run '[^']*\.sh'" "$WORK/out"; then
+  pass "la ruta con espacios llega citada tras run"
+else
+  fail "la ruta con espacios no llega citada tras run"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
+if grep -Fq -- '$([ -f /etc/passwd ])' "$WORK/out"; then
+  pass "los metacaracteres de la ruta llegan literales, no a interpolar"
+else
+  fail "los metacaracteres de la ruta no llegan literales"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
+
+echo "== un binario sin la ruta /workbench se rechaza antes de arrancar nada =="
+# R3-APP-GUARD-WEAK: un binario fresco que no abriera el workbench pasaba la guardia de
+# ejecutabilidad y frescura. Ahora el arnés exige la ruta embebida; la prueba corre con shims para
+# que la negativa salga por la ruta faltante y no por una carencia del entorno, y sin que nada
+# arranque de verdad.
+mkdir -p "$WORK/bin"
+for shim in sway swaymsg jq curl base64 tauri-driver WebKitWebDriver; do
+  printf '#!/usr/bin/env bash\necho shim-%s-corrió >>"$SHIM_LOG"\nexit 1\n' "$shim" >"$WORK/bin/$shim"
+  chmod +x "$WORK/bin/$shim"
+done
+printf 'binario de mentira\n' >"$WORK/fake-app"
+chmod +x "$WORK/fake-app"
+rm -f "$WORK/shim.log"
+if PATH="$WORK/bin:$PATH" SHIM_LOG="$WORK/shim.log" NATIVE_DRIVER="$WORK/bin/WebKitWebDriver" \
+  XDG_RUNTIME_DIR="$WORK/xdg-run" CAMCRAFT_E2E_APP="$WORK/fake-app" \
+  bash "$HARNESS" run "$WORK/flow.sh" >"$WORK/out" 2>"$WORK/err"; then
+  fail "el arnés aceptó un binario sin la ruta /workbench"
+else
+  pass "el arnés rechaza un binario sin la ruta /workbench"
+fi
+if grep -Fq "/workbench" "$WORK/err"; then
+  pass "la negativa nombra la ruta /workbench y cómo reconstruir"
+else
+  fail "la negativa no nombra la ruta /workbench"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+if [ -e "$WORK/shim.log" ]; then
+  fail "un shim del entorno llegó a correr en la negativa"
+  sed 's/^/      /' "$WORK/shim.log" >&2
+else
+  pass "ningún shim corrió: la negativa sale antes del compositor"
+fi
+
+echo "== en fallo, las colas de los logs llegan a stderr antes de borrar el directorio =="
+# R4-002: los mensajes de fallo mandan a leer sway.log y tauri-driver.log, pero el trap EXIT
+# borraba el directorio con ellos adentro. La limpieza se prueba directa: en fallo vuelca las
+# colas y borra; en éxito borra sin volcar.
+rm -rf "$WORK/tmp-logs"
+mkdir -p "$WORK/tmp-logs"
+printf 'sway: no se pudo crear la salida\n' >"$WORK/tmp-logs/sway.log"
+printf 'tauri-driver: escuchando\n' >"$WORK/tmp-logs/tauri-driver.log"
+if (
+  WD_SESSION_ACTIVE=0
+  TMP_ROOT="$WORK/tmp-logs"
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  trap 'cleanup' EXIT
+  exit 3
+) 2>"$WORK/err"; then
+  fail "un subshell con exit 3 salió 0"
+else
+  pass "el fallo propaga su código de salida"
+fi
+if grep -Fq "sway: no se pudo crear la salida" "$WORK/err"; then
+  pass "en fallo, la cola de sway.log llega a stderr"
+else
+  fail "en fallo, la cola de sway.log no llegó a stderr"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+if [ -e "$WORK/tmp-logs" ]; then
+  fail "la limpieza dejó el directorio de logs sin borrar"
+else
+  pass "en fallo, el directorio de logs se borra igual"
+fi
+rm -rf "$WORK/tmp-logs-ok"
+mkdir -p "$WORK/tmp-logs-ok"
+printf 'sway: salida creada\n' >"$WORK/tmp-logs-ok/sway.log"
+(
+  WD_SESSION_ACTIVE=0
+  TMP_ROOT="$WORK/tmp-logs-ok"
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  trap 'cleanup' EXIT
+) >"$WORK/out" 2>"$WORK/err"
+if [ -e "$WORK/tmp-logs-ok" ]; then
+  fail "la limpieza en éxito dejó el directorio de logs"
+else
+  pass "en éxito, el directorio de logs se borra"
+fi
+if grep -Fq "sway: salida creada" "$WORK/err"; then
+  fail "la limpieza en éxito volcó logs que nadie pidió"
+else
+  pass "en éxito, no se vuelcan logs"
+fi
+
+echo "== el arnés pone techo de tiempo a curl y nombra la tecla Tab =="
+if grep -Eq -- '--max-time' "$HARNESS"; then
+  pass "las llamadas curl del arnés tienen --max-time"
+else
+  fail "hay llamadas curl del arnés sin --max-time"
+fi
+if grep -Eq '^WD_KEY_TAB=' "$HARNESS" && grep -Fq '$WD_KEY_TAB' "$HARNESS"; then
+  pass "wd_actions_tab usa la constante nombrada WD_KEY_TAB"
+else
+  fail "wd_actions_tab no usa la constante nombrada WD_KEY_TAB"
+fi
+
+echo "== helpers contra un WebDriver de mentira (loopback, sin sway ni driver) =="
+# R3-UNPROVED-HARNESS: el cuerpo de corrida vive en `main`, así que importar el arnés define los
+# helpers sin arrancar nada. Contra un WebDriver de mentira en 127.0.0.1 se prueba que wd_call
+# falla en HTTP 500, en un cuerpo no-JSON, en `.value.error` y con curl cortado, que los helpers
+# que descartan salida no se lo tragan, y que el camino feliz de cada helper funciona. La parte
+# con compositor sigue opt-in: un flujo real sobre la ventana no corre acá.
+if ! command -v python3 >/dev/null; then
+  fail "python3 no está disponible para el WebDriver de mentira"
+  summary
+  exit 1
+fi
+cat >"$WORK/wd_stub.py" <<'PY'
+# WebDriver de mentira: sirve las respuestas de stub-routes.json (la primera regla cuyo método y
+# ruta coincidan) y deja constancia de cada pedido en stub-requests.log. Sólo 127.0.0.1.
+import http.server
+import json
+import sys
+
+work = sys.argv[1]
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _handle(self):
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        body = self.rfile.read(length) if length else b""
+        with open(f"{work}/stub-requests.log", "a") as log:
+            log.write(f"{self.command} {self.path} {body.decode('utf-8', 'replace')}\n")
+        with open(f"{work}/stub-routes.json") as fh:
+            routes = json.load(fh)
+        route = next((r for r in routes
+                      if r["method"] == self.command and self.path == r["path"]), None)
+        if route is None:
+            status, payload = 404, b'{"value":{"error":"stub: ruta desconocida"}}'
+        else:
+            status, payload = route["status"], route["body"].encode()
+        self.send_response(status)
+        if status == 204:
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    do_GET = _handle
+    do_POST = _handle
+    do_DELETE = _handle
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+with open(f"{work}/stub.port", "w") as fh:
+    fh.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+cat >"$WORK/stub-routes.json" <<'JSON'
+[
+  {"method": "POST", "path": "/session/S/element/el-1/click", "status": 200, "body": "{\"value\":null}"},
+  {"method": "POST", "path": "/session/S/element/el-1/value", "status": 200, "body": "{\"value\":null}"},
+  {"method": "POST", "path": "/session/S/actions", "status": 200, "body": "{\"value\":null}"},
+  {"method": "POST", "path": "/session/S/element", "status": 200, "body": "{\"value\":{\"element-6066-11e4-a52e-4f735466cecf\":\"el-1\"}}"},
+  {"method": "GET", "path": "/session/S/url", "status": 200, "body": "{\"value\":\"http://localhost:1420/\"}"},
+  {"method": "GET", "path": "/session/S/source", "status": 200, "body": "{\"value\":\"<html>workbench</html>\"}"},
+  {"method": "GET", "path": "/session/S/screenshot", "status": 200, "body": "{\"value\":\"aGVsbG8=\"}"},
+  {"method": "DELETE", "path": "/session/S", "status": 204, "body": ""}
+]
+JSON
+python3 "$WORK/wd_stub.py" "$WORK" >/dev/null 2>&1 &
+stub_pid=$!
+stub_port=""
+for _ in $(seq 1 50); do
+  [[ -s "$WORK/stub.port" ]] && break
+  sleep 0.1
+done
+if [[ -s "$WORK/stub.port" ]]; then
+  stub_port=$(cat "$WORK/stub.port")
+  pass "el WebDriver de mentira escucha en 127.0.0.1:$stub_port"
+else
+  fail "el WebDriver de mentira no arrancó"
+  summary
+  exit 1
+fi
+
+# Corre lo que reciba en un subshell con el arnés importado: define los helpers sin llegar a
+# `main`, apunta WD_BASE_URL al stub (después de importar, porque el arnés la reinciia) y se para
+# con `set -e` como en un flujo real.
+wd_env() {
+  (
+    set -euo pipefail
+    # shellcheck source=scripts/e2e-webdriver.sh
+    source "$HARNESS"
+    # El arnés reinicia su estado al importar: la sesión y la base se apuntan al stub después.
+    WD_BASE_URL="${WD_BASE_URL_OVERRIDE:-http://127.0.0.1:$stub_port}"
+    WD_SESSION_ID="S"
+    WD_SESSION_ACTIVE=1
+    "$@"
+  )
+}
+
+expect_wd_ok() { # etiqueta — helper… — el helper tiene que salir 0
+  local label=$1
+  shift
+  if wd_env "$@" >"$WORK/out" 2>"$WORK/err"; then
+    pass "$label"
+  else
+    fail "$label (se esperaba exit 0)"
+    sed 's/^/      /' "$WORK/err" >&2
+  fi
+}
+
+expect_wd_fail() { # etiqueta — patrón-stderr — helper… — el helper tiene que fallar nombrando la causa
+  local label=$1 pattern=$2
+  shift 2
+  if wd_env "$@" >"$WORK/out" 2>"$WORK/err"; then
+    fail "$label (se esperaba un fallo, salió 0)"
+  elif grep -Eq -- "$pattern" "$WORK/err"; then
+    pass "$label"
+  else
+    fail "$label (el fallo no dice nada de «$pattern»)"
+    sed 's/^/      /' "$WORK/err" >&2
+  fi
+}
+
+if [[ "$(wd_env wd_url)" == "http://localhost:1420/" ]]; then
+  pass "wd_url imprime la URL que ve la app"
+else
+  fail "wd_url no imprime la URL del stub"
+fi
+if [[ "$(wd_env wd_find css '#toolpaths')" == "el-1" ]]; then
+  pass "wd_find devuelve el id del elemento"
+else
+  fail "wd_find no devuelve el id del stub"
+fi
+expect_wd_ok "wd_click sale 0 en el camino feliz" wd_click el-1
+expect_wd_ok "wd_type sale 0 en el camino feliz" wd_type el-1 hola
+expect_wd_ok "wd_actions_tab sale 0 en el camino feliz" wd_actions_tab
+expect_wd_ok "wd_source sale 0 en el camino feliz" wd_source "$WORK/dom.html"
+expect_wd_ok "wd_screenshot sale 0 en el camino feliz" wd_screenshot "$WORK/shot.png"
+expect_wd_ok "wd_delete tolera el 204 sin cuerpo" wd_delete
+if grep -Fq '<html>workbench</html>' "$WORK/dom.html"; then
+  pass "wd_source guarda el DOM"
+else
+  fail "wd_source no guardó el DOM del stub"
+fi
+if grep -Fq 'hello' "$WORK/shot.png"; then
+  pass "wd_screenshot guarda el PNG decodificado"
+else
+  fail "wd_screenshot no decodificó el PNG del stub"
+fi
+if grep -Fq 'POST /session/S/element/el-1/value {"text":"hola"' "$WORK/stub-requests.log"; then
+  pass "wd_type manda el texto al endpoint de value"
+else
+  fail "wd_type no mandó el texto al endpoint de value"
+  sed 's/^/      /' "$WORK/stub-requests.log" >&2
+fi
+if grep -Eq 'POST /session/S/actions .*e004' "$WORK/stub-requests.log"; then
+  pass "wd_actions_tab manda Tab (\\ue004) al endpoint de actions"
+else
+  fail "wd_actions_tab no mandó Tab al endpoint de actions"
+  sed 's/^/      /' "$WORK/stub-requests.log" >&2
+fi
+if grep -Fq 'DELETE /session/S' "$WORK/stub-requests.log"; then
+  pass "wd_delete borra la sesión"
+else
+  fail "wd_delete no pidió el DELETE de sesión"
+fi
+
+# Fallo por status HTTP: un 500 con cuerpo no-WebDriver no puede pasar por éxito, y `wd_click`,
+# que descarta la salida, tiene que fallar igual.
+jq '.[0].status = 500 | .[0].body = "boom: error del gateway"' "$WORK/stub-routes.json" >"$WORK/routes.new"
+mv "$WORK/routes.new" "$WORK/stub-routes.json"
+expect_wd_fail "wd_click falla en HTTP 500 aunque descarte la salida" 'HTTP 500' wd_click el-1
+
+# Fallo por cuerpo no-JSON con status 200: el error de un gateway arriba del WebDriver llega en HTML.
+jq '.[1].body = "<html>Gateway dice: no</html>"' "$WORK/stub-routes.json" >"$WORK/routes.new"
+mv "$WORK/routes.new" "$WORK/stub-routes.json"
+expect_wd_fail "wd_type falla ante un cuerpo no-JSON con status 200" 'no es JSON' wd_type el-1 hola
+
+# Fallo por error de WebDriver en el cuerpo: `.value.error` se nombra, no se esconde.
+jq '.[3].body = "{\"value\":{\"error\":\"no such window\"}}"' "$WORK/stub-routes.json" >"$WORK/routes.new"
+mv "$WORK/routes.new" "$WORK/stub-routes.json"
+expect_wd_fail "wd_find propaga el .value.error del WebDriver" 'no such window' wd_find css '#toolpaths'
+
+# Fallo por curl mismo: sin listener, el error es de conexión y se nombra.
+WD_BASE_URL_OVERRIDE="http://127.0.0.1:1" expect_wd_fail "wd_url falla con curl cortado" 'falló curl' wd_url
+
+kill "$stub_pid" 2>/dev/null || true
+wait "$stub_pid" 2>/dev/null || true
 
 echo "== la skill ya no dice que WebDriver no existe =="
 if grep -Eqi 'WebDriver:?[[:space:]]*(not installed|no está instalado)' "$SKILL"; then
