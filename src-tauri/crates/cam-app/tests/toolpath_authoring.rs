@@ -5,9 +5,9 @@
 //! toolpath form or its inspector) can do is exactly what is proven here.
 
 use cam_app::authoring::{
-  add_toolpath, authorable_operations_for_layer, delete_toolpath, set_toolpath_name,
-  set_toolpath_operation, set_toolpath_selection, set_toolpath_tool, AddToolpathRequest,
-  AuthoringError, OPERATION_REQUIREMENTS,
+  add_toolpath, authorable_operations_for_layer, delete_toolpath, operation_row,
+  set_toolpath_name, set_toolpath_operation, set_toolpath_selection, set_toolpath_tool,
+  AddToolpathRequest, AuthoringError, OPERATION_REQUIREMENTS,
 };
 use cam_app::AppState;
 use cam_geom::{Contour, Point2};
@@ -1048,6 +1048,39 @@ fn every_operation() -> Vec<(&'static str, Operation)> {
     Paint => paint(),
     Panelize => panelize(),
   ]
+}
+
+/// Every operation resolves to the matrix row its own serde tag names, never a sibling's (R2-1).
+///
+/// Four rows consume the same kind (isolation, clearing, cutout and panelize all cut contours), so a
+/// variant wired to a sibling row still compiles and still agrees with the guard. The tag comes from
+/// the model's serialisation of the variant, never from a word written beside the row, so the wiring
+/// and the row cannot be changed together.
+#[test]
+fn every_operation_resolves_to_the_matrix_row_its_own_serde_tag_names() {
+  for (name, operation) in every_operation() {
+    let tag = serde_json::to_value(&operation)
+      .expect("the operation serialises")
+      .get("kind")
+      .and_then(serde_json::Value::as_str)
+      .expect("the operation carries its serde tag")
+      .to_owned();
+    let named_by_the_matrix = OPERATION_REQUIREMENTS
+      .iter()
+      .any(|requirement| requirement.operation == tag);
+
+    match operation_row(&operation) {
+      Some(row) => assert_eq!(
+        row.operation, tag,
+        "{name} is wired to the {:?} row, not its own",
+        row.operation
+      ),
+      None => assert!(
+        !named_by_the_matrix,
+        "{name} has no row but the matrix names {tag:?}"
+      ),
+    }
+  }
 }
 
 /// Every operation either resolves to its matrix row or is refused in its own name, never in a

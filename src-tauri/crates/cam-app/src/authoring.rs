@@ -473,40 +473,38 @@ fn owning_layer<'a>(document: &'a Document, entity_id: &str) -> Option<&'a Layer
 
 /// The row each operation occupies, written once.
 ///
-/// `consumes` is generated from this list, and so is a compile-time witness that every arm's row is
-/// the operation's own: the row's published tag must be the tag written beside it. Four rows
-/// consume the same entity kind (isolation, non-copper clearing, cutout and panelize all cut
-/// contours), so without that witness a variant wired to a sibling row still compiles and still
-/// agrees with the guard until the rows diverge.
+/// `consumes` and `operation_row` are generated from this list. Four rows consume the same
+/// entity kind (isolation, non-copper clearing, cutout and panelize all cut contours), so an arm
+/// wired to a sibling row still compiles and still agrees with the guard: what catches that is the
+/// test in `tests/toolpath_authoring.rs` that holds each resolved row against the variant's own
+/// serde tag, never a word written beside the row.
 ///
 /// The list is exhaustive over [`Operation`] apart from the one operation with no strategy at all
-/// ([`Operation::Paint`], refused below): a variant the list does not name leaves `consumes`
+/// ([`Operation::Paint`], refused below): a variant the list does not name leaves the match
 /// non-exhaustive, and an entry the model does not have is a compile error too. The table stays the
 /// one published source: [`authorable_operations_for_layer`] projects it for `cam_context`, so the
 /// guard and the published matrix cannot disagree about what an operation needs.
 macro_rules! operation_rows {
-  ($($variant:ident => $tag:literal => $row:ident),* $(,)?) => {
-    fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
+  ($($variant:ident => $row:ident),* $(,)?) => {
+    /// The matrix row `operation` occupies, or `None` for an operation with no strategy at all.
+    ///
+    /// The pairing is public so a test can hold it against the variant's own serde tag: four rows
+    /// consume the same entity kind, so a variant wired to a sibling row would otherwise compile
+    /// and agree with the guard.
+    pub fn operation_row(operation: &Operation) -> Option<&'static OperationRequirement> {
       match operation {
-        $(Operation::$variant(_) => Ok($row.consumes),)*
-        // The reason is [`crate::generate`]'s own, so the two refusals agree.
-        Operation::Paint(_) => Err((
-          "Paint",
-          "cam-ops has no solder-mask paint strategy to call",
-        )),
+        $(Operation::$variant(_) => Some(&$row),)*
+        Operation::Paint(_) => None,
       }
     }
 
-    const _: () = {
-      $(
-        if !str_eq($row.operation, $tag) {
-          panic!(concat!(
-            stringify!($variant),
-            " is wired to a matrix row that is not its own"
-          ));
-        }
-      )*
-    };
+    fn consumes(operation: &Operation) -> Result<Consumes, (&'static str, &'static str)> {
+      operation_row(operation).map(|row| row.consumes).ok_or((
+        // The reason is [`crate::generate`]'s own, so the two refusals agree.
+        "Paint",
+        "cam-ops has no solder-mask paint strategy to call",
+      ))
+    }
   };
 }
 
@@ -585,32 +583,12 @@ const PANELIZE: OperationRequirement = OperationRequirement {
   consumes: Consumes::Contour,
 };
 
-/// Whether two strings are equal, at compile time.
-///
-/// `==` is not usable in a const context, and the witness in [`operation_rows`] is what keeps a
-/// mis-wired operation from compiling, so the comparison is spelled out byte by byte.
-const fn str_eq(left: &str, right: &str) -> bool {
-  let left = left.as_bytes();
-  let right = right.as_bytes();
-  if left.len() != right.len() {
-    return false;
-  }
-  let mut index = 0;
-  while index < left.len() {
-    if left[index] != right[index] {
-      return false;
-    }
-    index += 1;
-  }
-  true
-}
-
 operation_rows![
-  Isolation => "isolation" => ISOLATION,
-  NonCopperClear => "non_copper_clear" => NON_COPPER_CLEAR,
-  Cutout => "cutout" => CUTOUT,
-  Drilling => "drilling" => DRILLING,
-  Panelize => "panelize" => PANELIZE,
+  Isolation => ISOLATION,
+  NonCopperClear => NON_COPPER_CLEAR,
+  Cutout => CUTOUT,
+  Drilling => DRILLING,
+  Panelize => PANELIZE,
 ];
 
 /// Every operation authoring can compute, and the entity kind each one consumes.
