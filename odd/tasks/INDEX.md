@@ -148,4 +148,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 148 | [tramo5-exportacion-automatizacion](148-tramo5-exportacion-automatizacion.md)            | delivered (T1-T7; O24-O30)                                                    | 2026-12-16 | `96b8d7d`     |
 | 149 | [tramo6-distribucion](149-tramo6-distribucion.md)                                      | delivered (T1-T3; O31-O33)                                                    | 2026-12-17 | `ccc08fb`     |
 | 150 | [tramo7-cierre](150-tramo7-cierre.md)                                                    | delivered (T1; O34; linaje nativo pendiente)                                  | 2026-12-17 | `e96908d`     |
-| 151 | [arc-linearization-hardening](151-arc-linearization-hardening.md)                   | open                                                                          | 2026-12-22 | `—`           |
+| 151 | [arc-linearization-hardening](151-arc-linearization-hardening.md)                   | delivered                                                                     | 2026-12-22 | `9326a15`     |

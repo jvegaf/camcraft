@@ -1,6 +1,6 @@
 # 151 — Endurecer la linearización de arcos en cam-post
 
-Estado: `open` — sin empezar. Dos hallazgos **no bloqueantes** de la revisión nativa `review-74a1df59b58ea45c` (PR #85, linearización de arcos en `cam-post`): un fallback que oculta una resolución inválida y una expansión que no acota la memoria pico. Documentación únicamente: esta ficha registra el trabajo, no toca código.
+Estado: `delivered` — T1 y T2 entregadas en `9326a15` y mergeadas en `ef3e27c` (PR #86). Dos hallazgos **no bloqueantes** de la revisión nativa `review-74a1df59b58ea45c` (PR #85, linearización de arcos en `cam-post`): un fallback que oculta una resolución inválida y una expansión que no acota la memoria pico. Documentación únicamente: esta ficha registra el trabajo, no toca código.
 
 ## Specs
 
@@ -21,8 +21,8 @@ Los dos hallazgos son **no bloqueantes** y la revisión que los produjo está **
 
 ## Tasks
 
-- **T1 · S1** — Hacer visible la resolución inválida: un `Some(0)` construido directamente no puede terminar en un feed silencioso con éxito reportado (rechazo o normalización explícita), con test que fije el estado inválido. Route: writer (`cam-post`). Commit: `—`.
-- **T2 · S2** — Acotar la memoria pico de la expansión: no materializar el segmento entero antes del dispatch, o acotar el total y no sólo el máximo por arco, con test o medición que cubra muchos arcos al máximo aceptado. Route: writer (`cam-post`). Commit: `—`.
+- **T1 · S1** — Hacer visible la resolución inválida: un `Some(0)` construido directamente no puede terminar en un feed silencioso con éxito reportado (rechazo o normalización explícita), con test que fije el estado inválido. Route: writer (`cam-post`). Commit: `9326a15`.
+- **T2 · S2** — Acotar la memoria pico de la expansión: no materializar el segmento entero antes del dispatch, o acotar el total y no sólo el máximo por arco, con test o medición que cubra muchos arcos al máximo aceptado. Route: writer (`cam-post`). Commit: `9326a15`.
 
 ## Log
 
@@ -39,3 +39,6 @@ Los dos hallazgos son **no bloqueantes** y la revisión que los produjo está **
   - GREEN: el mismo comando → `test result: ok. 1 passed; 0 failed`, con pico 2296466 bytes (1,6× por debajo de la cota).
   - Suite enfocada: `cargo test -p cam-post` → todas las suites verdes (7+7+1+29+4+6+4+20+1+3+4 tests, 0 fallos), incluidos los tests de arcos y linearización sin cambios, que fijan la salida exacta.
   - Archivos: `src-tauri/crates/cam-post/src/emit.rs`, `src-tauri/crates/cam-post/tests/arc_linearization_memory.rs`.
+- **L6 (entrega).** Entregada en `9326a15` y mergeada como `ef3e27c` (PR #86). CI verde (changes, frontend, gate, policy, rust-a, rust-b, GitGuardian; bench/parity/perf saltados). Evaluación previa a la entrega del rango commiteado: riesgo medio, `reviewDue` false (por debajo del presupuesto).
+  - T1: un `Some(0)` construido directamente ahora se rechaza en vez de emitir un feed silencioso.
+  - T2: la expansión de arcos hace streaming con memoria pico acotada por arco, no arcos × pasos.
