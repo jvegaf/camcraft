@@ -125,7 +125,7 @@ falla (`src-tauri/src/lib.rs:65-81`). La lista se persiste al abrir o guardar un
 | Campo | Tipo | Significado | Valores válidos | Quién lo escribe |
 |---|---|---|---|---|
 | `theme` | string | Tema que la interfaz aplica como `data-theme` | `dark` (por defecto, `src-tauri/src/lib.rs:115`) y los que conozca `src/lib/ds/theme.ts` | `update_settings_impl` (`src-tauri/src/lib.rs:1875`) |
-| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:439`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1726`) |
+| `postProcessorPath` | string \| null | Ruta del último post-procesador (`.pp`) elegido en `Export G-code`; el diálogo abierto la usa como `defaultPath` | una ruta a un `.pp`, o `null` mientras no se haya elegido ninguno (nunca `""`) | la página, después de las dos selecciones y antes de `cam_program_write` (`src/routes/workbench/+page.svelte:448`), y un `update_settings` sin ruta conserva la guardada (`src-tauri/src/lib.rs:1726`) |
 | `machining` | objeto \| ausente | Valores que el diálogo de programa recuerda entre sesiones: diámetro, avance, plunge y husillo | `diameterMm`, `feedMmPerMin`, `plungeMmPerMin`, `spindleRpm`, cada uno opcional; ausente significa «no enviado» | el diálogo de programa, vía `update_settings`; una escritura que no lo trae conserva el guardado (`src-tauri/src/lib.rs:1848-1852`) |
 
 El DTO lleva doce campos de preferencias —los tres de la tabla y, añadidos por el tramo 145,
