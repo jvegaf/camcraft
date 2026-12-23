@@ -127,6 +127,36 @@ for helper in wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screen
   fi
 done
 
+echo "== el WebDriver se elige en tiempo de corrida y es el propio =="
+# Un puerto fijo deja que el arnés hable con un WebDriver ajeno ya escuchando ahí.
+if grep -Eq '(^|[^0-9])4444([^0-9]|$)' "$HARNESS"; then
+  fail "el arnés fija el puerto WebDriver 4444"
+else
+  pass "el arnés no fija el puerto WebDriver 4444"
+fi
+for needle in 'PORT=$(pick_free_port)' 'tauri-driver --port "$PORT"' 'WD_BASE_URL="http://127.0.0.1:$PORT"'; do
+  if grep -Fq -- "$needle" "$HARNESS"; then
+    pass "el arnés usa el puerto elegido: $needle"
+  else
+    fail "falta el puerto elegido en: $needle"
+  fi
+done
+owns_count=$(grep -Fc 'driver_owns_port' "$HARNESS" || true)
+if [ "$owns_count" -ge 2 ]; then
+  pass "el poll de readiness exige que el listener sea del tauri-driver propio"
+else
+  fail "el poll de readiness no verifica el dueño del listener"
+fi
+poll_line=$(grep -n 'WD_BASE_URL/status' "$HARNESS" | head -1 | cut -d: -f1)
+alive_line=$(grep -n 'ya no está vivo' "$HARNESS" | head -1 | cut -d: -f1)
+session_line=$(grep -n 'wd_call POST /session' "$HARNESS" | head -1 | cut -d: -f1)
+if [ -n "$poll_line" ] && [ -n "$alive_line" ] && [ -n "$session_line" ] \
+  && [ "$poll_line" -lt "$alive_line" ] && [ "$alive_line" -lt "$session_line" ]; then
+  pass "el arnés se niega a crear sesión si su tauri-driver no está vivo"
+else
+  fail "falta la negativa a crear sesión con un tauri-driver muerto (poll=$poll_line alive=$alive_line session=$session_line)"
+fi
+
 echo "== la receta e2e-webdriver pasa el flujo como modo run =="
 # Un flujo no vacío tiene que llegar como `run <flujo>`: el arnés rechaza cualquier otro modo.
 e2e_recipe=$(recipe e2e-webdriver)

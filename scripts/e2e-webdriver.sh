@@ -9,7 +9,7 @@
 # `wd_delete` (ver `usage`). La limpieza (borrar sesión, matar driver y sway) siempre corre en un
 # trap EXIT con cada pid protegido.
 #
-# Entorno verificado en esta máquina: `tauri-driver --port 4444 --native-driver /usr/bin/WebKitWebDriver`
+# Entorno verificado en esta máquina: `tauri-driver --port <libre> --native-driver /usr/bin/WebKitWebDriver`
 # responde `GET /status` con `{"value":{"ready":true,...}}`; `WebKitWebDriver` viene del paquete
 # webkitgtk-6.0 (binario /bin/WebKitWebDriver) y sí habla con el runtime webkit2gtk-4.1 de Tauri.
 # Los endpoints de elemento exigen `Content-Type: application/json` incluso con cuerpo vacío.
@@ -28,11 +28,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 W=${W:-1440}
 H=${H:-900}
-PORT=4444
+PORT=""
 NATIVE_DRIVER=/usr/bin/WebKitWebDriver
 APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
 
-WD_BASE_URL="http://127.0.0.1:$PORT"
+WD_BASE_URL=""
 WD_SESSION_ID=""
 WD_SESSION_ACTIVE=0
 
@@ -223,20 +223,82 @@ if [[ -z "$sway_sock" || -z "$wl_display" ]]; then
 fi
 export SWAYSOCK="$sway_sock" WAYLAND_DISPLAY="$wl_display" GDK_BACKEND=wayland
 
+# --- puerto libre --------------------------------------------------------
+# El puerto fijo dejaba que el arnés hablara con un WebDriver ya escuchando ahí: si el
+# tauri-driver propio moría por la colisión, el poll de readiness igual aceptaba al ajeno.
+port_in_use() { # puerto
+  local port=$1
+  if command -v ss >/dev/null 2>&1; then
+    [[ -n "$(ss -ltnH "sport = :$port" 2>/dev/null || true)" ]]
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -ti "tcp:$port" >/dev/null 2>&1
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null
+  fi
+}
+
+pick_free_port() {
+  local port
+  for _ in $(seq 1 100); do
+    port=$(( 20000 + RANDOM % 40000 ))
+    if ! port_in_use "$port"; then
+      printf '%s\n' "$port"
+      return 0
+    fi
+  done
+  return 1
+}
+
+listener_pids() { # puerto
+  local port=$1
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnpH "sport = :$port" 2>/dev/null | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -ti "tcp:$port" 2>/dev/null || true
+  fi
+}
+
+# Sólo acepta el listener que abrió nuestro tauri-driver; sin ss ni lsof alcanza con que siga vivo.
+driver_owns_port() {
+  local pid pids
+  if ! command -v ss >/dev/null 2>&1 && ! command -v lsof >/dev/null 2>&1; then
+    kill -0 "$driver_pid" 2>/dev/null
+    return
+  fi
+  pids=$(listener_pids "$PORT")
+  [[ -n "$pids" ]] || return 1
+  for pid in $pids; do
+    [[ "$pid" == "$driver_pid" ]] && return 0
+  done
+  return 1
+}
+
+PORT=$(pick_free_port) || { echo "no se encontró un puerto libre para tauri-driver" >&2; exit 1; }
+WD_BASE_URL="http://127.0.0.1:$PORT"
+
 # --- tauri-driver --------------------------------------------------------
 tauri-driver --port "$PORT" --native-driver "$NATIVE_DRIVER" >"$TMP_ROOT/tauri-driver.log" 2>&1 &
 driver_pid=$!
 
 ready=false
 for _ in $(seq 1 200); do
-  if curl -sS "$WD_BASE_URL/status" 2>/dev/null | jq -e '.value.ready == true' >/dev/null 2>&1; then
+  kill -0 "$driver_pid" 2>/dev/null || break
+  if curl -sS "$WD_BASE_URL/status" 2>/dev/null | jq -e '.value.ready == true' >/dev/null 2>&1 \
+    && driver_owns_port; then
     ready=true; break
   fi
-  kill -0 "$driver_pid" 2>/dev/null || break
   sleep 0.1
 done
 if [[ "$ready" != true ]]; then
-  echo "tauri-driver no quedó listo; ver $TMP_ROOT/tauri-driver.log" >&2
+  if ! kill -0 "$driver_pid" 2>/dev/null; then
+    echo "tauri-driver ($driver_pid) terminó sin quedar listo en el puerto $PORT; no se crea sesión contra un WebDriver ajeno (ver $TMP_ROOT/tauri-driver.log)" >&2
+  else
+    echo "tauri-driver no quedó listo; ver $TMP_ROOT/tauri-driver.log" >&2
+  fi
+  exit 1
+fi
+if ! kill -0 "$driver_pid" 2>/dev/null; then
+  echo "tauri-driver ($driver_pid) ya no está vivo en el puerto $PORT; no se crea sesión contra un WebDriver ajeno (ver $TMP_ROOT/tauri-driver.log)" >&2
   exit 1
 fi
 
