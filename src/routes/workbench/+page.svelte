@@ -415,11 +415,8 @@ async function handleExportGcode() {
     const stored = settings.postProcessorPath ?? null;
     let post = stored;
     if (!post) {
-      const picked = await open({
-        multiple: false,
-        filters: [{ name: 'Post-processor', extensions: ['pp'] }]
-      });
-      if (typeof picked !== 'string') return;
+      const picked = await pickPost();
+      if (!picked) return;
       post = picked;
     }
     const target = await save({
@@ -430,32 +427,65 @@ async function handleExportGcode() {
     // new to write, and re-writing it would let the picker's answer overwrite an explicit choice.
     // The post was chosen and is not the failure, so it is remembered before the write: an export
     // that the command then refuses still leaves the next export on the post the operator picked.
-    // Remembering it is a convenience for that next export, never a precondition for this one, so
-    // its failure is contained here on purpose: a settings file that cannot be written (read-only
-    // app data, a failing `update_settings`) loses the preference and not the program. It stays out
-    // of the handler's `error` status for the same reason — the write below is what the operator
-    // asked for, and the preference was not part of that request.
-    if (!stored) {
-      try {
-        await invoke<AppSettings>('update_settings', {
-          settings: { ...settings, postProcessorPath: post }
-        });
-      } catch {
-        // Swallowed on purpose, not by accident: surfacing it would turn an unsaved setting into a
-        // failed export, and re-throwing would abort a write that is still valid.
-      }
+    if (!stored) await rememberPost(settings, post);
+    try {
+      reportProgramWritten(
+        await invoke<ProgramFile>('cam_program_write', {
+          request: { postPath: post, outPath: target }
+        })
+      );
+    } catch (e) {
+      // R3-001: a stored post the write rejected (stale path, missing file, wrong dialect) is not
+      // a dead end. The refusal stays on the bar, the picker offers a replacement, and the write is
+      // retried once with it. Cancelling leaves the refusal in place; a second failure propagates
+      // to the outer handler, so the recovery never loops.
+      if (!stored) throw e;
+      const refusal = normalizeCommandRefusal(e);
+      setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+      const replacement = await pickPost();
+      if (!replacement) return;
+      // The stored post is exactly what was just rejected, so the replacement does replace it.
+      await rememberPost(settings, replacement);
+      reportProgramWritten(
+        await invoke<ProgramFile>('cam_program_write', {
+          request: { postPath: replacement, outPath: target }
+        })
+      );
     }
-    const written = await invoke<ProgramFile>('cam_program_write', {
-      request: { postPath: post, outPath: target }
-    });
-    setStatus(
-      `Program written: ${written.path} · ${written.lines} lines · ${written.blocks} blocks`,
-      'ok'
-    );
   } catch (e) {
     const refusal = normalizeCommandRefusal(e);
     setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
   }
+}
+
+// The `.pp` dialog both the first export and the R3-001 recovery use: one filter, one file.
+async function pickPost(): Promise<string | null> {
+  const picked = await open({
+    multiple: false,
+    filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+  });
+  return typeof picked === 'string' ? picked : null;
+}
+
+// A post chosen in this export becomes the next export's preference. Its failure is contained on
+// purpose: a settings file that cannot be written (read-only app data, a failing `update_settings`)
+// loses the preference and not the program, so it stays out of the handler's `error` status.
+async function rememberPost(settings: AppSettings, post: string): Promise<void> {
+  try {
+    await invoke<AppSettings>('update_settings', {
+      settings: { ...settings, postProcessorPath: post }
+    });
+  } catch {
+    // Swallowed on purpose, not by accident: surfacing it would turn an unsaved setting into a
+    // failed export, and re-throwing would abort a write that is still valid.
+  }
+}
+
+function reportProgramWritten(written: ProgramFile): void {
+  setStatus(
+    `Program written: ${written.path} · ${written.lines} lines · ${written.blocks} blocks`,
+    'ok'
+  );
 }
 
 // 148 T1 (S1 · G-EXP-02): the document export. One save dialog — defaulting to the name the
