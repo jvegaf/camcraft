@@ -51,3 +51,16 @@ Hallazgos no bloqueantes de la revisión. Citas verbatim; el estado de cada uno 
   **Resuelto en `2c69d1d`** («fix(workbench): recover from a rejected stored post on export»): ante un post guardado rechazado, el rechazo sigue visible, se abre el selector, la elección se persiste y la escritura se reintenta una vez; cancelar conserva el error y un segundo fallo se propaga (sin bucle). Evidencia: `pnpm vitest run src/routes/workbench/page.test.ts` → 47 passed.
 
 R2-001 (el estado de la ficha y del índice) queda resuelto con esta actualización.
+
+## Linajes nativos pendientes
+
+Dos linajes de revisión nativa no pueden avanzar. Quedan pendientes, documentados igual que O17.
+
+- **`review-ea189dc2e01298f3`** (tier alto, 323 líneas originales): levantó el hallazgo CRITICAL de corrección **R2-1**, corregido en `0443cad`. Está atascado en `correction_required` porque el único paso ofrecido es un validador dirigido cuyo slot de entrada (`provider_targeted_validator`, `artifact_path_or_stdin`) necesita el resultado crudo del validador, que la ruta del host Pi no puede producir; el binding enviado a la fachada fue rechazado por un hash que no coincide.
+- **`review-20a5715c1a507af5`** (tier alto, 240 líneas originales): levantó dos hallazgos CRITICAL sobre la lógica de post-recuperación, corregidos en `c09190f`; atascado de la misma forma.
+
+Un reclaim (`reset`) del primero fue autorizado por el mantenedor e intentado; devolvió `native-operation-failed` con `mutation_outcome: unknown`, y un status posterior mostró la autoridad todavía presente e intacta, así que no se repitió.
+
+Un preflight de `repair` informó `repaired: false`, `compact_authority: immutable-untouched` y una evaluación de reparación `unsupported`: no hay autoridad dañada que reparar.
+
+Estado: ambos linajes siguen pendientes. Terminarlos requiere el modo `--execute` del validador expuesto por la fachada.
