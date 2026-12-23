@@ -605,11 +605,13 @@ describe('workbench page', () => {
     expect(workbenchState.statusMessage).toBe('Ready');
   });
 
-  // The picker opens where the operator last chose: the settings carry the post-processor path, and
-  // a settings file without it asks for a post without inventing a starting directory.
-  it('offers the stored post-processor as the picker starting path', async () => {
+  // 152 T3 (S3): the stored post is a preference, not a starting hint. It is what the operator
+  // chose last time (the picker below, or an explicit change in the program window's selector
+  // through `select_post`), so the export reuses it and never asks again while it is stored.
+  it('exports with the stored post-processor without opening the post picker', async () => {
     const dialog = await import('@tauri-apps/plugin-dialog');
-    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/last.pp');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/other.pp');
     vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
     bridgeWithProgramFile({
       theme: 'dark',
@@ -620,15 +622,22 @@ describe('workbench page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Export G-code' }));
 
+    // The stored post goes straight to the write, even though the picker would have answered a
+    // different file: an explicit selection is not re-asked.
     await waitFor(() =>
-      expect(dialog.open).toHaveBeenCalledWith({
-        multiple: false,
-        filters: [{ name: 'Post-processor', extensions: ['pp'] }],
-        defaultPath: '/tmp/posts/last.pp'
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/last.pp', outPath: '/tmp/board.gcode' }
       })
+    );
+    expect(dialog.open).not.toHaveBeenCalled();
+    // Nothing was chosen in this export, so the stored preference is left exactly as it was.
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'update_settings'
     );
   });
 
+  // With no stored post there is nothing to reuse, so the export still asks: the same `.pp`
+  // dialog, and no invented starting directory.
   it('asks for the post-processor without a starting path when none is stored', async () => {
     const dialog = await import('@tauri-apps/plugin-dialog');
     vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/grbl.pp');
@@ -643,6 +652,62 @@ describe('workbench page', () => {
     expect(vi.mocked(dialog.open).mock.calls.at(-1)?.[0]).not.toHaveProperty(
       'defaultPath'
     );
+  });
+
+  // 152 T3 (S3): the choice is remembered, so the next export in the same session reuses it. The
+  // first export asks and stores; the second reads the stored post and writes with it directly.
+  it('reuses the post chosen by the previous export', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.save).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/first.pp');
+    vi.mocked(dialog.save)
+      .mockResolvedValueOnce('/tmp/one.gcode')
+      .mockResolvedValueOnce('/tmp/two.gcode');
+    let settings: { theme: string; postProcessorPath?: string | null } = {
+      theme: 'dark'
+    };
+    invoke.mockImplementation(
+      (command: string, args?: { settings?: typeof settings }) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'cam_context':
+            return Promise.resolve(camContext);
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve(recents);
+          case 'get_settings':
+            return Promise.resolve(settings);
+          case 'update_settings':
+            settings = args?.settings ?? settings;
+            return Promise.resolve(settings);
+          case 'cam_program_write':
+            return Promise.resolve(programFile);
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
+      }
+    );
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/first.pp', outPath: '/tmp/one.gcode' }
+      })
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_program_write', {
+        request: { postPath: '/tmp/posts/first.pp', outPath: '/tmp/two.gcode' }
+      })
+    );
+    // Asked once, for the first export only.
+    expect(dialog.open).toHaveBeenCalledTimes(1);
   });
 
   // The path the operator picked is what the next export starts from, so the successful export

@@ -196,8 +196,9 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   `active: false` entre importaciones (`src-tauri/src/lib.rs:import_progress_impl`,
   `:ImportStage`).
 - `SettingsDto` lleva `theme` (por defecto `"dark"`, `src-tauri/src/lib.rs:221`) y las preferencias
-  del tramo 145 (T4–T6): `postProcessorPath`, la ruta del último `.pp` que se eligió para
-  `Export G-code` (`src-tauri/src/lib.rs:153-157`); `window`, la geometría física de la última
+  del tramo 145 (T4–T6): `postProcessorPath`, la ruta del último `.pp` elegido —en el export o
+  en el selector de `ProgramWindow`, que lo escribe con `select_post`
+  (`src-tauri/src/lib.rs:153-157`); `window`, la geometría física de la última
   ventana cerrada (`WindowGeometryDto`); `autosave`, el flag del tic (145 T5, S14); `gridX`,
   `gridY`, `snapMax` y `workspace`, la rejilla, el snapping y la página del lienzo (145 T6, S16);
   `units` (`"mm"` \| `"in"`), `unitsPrecision` y `language` (`"en"` \| `"es"`), las unidades y el
@@ -223,10 +224,11 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   escribir nada; un archivo inválido responde `settings_import_invalid`, uno de versión
   desconocida `settings_import_version_unsupported`, y las preferencias vigentes y su archivo
   quedan como estaban. Uno válido se escribe con el mismo escritor atómico de toda preferencia y
-  solo después cambia el runtime (`src-tauri/src/lib.rs:settings_import_impl`). La página usa `postProcessorPath` como `defaultPath` del
-  diálogo abierto y guarda la ruta elegida antes de `cam_program_write`, para que un export que el
-  comando rechaza no olvide el archivo que la persona sí eligió
-  (`src/routes/workbench/+page.svelte:401-443`).
+  solo después cambia el runtime (`src-tauri/src/lib.rs:settings_import_impl`). La página reutiliza
+  `postProcessorPath` como el post del export y abre el diálogo sólo cuando no hay ninguno guardado;
+  la ruta elegida se guarda antes de `cam_program_write`, para que un export que el comando rechaza
+  no olvide el archivo que la persona sí eligió
+  (`src/routes/workbench/+page.svelte:handleExportGcode`).
 
 ## Estado CAM
 
@@ -345,10 +347,11 @@ Notas de comportamiento, leídas del cuerpo de cada impl:
   aparece en la escritura, que ocurre después de que el programa exista como texto.
 - `cam_program_write` **ya no es el único de los dos que el frontend invoca**: `Export G-code`
   (grupo `Job` del ribbon) llama `handleExportGcode` (`src/routes/workbench/+page.svelte`),
-  que toma `postPath` de un diálogo de apertura filtrado a `.pp` y `outPath` de un diálogo de
-  guardado filtrado a `.gcode` y `.nc`, y sólo entonces invoca el comando con
-  `{ request: { postPath, outPath } }`. Una cancelación en cualquiera de los dos diálogos no
-  invoca nada. Y `cam_program` tiene consumidor desde el tramo 146 (O20, S15): la ventana de
+  que toma `postPath` del `postProcessorPath` guardado y sólo abre el diálogo filtrado a `.pp`
+  cuando no hay ninguno (la elección explícita del selector de `ProgramWindow` también vive ahí,
+  escrita por `select_post`); `outPath` sale de un diálogo de guardado filtrado a `.gcode` y `.nc`,
+  y sólo entonces invoca el comando con `{ request: { postPath, outPath } }`. Una cancelación en
+  el diálogo que se abra no invoca nada. Y `cam_program` tiene consumidor desde el tramo 146 (O20, S15): la ventana de
   código `ProgramWindow`, montada en el layout raíz y abierta por el comando `Code editor` del
   ribbon (`Shift+E`, siempre disponible —un documento sin toolpath es una negativa que la
   ventana dice, no un comando que se deshabilita—). La ventana invoca `cam_program` con la ruta

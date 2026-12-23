@@ -406,35 +406,44 @@ type AppSettings = { theme: string; postProcessorPath?: string | null };
 
 async function handleExportGcode() {
   try {
-    // 129 T6 + post preference: the open dialog starts where the operator last chose, so the post
-    // path the settings remembered is the dialog's `defaultPath`. No stored path means no
-    // `defaultPath` at all: the dialog keeps its own last directory.
+    // 152 T3 (S3): the post is a preference, not a per-export question. `get_settings` already
+    // carries the post the operator chose last time — the picker below, or an explicit change in
+    // the program window's selector through `select_post` — so it is reused directly and the post
+    // dialog opens only when nothing is stored yet. An explicit selection therefore wins over
+    // asking again.
     const settings = await invoke<AppSettings>('get_settings');
-    const lastPost = settings.postProcessorPath ?? null;
-    const post = await open({
-      multiple: false,
-      filters: [{ name: 'Post-processor', extensions: ['pp'] }],
-      ...(lastPost ? { defaultPath: lastPost } : {})
-    });
-    if (typeof post !== 'string') return;
+    const stored = settings.postProcessorPath ?? null;
+    let post = stored;
+    if (!post) {
+      const picked = await open({
+        multiple: false,
+        filters: [{ name: 'Post-processor', extensions: ['pp'] }]
+      });
+      if (typeof picked !== 'string') return;
+      post = picked;
+    }
     const target = await save({
       filters: [{ name: 'G-code program', extensions: ['gcode', 'nc'] }]
     });
     if (!target) return;
+    // Only a post chosen in this export is remembered: with one already stored there is nothing
+    // new to write, and re-writing it would let the picker's answer overwrite an explicit choice.
     // The post was chosen and is not the failure, so it is remembered before the write: an export
-    // that the command then refuses still leaves the next dialog on the post the operator picked.
-    // Remembering it is a convenience for that next dialog, never a precondition for this export, so
+    // that the command then refuses still leaves the next export on the post the operator picked.
+    // Remembering it is a convenience for that next export, never a precondition for this one, so
     // its failure is contained here on purpose: a settings file that cannot be written (read-only
     // app data, a failing `update_settings`) loses the preference and not the program. It stays out
     // of the handler's `error` status for the same reason — the write below is what the operator
     // asked for, and the preference was not part of that request.
-    try {
-      await invoke<AppSettings>('update_settings', {
-        settings: { ...settings, postProcessorPath: post }
-      });
-    } catch {
-      // Swallowed on purpose, not by accident: surfacing it would turn an unsaved setting into a
-      // failed export, and re-throwing would abort a write that is still valid.
+    if (!stored) {
+      try {
+        await invoke<AppSettings>('update_settings', {
+          settings: { ...settings, postProcessorPath: post }
+        });
+      } catch {
+        // Swallowed on purpose, not by accident: surfacing it would turn an unsaved setting into a
+        // failed export, and re-throwing would abort a write that is still valid.
+      }
     }
     const written = await invoke<ProgramFile>('cam_program_write', {
       request: { postPath: post, outPath: target }
