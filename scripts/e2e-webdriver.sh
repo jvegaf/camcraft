@@ -159,8 +159,10 @@ wd_delete() {
 }
 
 # Un flujo puede lanzar `bash` y esperar los helpers adentro: se exportan junto con las variables
-# que leen. La sesión vive en este proceso; `wd_delete` en un subproceso no cambia el estado de acá.
-export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE
+# que leen (las constantes de tiempo y la tecla Tab incluidas: un hijo con `set -u` fallaba con
+# «unbound variable» antes de llegar al WebDriver). La sesión vive en este proceso; `wd_delete` en
+# un subproceso no cambia el estado de acá.
+export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE WD_CURL_MAX_TIME WD_SESSION_MAX_TIME WD_KEY_TAB
 export -f wd_call wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete
 
 # La limpieza se define al nivel del archivo (no dentro de `main`) para que también exista al

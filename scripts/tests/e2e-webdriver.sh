@@ -483,6 +483,24 @@ else
   fail "wd_delete no pidió el DELETE de sesión"
 fi
 
+# R3-002: los helpers se exportan con `export -f` para correr en un Bash hijo, así que las
+# constantes que leen tienen que llegar exportadas también. Con `bash -uc` (nounset) una constante
+# no exportada rompe el helper antes de llegar al WebDriver; sin nounset, el Tab saldría vacío.
+: >"$WORK/stub-requests.log"
+if wd_env bash -uc '[[ -n $WD_CURL_MAX_TIME && -n $WD_SESSION_MAX_TIME && -n $WD_KEY_TAB ]] && wd_actions_tab' \
+  >"$WORK/out" 2>"$WORK/err"; then
+  pass "wd_actions_tab corre en un Bash hijo bajo set -u"
+else
+  fail "wd_actions_tab falla en un Bash hijo bajo set -u: constantes sin exportar"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+if grep -Eq 'POST /session/S/actions .*e004' "$WORK/stub-requests.log"; then
+  pass "el Bash hijo manda Tab con WD_KEY_TAB exportada"
+else
+  fail "el Bash hijo no manda Tab: WD_KEY_TAB no llegó exportada"
+  sed 's/^/      /' "$WORK/stub-requests.log" >&2
+fi
+
 # Fallo por status HTTP: un 500 con cuerpo no-WebDriver no puede pasar por éxito, y `wd_click`,
 # que descarta la salida, tiene que fallar igual.
 jq '.[0].status = 500 | .[0].body = "boom: error del gateway"' "$WORK/stub-routes.json" >"$WORK/routes.new"
