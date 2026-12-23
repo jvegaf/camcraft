@@ -477,7 +477,10 @@ async function pickPost(): Promise<string | null> {
 // A post chosen in this export becomes the next export's preference. Its failure is contained on
 // purpose: a settings file that cannot be written (read-only app data, a failing `update_settings`)
 // loses the preference and not the program, so it stays out of the handler's `error` status.
-async function rememberPost(settings: AppSettings, post: string): Promise<void> {
+async function rememberPost(
+  settings: AppSettings,
+  post: string
+): Promise<void> {
   try {
     await invoke<AppSettings>('update_settings', {
       settings: { ...settings, postProcessorPath: post }
