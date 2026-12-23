@@ -77,9 +77,9 @@ tooling.
 
 ## Known traps
 
-- `fixtures/ui/svelte-workbench.png` predates the egui retirement: it shows a 3D viewport and a
-  seven-command ribbon that no longer exist, so the scene fails by ~75% of pixels for reasons older
-  than any current change. Read the image before blaming a diff.
+- The `svelte-workbench` scene has no reference PNG any more: a capture reports `CAPTURED` without
+  comparing, and the visual comparison is done by hand against the FlatCAM goldens in
+  `fixtures/e2e/goldens/`. Read the image before blaming a diff.
 - The capture's live perf HUD varies between runs (~0.01% of pixels); everything else is stable.
 - `WEBKIT_DISABLE_COMPOSITING_MODE=1` and `LIBGL_ALWAYS_SOFTWARE=1` make the window alternate between
   blank and real UI; the harness documents why they are deliberately absent.

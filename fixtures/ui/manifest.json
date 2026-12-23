@@ -63,7 +63,8 @@
     {
       "id": "svelte-workbench",
       "renderer": "tauri",
-      "reference": "svelte-workbench.png",
+      "reference": "",
+      "reference_status": "referencia removida el 2026-12-23 por decisión del dueño: el e2e ahora compara contra los goldens de FlatCAM en fixtures/e2e/goldens/. La escena sigue capturando el workbench para comparación a ojo, pero ningún PNG se compara automáticamente.",
       "route": "/workbench",
       "seed": {
         "recents": []
