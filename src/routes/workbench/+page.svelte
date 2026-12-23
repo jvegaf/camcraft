@@ -435,12 +435,14 @@ async function handleExportGcode() {
         })
       );
     } catch (e) {
-      // R3-001: a stored post the write rejected (stale path, missing file, wrong dialect) is not
-      // a dead end. The refusal stays on the bar, the picker offers a replacement, and the write is
-      // retried once with it. Cancelling leaves the refusal in place; a second failure propagates
-      // to the outer handler, so the recovery never loops.
-      if (!stored) throw e;
+      // R3-001: only a refusal the post itself caused (stale path, missing file, wrong dialect)
+      // is a dead end worth recovering from. The refusal stays on the bar, the picker offers a
+      // replacement, and the write is retried once with it. Cancelling leaves the refusal in
+      // place; a second failure propagates to the outer handler, so the recovery never loops.
+      // Anything else (an unwritable destination, a failed emit) is not the post's fault: it goes
+      // to the outer handler exactly as before, with no picker, no stored change and no retry.
       const refusal = normalizeCommandRefusal(e);
+      if (!stored || !POST_REFUSAL_CODES.includes(refusal.code)) throw e;
       setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
       const replacement = await pickPost();
       if (!replacement) return;
@@ -457,6 +459,11 @@ async function handleExportGcode() {
     setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
   }
 }
+
+// The refusals `cam_program_write` answers with when the post is what it could not use
+// (`src-tauri/src/program.rs`): the file could not be read, or it is not a usable dialect. Only
+// these say the stored post was rejected; every other code is about the document or the write.
+const POST_REFUSAL_CODES = ['post_unreadable', 'post_invalid'];
 
 // The `.pp` dialog both the first export and the R3-001 recovery use: one filter, one file.
 async function pickPost(): Promise<string | null> {

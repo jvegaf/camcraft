@@ -693,6 +693,49 @@ describe('workbench page', () => {
     expect(dialog.open).toHaveBeenCalledTimes(1);
   });
 
+  // R3-001 follow-up (R2-1): the recovery belongs to a refusal the post caused, not to any
+  // failure of the write. An unwritable destination with a valid stored post keeps baseline's
+  // behavior exactly: the error is on the bar, no picker opens, no preference changes, no retry.
+  it('reports an unrelated write failure without offering a post replacement', async () => {
+    const dialog = await import('@tauri-apps/plugin-dialog');
+    vi.mocked(dialog.open).mockClear();
+    vi.mocked(dialog.open).mockResolvedValue('/tmp/posts/fresh.pp');
+    vi.mocked(dialog.save).mockResolvedValue('/tmp/board.gcode');
+    bridgeWithProgramFile({
+      theme: 'dark',
+      postProcessorPath: '/tmp/posts/last.pp'
+    });
+    const bridge = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'cam_program_write') {
+        return Promise.reject({
+          code: 'program_write_failed',
+          message: '/tmp/board.gcode: Permission denied'
+        });
+      }
+      return bridge?.(command, args);
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('button', { name: 'Export G-code' }));
+
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+    expect(workbenchState.statusMessage).toBe(
+      'Error: program_write_failed: /tmp/board.gcode: Permission denied'
+    );
+    // The stored post was not the failure, so nothing offers to replace it…
+    expect(dialog.open).not.toHaveBeenCalled();
+    // …nothing is remembered over it…
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      'update_settings'
+    );
+    // …and the write is not retried.
+    expect(
+      invoke.mock.calls.filter(([command]) => command === 'cam_program_write')
+    ).toHaveLength(1);
+  });
+
   // R3-001: cancelling the replacement leaves the rejection on the bar, and writes nothing more.
   it('keeps the rejected stored post error when the replacement picker is cancelled', async () => {
     const dialog = await import('@tauri-apps/plugin-dialog');
