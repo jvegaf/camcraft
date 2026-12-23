@@ -37,9 +37,9 @@ Los tres ítems salen del `## Pendiente` de [`129-pcb-workflow-spine.md`](129-pc
 - **L8 (revisión nativa del candidato de la rama, `review-1d105e6084ce080c`).** Revisión del candidato de rama, tier alto: aprobada. El linaje anterior (`review-ea189dc2e01298f3`) había levantado R2-1, corregido en `0443cad`, y sigue pendiente por un binding rechazado del validador dirigido (el mismo callejón sin salida que O17, con decisión del mantenedor abierta). Fusionada como `baa65fb` (PR #88), CI verde.
 - **L9 (pendientes R2-002 y R3-001 corregidos, `b6688ee` y `2c69d1d`).** Los dos hallazgos no bloqueantes de `## Pendiente` quedan corregidos. R2-002 en `b6688ee`: la rama `Some(row)` de `every_operation_resolves_to_the_matrix_row_its_own_serde_tag_names` afirma que la fila resuelta está en `OPERATION_REQUIREMENTS`; `cargo test -p cam-app --test toolpath_authoring` → 38 passed. R3-001 en `2c69d1d`: ante un post guardado rechazado el rechazo sigue visible, se abre el selector, la elección se persiste y la escritura se reintenta una vez; cancelar conserva el error y un segundo fallo se propaga (sin bucle); `pnpm vitest run src/routes/workbench/page.test.ts` → 47 passed. Documentación únicamente: esta ficha registra los commits, no los repite.
 
-## Pendiente
+## Hallazgos de la revisión
 
-Hallazgos no bloqueantes de la revisión que **no** se corrigieron. Citas verbatim.
+Hallazgos no bloqueantes de la revisión. Citas verbatim; el estado de cada uno se anota bajo su cita.
 
 - **R2-002 (legibilidad, `src-tauri/crates/cam-app/tests/toolpath_authoring.rs:1065-1074`):**
   > The new row-wiring test computes `named_by_the_matrix` but only uses it in the `None` branch; for `Some(row)` it never asserts that the resolved row appears in `OPERATION_REQUIREMENTS`. A future operation wired in src-tauri/crates/cam-app/src/authoring.rs:586-592 with a row constant omitted from the published matrix would still pass this test, despite the macro comment claiming the guard and published matrix cannot disagree.
