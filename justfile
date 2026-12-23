@@ -151,4 +151,4 @@ ui-review-determinism scene="":
 
 # Flujo e2e manejado por WebDriver sobre la ventana Tauri real (sway headless).
 e2e-webdriver flow="":
-  scripts/e2e-webdriver.sh {{flow}}
+  scripts/e2e-webdriver.sh{{ if flow != "" { " run " + flow } else { "" } }}

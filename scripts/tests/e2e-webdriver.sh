@@ -21,6 +21,16 @@ for path in "$HARNESS" "$SKILL" "$JUSTFILE"; do
   fi
 done
 
+# La receta de un target de `just`: líneas después de `target:` (con parámetros opcionales) hasta el
+# siguiente target sin indentar.
+recipe() { # target
+  awk -v target="$1" '
+    $0 ~ "^" target "([[:space:]].*)?:[[:space:]]*$" { inside = 1; next }
+    inside && /^[^[:space:]#][^:]*:/ { exit }
+    inside { print }
+  ' "$JUSTFILE"
+}
+
 echo "== la ayuda no arranca nada y nombra el modo run =="
 if bash "$HARNESS" >"$WORK/out" 2>"$WORK/err"; then
   pass "sin argumentos sale 0"
@@ -116,6 +126,16 @@ for helper in wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screen
     fail "falta el helper: $helper"
   fi
 done
+
+echo "== la receta e2e-webdriver pasa el flujo como modo run =="
+# Un flujo no vacío tiene que llegar como `run <flujo>`: el arnés rechaza cualquier otro modo.
+e2e_recipe=$(recipe e2e-webdriver)
+if grep -Eq 'e2e-webdriver\.sh.*" run " \+ flow' <<<"$e2e_recipe"; then
+  pass "la receta pasa run antes del flujo"
+else
+  fail "la receta no pasa run antes del flujo"
+  sed 's/^/      /' <<<"$e2e_recipe" >&2
+fi
 
 echo "== la skill ya no dice que WebDriver no existe =="
 if grep -Eqi 'WebDriver:?[[:space:]]*(not installed|no está instalado)' "$SKILL"; then
