@@ -1,6 +1,6 @@
 # 152 — Cobertura de operaciones y preferencia de post
 
-Estado: `open` — tres ítems declarados pendientes en la ficha 129 (`## Pendiente`) y todavía vivos en el árbol: la cobertura del test de propiedad de `Operation`, las filas de `Consumes` compartidas y la preferencia de post-procesador. Documentación únicamente: esta ficha registra el trabajo, no toca código.
+Estado: `delivered` — T1–T3 y la corrección R2-1 entregadas y fusionadas en `baa65fb` (PR #88). Documentación únicamente: esta ficha registra el trabajo, no toca código.
 
 ## Specs
 
@@ -34,3 +34,15 @@ Los tres ítems salen del `## Pendiente` de [`129-pcb-workflow-spine.md`](129-pc
 - **L5 (T2 · S2, `163714f`).** `operation_rows!` genera `consumes` junto con un testigo `const` que compara la fila de cada brazo con la de la propia variante: cablear Cutout a ISOLATION ya no compila (E0080, «Cutout is wired to a matrix row that is not its own»). Comportamiento sin cambios. Evidencia: `cargo test -p cam-app` verde. Archivo: `src-tauri/crates/cam-app/src/authoring.rs`.
 - **L6 (T3 · S3, `630e52c`).** `handleExportGcode` escribe con el `postProcessorPath` guardado y sólo abre el selector cuando no hay ninguno; el post elegido en la exportación se persiste y una elección explícita en el selector sigue ganando. Evidencia: `pnpm vitest run src/routes/workbench/page.test.ts` → 44 passed. Archivos: `src/routes/workbench/+page.svelte`, `src/routes/workbench/page.test.ts`, `docs/api/tauri-ipc.md`.
 - **L7 (revisión nativa del candidato, `review-ea189dc2e01298f3`).** Revisión de la rama candidata, tier alto, 323 líneas. Un hallazgo de corrección **R2-1** (legibilidad, CRITICAL): el testigo `const` solo comparaba la fila con una etiqueta literal escrita a mano, así que una mentira consistente compilaba y pasaba el test de acuerdo. Corregido en `0443cad` (63 inserciones, 52 borrados): `operation_row()` y un test que compara la fila de cada variante con su etiqueta serde; `cargo test -p cam-app --test toolpath_authoring` → 38 passed. Hallazgos no bloqueantes anotados: **R2-2**, **R2-3** y **R3-001**. El slot del validador dirigido sigue bloqueado por un hash de binding rechazado (el mismo callejón sin salida que O17), pendiente de una decisión del mantenedor.
+- **L8 (revisión nativa del candidato de la rama, `review-1d105e6084ce080c`).** Revisión del candidato de rama, tier alto: aprobada. El linaje anterior (`review-ea189dc2e01298f3`) había levantado R2-1, corregido en `0443cad`, y sigue pendiente por un binding rechazado del validador dirigido (el mismo callejón sin salida que O17, con decisión del mantenedor abierta). Fusionada como `baa65fb` (PR #88), CI verde.
+
+## Pendiente
+
+Hallazgos no bloqueantes de la revisión que **no** se corrigieron. Citas verbatim.
+
+- **R2-002 (legibilidad, `src-tauri/crates/cam-app/tests/toolpath_authoring.rs:1065-1074`):**
+  > The new row-wiring test computes `named_by_the_matrix` but only uses it in the `None` branch; for `Some(row)` it never asserts that the resolved row appears in `OPERATION_REQUIREMENTS`. A future operation wired in src-tauri/crates/cam-app/src/authoring.rs:586-592 with a row constant omitted from the published matrix would still pass this test, despite the macro comment claiming the guard and published matrix cannot disagree.
+- **R3-001 (fiabilidad, `src/routes/workbench/+page.svelte:415-424`):**
+  > With a stale or unusable stored post path, the handler provides no in-flow way to select a replacement: it reuses the stored value and suppresses the .pp picker, so a backend rejection of that path cannot be recovered from Export G-code.
+
+R2-001 (el estado de la ficha y del índice) queda resuelto con esta actualización.

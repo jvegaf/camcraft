@@ -149,4 +149,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 149 | [tramo6-distribucion](149-tramo6-distribucion.md)                                      | delivered (T1-T3; O31-O33)                                                    | 2026-12-17 | `ccc08fb`     |
 | 150 | [tramo7-cierre](150-tramo7-cierre.md)                                                    | delivered (T1; O34; linaje nativo pendiente)                                  | 2026-12-17 | `e96908d`     |
 | 151 | [arc-linearization-hardening](151-arc-linearization-hardening.md)                   | delivered                                                                     | 2026-12-22 | `9326a15`     |
-| 152 | [operation-coverage-and-post-preference](152-operation-coverage-and-post-preference.md) | open                                                                          | 2026-12-22 | `—`           |
+| 152 | [operation-coverage-and-post-preference](152-operation-coverage-and-post-preference.md) | delivered                                                                     | 2026-12-22 | `2cfda8a`     |
