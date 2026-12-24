@@ -6,7 +6,8 @@ Tauri window through `scripts/e2e-webdriver.sh run scripts/e2e-flows/board-flow.
 with `CAMCRAFT_DATA_DIR` pointed at `$TMP_ROOT/data` (isolated from the user's real
 `~/.local/share/me.jvegaf.camcraft/camcraft/tools.sqlite`), exported to the flow as
 `CAMCRAFT_E2E_DATA_DIR`; `board-flow.sh` seeds that library with `cam-cli tools add` before creating
-a toolpath.
+a toolpath, only when `tools.sqlite` does not exist yet (so a second run against the same
+`CAMCRAFT_DATA_DIR` skips seeding and leaves caller tools untouched).
 
 - `board-loaded.png`: `fixtures/corpus/kicad-2l-simple` loaded through the debug seed
   (`CAMCRAFT_E2E_BOARD`) on a headless sway, captured with
@@ -50,14 +51,15 @@ with non-zero moves; all seven have no 1:1 golden and are described under **Extr
 |---|---|---|
 | `14_layers_dialog.png` | `e0eac4d9c382dacd6c048ed5c278bb9d` | `Home → Layers` (`LayersDialog`) open over the board with the document layer list from `cam_context`: rows for `bottom` (64 ent.), `drill` (88 ent.), `mask-bottom` (169 ent.), `mask-top` (126 ent.), `outline` (2 ent.) and `silk-bottom` (347 ent.) visible, with Name, Role, Side, Visible, Color and Entities columns (scrollable to the remaining two). Nothing was edited; the dialog was closed with its Close button. |
 | `15_origin_dialog.png` | `f9603aa5cd5c729c89497ff19a395698` | `Home → Origin` (`OriginDialog`) showing `Current origin: Bottom left bottom_left` and the three machine XY origin corner buttons (`Bottom left` selected, `Top left`, `Center`). No corner was pressed; the dialog was closed with Close. |
-| `18_plan_overlay.png` | `5ae44291c563d02a9614830d0972d44f` | B4 after authoring `board_outline` (`cutout` on `outline`, tool `e2e-flat-135` Ø0.135 mm, margin `-0.0675` mm so the tool centre rides the vector) and clicking `Generate plan`: Home ribbon with `Generate plan` enabled, Browser `Sources` with `Toolpaths 1`, Inspector showing `board_outline` (`cutout`, Z cut 1.6 mm) and the **cyan plan overlay drawn along the board outline** on the 2D canvas, status bar `valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)`, `No errors`. [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) records the generated plan status, G-code lines and 3D moves/time. |
+| `18_plan_overlay.png` | `3ef1e1c6c0216b2ffa46d97e7ef06e7d` | B4 after authoring `board_outline` (`cutout` on `outline`, tool `e2e-cutout-135` Ø0.135 mm, margin `-0.0675` mm = −tool radius so the tool centre rides the vector) and clicking `Generate plan`: Home ribbon with `Generate plan` enabled, Browser `Sources` with `Toolpaths 1`, Inspector showing `board_outline` (`cutout`, Z cut 1.6 mm) and the **cyan plan overlay drawn along the board outline** on the 2D canvas, status bar `valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)`, `No errors`. [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) records the generated plan status, G-code lines and 3D moves/time. |
 | `16_two_sided_dialog.png` | `4cee55590a1f2e7dfa12ca73bfbf02d5` | `Home → 2-Sided` (`TwoSidedDialog`) showing the Alignment frame defaults `Frame X 25`, `Frame Y 20`, `Drill diameter 0.3` mm, the corner hint `(-25, 20), (25, 20), (-25, -20), (25, -20)`, `Create alignment frame`, and the `Reflect in X` section with its selector and button. Neither action was executed (both change the document); the dialog was closed with Close. |
 | `17_console.png` | `d50c84433fbb51511a79569f59c929c6` | `View → Console` (`ConsoleDialog`) after confirming the empty help state (`cam-cli script commands`), typing `validate`, clicking Run and waiting for the report entry: `valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`. The same report appears in the Inspector status and status bar; the document was not changed. The dialog was closed with Close and the ribbon returned to `Home`. |
-| `19_code_editor.png` | `70d8022a558ab8c762613e3b7b80bdd1` | `View → Code editor` with the built-in post `GRBL (mm) (*.nc)` (`builtin:grbl`) selected in `#post-selector` and Refresh pressed: **204 lines / 202 blocks of real G-code** in `pre[data-testid="program-text"]`, starting `G21 G90 G94 G17`, `M3 S1000`, `G0X12.150Y10.050Z5.000`, plunge `G12-0.500F25` and feed `F120.0` (the cutting data seeded via `cam-cli tools add`), footer `Time 605.3 s · Travel 77.2 mm · Cut 889.1 mm`. |
-| `20_simulation_3d.png` | `2bbb23a89a286e5575f667499638247a` | `View → 3D Area` after the generated plan: `3D simulation · 270 triangles · 605.3 s`, stats `200 moves · 0 crashes · 605.3 s` and the projected stock surface with the cut centreline drawn on it. |
+| `19_code_editor.png` | `998e3867bfcfe1b568562ac003ce8059` | `View → Code editor` with the built-in post `GRBL (mm) (*.nc)` (`builtin:grbl`) selected in `#post-selector` and Refresh pressed: **204 lines / 202 blocks of real G-code** in `pre[data-testid="program-text"]`, starting `G21 G90 G94 G17`, `M3 S1000`, `G0X12.150Y10.050Z5.000`, plunge `G12-0.500F25` and feed `F120.0` (the cutting data seeded via `cam-cli tools add`), footer `Time 605.3 s · Travel 77.2 mm · Cut 889.1 mm`. |
+| `20_simulation_3d.png` | `41fa10da28ead5e364350dd92dd238c1` | `View → 3D Area` after the generated plan: `3D simulation · 270 triangles · 605.3 s`, stats `200 moves · 0 crashes · 605.3 s` and the projected stock surface with the cut centreline drawn on it. |
 
-The md5 values above are from the run recorded on 2026-12-24; the live perf HUD can shift a few
-pixels between runs, so byte-for-byte equality across runs is not asserted.
+The md5 values above are from the final verification run recorded on 2026-12-24 and match
+`md5sum fixtures/e2e/camcraft/*`; the live perf HUD can shift a few pixels between runs, so
+byte-for-byte equality across runs is not asserted.
 
 Goldens with no equivalent capture (`04_clearing_top_plotted.png`, `06_geometry_edited_top.png`,
 `08_frame_excellon.png`, `09_frame_drill_cnc.png`, `13_flow_final_state.png`, `menu-alt.png`) all
@@ -74,11 +76,13 @@ WebDriver. They are listed step by step in `../../odd/reports/e2e-camcraft-vs-fl
 
 The app now runs against `$CAMCRAFT_DATA_DIR` (`$TMP_ROOT/data` created by the harness), never the
 user's `~/.local/share/me.jvegaf.camcraft/camcraft/tools.sqlite`. `board-flow.sh` seeds that
-isolated directory with two tools via `cam-cli tools add`, both with explicit cutting data
-(`--feed 120 --plunge 25 --spindle 1000`): `e2e-flat-2` (Ø1.0 mm, T2, the previously specified seed)
-and `e2e-flat-135` (Ø0.135 mm, T1, the diameter of the FlatCAM golden and the corpus `cam-cli ncc`
-test). Because `OperationInspector` calls `tool_library_tree` once in `onMount`, the flow seeds
-before issuing one WebDriver page refresh so the Inspector's `#new-toolpath-tool` lists both tools.
+isolated directory with one tool via `cam-cli tools add`, with explicit cutting data
+(`--feed 120 --plunge 25 --spindle 1000`): `e2e-cutout-135` (Ø0.135 mm, T1, the diameter of the
+FlatCAM golden and the corpus `cam-cli ncc` test), used by the B4 `cutout` on `outline`. Because
+`OperationInspector` calls `tool_library_tree` once in `onMount`, the flow seeds before issuing one
+WebDriver page refresh so the Inspector's `#new-toolpath-tool` lists it. Seeding is guarded by the
+absence of `tools.sqlite`: a second run against the same `CAMCRAFT_DATA_DIR` skips it instead of
+inserting duplicates or overwriting caller state.
 
 With cutting data present, the earlier `toolpath_generate_failed: tool "tool-2" has no feed rate in
 the tool library, and toolpath "TP-TOP-ISO" cannot run without one: a substitute the generator
@@ -86,14 +90,20 @@ invented would be a number nobody measured` refusal is gone. Generation on this 
 kernel geometry refusals for the operations closer to the FlatCAM golden, recorded verbatim during
 this work:
 
-- `isolation` on `copper_top` with `e2e-flat-2` (Ø1.0 mm): `toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit; edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`.
+- `isolation` on `copper_top` with a Ø1.0 mm tool: `toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit; edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`.
 - `non_copper_clear` (`top_clear`, Ø0.135 mm, overlap 0.6, standard) on `copper_top`: `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be cleared: toolpath "top_clear" cannot be cleared: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`. The creation form submits `layerId` only (35 top-copper entities), whereas the corpus `cam-cli ncc` test composes because it cites `copper_top` **and** `outline` (37 entities); the UI cannot cite both layers at once.
 - `cutout` on `outline` with margin `0` (Ø1.0 mm and Ø0.135 mm): `toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE" cannot be generated: the tool does not fit: offset collapsed the contour: an arc radius would collapse`.
 
-The flow therefore authors `board_outline` (`cutout` on the `outline` layer) with `e2e-flat-135`
-and `#param-margin -0.0675` (the negative of the tool radius, so the tool centre rides the board
-vector with zero lateral offset). That produces a real `cam-plan@1` overlay, 204 lines of GRBL
-G-code and a 3D simulation of `200 moves · 0 crashes · 605.3 s`. Running `validate` in the Console
+The flow therefore authors `board_outline` (`cutout` on the `outline` layer) with `e2e-cutout-135`
+and `#param-margin -0.0675` (computed in the flow as half the seeded diameter, so the tool centre
+rides the board vector with zero lateral offset). That produces a real `cam-plan@1` overlay, 204
+lines of GRBL G-code and a 3D simulation of `200 moves · 0 crashes · 605.3 s`. The flow fails
+closed only on an `Error:` / `toolpath_generate_failed` status from `Generate plan` and when the
+post emits no G-code (both exit 1 instead of being reported as a green capture). In the 3D
+dialog, stats `N moves · …` — including `0 moves` — are accepted as a rendered surface and
+recorded verbatim in [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) as
+`simulation: <text>`; a literal backend rejection in place of stats is recorded there as
+`simulation: refused: <text>` and the flow continues. Running `validate` in the Console
 refreshes `document_status` (the UI does not refresh `toolpathCount` on `toolpath_add`), which is why
 `Generate plan` is enabled in `18_plan_overlay.png`; the status line remains
 `valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)` because a successful `refreshPlan` writes no status
@@ -118,9 +128,10 @@ XDG_RUNTIME_DIR=$(mktemp -d) \
 
 The harness sets `CAMCRAFT_DATA_DIR` to `$TMP_ROOT/data` and exports it as
 `CAMCRAFT_E2E_DATA_DIR` unless the caller already set `CAMCRAFT_DATA_DIR` (in which case that path is
-respected and reused for seeding). `WD_CURL_MAX_TIME` defaults to 180 s because generation on this
-board can block the UI thread; it can be overridden by the caller.
+respected; seeding happens only when its `tools.sqlite` does not exist yet).
+`WD_CURL_MAX_TIME` defaults to 180 s because generation on this board can block the UI thread; it
+can be overridden by the caller.
 
 Every capture is 1440x900 and all 17 PNGs in the directory (16 regenerated plus `board-loaded.png`)
-have distinct md5 within a run. The live perf HUD can shift a few pixels between runs, so
+have distinct md5 within the recorded run. The live perf HUD can shift a few pixels between runs, so
 byte-for-byte equality across runs is not asserted.

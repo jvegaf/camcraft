@@ -1,4 +1,4 @@
 status: valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)
-generated: cutout (board_outline, e2e-flat-135, Ø0.135 mm, margin -0.0675 mm)
+generated: cutout (board_outline, e2e-cutout-135, Ø0.135 mm, margin -0.0675 mm)
 gcode: 204 lines in pre[data-testid="program-text"] (builtin:grbl)
 simulation: 200 moves · 0 crashes · 605.3 s

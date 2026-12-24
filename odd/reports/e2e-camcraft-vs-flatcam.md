@@ -8,16 +8,21 @@ las capturas de [`fixtures/e2e/goldens/`](../../fixtures/e2e/goldens/). Parte ac
 (headless sway, 1440x900) con `CAMCRAFT_E2E_BOARD=$PWD/fixtures/corpus/kicad-2l-simple`.
 
 El recorrido termina con exit 0 y produce 16 PNG nuevos, todos de 1440x900 y con md5 distintos entre
-sí (detalle y md5 en [`fixtures/e2e/camcraft/README.md`](../../fixtures/e2e/camcraft/README.md));
-con `board-loaded.png` el directorio reúne 17 PNG. Ninguna captura está inventada: cuando un paso
-no es posible en el producto actual se captura el estado alcanzado y se anota la laguna. Estas
-capturas se regeneraron con el binario actual y añaden siete pasos: los cuatro diálogos/consola
-`14_`–`17_` y los tres de B4 `18_plan_overlay.png`, `19_code_editor.png` y `20_simulation_3d.png`,
-además de [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt)
-con el estado real del plan, las líneas de G-code y los movimientos 3D. **B1, B2, B3, B5 y B6 están
-cerradas en código y B4 está capturada con movimientos reales**: el arnés aísla `CAMCRAFT_DATA_DIR`
-en `$TMP_ROOT/data` y el flujo siembra esa biblioteca con `cam-cli tools add` (feed 120, plunge 25,
-spindle 1000), de modo que `18_plan_overlay.png` dibuja la superposición del plan,
+sí (detalle y tabla de md5 de la corrida registrada, que coinciden con
+`md5sum fixtures/e2e/camcraft/*`, en
+[`fixtures/e2e/camcraft/README.md`](../../fixtures/e2e/camcraft/README.md)); con `board-loaded.png`
+el directorio reúne 17 PNG. El HUD de rendimiento en vivo puede desplazar unos píxeles entre
+corridas, así que no se afirma igualdad byte a byte entre corridas. Ninguna captura está inventada:
+cuando un paso inicial no es posible en el producto actual se captura el estado alcanzado y se anota
+la laguna, pero el bloque B4 falla cerrado (abajo). Estas capturas se regeneraron con el binario
+actual y añaden siete pasos: los cuatro diálogos/consola `14_`–`17_` y los tres de B4
+`18_plan_overlay.png`, `19_code_editor.png` y `20_simulation_3d.png`, además de
+[`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt) con el estado
+real del plan, las líneas de G-code y los movimientos 3D. **B1, B2, B3, B5 y B6 están cerradas en
+código y B4 está capturada con movimientos reales**: el arnés aísla `CAMCRAFT_DATA_DIR` en
+`$TMP_ROOT/data` y el flujo siembra esa biblioteca, solo cuando `tools.sqlite` no existe aún, con
+una sola fresa `e2e-cutout-135` (Ø0,135 mm, T1, `flat-end-mill`, feed 120, plunge 25, spindle 1000)
+mediante `cam-cli tools add`, de modo que `18_plan_overlay.png` dibuja la superposición del plan,
 `19_code_editor.png` emite 204 líneas de G-code GRBL y `20_simulation_3d.png` simula
 `200 moves · 0 crashes · 605.3 s`. La operación generada es un `cutout` del contorno de placa, no
 la limpieza de cobre superior del golden; los rechazos del kernel para `isolation` y
@@ -33,7 +38,7 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    [`03_clearing_top_reason.txt`](../../fixtures/e2e/camcraft/03_clearing_top_reason.txt); WebKit no
    dibuja el tooltip nativo en la captura) y `Toolpaths 0`
    ([`step1-ncc.png`](../../fixtures/e2e/camcraft/step1-ncc.png)). Al final el flujo crea
-   `board_outline` (`cutout` sobre `outline`) con la fresa sembrada `e2e-flat-135` y pulsa
+   `board_outline` (`cutout` sobre `outline`) con la fresa sembrada `e2e-cutout-135` y pulsa
    `Generate plan`: `Toolpaths 1`, `Generate plan` habilitado y la **superposición cian del plan**
    sobre el contorno de la placa se ven en
    [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png), seguida de G-code real
@@ -47,11 +52,13 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    muestra los selectores `Operation` y `Tool` (`Choose...`) junto a `Create toolpath`
    ([`11_drills.png`](../../fixtures/e2e/camcraft/11_drills.png)). El arnés corre la app contra
    `$TMP_ROOT/data` (`CAMCRAFT_DATA_DIR`, exportado como `CAMCRAFT_E2E_DATA_DIR`), sin tocar la
-   biblioteca real del usuario; el flujo siembra dos fresas con `cam-cli tools add` y datos de corte
-   explícitos (`--feed 120 --plunge 25 --spindle 1000`): `e2e-flat-2` (Ø1,0 mm, T2) y
-   `e2e-flat-135` (Ø0,135 mm, T1), visibles en `#new-toolpath-tool`.
+   biblioteca real del usuario; el flujo siembra una sola fresa con `cam-cli tools add` y datos de
+   corte explícitos (`--diameter 0.135 --number 1 --kind flat-end-mill --feed 120 --plunge 25
+   --spindle 1000`): `e2e-cutout-135` (Ø0,135 mm, T1), visible en `#new-toolpath-tool`. El sembrado
+   está guardado por la ausencia de `$CAMCRAFT_E2E_DATA_DIR/tools.sqlite`: una segunda corrida
+   contra el mismo `CAMCRAFT_DATA_DIR` lo omite y deja intactas las herramientas del llamador.
    `OperationInspector` lee `tool_library_tree` una sola vez en `onMount`, por lo que el flujo
-   refresca la página tras sembrar.
+   refresca la página cuando siembra.
 
 3. **B3 · Cerrada y ejercitada en el flujo.**
    [`14_layers_dialog.png`](../../fixtures/e2e/camcraft/14_layers_dialog.png) muestra `LayersDialog`
@@ -76,8 +83,9 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    - `non_copper_clear` (`top_clear`, Ø0,135 mm, overlap 0,6, standard) desde `copper_top`: `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be cleared: toolpath "top_clear" cannot be cleared: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed` (el formulario envía `layerId` de una sola capa, 35 entidades de `top`, mientras el corpus `cam-cli ncc` compone al citar `copper_top` **y** `outline`, 37 entidades).
    - `cutout` sobre `outline` con `margin 0` (Ø1,0 y Ø0,135 mm): `toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE" cannot be generated: the tool does not fit: offset collapsed the contour: an arc radius would collapse`.
 
-   El flujo crea entonces `board_outline` (`cutout` sobre `outline`, `e2e-flat-135` Ø0,135 mm,
-   `margin -0.0675` = −radio de la fresa para que el centro siga el vector sin offset lateral),
+   El flujo crea entonces `board_outline` (`cutout` sobre `outline`, `e2e-cutout-135` Ø0,135 mm,
+   `margin -0.0675` = −radio de la fresa, calculado en el flujo a partir del diámetro sembrado para
+   que el centro siga el vector sin offset lateral),
    refresca `document_status` con `validate` en la consola y pulsa `Generate plan`.
    [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) muestra `Toolpaths 1`,
    `Generate plan` habilitado, el Inspector con `board_outline` y la **superposición cian del plan**
@@ -87,7 +95,11 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra
    `3D simulation · 270 triangles · 605.3 s` y **`200 moves · 0 crashes · 605.3 s`**. Los valores
    observados se registran en
-   [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt).
+   [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt). El bloque
+   B4 es fail-closed: un `Error:`/`toolpath_generate_failed` de `Generate plan` o un G-code ausente
+   hace fallar el flujo y deja `generated: none` en `18_plan_overlay_reason.txt`; en la simulación 3D
+   unas estadísticas `N moves · …` (incluso `0 moves`) se aceptan como superficie proyectada y solo
+   el rechazo literal del backend se registra por separado como `refused:`.
    **Falta para igualar los goldens 03–07:** una operación de limpieza de cobre superior con datos
    de corte que el kernel acepte desde el formulario (hoy `isolation` y `non_copper_clear` rechazan
    en esta placa), y una vista 3D con la trayectoria densa de fresado sobre el cobre.
@@ -149,13 +161,15 @@ en geometría y recuentos. **B1, B2, B3, B5 y B6 están cerradas en código y B4
 movimientos reales**: la captura del flujo `14_layers_dialog.png`, `15_origin_dialog.png`,
 `16_two_sided_dialog.png` y `17_console.png` documenta los diálogos de Layers, Origin y 2-Sided y una
 ejecución real de `validate` en la consola (`valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`). El
-arnés aísla `CAMCRAFT_DATA_DIR` en `$TMP_ROOT/data` y el flujo siembra dos fresas con datos de corte
-(`feed 120`, `plunge 25`, `spindle 1000`) mediante `cam-cli tools add`, de modo que la negativa
-`toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library …` ya no aparece.
+arnés aísla `CAMCRAFT_DATA_DIR` en `$TMP_ROOT/data` y el flujo siembra una sola fresa
+`e2e-cutout-135` (Ø0,135 mm, T1, `flat-end-mill`) con datos de corte (`feed 120`, `plunge 25`,
+`spindle 1000`) mediante `cam-cli tools add`, solo si `tools.sqlite` no existe aún, de modo que la
+negativa `toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library …` ya no
+aparece.
 Sobre `copper_top`, `isolation` (Ø1,0 mm) y `non_copper_clear` (Ø0,135 mm) siguen rechazando en el
 kernel de esta placa (`the arrangement revisits a piece, so its pieces cannot be chained closed`;
 el formulario no puede citar `copper_top` y `outline` a la vez). El flujo autoriza entonces
-`board_outline` (`cutout` sobre `outline`, Ø0,135 mm, `margin -0.0675`) y obtiene
+`board_outline` (`cutout` sobre `outline`, `e2e-cutout-135` Ø0,135 mm, `margin -0.0675`) y obtiene
 [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) con superposición cian del
 plan, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) con 204 líneas de
 G-code GRBL (`builtin:grbl`) y [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png)

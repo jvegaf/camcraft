@@ -20,10 +20,13 @@ mkdir -p "$CAPTURES"
 # como `CAMCRAFT_E2E_DATA_DIR`. La biblioteca de la corrida lleva datos de corte explícitos para
 # la herramienta; el generador se niega a inventar un feed rate si faltan.
 : "${CAMCRAFT_E2E_DATA_DIR:?board-flow necesita CAMCRAFT_E2E_DATA_DIR del arnés}"
-SEEDED_TOOL_ID=e2e-flat-2
-# El tool de 1 mm no cabe en el aislamiento ni en el recorte de esta placa; el de 0,135 mm (el
-# diámetro del golden de FlatCAM) permite recortar el contorno sin colapsar sus arcos.
-CLEAR_TOOL_ID=e2e-flat-135
+# Única herramienta sembrada: la fresa de Ø0,135 mm (diámetro del golden de FlatCAM y del test
+# `cam-cli ncc` del corpus) con la que B4 corta el contorno de la placa (`cutout` sobre `outline`).
+CUTOUT_TOOL_ID=e2e-cutout-135
+CUTOUT_DIAMETER=0.135
+# allowance = −radio de la fresa: el centro de la fresa sigue exactamente el vector del contorno.
+CUTOUT_MARGIN=$(awk -v d="$CUTOUT_DIAMETER" 'BEGIN { printf "-%.4f", d / 2 }')
+TOOL_LIBRARY="$CAMCRAFT_E2E_DATA_DIR/tools.sqlite"
 
 cam_cli() { # args…
   local bin="$ROOT/target/debug/cam-cli"
@@ -36,17 +39,23 @@ cam_cli() { # args…
 
 # Se siembra antes de cualquier formulario: OperationInspector lee `tool_library_tree` una sola
 # vez en onMount, así que un refresh de WebDriver vuelve a consultar la biblioteca recién sembrada.
-cam_cli tools add "$CAMCRAFT_E2E_DATA_DIR/tools.sqlite" \
-  --id "$SEEDED_TOOL_ID" --diameter 1.0 --number 2 --kind flat-end-mill \
-  --feed 120 --plunge 25 --spindle 1000
-cam_cli tools add "$CAMCRAFT_E2E_DATA_DIR/tools.sqlite" \
-  --id "$CLEAR_TOOL_ID" --diameter 0.135 --number 1 --kind flat-end-mill \
-  --feed 120 --plunge 25 --spindle 1000
-wd_call POST "/session/$WD_SESSION_ID/refresh" '{}' >/dev/null
+# Sembrado idempotente: si el directorio de datos ya tiene biblioteca (segunda corrida contra el
+# mismo CAMCRAFT_DATA_DIR o datos propios del llamador), no se insertan ni se sobrescriben tool ids.
+if [[ ! -e "$TOOL_LIBRARY" ]]; then
+  cam_cli tools add "$TOOL_LIBRARY" \
+    --id "$CUTOUT_TOOL_ID" --diameter "$CUTOUT_DIAMETER" --number 1 --kind flat-end-mill \
+    --feed 120 --plunge 25 --spindle 1000
+  wd_call POST "/session/$WD_SESSION_ID/refresh" '{}' >/dev/null
+else
+  echo "board-flow: biblioteca $TOOL_LIBRARY ya existe; se omite el sembrado" >&2
+fi
 
 # Techo de espera de estado observable: POLLS × INTERVAL segundos, definido una sola vez.
 POLLS=120
 INTERVAL=0.1
+# Sondeos iguales tras «Generate plan» (~2 s): el éxito no escribe estado en el Inspector, así que
+# se declara estable cuando el texto deja de cambiar durante este número de sondeos.
+PLAN_SETTLE_POLLS=20
 
 # Los clics no se siguen con sleeps fijos sino con el estado observable que el clic debe producir.
 # `wd_find` devuelve distinto cero tanto si el selector no matchea como si WebDriver falló; esta
@@ -243,7 +252,7 @@ generate_plan_and_wait() {
       stable=0
     else
       stable=$((stable + 1))
-      if (( stable >= 20 )); then
+      if (( stable >= PLAN_SETTLE_POLLS )); then
         printf '%s\n' "$cur"
         return 0
       fi
@@ -427,22 +436,23 @@ wait_for css '[role="tabpanel"][aria-label="Home commands"]'
 
 # --- B4: crear un toolpath, generar el plan y capturar overlay, G-code y simulación 3D ---------
 # `validate` en el paso 17 ya refrescó `document_status` a 0 toolpaths. Sobre `outline` (dos
-# contornos cerrados) se crea un `cutout` con la fresa sembrada `$CLEAR_TOOL_ID` (Ø0,135 mm,
-# feed 120 / plunge 25 / spindle 1000) y margin `-0.0675`: es la configuración que el generador de
-# esta placa sí resuelve sin rechazo del kernel, a diferencia de `isolation` (`the tool does not fit`),
-# de `non_copper_clear` desde el formulario (`layerId` no puede citar `copper_top` y `outline` a la
-# vez) y de `cutout` con margin 0 (`an arc radius would collapse`). Si aun así la generación
-# rechaza, el motivo literal se guarda en `18_plan_overlay_reason.txt` y las capturas 18–20 muestran
-# el estado alcanzado, sin inventar nada.
+# contornos cerrados) se crea un `cutout` con la fresa sembrada `$CUTOUT_TOOL_ID` (Ø$CUTOUT_DIAMETER
+# mm, feed 120 / plunge 25 / spindle 1000) y margin `$CUTOUT_MARGIN` (−radio): es la configuración
+# que el generador de esta placa sí resuelve sin rechazo del kernel, a diferencia de `isolation`
+# (`the tool does not fit`), de `non_copper_clear` desde el formulario (`layerId` no puede citar
+# `copper_top` y `outline` a la vez) y de `cutout` con margin 0 (`an arc radius would collapse`).
+# Este paso debe producir un plan real: si el backend rechaza la generación, el motivo literal se
+# guarda en `18_plan_overlay_reason.txt` y el flujo falla (los rechazos de isolation/NCC que
+# motivaron esta configuración son casos de investigación documentados en el README, no este paso).
 click_xpath '//button[@data-layer-visibility="outline"]/following-sibling::button'
 wait_for css 'form[data-layer-form="outline"]'
 wait_for css '#new-toolpath-operation option'
 select_css '#new-toolpath-operation' 'cutout'
-select_css '#new-toolpath-tool' "$CLEAR_TOOL_ID"
+select_css '#new-toolpath-tool' "$CUTOUT_TOOL_ID"
 type_keys '#new-toolpath-name' 'board_outline'
-# allowance = -radius deja el centro de la fresa exactamente sobre el vector (offset 0), sin
+# allowance = −radio deja el centro de la fresa exactamente sobre el vector (offset 0), sin
 # colapsar los arcos pequeños del contorno de esta placa.
-type_keys '#param-margin' '-0.0675'
+type_keys '#param-margin' "$CUTOUT_MARGIN"
 select_css '#param-tabs' 'none'
 select_css '#param-tab_kind' 'straight'
 type_keys '#param-pass_depth' '0.5'
@@ -452,13 +462,17 @@ submit_new_toolpath
 wait_for css '#inspector-toolpath-name'
 refresh_document_via_console
 plan_status=$(generate_plan_and_wait "$(inspector_status)")
+if [[ "$plan_status" == Error:* || "$plan_status" == *toolpath_generate_failed* ]]; then
+  {
+    echo "status: $plan_status"
+    echo "generated: none"
+  } >"$CAPTURES/18_plan_overlay_reason.txt"
+  echo "board-flow: Generate plan rechazó la generación: $plan_status" >&2
+  exit 1
+fi
 {
   echo "status: $plan_status"
-  if [[ "$plan_status" == Error:* ]]; then
-    echo "generated: none"
-  else
-    echo "generated: cutout (board_outline, $CLEAR_TOOL_ID, Ø0.135 mm, margin -0.0675 mm)"
-  fi
+  echo "generated: cutout (board_outline, $CUTOUT_TOOL_ID, Ø$CUTOUT_DIAMETER mm, margin $CUTOUT_MARGIN mm)"
 } >"$CAPTURES/18_plan_overlay_reason.txt"
 
 # 18_plan_overlay.png — cinta Home y pestaña Sources limpias, con el estado del plan en el
@@ -469,18 +483,17 @@ click_xpath '//button[@role="tab" and normalize-space()="Home"]'
 wait_for css '[role="tabpanel"][aria-label="Home commands"]'
 wd_screenshot "$CAPTURES/18_plan_overlay.png"
 
-# 19_code_editor.png — View → Code editor: seleccionar el post grbl si no hay ninguno, refrescar
-# el programa y capturar el G-code emitido o el rechazo literal que lo sustituye.
+# 19_code_editor.png — View → Code editor: fijar explícitamente el post grbl, refrescar el
+# programa y capturar el G-code emitido; el post registrado se lee del select, no se supone.
 click_xpath '//button[@role="tab" and normalize-space()="View"]'
 wait_for css '[role="tabpanel"][aria-label="View commands"]'
 click_css 'button[aria-label="Code editor"]'
 wait_for css 'div[role="dialog"][aria-label="Code editor"]'
 wait_gone xpath '//div[@role="dialog" and @aria-label="Code editor"]//p[contains(., "Reading the program")]'
 wait_for css 'select#post-selector'
-post_id=$(wd_find css 'select#post-selector')
-if [[ -z "$(prop "$post_id" value)" ]]; then
-  select_css '#post-selector' 'builtin:grbl'
-fi
+select_css '#post-selector' 'builtin:grbl'
+recorded_post=$(prop "$(wd_find css 'select#post-selector')" value)
+[[ "$recorded_post" == 'builtin:grbl' ]] || { echo "board-flow: post inesperado: $recorded_post" >&2; exit 1; }
 click_css 'button[aria-label="Refresh program"]'
 wait_any \
   css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]' \
@@ -490,26 +503,30 @@ program_lines=0
 if wd_presence css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]'; then
   program_lines=$(prop "$(wd_find css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]')" textContent | grep -c '[^[:space:]]' || true)
 fi
+if (( program_lines == 0 )); then
+  echo "board-flow: el post $recorded_post no emitió G-code" >&2
+  exit 1
+fi
 
-# 20_simulation_3d.png — View → 3D Area: esperar estadísticas con movimientos no nulos; si la
-# simulación se rechaza, esperar el estado terminal (malla o párrafo de rechazo) y capturarlo.
+# 20_simulation_3d.png — View → 3D Area: esperar el estado terminal. Un stats «N moves · …»
+# (incluso con N = 0) es una superficie proyectada y se registra verbatim; «refused» sólo si el
+# diálogo muestra el rechazo literal del backend (`code: message`).
 click_xpath '//div[@role="dialog" and @aria-label="Code editor"]//button[@aria-label="Close"]'
 wait_gone css 'div[role="dialog"][aria-label="Code editor"]'
 click_css 'button[aria-label="3D Area"]'
 wait_for css 'div[role="dialog"][aria-label="3D simulation"]'
 wait_gone xpath '//div[@role="dialog" and @aria-label="3D simulation"]//p[contains(., "Simulating")]'
-sim_stats=''
-if sim_stats=$(poll_text 'div[role="dialog"][aria-label="3D simulation"] p' '^[1-9][0-9]* moves ·'); then
-  :
+sim_text=$(poll_text 'div[role="dialog"][aria-label="3D simulation"] p' '^[0-9]+ moves ·|^[a-z_]+: ')
+if [[ "$sim_text" =~ ^[0-9]+[[:space:]]moves[[:space:]]· ]]; then
+  sim_stats=$sim_text
 else
-  wait_any \
-    css 'div[role="dialog"][aria-label="3D simulation"] svg[aria-label="Projected surface"]' \
-    xpath '//div[@role="dialog" and @aria-label="3D simulation"]//p[contains(@class, "c_danger")]'
+  echo "board-flow: la simulación 3D se rechazó: $sim_text" >&2
+  sim_stats="refused: $sim_text"
 fi
 wd_screenshot "$CAPTURES/20_simulation_3d.png"
 {
-  echo "gcode: $program_lines lines in pre[data-testid=\"program-text\"] (builtin:grbl)"
-  echo "simulation: ${sim_stats:-refused}"
+  echo "gcode: $program_lines lines in pre[data-testid=\"program-text\"] ($recorded_post)"
+  echo "simulation: $sim_stats"
 } >>"$CAPTURES/18_plan_overlay_reason.txt"
 
 # Cerrar el diálogo y dejar la cinta en Home con la pestaña Sources seleccionada.
