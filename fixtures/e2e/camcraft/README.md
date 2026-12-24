@@ -27,6 +27,12 @@ Tauri window through `scripts/e2e-webdriver.sh run scripts/e2e-flows/board-flow.
 | `12_flow2_complete.png` | `12_flow2_complete.png` | Final state of the walk: all 8 layers restored with `Show all layers`, board fitted with `Zoom fit`, `drill` still selected, Home ribbon. | FlatCAM's complete flow (`bottom_crc`, `drill_04` selected, TCL Shell log of the exported G-code and saved `flatcam_flow.FlatPrj`). Camcraft has no toolpaths, no G-code export from a generated plan, no Excellon drilling and no project save flow in this path. |
 | `menu-view.png` | `menu-view.png` | `View` ribbon tab open with Zoom, Jump, Measure, Edit, Layers, Panels, Code, Simulation, Display and Capture groups; bottom-copper-only layer state carried over. | FlatCAM's top menu + toolbar (`File Edit Options View Objects Plugins Help` and Gerber/Excellon/NCC/Cutout/2-Sided buttons) instead of a ribbon. |
 
+> The `— not available yet: ...` tooltip literals quoted in the `03_clearing_top.png` row above
+> (and in sections B1/B3 of `odd/reports/e2e-camcraft-vs-flatcam.md`) mirror
+> [`03_clearing_top_reason.txt`](03_clearing_top_reason.txt), which `board-flow.sh` regenerates from
+> the buttons' `title` attributes in the DOM on every run. Keep the reason file and both quoted
+> copies in sync whenever those tooltips change.
+
 Goldens with no equivalent capture (`02_shelltest.png`, `04_clearing_top_plotted.png`,
 `06_geometry_edited_top.png`, `08_frame_excellon.png`, `09_frame_drill_cnc.png`,
 `13_flow_final_state.png`, `menu-alt.png`) all depend on the same missing capabilities: no NCC

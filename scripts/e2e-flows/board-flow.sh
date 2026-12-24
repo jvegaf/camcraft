@@ -16,35 +16,88 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CAPTURES="$ROOT/fixtures/e2e/camcraft"
 mkdir -p "$CAPTURES"
 
-# Espera a que un selector aparezca; los clics no se siguen con sleeps fijos sino con el estado
-# observable que el clic debe producir.
-wait_for() { # css|xpath valor
-  local using=$1 value=$2 i
-  for i in $(seq 1 120); do
-    if wd_find "$using" "$value" >/dev/null 2>&1; then return 0; fi
-    sleep 0.1
-  done
-  echo "board-flow: timeout esperando $using: $value" >&2
+# Techo de espera de estado observable: POLLS × INTERVAL segundos, definido una sola vez.
+POLLS=120
+INTERVAL=0.1
+
+# Los clics no se siguen con sleeps fijos sino con el estado observable que el clic debe producir.
+# `wd_find` devuelve distinto cero tanto si el selector no matchea como si WebDriver falló; esta
+# sonda separa ambos casos para que un error de sesión/driver nunca se lea como ausencia del
+# elemento. Sale 0 si lo encontró, 1 si «no such element» y 2 si hubo otro error de WebDriver.
+wd_presence() { # css|xpath valor
+  local using=$1 value=$2 out
+  if out=$(wd_find "$using" "$value" 2>&1); then return 0; fi
+  # wd_call escribe `.value.message // .value.error` en stderr (y el cuerpo completo en un HTTP
+  # no-2xx); la spec W3C usa `no such element` únicamente cuando el selector no matchea nada.
+  if ! grep -Eq 'no such element' <<<"$out"; then
+    echo "board-flow: fallo de WebDriver en $using: $value: ${out//$'\n'/ }" >&2
+    return 2
+  fi
   return 1
 }
 
-wait_gone() { # css|xpath valor
-  local using=$1 value=$2 i
-  for i in $(seq 1 120); do
-    if ! wd_find "$using" "$value" >/dev/null 2>&1; then return 0; fi
-    sleep 0.1
+# Un único bucle de polling parametrizado en la presencia deseada.
+poll_element() { # presente|ausente css|xpath valor
+  local want=$1 using=$2 value=$3 i status
+  for ((i = 1; i <= POLLS; i++)); do
+    if wd_presence "$using" "$value" >/dev/null; then
+      if [[ "$want" == presente ]]; then return 0; fi
+    else
+      status=$?
+      if (( status == 2 )); then return 2; fi
+      if [[ "$want" == ausente ]]; then return 0; fi
+    fi
+    sleep "$INTERVAL"
   done
-  echo "board-flow: timeout esperando que desaparezca $using: $value" >&2
+  if [[ "$want" == presente ]]; then
+    echo "board-flow: timeout esperando $using: $value" >&2
+  else
+    echo "board-flow: timeout esperando que desaparezca $using: $value" >&2
+  fi
+  return 1
+}
+
+wait_for()  { poll_element presente "$@"; }
+wait_gone() { poll_element ausente "$@"; }
+
+# Espera a que aparezca cualquiera de los selectores (pares css|xpath valor): permite exigir un
+# estado terminal del diálogo sin depender de qué rama (contenido, error o rechazo) se alcanzó.
+wait_any() {
+  local -a specs=("$@")
+  local using value i k status
+  if (( ${#specs[@]} < 2 || ${#specs[@]} % 2 != 0 )); then
+    echo "board-flow: wait_any necesita pares css|xpath valor" >&2
+    return 2
+  fi
+  for ((i = 1; i <= POLLS; i++)); do
+    for ((k = 0; k < ${#specs[@]}; k += 2)); do
+      using=${specs[k]}
+      value=${specs[k + 1]}
+      if wd_presence "$using" "$value" >/dev/null; then return 0; fi
+      status=$?
+      if (( status == 2 )); then return 2; fi
+    done
+    sleep "$INTERVAL"
+  done
+  echo "board-flow: timeout esperando alguno de: ${specs[*]}" >&2
   return 1
 }
 
 click_css()   { wd_click "$(wd_find css "$1")"; }
 click_xpath() { wd_click "$(wd_find xpath "$1")"; }
 
-title_of() { # aria-label -> imprime el atributo title del elemento
-  local id
-  id=$(wd_find css "button[aria-label=\"$1\"]")
-  wd_call GET "/session/$WD_SESSION_ID/element/$id/attribute/title" | jq -r '.value // ""'
+title_of() { # aria-label -> imprime el atributo title del elemento, o falla si falta
+  local id resp title
+  if ! id=$(wd_find css "button[aria-label=\"$1\"]"); then
+    echo "board-flow: no se encontró button[aria-label=\"$1\"]" >&2
+    return 1
+  fi
+  resp=$(wd_call GET "/session/$WD_SESSION_ID/element/$id/attribute/title")
+  if ! title=$(jq -er '.value // empty' <<<"$resp"); then
+    echo "board-flow: falta el atributo title en button[aria-label=\"$1\"]" >&2
+    return 1
+  fi
+  printf '%s\n' "$title"
 }
 
 # 01_gerber_x11.png — tablero sembrado, las 8 capas en el Browser y la cinta Home.
@@ -66,10 +119,15 @@ click_css '#browser-tab-sources'
 wait_for css '#browser-tab-sources[aria-selected="true"]'
 click_xpath '//button[@data-layer-visibility="copper_top"]/following-sibling::button'
 wait_for css 'form[data-layer-form="copper_top"]'
+# Cada título se captura en su propia asignación: dentro de `echo`, un fallo de command
+# substitution no haría fallar a `echo` y dejaría un motivo vacío sin abortar el flujo.
+generate_plan_title=$(title_of 'Generate plan')
+layers_title=$(title_of 'Layers')
+origin_title=$(title_of 'Origin')
 {
-  echo "Generate plan: $(title_of 'Generate plan')"
-  echo "Layers: $(title_of 'Layers')"
-  echo "Origin: $(title_of 'Origin')"
+  echo "Generate plan: $generate_plan_title"
+  echo "Layers: $layers_title"
+  echo "Origin: $origin_title"
 } >"$CAPTURES/03_clearing_top_reason.txt"
 wd_screenshot "$CAPTURES/03_clearing_top.png"
 
@@ -80,6 +138,13 @@ wait_for css '[role="tabpanel"][aria-label="View commands"]'
 click_css 'button[aria-label="Code editor"]'
 wait_for css 'div[role="dialog"][aria-label="Code editor"]'
 wait_gone xpath '//div[@role="dialog" and @aria-label="Code editor"]//p[contains(., "Reading the program")]'
+# Sólo se captura cuando el diálogo ya renderizó un estado terminal: G-code, rechazo del
+# post-procesador, error de lectura o «No program read yet.».
+wait_any \
+  css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]' \
+  css 'div[role="dialog"][aria-label="Code editor"] p[aria-live="assertive"]' \
+  css 'div[role="dialog"][aria-label="Code editor"] p[role="alert"]' \
+  xpath '//div[@role="dialog" and @aria-label="Code editor"]//p[normalize-space()="No program read yet."]'
 wd_screenshot "$CAPTURES/05_cncjob_top.png"
 
 # 07_top_cnc_3d.png — View → 3D Area (SimulationWindow): malla vacía (0 movimientos) porque no
@@ -89,6 +154,10 @@ wait_gone css 'div[role="dialog"][aria-label="Code editor"]'
 click_css 'button[aria-label="3D Area"]'
 wait_for css 'div[role="dialog"][aria-label="3D simulation"]'
 wait_gone xpath '//div[@role="dialog" and @aria-label="3D simulation"]//p[contains(., "Simulating")]'
+# Estado terminal: malla proyectada con sus estadísticas o párrafo de rechazo.
+wait_any \
+  css 'div[role="dialog"][aria-label="3D simulation"] svg[aria-label="Projected surface"]' \
+  xpath '//div[@role="dialog" and @aria-label="3D simulation"]/div[2]/p[not(contains(., "Simulating"))]'
 wd_screenshot "$CAPTURES/07_top_cnc_3d.png"
 
 # 10_bottom_clearing.png — caras superiores ocultadas con los controles de ojo del Browser, para
