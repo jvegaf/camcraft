@@ -36,7 +36,8 @@ import {
 // `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` open the
 // two configuration dialogs when a document is open. `Generate plan` already lives in `Job`; 154 T4
 // (S2, gap B1) enables it when the document holds a toolpath and wires it to `onGeneratePlan`, and
-// 154 T3 (S4, gap B3) wires Layers and Origin to `onLayers` / `onOrigin`. 129 T6 puts `Export G-code` beside it, carrying the page's handler for
+// 154 T3 (S4, gap B3) wires Layers and Origin to `onLayers` / `onOrigin`, and 154 T6 (S6, gap B5)
+// adds 2-Sided beside Origin as `onTwoSided`. 129 T6 puts `Export G-code` beside it, carrying the page's handler for
 // `cam_program_write` and its own save-to-file glyph.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
@@ -58,6 +59,8 @@ interface Props {
   onLayers?: () => void;
   /** 154 T3 (S4, gap B3): open the Origin dialog for the open document. */
   onOrigin?: () => void;
+  /** 154 T6 (S6, gap B5): open the 2-Sided alignment-frame / X-reflection dialog. */
+  onTwoSided?: () => void;
   /** 154 T4 (S2, gap B1): generate the machining plan through `refreshPlan`. */
   onGeneratePlan?: () => void;
   onExportGcode?: () => void;
@@ -87,6 +90,7 @@ let {
   onImport,
   onLayers,
   onOrigin,
+  onTwoSided,
   onGeneratePlan,
   onExportGcode,
   onOpenGcode,
@@ -262,6 +266,9 @@ const collapseButton = css({
 });
 const collapseGlyph = css({ transform: 'rotate(-90deg)' });
 const expandGlyph = css({ transform: 'rotate(90deg)' });
+// 154 T6 (S6, gap B5): the 2-Sided reflection flips the arrow glyph horizontally, so it borrows
+// an existing pictogram without adding a duplicate of Origin's icon.
+const reflectedGlyph = css({ '& svg': { transform: 'scaleX(-1)' } });
 const jumpForm = css({
   display: 'flex',
   alignItems: 'center',
@@ -563,6 +570,15 @@ async function handleTheme() {
             reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
             onclick={onOrigin}
           />
+          <RibbonCommand
+            icon="arrow-right"
+            label="2-Sided"
+            class={reflectedGlyph}
+            size="mini"
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onTwoSided}
+          />
           <div class={miniSep} aria-hidden="true"></div>
           <RibbonCommand
             icon="arrow-right"
@@ -747,6 +763,14 @@ async function handleTheme() {
             disabled={!hasDocument}
             reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
             onclick={onOrigin}
+          />
+          <RibbonCommand
+            icon="arrow-right"
+            label="2-Sided"
+            class={reflectedGlyph}
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onTwoSided}
           />
         </RibbonGroup>
         <RibbonGroup label="Job">

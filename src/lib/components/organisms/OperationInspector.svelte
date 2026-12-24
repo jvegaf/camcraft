@@ -174,14 +174,26 @@ type ParamField = {
   key: string;
   label: string;
   kind: ParamKind;
-  /** An optional field submits `null` when blank instead of blocking the form. */
+  /** An optional field allows a blank instead of blocking the form. */
   optional?: boolean;
+  /** A serde-defaulted field omits its key when blank (it cannot receive `null`). */
+  omitWhenBlank?: boolean;
   unit?: string;
   choices?: { value: string; label: string }[];
   rows?: { key: keyof TabDraft; label: string; kind: 'decimal' | 'length' }[];
 };
 
-type OperationSchema = { kind: string; label: string; fields: ParamField[] };
+type OperationSchema = {
+  kind: string;
+  label: string;
+  fields: ParamField[];
+  /**
+   * Model-required fields this form deliberately does not offer, fixed to the one value generation
+   * accepts. A published object carrying a different value is reported as drift rather than
+   * silently rewritten to the fixed one.
+   */
+  fixed?: Record<string, unknown>;
+};
 
 const DIRECTION_CHOICES = [
   { value: 'climb', label: 'Climb' },
@@ -287,7 +299,31 @@ const AUTHORABLE_OPERATIONS: OperationSchema[] = [
       },
       { key: 'pass_depth', label: 'Pass depth', kind: 'length', unit: 'mm' },
       { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
-      { key: 'cut_interiors', label: 'Cut interiors', kind: 'boolean' }
+      { key: 'cut_interiors', label: 'Cut interiors', kind: 'boolean' },
+      {
+        key: 'extracut_length',
+        label: 'Extracut length',
+        kind: 'length',
+        unit: 'mm',
+        optional: true,
+        omitWhenBlank: true
+      },
+      {
+        key: 'mouse_bite_diameter',
+        label: 'Mouse-bite diameter',
+        kind: 'length',
+        unit: 'mm',
+        optional: true,
+        omitWhenBlank: true
+      },
+      {
+        key: 'mouse_bite_pitch',
+        label: 'Mouse-bite pitch',
+        kind: 'length',
+        unit: 'mm',
+        optional: true,
+        omitWhenBlank: true
+      }
     ]
   },
   {
@@ -295,9 +331,11 @@ const AUTHORABLE_OPERATIONS: OperationSchema[] = [
     label: 'Drilling',
     fields: [
       { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
-      { key: 'peck_depth', label: 'Peck depth', kind: 'length', unit: 'mm' },
-      { key: 'dwell', label: 'Dwell', kind: 'decimal', unit: 's' }
-    ]
+      { key: 'peck_depth', label: 'Peck depth', kind: 'length', unit: 'mm' }
+    ],
+    // `DrillingParams.dwell` is required by the model, but generation refuses a non-zero dwell
+    // (`DwellUnsupported`). Keep sending the default 0 without offering the parameter.
+    fixed: { dwell: 0 }
   }
 ];
 
@@ -759,16 +797,27 @@ function buildOperation(
   operationSchema: OperationSchema,
   current: FormValues,
   tabsMode: TabMode,
-  rows: TabDraft[]
+  rows: TabDraft[],
+  base?: Record<string, unknown>
 ): Record<string, unknown> {
-  const built: Record<string, unknown> = { kind: operationSchema.kind };
+  const built: Record<string, unknown> = {
+    ...(base ?? {}),
+    kind: operationSchema.kind,
+    ...(operationSchema.fixed ?? {})
+  };
   for (const param of operationSchema.fields) {
     const raw = current[param.key] ?? '';
+    if (param.omitWhenBlank && raw === '') {
+      // A serde-defaulted length has no `None`: omitting the key restores the model's default and
+      // clears a value the published object previously carried, without sending an invalid `null`.
+      delete built[param.key];
+      continue;
+    }
     switch (param.kind) {
       case 'integer':
       case 'decimal':
       case 'length':
-        // An optional field left blank becomes `null` (the model's `None`), never an invented 0,
+        // An `Option` field left blank becomes `null` (the model's `None`), never an invented 0,
         // and clears a value the published object previously carried.
         built[param.key] =
           param.optional && raw === '' ? null : parseNumber(param.kind, raw);
@@ -812,8 +861,16 @@ function contractDrift(
 ): string[] {
   const drift: string[] = [];
   const described = new Set(operationSchema.fields.map(param => param.key));
+  const fixed = operationSchema.fixed ?? {};
   for (const key of Object.keys(published)) {
     if (key === 'kind' || described.has(key)) continue;
+    if (key in fixed) {
+      // A hidden fixed field is only safe to omit when the published value already equals it.
+      if (published[key] !== fixed[key]) {
+        drift.push(`value "${String(published[key])}" for field "${key}"`);
+      }
+      continue;
+    }
     drift.push(`field "${key}"`);
   }
   for (const param of operationSchema.fields) {
@@ -909,10 +966,13 @@ async function saveParameters() {
     form = next;
     return;
   }
-  const operationToSend = {
-    ...publishedOperation,
-    ...buildOperation(schema, next.values, next.tabsMode, next.tabs)
-  };
+  const operationToSend = buildOperation(
+    schema,
+    next.values,
+    next.tabsMode,
+    next.tabs,
+    publishedOperation
+  );
   form = null;
   await setToolpathOperation(operation.id, operationToSend);
 }

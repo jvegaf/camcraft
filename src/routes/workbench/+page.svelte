@@ -15,6 +15,7 @@ import {
 import { captureViewPng } from '$lib/components/organisms/boardViewCommands';
 import LayersDialog from '$lib/components/organisms/LayersDialog.svelte';
 import OriginDialog from '$lib/components/organisms/OriginDialog.svelte';
+import TwoSidedDialog from '$lib/components/organisms/TwoSidedDialog.svelte';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   AUTOSAVE_INTERVAL_MS,
@@ -27,6 +28,7 @@ import {
   openProgram,
   openSettings,
   openToolLibrary,
+  openTwoSided,
   refreshCamContext,
   refreshDocumentStatus,
   refreshOperations,
@@ -707,6 +709,7 @@ function handleBack() {
         onImport={handleOpenBoardSources}
         onLayers={openLayers}
         onOrigin={openOrigin}
+        onTwoSided={openTwoSided}
         onGeneratePlan={handleGeneratePlan}
         onExportGcode={handleExportGcode}
         onOpenGcode={handleOpenGcode}
@@ -740,7 +743,11 @@ function handleBack() {
     {/snippet}
   </WorkbenchTemplate>
   <!-- 154 T3 (S4, gap B3): the two configuration dialogs mounted here, like the other windows in
-       the layout; their open flags and commands live in the shared workbench store. -->
+       the layout; their open flags and commands live in the shared workbench store. 154 T6 (S6, gap
+       B5) mounts the 2-Sided dialog on open so its form starts from the FlatCAM defaults. -->
   <LayersDialog />
   <OriginDialog />
+  {#if workbenchState.twoSidedOpen}
+    <TwoSidedDialog />
+  {/if}
 </div>

@@ -173,7 +173,8 @@ describe('RibbonToolbar', () => {
     expect(buttons.map(button => button.getAttribute('aria-label'))).toEqual([
       'Open board sources',
       'Layers',
-      'Origin'
+      'Origin',
+      '2-Sided'
     ]);
 
     await user.click(
@@ -191,6 +192,7 @@ describe('RibbonToolbar', () => {
     // The commands the Board group always shows keep rendering.
     expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Origin' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2-Sided' })).toBeTruthy();
   });
 
   // 154 T3 (S4, gap B3): Layers and Origin are real commands; they are dead only when there is no
@@ -244,6 +246,54 @@ describe('RibbonToolbar', () => {
     await user.click(miniOrigin);
     expect(onLayers).toHaveBeenCalledTimes(2);
     expect(onOrigin).toHaveBeenCalledTimes(2);
+  });
+
+  // 154 T6 (S6, gap B5): 2-Sided opens the alignment-frame / X-reflection dialog; like Layers and
+  // Origin it is dead only without a document, in both ribbon states, and says why.
+  it('enables 2-Sided with a document and disables it with a reason without one', async () => {
+    const user = userEvent.setup();
+    const onTwoSided = vi.fn();
+    const { rerender } = render(RibbonToolbar, { onTwoSided });
+
+    const twoSided = screen.getByRole('button', { name: '2-Sided' });
+    expect((twoSided as HTMLButtonElement).disabled).toBe(true);
+    expect(twoSided.textContent).toContain(
+      '— no document is open to configure.'
+    );
+
+    setDocument({
+      schema: 'camcraft.document',
+      documentSchema: 'camcraft.document/1',
+      dirty: false,
+      path: '/tmp/board.cmc',
+      layerCount: 2,
+      toolpathCount: 0,
+      boardWidthMm: 100,
+      boardHeightMm: 50,
+      boardThicknessMm: 1.6
+    });
+    await rerender({ onTwoSided });
+
+    expect(
+      (screen.getByRole('button', { name: '2-Sided' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    await user.click(screen.getByRole('button', { name: '2-Sided' }));
+    expect(onTwoSided).toHaveBeenCalledTimes(1);
+
+    await rerender({ collapsed: true, onTwoSided });
+    const mini = screen.getByRole('button', { name: '2-Sided' });
+    expect((mini as HTMLButtonElement).disabled).toBe(false);
+    await user.click(mini);
+    expect(onTwoSided).toHaveBeenCalledTimes(2);
+
+    setDocument(null);
+    await rerender({ collapsed: true, onTwoSided });
+    const miniDisabled = screen.getByRole('button', { name: '2-Sided' });
+    expect((miniDisabled as HTMLButtonElement).disabled).toBe(true);
+    expect(miniDisabled.textContent).toContain(
+      '— no document is open to configure.'
+    );
   });
 
   it('renders Generate plan disabled with its reason when the document has no toolpath', () => {
@@ -718,12 +768,14 @@ describe('RibbonToolbar', () => {
     const onExportGcode = vi.fn();
     const onLayers = vi.fn();
     const onOrigin = vi.fn();
+    const onTwoSided = vi.fn();
     render(RibbonToolbar, {
       collapsed: true,
       onImport,
       onExportGcode,
       onLayers,
-      onOrigin
+      onOrigin,
+      onTwoSided
     });
 
     const row = screen.getByRole('group', {
@@ -740,6 +792,7 @@ describe('RibbonToolbar', () => {
       'Open board sources',
       'Layers',
       'Origin',
+      '2-Sided',
       'Generate plan',
       'Export G-code',
       'Calculators',

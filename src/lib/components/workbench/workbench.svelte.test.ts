@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CamOperation, DocumentStatus } from './workbench.svelte';
 import {
   AUTOSAVE_INTERVAL_MS,
+  addAlignmentFrame,
   addToolpath,
   applyCamContext,
   clearProject,
@@ -11,8 +12,10 @@ import {
   closeLayers,
   closeOrigin,
   closeToolLibrary,
+  closeTwoSided,
   DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
+  mirrorLayerX,
   normalizeCamContext,
   normalizeCommandRefusal,
   normalizeDisplaySettings,
@@ -24,6 +27,7 @@ import {
   openLayers,
   openOrigin,
   openToolLibrary,
+  openTwoSided,
   refreshCamContext,
   refreshDisplaySettings,
   refreshOperations,
@@ -2312,5 +2316,322 @@ describe('layers and origin commands (154 T3, S4)', () => {
     closeOrigin();
     expect(workbenchState.layersOpen).toBe(false);
     expect(workbenchState.originOpen).toBe(false);
+  });
+});
+
+// 154 T6 (S6, gap B5): the 2-Sided dialog's two geometry flows — the 4-hole alignment frame and
+// the X reflection — go through the backend's own commands and answer with `GeometryEditDto`.
+describe('workbench 2-Sided geometry edits', () => {
+  let restore: (() => void) | null = null;
+  const documentStatus: DocumentStatus = {
+    schema: 'camcraft.document',
+    documentSchema: 'camcraft.document/1',
+    dirty: false,
+    path: '/tmp/board.cmc',
+    layerCount: 2,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+  const geometryEdit = (dirty = true) => ({
+    schema: 'cam-geometry@1',
+    document: { ...documentStatus, dirty },
+    historyDepth: 1,
+    canUndo: true,
+    canRedo: false,
+    createdEntities: [],
+    removedEntities: []
+  });
+  const geometry = {
+    schema: 'cam-board-geometry@1',
+    units: 'mm',
+    bounds: null,
+    layers: [
+      {
+        id: 'top',
+        name: 'F.Cu',
+        role: 'copper_top',
+        side: 'top',
+        visible: true,
+        color: '#f00',
+        bounds: null,
+        contours: [{ id: 'c1', points: [], closed: true }],
+        drills: [],
+        slots: []
+      },
+      {
+        id: 'drill',
+        name: 'Excellon',
+        role: 'drill',
+        side: 'both',
+        visible: true,
+        color: '#0f0',
+        bounds: null,
+        contours: [],
+        drills: [{ id: 'D1', x: -25, y: 20, diameter: 0.3 }],
+        slots: [{ id: 'S1', x1: 0, y1: 0, x2: 1, y2: 0, width: 0.5 }]
+      }
+    ]
+  };
+
+  beforeEach(() => {
+    setDocument(documentStatus);
+    setStatus('Ready', 'ok');
+    applyCamContext({
+      schema: 'cam-context@2',
+      layers: [
+        { id: 'top', effectiveName: 'F.Cu', role: 'copper_top' },
+        { id: 'drill', effectiveName: 'Excellon', role: 'drill' }
+      ]
+    });
+    closeTwoSided();
+    workbenchState.boardRevision = 0;
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+    closeTwoSided();
+  });
+
+  it('opens and closes the 2-Sided dialog and clears its refusal and open flag on clearProject', () => {
+    workbenchState.twoSidedRefusal = {
+      code: 'geometry_refused',
+      message: 'a test refusal'
+    };
+    openTwoSided();
+    expect(workbenchState.twoSidedOpen).toBe(true);
+    closeTwoSided();
+    expect(workbenchState.twoSidedOpen).toBe(false);
+    expect(workbenchState.twoSidedRefusal).toBeNull();
+
+    openTwoSided();
+    clearProject();
+    expect(workbenchState.twoSidedOpen).toBe(false);
+    expect(workbenchState.twoSidedRefusal).toBeNull();
+  });
+
+  it('addAlignmentFrame sends four geometry_add_drill payloads with distinct ids and installs the edit', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'board_geometry') return geometry;
+      if (cmd === 'geometry_add_drill') return geometryEdit();
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ id: 'drill', role: 'drill', entityCount: 5 }]
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await addAlignmentFrame({
+      layerId: 'drill',
+      x: 25,
+      y: 20,
+      diameter: 0.3
+    });
+
+    expect(applied).toBe(true);
+    expect(calls).toEqual([
+      ['board_geometry', {}],
+      [
+        'geometry_add_drill',
+        {
+          request: {
+            layerId: 'drill',
+            entityId: 'frame1',
+            x: -25,
+            y: 20,
+            diameter: 0.3
+          }
+        }
+      ],
+      [
+        'geometry_add_drill',
+        {
+          request: {
+            layerId: 'drill',
+            entityId: 'frame2',
+            x: 25,
+            y: 20,
+            diameter: 0.3
+          }
+        }
+      ],
+      [
+        'geometry_add_drill',
+        {
+          request: {
+            layerId: 'drill',
+            entityId: 'frame3',
+            x: -25,
+            y: -20,
+            diameter: 0.3
+          }
+        }
+      ],
+      [
+        'geometry_add_drill',
+        {
+          request: {
+            layerId: 'drill',
+            entityId: 'frame4',
+            x: 25,
+            y: -20,
+            diameter: 0.3
+          }
+        }
+      ],
+      ['cam_context', {}]
+    ]);
+    expect(workbenchState.document?.dirty).toBe(true);
+    expect(workbenchState.boardRevision).toBe(1);
+    expect(workbenchState.browserSources[0].entityCount).toBe(5);
+    expect(workbenchState.twoSidedRefusal).toBeNull();
+    expect(workbenchState.statusMessage).toBe(
+      'Alignment frame: 4 drills added to drill'
+    );
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('addAlignmentFrame mints unique frame ids when the prefix already exists', async () => {
+    // The document's entity ids come from `board_geometry`: occupy frame1..frame4 there.
+    const used = new Set(['frame1', 'frame2', 'frame3', 'frame4']);
+    const added: string[] = [];
+    const occupied = {
+      ...geometry,
+      layers: geometry.layers.map((layer, index) =>
+        index === 1
+          ? {
+              ...layer,
+              drills: [
+                ...layer.drills,
+                ...[...used].map(id => ({
+                  id,
+                  x: 0,
+                  y: 0,
+                  diameter: 0.3
+                }))
+              ]
+            }
+          : layer
+      )
+    };
+    restore = installBridge(async (cmd, args) => {
+      if (cmd === 'board_geometry') return occupied;
+      if (cmd === 'geometry_add_drill') {
+        const id = (args as { request: { entityId: string } }).request.entityId;
+        expect(used.has(id)).toBe(false);
+        added.push(id);
+        used.add(id);
+        return geometryEdit();
+      }
+      if (cmd === 'cam_context') return { schema: 'cam-context@2', layers: [] };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    expect(
+      await addAlignmentFrame({ layerId: 'drill', x: 25, y: 20, diameter: 0.3 })
+    ).toBe(true);
+    expect(added).toEqual(['frame5', 'frame6', 'frame7', 'frame8']);
+  });
+
+  it('addAlignmentFrame surfaces a refusal verbatim and writes nothing', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      if (cmd === 'board_geometry') return geometry;
+      throw {
+        code: 'unknown_layer',
+        message: 'layer "drill" is not in the document'
+      };
+    });
+
+    const applied = await addAlignmentFrame({
+      layerId: 'drill',
+      x: 25,
+      y: 20,
+      diameter: 0.3
+    });
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['board_geometry', 'geometry_add_drill']);
+    expect(workbenchState.document?.dirty).toBe(false);
+    expect(workbenchState.boardRevision).toBe(0);
+    expect(workbenchState.twoSidedRefusal).toEqual({
+      code: 'unknown_layer',
+      message: 'layer "drill" is not in the document'
+    });
+    expect(workbenchState.statusMessage).toBe(
+      'Error: unknown_layer: layer "drill" is not in the document'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it("mirrorLayerX sends the selected layers' entity ids in one geometry_mirror step", async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'board_geometry') return geometry;
+      if (cmd === 'geometry_mirror') return geometryEdit();
+      if (cmd === 'cam_context') return { schema: 'cam-context@2', layers: [] };
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await mirrorLayerX(['drill']);
+
+    expect(applied).toBe(true);
+    expect(calls).toEqual([
+      ['board_geometry', {}],
+      [
+        'geometry_mirror',
+        {
+          request: {
+            entityIds: ['D1', 'S1'],
+            x: 0,
+            y: 0,
+            axis: 'X'
+          }
+        }
+      ],
+      ['cam_context', {}]
+    ]);
+    expect(workbenchState.document?.dirty).toBe(true);
+    expect(workbenchState.boardRevision).toBe(1);
+    expect(workbenchState.twoSidedRefusal).toBeNull();
+    expect(workbenchState.statusMessage).toBe(
+      'Reflected in X: 2 entities mirrored'
+    );
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('mirrorLayerX surfaces a refusal through normalizeCommandRefusal and writes nothing', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      if (cmd === 'board_geometry') return geometry;
+      throw {
+        code: 'mirror_refused',
+        message: 'the selection is empty'
+      };
+    });
+
+    const applied = await mirrorLayerX(['drill']);
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['board_geometry', 'geometry_mirror']);
+    expect(workbenchState.document?.dirty).toBe(false);
+    expect(workbenchState.boardRevision).toBe(0);
+    expect(workbenchState.twoSidedRefusal).toEqual({
+      code: 'mirror_refused',
+      message: 'the selection is empty'
+    });
+    expect(workbenchState.statusMessage).toBe(
+      'Error: mirror_refused: the selection is empty'
+    );
+    expect(workbenchState.statusKind).toBe('error');
   });
 });

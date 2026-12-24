@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_INTERVAL_MS,
+  closeTwoSided,
   setDocument,
   setStatus,
   workbenchState
@@ -1962,5 +1963,127 @@ describe('workbench page', () => {
     expect(within(dialog).getByRole('alert').textContent).toContain(
       'the origin cannot be changed right now'
     );
+  });
+
+  // 154 T6 (S6, gap B5): the 2-Sided dialog opens from the ribbon and reaches the two geometry
+  // commands through the page's real wiring.
+  it('opens the 2-Sided dialog and creates the alignment frame then reflects in X', async () => {
+    const user = userEvent.setup();
+    const geometryEdit = {
+      schema: 'cam-geometry@1',
+      document: { ...documentStatus, dirty: true },
+      historyDepth: 1,
+      canUndo: true,
+      canRedo: false,
+      createdEntities: [],
+      removedEntities: []
+    };
+    const twoSidedContext = {
+      ...camContext,
+      layers: [
+        ...camContext.layers,
+        {
+          id: 'drill',
+          effectiveName: 'Excellon',
+          role: 'drill',
+          entityCount: 1
+        }
+      ]
+    };
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve(twoSidedContext);
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'board_geometry':
+          return Promise.resolve({
+            schema: 'cam-board-geometry@1',
+            units: 'mm',
+            bounds: null,
+            layers: [
+              {
+                id: 'layer-fcu',
+                name: 'F.Cu',
+                role: 'copper_top',
+                side: 'top',
+                visible: true,
+                color: '#f00',
+                bounds: null,
+                contours: [{ id: 'c1', points: [], closed: true }],
+                drills: [],
+                slots: []
+              },
+              {
+                id: 'drill',
+                name: 'Excellon',
+                role: 'drill',
+                side: 'both',
+                visible: true,
+                color: '#0f0',
+                bounds: null,
+                contours: [],
+                drills: [{ id: 'D1', x: -25, y: 20, diameter: 0.3 }],
+                slots: []
+              }
+            ]
+          });
+        case 'geometry_add_drill':
+        case 'geometry_mirror':
+          return Promise.resolve(geometryEdit);
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    try {
+      render(WorkbenchPage, {});
+
+      const button = await screen.findByRole('button', { name: '2-Sided' });
+      await waitFor(() =>
+        expect((button as HTMLButtonElement).disabled).toBe(false)
+      );
+      await user.click(button);
+
+      const dialog = await screen.findByRole('dialog', { name: '2-Sided' });
+      await waitFor(() =>
+        expect(
+          (
+            within(dialog).getByRole('combobox', {
+              name: 'Frame layer'
+            }) as HTMLSelectElement
+          ).value
+        ).toBe('drill')
+      );
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Create alignment frame' })
+      );
+
+      await waitFor(() =>
+        expect(
+          invoke.mock.calls.filter(([cmd]) => cmd === 'geometry_add_drill')
+        ).toHaveLength(4)
+      );
+
+      await user.click(
+        within(dialog).getByRole('button', { name: 'Reflect in X' })
+      );
+
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('geometry_mirror', {
+          request: { entityIds: ['D1'], x: 0, y: 0, axis: 'X' }
+        })
+      );
+      expect(
+        within(screen.getByLabelText('Status bar')).getByText(
+          /Reflected in X: 1 entities mirrored/
+        )
+      ).toBeTruthy();
+    } finally {
+      closeTwoSided();
+    }
   });
 });

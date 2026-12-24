@@ -276,12 +276,16 @@ export type WorkbenchState = {
   layersOpen: boolean;
   /** 154 T3 (S4, gap B3): whether the Origin dialog is showing. */
   originOpen: boolean;
+  /** 154 T6 (S6, gap B5): whether the 2-Sided dialog is showing. */
+  twoSidedOpen: boolean;
   /** `cam_context.setupOrigin`, the corner the machine's XY origin sits on. */
   setupOrigin: OriginCorner | null;
   /** Last refusal of a layer edit, verbatim as `{ code, message }`. */
   layerRefusal: CommandRefusal | null;
   /** Last `board_set_origin` refusal, verbatim as `{ code, message }`. */
   originRefusal: CommandRefusal | null;
+  /** Last 2-Sided geometry edit refusal, verbatim as `{ code, message }`. */
+  twoSidedRefusal: CommandRefusal | null;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
   /** S2 · G-DOC-11: whether the 3D simulation window is showing. */
@@ -334,9 +338,11 @@ export const workbenchState: WorkbenchState = $state({
   bugReportOpen: false,
   layersOpen: false,
   originOpen: false,
+  twoSidedOpen: false,
   setupOrigin: null,
   layerRefusal: null,
   originRefusal: null,
+  twoSidedRefusal: null,
   programOpen: false,
   simulationOpen: false,
   gcodeFile: null,
@@ -440,9 +446,11 @@ export async function refreshRecents(): Promise<void> {
 export function clearProject() {
   workbenchState.layersOpen = false;
   workbenchState.originOpen = false;
+  workbenchState.twoSidedOpen = false;
   workbenchState.setupOrigin = null;
   workbenchState.layerRefusal = null;
   workbenchState.originRefusal = null;
+  workbenchState.twoSidedRefusal = null;
   workbenchState.document = null;
   workbenchState.selection = null;
   workbenchState.pointer = null;
@@ -529,6 +537,16 @@ export function openOrigin() {
 export function closeOrigin() {
   workbenchState.originOpen = false;
   workbenchState.originRefusal = null;
+}
+
+/** 154 T6 (S6, gap B5): the 2-Sided alignment-frame / X-reflection dialog. */
+export function openTwoSided() {
+  workbenchState.twoSidedOpen = true;
+}
+
+export function closeTwoSided() {
+  workbenchState.twoSidedOpen = false;
+  workbenchState.twoSidedRefusal = null;
 }
 
 /**
@@ -1339,6 +1357,150 @@ export async function setBoardOrigin(corner: OriginCorner): Promise<boolean> {
   } catch (error) {
     const refusal = normalizeCommandRefusal(error);
     workbenchState.originRefusal = refusal;
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+    return false;
+  }
+}
+
+// --- 154 T6 (S6, gap B5): the 2-Sided alignment frame and X reflection --------------------------
+//
+// The board's actual entity ids live in `board_geometry` (layer contours, drills and slots), which
+// is the payload the 2D canvas reads, so both commands address exactly the geometry the backend
+// holds — never an id guessed from a layer's entity count. Every successful answer is the same
+// `GeometryEditDto` the layer commands answer; a refusal is kept verbatim and writes nothing.
+
+type GeometryEntityRef = { id: string };
+type GeometryLayerPayload = {
+  id: string;
+  contours?: GeometryEntityRef[];
+  drills?: GeometryEntityRef[];
+  slots?: GeometryEntityRef[];
+};
+type BoardGeometryPayload = { layers?: GeometryLayerPayload[] };
+
+/** The entity ids published for the requested layers, in payload order and without repeats. */
+function entityIdsOfLayers(
+  layers: GeometryLayerPayload[],
+  layerIds: string[]
+): string[] {
+  const ids = new Set<string>();
+  for (const layer of layers) {
+    if (!layerIds.includes(layer.id)) continue;
+    for (const group of [layer.contours, layer.drills, layer.slots]) {
+      for (const entity of group ?? []) ids.add(entity.id);
+    }
+  }
+  return [...ids];
+}
+
+/** Fresh `frame1..` ids, skipping any prefix collision in the open document. */
+function mintFrameIds(usedIds: Iterable<string>, count = 4): string[] {
+  const taken = new Set(usedIds);
+  const minted: string[] = [];
+  for (let n = 1; minted.length < count; n += 1) {
+    const candidate = `frame${n}`;
+    if (!taken.has(candidate)) {
+      taken.add(candidate);
+      minted.push(candidate);
+    }
+  }
+  return minted;
+}
+
+/** One request to create the four symmetric alignment drills (FlatCAM's ±25, ±20, Ø0.3 mm). */
+export type AlignmentFrameRequest = {
+  layerId: string;
+  x: number;
+  y: number;
+  diameter: number;
+};
+
+/**
+ * Create the 4-hole alignment frame through four `geometry_add_drill` calls, one drill each.
+ *
+ * The ids are minted against the document's own entity ids so an existing `frame1` cannot clash;
+ * the document status installed is the one the backend answered with, and the board revision and
+ * `cam_context` are refreshed only after the writes succeeded (or, on a partial failure, after the
+ * drills that did land). A refusal answers `false` and is shown verbatim on the status line.
+ */
+export async function addAlignmentFrame(
+  request: AlignmentFrameRequest
+): Promise<boolean> {
+  let created = 0;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const geometry = await invoke<BoardGeometryPayload>('board_geometry');
+    const layers = geometry?.layers ?? [];
+    const ids = mintFrameIds(
+      entityIdsOfLayers(
+        layers,
+        layers.map(layer => layer.id)
+      )
+    );
+    const corners = [
+      { x: -request.x, y: request.y },
+      { x: request.x, y: request.y },
+      { x: -request.x, y: -request.y },
+      { x: request.x, y: -request.y }
+    ];
+    for (const [index, corner] of corners.entries()) {
+      const edit = await invoke<GeometryEdit>('geometry_add_drill', {
+        request: {
+          layerId: request.layerId,
+          entityId: ids[index],
+          x: corner.x,
+          y: corner.y,
+          diameter: request.diameter
+        }
+      });
+      created += 1;
+      setDocument(edit.document);
+    }
+    bumpBoardRevision();
+    workbenchState.twoSidedRefusal = null;
+    await refreshCamContext();
+    setStatus(`Alignment frame: 4 drills added to ${request.layerId}`, 'ok');
+    return true;
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    workbenchState.twoSidedRefusal = refusal;
+    if (created > 0) {
+      bumpBoardRevision();
+      await refreshCamContext();
+      setStatus(
+        `Error: ${refusal.code}: ${refusal.message} (${created} of 4 drills added)`,
+        'error'
+      );
+    } else {
+      setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+    }
+    return false;
+  }
+}
+
+/**
+ * Mirror the entity ids of the chosen layers about x = 0 (`axis: 'X'`) as one undoable step.
+ *
+ * The command's own refusal (for example an empty selection) is shown verbatim and leaves the
+ * document, the board revision and `cam_context` untouched.
+ */
+export async function mirrorLayerX(layerIds: string[]): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const geometry = await invoke<BoardGeometryPayload>('board_geometry');
+    const entityIds = entityIdsOfLayers(geometry?.layers ?? [], layerIds);
+    const edit = await invoke<GeometryEdit>('geometry_mirror', {
+      request: { entityIds, x: 0, y: 0, axis: 'X' }
+    });
+    setDocument(edit.document);
+    bumpBoardRevision();
+    workbenchState.twoSidedRefusal = null;
+    await refreshCamContext();
+    setStatus(`Reflected in X: ${entityIds.length} entities mirrored`, 'ok');
+    return true;
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    workbenchState.twoSidedRefusal = refusal;
     setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
     return false;
   }

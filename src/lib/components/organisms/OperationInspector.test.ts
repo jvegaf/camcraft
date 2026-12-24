@@ -1311,4 +1311,351 @@ describe('OperationInspector', () => {
       screen.queryByRole('button', { name: 'Save parameters' })
     ).toBeNull();
   });
+
+  // 154 T6 (S6, gap B5): a cutout needs the model's `extracut_length` (and the mouse-bite
+  // dimensions) to clean the closing seam and size perforations. They are serde-defaulted lengths,
+  // not `Option<Length>`, so a blank field omits the key rather than sending `null`.
+  it('creates a cutout toolpath with extracut_length and mouse-bite dimensions when filled', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const created = {
+      kind: 'cutout',
+      margin: 0.5,
+      tabs: [],
+      tab_kind: 'mouse_bites',
+      pass_depth: 0.2,
+      cut_depth: 1.6,
+      cut_interiors: false,
+      extracut_length: 0.4,
+      mouse_bite_diameter: 0.8,
+      mouse_bite_pitch: 1.6
+    };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'TP-TOP-CUTOUT',
+          name: 'Top cutout',
+          operationType: 'cutout',
+          operation: created,
+          zCutMm: -1.6
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Top cutout'
+    );
+    await user.selectOptions(screen.getByLabelText('Operation'), 'cutout');
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    await user.type(screen.getByLabelText('Margin'), '0.5');
+    await user.selectOptions(screen.getByLabelText('Tabs'), 'none');
+    await user.selectOptions(screen.getByLabelText('Tab kind'), 'mouse_bites');
+    await user.type(screen.getByLabelText('Pass depth'), '0.2');
+    await user.type(screen.getByLabelText('Cut depth'), '1.6');
+    await user.selectOptions(screen.getByLabelText('Cut interiors'), 'false');
+    await user.type(screen.getByLabelText('Extracut length'), '0.4');
+    await user.type(screen.getByLabelText('Mouse-bite diameter'), '0.8');
+    await user.type(screen.getByLabelText('Mouse-bite pitch'), '1.6');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    await waitFor(() =>
+      expect(workbenchState.selectedOperationId).toBe('TP-TOP-CUTOUT')
+    );
+    expect(writesIn(calls)).toEqual([
+      [
+        'toolpath_add',
+        {
+          request: {
+            toolpathId: 'TP-TOP-CUTOUT',
+            name: 'Top cutout',
+            layerId: 'l1',
+            toolId: 'tool-1',
+            toolNumber: 1,
+            operation: created
+          }
+        }
+      ]
+    ]);
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('omits blank cutout length fields on create instead of sending null', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const created = {
+      kind: 'cutout',
+      margin: 0.5,
+      tabs: [],
+      tab_kind: 'straight',
+      pass_depth: 0.2,
+      cut_depth: 1.6,
+      cut_interiors: false
+    };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'TP-TOP-CUTOUT',
+          name: 'Top cutout',
+          operationType: 'cutout',
+          operation: created
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Top cutout'
+    );
+    await user.selectOptions(screen.getByLabelText('Operation'), 'cutout');
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    await user.type(screen.getByLabelText('Margin'), '0.5');
+    await user.selectOptions(screen.getByLabelText('Tabs'), 'none');
+    await user.selectOptions(screen.getByLabelText('Tab kind'), 'straight');
+    await user.type(screen.getByLabelText('Pass depth'), '0.2');
+    await user.type(screen.getByLabelText('Cut depth'), '1.6');
+    await user.selectOptions(screen.getByLabelText('Cut interiors'), 'false');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    await waitFor(() =>
+      expect(workbenchState.selectedOperationId).toBe('TP-TOP-CUTOUT')
+    );
+    expect(writesIn(calls)).toHaveLength(1);
+    const sent = (writesIn(calls)[0][1] as { request: { operation: unknown } })
+      .request.operation as Record<string, unknown>;
+    expect(sent).toEqual(created);
+    for (const key of [
+      'extracut_length',
+      'mouse_bite_diameter',
+      'mouse_bite_pitch'
+    ]) {
+      expect(key in sent).toBe(false);
+    }
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('saves extracut_length when filled and clears it by omitting the key when blank', async () => {
+    const user = userEvent.setup();
+    const stored = {
+      kind: 'cutout',
+      margin: 0.5,
+      tabs: [],
+      tab_kind: 'straight',
+      pass_depth: 0.2,
+      cut_depth: 1.6,
+      cut_interiors: false,
+      extracut_length: 0.3
+    };
+    setOperations([
+      {
+        ...known,
+        id: 'op-13',
+        name: 'Top cutout',
+        operationType: 'cutout',
+        operation: stored,
+        zCutMm: -1.6
+      }
+    ]);
+    selectOperation('op-13');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async (_cmd, args) =>
+      operationsPayload([
+        operationRow({
+          id: 'op-13',
+          name: 'Top cutout',
+          operationType: 'cutout',
+          operation: (args as { operation: unknown }).operation
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    const extracut = screen.getByLabelText(
+      'Extracut length'
+    ) as HTMLInputElement;
+    expect(extracut.value).toBe('0.3');
+
+    await user.clear(extracut);
+    await user.type(extracut, '0.45');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+    await waitFor(() =>
+      expect(writesIn(calls)).toEqual([
+        [
+          'toolpath_set_operation',
+          {
+            toolpathId: 'op-13',
+            operation: { ...stored, extracut_length: 0.45 }
+          }
+        ]
+      ])
+    );
+
+    await user.clear(screen.getByLabelText('Extracut length'));
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+    await waitFor(() => expect(writesIn(calls)).toHaveLength(2));
+    const { extracut_length: _omitted, ...cleared } = stored;
+    expect(writesIn(calls)[1]).toEqual([
+      'toolpath_set_operation',
+      { toolpathId: 'op-13', operation: cleared }
+    ]);
+    expect(
+      'extracut_length' in
+        (writesIn(calls)[1][1] as { operation: Record<string, unknown> })
+          .operation
+    ).toBe(false);
+  });
+
+  // 154 T6 (S6, gap B5): generation refuses a non-zero dwell (`DwellUnsupported`), so the drilling
+  // form must not offer it. `DrillingParams.dwell` is still required by the model, so the payload
+  // keeps sending the default 0 it always sent.
+  it('creates a drilling toolpath without offering Dwell, sending the model default dwell 0', async () => {
+    const user = userEvent.setup();
+    const drillLayer = {
+      ...layerRow,
+      id: 'l5',
+      name: 'drill.drl',
+      role: 'drill',
+      authorableOperations: ['drilling']
+    };
+    workbenchState.operations = [];
+    workbenchState.browserSources = [drillLayer];
+    selectBrowserObject('l5');
+
+    const created = {
+      kind: 'drilling',
+      cut_depth: -1.8,
+      peck_depth: 0,
+      dwell: 0
+    };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'TP-DRILL-0-8',
+          name: 'Drill 0.8',
+          operationType: 'drilling',
+          operation: created,
+          zCutMm: -1.8
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Drill 0.8'
+    );
+    await user.selectOptions(screen.getByLabelText('Operation'), 'drilling');
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    expect(screen.queryByLabelText('Dwell')).toBeNull();
+    expect(screen.queryByText('Dwell')).toBeNull();
+    await user.type(screen.getByLabelText('Cut depth'), '-1.8');
+    await user.type(screen.getByLabelText('Peck depth'), '0');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    await waitFor(() =>
+      expect(workbenchState.selectedOperationId).toBe('TP-DRILL-0-8')
+    );
+    expect(writesIn(calls)).toEqual([
+      [
+        'toolpath_add',
+        {
+          request: {
+            toolpathId: 'TP-DRILL-0-8',
+            name: 'Drill 0.8',
+            layerId: 'l5',
+            toolId: 'tool-1',
+            toolNumber: 1,
+            operation: created
+          }
+        }
+      ]
+    ]);
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('saves a drilling edit without offering Dwell and keeps dwell 0 in the payload', async () => {
+    const user = userEvent.setup();
+    const stored = { ...drillingOperation };
+    const edited = { ...stored, peck_depth: 0.5 };
+    setOperations([
+      {
+        ...known,
+        id: 'op-14',
+        name: 'Drill 0.8 / 1.0',
+        operationType: 'drilling',
+        operation: stored
+      }
+    ]);
+    selectOperation('op-14');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({ id: 'op-14', operation: edited, zCutMm: -1.8 })
+      ])
+    );
+
+    render(OperationInspector);
+    expect(screen.queryByLabelText('Dwell')).toBeNull();
+    expect(screen.queryByText('Dwell')).toBeNull();
+    const peck = screen.getByLabelText('Peck depth') as HTMLInputElement;
+    await user.clear(peck);
+    await user.type(peck, '0.5');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    await waitFor(() =>
+      expect(workbenchState.operations[0].operation).toEqual(edited)
+    );
+    expect(writesIn(calls)).toEqual([
+      ['toolpath_set_operation', { toolpathId: 'op-14', operation: edited }]
+    ]);
+    expect(edited.dwell).toBe(0);
+  });
+
+  it('refuses to edit a published non-zero dwell instead of silently zeroing it', () => {
+    setOperations([
+      {
+        ...known,
+        id: 'op-15',
+        operationType: 'drilling',
+        operation: { ...drillingOperation, dwell: 1.5 }
+      }
+    ]);
+    selectOperation('op-15');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+    const drift = screen.getByText(/this panel's field table does not know/);
+    expect(drift.closest('[data-drift]')?.getAttribute('data-drift')).toBe(
+      'operation-fields'
+    );
+    expect(drift.textContent).toContain('dwell');
+    expect(writesIn(calls)).toEqual([]);
+    expect(
+      screen.queryByRole('button', { name: 'Save parameters' })
+    ).toBeNull();
+  });
 });

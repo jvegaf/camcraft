@@ -49,7 +49,9 @@ const handlers = () => ({
   onToolLibrary: vi.fn(),
   // 154 T3 (S4): the two wired Board commands ride both states like the folder action.
   onLayers: vi.fn(),
-  onOrigin: vi.fn()
+  onOrigin: vi.fn(),
+  // 154 T6 (S6, gap B5): 2-Sided rides both states beside them.
+  onTwoSided: vi.fn()
 });
 
 const commandLabels = (root: HTMLElement) =>
@@ -155,8 +157,10 @@ describe('RibbonToolbar parity', () => {
     // 154 T3 (S4): Layers and Origin are in both states too.
     expect(expanded).toContain('Layers');
     expect(expanded).toContain('Origin');
+    expect(expanded).toContain('2-Sided');
     expect(collapsed).toContain('Layers');
     expect(collapsed).toContain('Origin');
+    expect(collapsed).toContain('2-Sided');
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {
@@ -246,6 +250,8 @@ describe('RibbonToolbar parity', () => {
     // 129 T6: the new Job command is not a second primary action; the single `cut` accent stays the
     // plan's, so adding a command cannot turn the accent into decoration.
     expect(primaryLabels()).not.toContain('Export G-code');
+    // 154 T6 (S6, gap B5): 2-Sided is a configuration command, not a second primary action.
+    expect(primaryLabels()).not.toContain('2-Sided');
 
     await rerender({
       ...handlers(),
