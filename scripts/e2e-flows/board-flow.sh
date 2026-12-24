@@ -21,11 +21,10 @@ mkdir -p "$CAPTURES"
 # la herramienta; el generador se niega a inventar un feed rate si faltan.
 : "${CAMCRAFT_E2E_DATA_DIR:?board-flow necesita CAMCRAFT_E2E_DATA_DIR del arnés}"
 # Única herramienta sembrada: la fresa de Ø0,135 mm (diámetro del golden de FlatCAM y del test
-# `cam-cli ncc` del corpus) con la que B4 corta el contorno de la placa (`cutout` sobre `outline`).
+# `cam-cli ncc` del corpus) con la que B4 limpia el cobre superior (`non_copper_clear` sobre
+# `copper_top`).
 CUTOUT_TOOL_ID=e2e-cutout-135
 CUTOUT_DIAMETER=0.135
-# allowance = −radio de la fresa: el centro de la fresa sigue exactamente el vector del contorno.
-CUTOUT_MARGIN=$(awk -v d="$CUTOUT_DIAMETER" 'BEGIN { printf "-%.4f", d / 2 }')
 TOOL_LIBRARY="$CAMCRAFT_E2E_DATA_DIR/tools.sqlite"
 
 cam_cli() { # args…
@@ -448,29 +447,28 @@ click_xpath '//button[@role="tab" and normalize-space()="Home"]'
 wait_for css '[role="tabpanel"][aria-label="Home commands"]'
 
 # --- B4: crear un toolpath, generar el plan y capturar overlay, G-code y simulación 3D ---------
-# `validate` en el paso 17 ya refrescó `document_status` a 0 toolpaths. Sobre `outline` (dos
-# contornos cerrados) se crea un `cutout` con la fresa sembrada `$CUTOUT_TOOL_ID` (Ø$CUTOUT_DIAMETER
-# mm, feed 120 / plunge 25 / spindle 1000) y margin `$CUTOUT_MARGIN` (−radio): es la configuración
-# que el generador de esta placa sí resuelve sin rechazo del kernel, a diferencia de `isolation`
-# (`the tool does not fit`), de `non_copper_clear` desde el formulario (`layerId` no puede citar
-# `copper_top` y `outline` a la vez) y de `cutout` con margin 0 (`an arc radius would collapse`).
+# `validate` en el paso 17 ya refrescó `document_status` a 0 toolpaths. Sobre `copper_top` (35
+# entidades) se crea un `non_copper_clear` con la fresa sembrada `$CUTOUT_TOOL_ID`
+# (Ø$CUTOUT_DIAMETER mm, feed 120 / plunge 25 / spindle 1000), overlap 0.6, margin 0, method
+# standard, connect false, contour false, direction climb, cut_depth 0.1 y rest false: la limpieza
+# de cobre superior de los goldens 03–07. Con el arreglo de `authoring.rs`, el backend cita además
+# los contornos de `outline` (37 entidades en total), igual que `cam-cli ncc` del corpus.
 # Este paso debe producir un plan real: si el backend rechaza la generación, el motivo literal se
-# guarda en `18_plan_overlay_reason.txt` y el flujo falla (los rechazos de isolation/NCC que
-# motivaron esta configuración son casos de investigación documentados en el README, no este paso).
-click_xpath '//button[@data-layer-visibility="outline"]/following-sibling::button'
-wait_for css 'form[data-layer-form="outline"]'
+# guarda en `18_plan_overlay_reason.txt` y el flujo falla (fail-closed, sin inventar una captura).
+click_xpath '//button[@data-layer-visibility="copper_top"]/following-sibling::button'
+wait_for css 'form[data-layer-form="copper_top"]'
 wait_for css '#new-toolpath-operation option'
-select_css '#new-toolpath-operation' 'cutout'
+select_css '#new-toolpath-operation' 'non_copper_clear'
 select_css '#new-toolpath-tool' "$CUTOUT_TOOL_ID"
-type_keys '#new-toolpath-name' 'board_outline'
-# allowance = −radio deja el centro de la fresa exactamente sobre el vector (offset 0), sin
-# colapsar los arcos pequeños del contorno de esta placa.
-type_keys '#param-margin' "$CUTOUT_MARGIN"
-select_css '#param-tabs' 'none'
-select_css '#param-tab_kind' 'straight'
-type_keys '#param-pass_depth' '0.5'
-type_keys '#param-cut_depth' '1.6'
-select_css '#param-cut_interiors' 'false'
+type_keys '#new-toolpath-name' 'top_clear'
+type_keys '#param-overlap' '0.6'
+type_keys '#param-margin' '0'
+select_css '#param-method' 'standard'
+select_css '#param-connect' 'false'
+select_css '#param-contour' 'false'
+select_css '#param-direction' 'climb'
+type_keys '#param-cut_depth' '0.1'
+select_css '#param-rest' 'false'
 submit_new_toolpath
 wait_for css '#inspector-toolpath-name'
 refresh_document_via_console
@@ -485,7 +483,7 @@ if [[ "$plan_status" == Error:* || "$plan_status" == *toolpath_generate_failed* 
 fi
 {
   echo "status: $plan_status"
-  echo "generated: cutout (board_outline, $CUTOUT_TOOL_ID, Ø$CUTOUT_DIAMETER mm, margin $CUTOUT_MARGIN mm)"
+  echo "generated: non_copper_clear (top_clear, $CUTOUT_TOOL_ID, Ø$CUTOUT_DIAMETER mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb, cut_depth 0.1, rest false)"
 } >"$CAPTURES/18_plan_overlay_reason.txt"
 
 # 18_plan_overlay.png — cinta Home y pestaña Sources limpias, con el estado del plan en el

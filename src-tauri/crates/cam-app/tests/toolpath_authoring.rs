@@ -9,14 +9,15 @@ use cam_app::authoring::{
   set_toolpath_name, set_toolpath_operation, set_toolpath_selection, set_toolpath_tool,
   AddToolpathRequest, AuthoringError, OPERATION_REQUIREMENTS,
 };
-use cam_app::AppState;
+use cam_app::{generate, AppState, GenerateRequest};
 use cam_geom::{Contour, Point2};
 use cam_model::{
   CutoutParams, Document, DrillingParams, Entity, EntityKind, FillMethod, IsolationKind,
   IsolationParams, Job, Layer, LayerRole, MillingDirection, NonCopperClearParams, Operation,
   Provenance, Side, SlotMode, TabKind,
 };
-use cam_units::Length;
+use cam_store::tools::{CuttingData, StoredTool, ToolGeometry, ToolKind};
+use cam_units::{Length, UnitSystem};
 
 /// A square contour, closed, on the copper layer.
 fn square(id: &str) -> Entity {
@@ -381,6 +382,58 @@ fn a_clearing_operation_can_be_authored_over_copper_contours() {
       cut_depth: Length::from_mm(0.1),
     rest: false,
     })
+  );
+}
+
+/// A `non_copper_clear` authored from a layer must cite the document's Outline contours alongside
+/// that layer, so `cam_app::ncc` derives the board interior from the stroke-derived outline instead
+/// of falling back to the plain board rectangle.
+#[test]
+fn a_non_copper_clear_authored_by_layer_cites_the_outline_too() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, vec![square("E4")]),
+    layer(
+      "O1",
+      LayerRole::Outline,
+      Side::Both,
+      vec![square("E5"), square("E6")],
+    ),
+  ]);
+
+  add_toolpath(&mut app, layer_request("TP1", "L3", clearing()))
+    .expect("a clearing toolpath over a copper layer is authorable");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the new toolpath validates");
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E4".to_owned(), "E5".to_owned(), "E6".to_owned()],
+    "the outline is cited alongside the selected copper layer, in document order"
+  );
+}
+
+/// Re-pointing a clearing toolpath resolves by the same rule as authoring, including the outline and
+/// deduplicating ids when the outline itself is the addressed layer.
+#[test]
+fn repointing_a_non_copper_clear_by_layer_cites_the_outline_without_duplicates() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, vec![square("E4")]),
+    layer("O1", LayerRole::Outline, Side::Both, vec![square("E5")]),
+  ]);
+  add_toolpath(&mut app, request("TP1", &["E1"], clearing())).expect("the toolpath is added");
+
+  set_toolpath_selection(&mut app, "TP1", None, Some("L3"))
+    .expect("a copper layer with an outline is a legal clearing selection");
+  assert_eq!(app.document().toolpaths[0].entity_ids, vec!["E4", "E5"]);
+
+  set_toolpath_selection(&mut app, "TP1", None, Some("O1"))
+    .expect("the outline layer alone is a legal clearing selection");
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E5"],
+    "the outline is deduplicated by id"
   );
 }
 
@@ -1088,6 +1141,101 @@ fn every_operation_resolves_to_the_matrix_row_its_own_serde_tag_names() {
       ),
     }
   }
+}
+
+/// The corpus board's top clear authored from `copper_top` alone composes like `cam-cli ncc`, which
+/// cites `copper_top` + `outline`: the selection carries the outline, and generating it over the
+/// corpus geometry completes instead of hitting the unchainable rectangle arrangement.
+#[test]
+fn authoring_a_corpus_top_clear_by_layer_generates_motion() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let imported = cam_import::import_folder(
+    &root.join("fixtures/corpus/kicad-2l-simple"),
+    &cam_import::ImportOptions { tolerance: 0.01 },
+  )
+  .expect("the corpus board imports");
+  let mut document = imported.document;
+  document.setup.safe_z = Length::from_mm(1.0);
+  let copper_top = document
+    .layers
+    .iter()
+    .find(|layer| layer.role == LayerRole::CopperTop)
+    .expect("the corpus board has a copper-top layer")
+    .id
+    .clone();
+  let mut expected = Vec::new();
+  for role in [LayerRole::CopperTop, LayerRole::Outline] {
+    for layer in document.layers.iter().filter(|layer| layer.role == role) {
+      expected.extend(layer.entities.iter().map(|entity| entity.id.clone()));
+    }
+  }
+
+  let mut app = AppState::new(document);
+  add_toolpath(
+    &mut app,
+    layer_request(
+      "TP-TOP-CLEAR",
+      &copper_top,
+      Operation::NonCopperClear(NonCopperClearParams {
+        overlap: 0.6,
+        margin: Length::ZERO,
+        method: FillMethod::Standard,
+        connect: false,
+        contour: false,
+        copper_offset: None,
+        direction: MillingDirection::Climb,
+        cut_depth: Length::from_mm(0.1),
+        rest: false,
+      }),
+    ),
+  )
+  .expect("the corpus top clear is authorable from the copper-top layer alone");
+
+  let stored = &app.document().toolpaths[0];
+  assert_eq!(
+    stored.entity_ids, expected,
+    "the authored selection cites copper_top + outline exactly like the corpus test"
+  );
+
+  let tools = vec![StoredTool {
+    geometry: ToolGeometry {
+      id: "G1".into(),
+      name_format: "{Diameter}".into(),
+      tool_type: ToolKind::IsolationMill.raw(),
+      units: UnitSystem::Mm,
+      diameter: Some(Length::from_mm(0.135)),
+      included_angle: None,
+      flat_diameter: None,
+      num_flutes: Some(1),
+      flute_length: Some(Length::from_mm(5.0)),
+      tip_radius: None,
+      shank_diameter: Some(Length::from_mm(3.175)),
+      overall_length: Some(Length::from_mm(20.0)),
+      custom_attributes: None,
+      tol_min: None,
+      tol_max: None,
+      destination: None,
+    },
+    cutting: CuttingData {
+      id: "C1".into(),
+      rate_units: UnitSystem::Mm,
+      feed_rate: Some(120.0),
+      plunge_rate: Some(25.0),
+      spindle_speed: Some(1000),
+      stepdown: None,
+      stepover: None,
+      clear_stepover: None,
+      tool_number: Some(1),
+      notes: None,
+    },
+  }];
+  let stream = generate(GenerateRequest {
+    document: app.document(),
+    toolpath_id: "TP-TOP-CLEAR",
+    tools: Some(&tools),
+  })
+  .expect("the authored corpus clear generates motion");
+  assert!(stream.move_count() > 0, "the clear emits cutting moves");
 }
 
 /// Every operation either resolves to its matrix row or is refused in its own name, never in a

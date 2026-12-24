@@ -55,7 +55,7 @@
 //! fallback name, no first-tool default and no operation chosen on the caller's behalf, for the
 //! reason [`Command::AddToolpath`] gives: a value the app invented is a value nobody chose.
 
-use cam_model::{Document, EntityKind, Layer, Operation, Toolpath};
+use cam_model::{Document, EntityKind, Layer, LayerRole, Operation, Toolpath};
 
 use crate::{AppState, Command, CommandError};
 
@@ -200,6 +200,7 @@ pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(
     &request.toolpath_id,
     request.entity_ids.as_deref(),
     request.layer_id.as_deref(),
+    &request.operation,
   )?;
   check_selection(
     app.document(),
@@ -229,20 +230,27 @@ pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(
 /// its entities, in the layer's order; the guard then checks each of them exactly as it checks
 /// entities the caller named. An empty layer resolves to an empty selection, which the guard
 /// already refuses in its own words.
+///
+/// Non-copper clearing also cites the document's [`LayerRole::Outline`] contours alongside the
+/// addressed geometry, in document order and deduplicated by id. [`crate::ncc`] separates cited
+/// contours by layer role to derive the board interior from the outline; without one it falls back
+/// to the plain board rectangle, which cannot be chained closed on stroke-derived boards. This is
+/// the same selection `cam-cli ncc` cites (`copper_top` + `outline`).
 fn resolve_selection(
   document: &Document,
   toolpath_id: &str,
   entity_ids: Option<&[String]>,
   layer_id: Option<&str>,
+  operation: &Operation,
 ) -> Result<Vec<String>, AuthoringError> {
-  match (entity_ids, layer_id) {
-    (Some(_), Some(_)) => Err(AuthoringError::AmbiguousSelection {
+  let mut selection = match (entity_ids, layer_id) {
+    (Some(_), Some(_)) => return Err(AuthoringError::AmbiguousSelection {
       toolpath_id: toolpath_id.to_owned(),
     }),
-    (None, None) => Err(AuthoringError::MissingSelection {
+    (None, None) => return Err(AuthoringError::MissingSelection {
       toolpath_id: toolpath_id.to_owned(),
     }),
-    (Some(entity_ids), None) => Ok(entity_ids.to_vec()),
+    (Some(entity_ids), None) => entity_ids.to_vec(),
     (None, Some(layer_id)) => {
       let layer = document
         .layers
@@ -252,9 +260,23 @@ fn resolve_selection(
           toolpath_id: toolpath_id.to_owned(),
           layer_id: layer_id.to_owned(),
         })?;
-      Ok(layer.entities.iter().map(|entity| entity.id.clone()).collect())
+      layer.entities.iter().map(|entity| entity.id.clone()).collect()
+    }
+  };
+  if matches!(operation, Operation::NonCopperClear(_)) {
+    for layer in document
+      .layers
+      .iter()
+      .filter(|layer| layer.role == LayerRole::Outline)
+    {
+      for entity in &layer.entities {
+        if !selection.contains(&entity.id) {
+          selection.push(entity.id.clone());
+        }
+      }
     }
   }
+  Ok(selection)
 }
 
 /// Re-point an existing toolpath at a different selection, keeping everything else it carries.
@@ -276,7 +298,7 @@ pub fn set_toolpath_selection(
   // The toolpath is resolved first, the way every other toolpath step resolves its target, so an id
   // the document does not hold is refused by name rather than by a complaint about the selection.
   let operation = find_toolpath(app.document(), toolpath_id)?.operation.clone();
-  let selection = resolve_selection(app.document(), toolpath_id, entity_ids, layer_id)?;
+  let selection = resolve_selection(app.document(), toolpath_id, entity_ids, layer_id, &operation)?;
   check_selection(app.document(), toolpath_id, &selection, &operation)?;
   app.execute(Command::SetToolpathSelection {
     toolpath_id: toolpath_id.to_owned(),

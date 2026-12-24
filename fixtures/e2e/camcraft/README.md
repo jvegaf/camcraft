@@ -31,10 +31,10 @@ with non-zero moves; all seven have no 1:1 golden and are described under **Extr
 | Golden (`../goldens/`) | camcraft capture | What matches | What is missing / gap |
 |---|---|---|---|
 | `01_gerber_x11.png` | `01_gerber_x11.png` | Board geometry rendered in the 2D canvas; Browser with the 8 sources and entity counts; status/tool HUD. | FlatCAM's Project/Properties/TCL Shell panes and the green solder-mask look; camcraft draws the full KiCad copper/silk/mask stack on a dark canvas. |
-| `step1-ncc.png` | `step1-ncc.png` | Browser `Toolpaths` tab selected and empty (`Toolpaths 0`), captured before the B4 toolpath authoring at the end of the flow. | No `top.gbl` / NCC geometry object exists (FlatCAM's `top_clear` with tool Ø0.135 mm, 60% overlap, standard method); camcraft has no GEOMETRY tree. At this point the seeded board has no toolpaths, so `Generate plan` stays disabled (`— no toolpath to plan yet`) and no plan overlay is drawn. |
-| `03_clearing_top.png` | `03_clearing_top.png`, `03_clearing_top_reason.txt` | Browser `Sources` with `top` selected and its layer form (Role `Copper Top`, Side `Top`, Color `#c87533`, File `.../top.gbr`, Format `gerber`); Home ribbon visible with `Layers` and `Origin` enabled and `Generate plan` disabled (the seeded board has no toolpaths). | `03_clearing_top_reason.txt` records `Generate plan: — no toolpath to plan yet`, `Layers: enabled`, `Origin: enabled`: the plan overlay and the Layers/Origin dialogs are wired in the UI, but at this point in the flow no toolpath exists yet, so no plan is drawn (toolpath authoring happens at the end, in `18_plan_overlay.png`). No red isolation/clearing toolpaths over the green copper, no Tools Table / Geometry Editor / Plugins / Transformations, no TCL Shell. WebKit does not paint the native `title` tooltip into a WebDriver screenshot, so the disabled reason is captured from the DOM attribute alongside the `enabled` markers. |
-| `05_cncjob_top.png` | `05_cncjob_top.png` | `View → Code editor` (ProgramWindow) opens over the workbench; the `Sources` rows and the board outline are visible behind it. | FlatCAM shows a `CNC Job Object` panel (`top_cnc`, travelled distance 3275.3765 mm, estimated time 23.0 min, CNC Tools Table, G-Code Editor) plus the red toolpaths. At this earlier point camcraft has no toolpath and reports `no toolpaths: the document holds no toolpath, so there is no program to emit`; the later `19_code_editor.png` emits a real 204-line GRBL program after the B4 toolpath is created. |
-| `07_top_cnc_3d.png` | `07_top_cnc_3d.png` | `View → 3D Area` (SimulationWindow) opens with the projected-surface canvas. | At this earlier point camcraft has no toolpath and shows a flat blue mesh (270 triangles) with `0 moves · 0 crashes · 0.0 s`. The later `20_simulation_3d.png` opens 3D after authoring the B4 toolpath and reports `200 moves · 0 crashes · 605.3 s` on the same stock mesh. |
+| `step1-ncc.png` | `step1-ncc.png` | Browser `Toolpaths` tab selected and empty (`Toolpaths 0`), captured before the B4 toolpath authoring at the end of the flow. | No `top.gbl` / NCC geometry object exists (FlatCAM's `top_clear` with tool Ø0.135 mm, 60% overlap, standard method); camcraft has no GEOMETRY tree. At this point the seeded board has no toolpaths, so `Generate plan` stays disabled (`— no toolpath to plan yet`) and no plan overlay is drawn. B4 later authors that exact `top_clear` clearing operation. |
+| `03_clearing_top.png` | `03_clearing_top.png`, `03_clearing_top_reason.txt` | Browser `Sources` with `top` selected and its layer form (Role `Copper Top`, Side `Top`, Color `#c87533`, File `.../top.gbr`, Format `gerber`); Home ribbon visible with `Layers` and `Origin` enabled and `Generate plan` disabled (the seeded board has no toolpaths). | `03_clearing_top_reason.txt` records `Generate plan: — no toolpath to plan yet`, `Layers: enabled`, `Origin: enabled`: the plan overlay and the Layers/Origin dialogs are wired in the UI, but at this point in the flow no toolpath exists yet, so no plan is drawn (toolpath authoring happens at the end, in `18_plan_overlay.png`). No red isolation/clearing toolpaths over the green copper, no Tools Table / Geometry Editor / Plugins / Transformations, no TCL Shell; the clearing toolpath is authored at the end of the flow and captured in `18_plan_overlay.png`. WebKit does not paint the native `title` tooltip into a WebDriver screenshot, so the disabled reason is captured from the DOM attribute alongside the `enabled` markers. |
+| `05_cncjob_top.png` | `05_cncjob_top.png` | `View → Code editor` (ProgramWindow) opens over the workbench; the `Sources` rows and the board outline are visible behind it. | FlatCAM shows a `CNC Job Object` panel (`top_cnc`, travelled distance 3275.3765 mm, estimated time 23.0 min, CNC Tools Table, G-Code Editor) plus the red toolpaths. At this earlier point camcraft has no toolpath and reports `no toolpaths: the document holds no toolpath, so there is no program to emit`; the later `19_code_editor.png` emits a real 12955-line GRBL program after B4 authors the `top_clear` top-copper clearing. |
+| `07_top_cnc_3d.png` | `07_top_cnc_3d.png` | `View → 3D Area` (SimulationWindow) opens with the projected-surface canvas. | At this earlier point camcraft has no toolpath and shows a flat blue mesh (270 triangles) with `0 moves · 0 crashes · 0.0 s`. The later `20_simulation_3d.png` opens 3D after authoring the B4 clearing and reports `12951 moves · 0 crashes · 5878.4 s` on the same stock mesh. |
 | `10_bottom_clearing.png` | `10_bottom_clearing.png` | Only the bottom copper / mask / drill stack is left visible (top copper, outline and silk-top turned off with the Browser eye buttons); Home ribbon visible with `2-Sided` present. | FlatCAM shows the reflected `bottom_clear` geometry and the four-hole alignment frame with rays to `(0, 0)`; this flow does not run `2-Sided` or author any geometry/frame drilling, so no reflected toolpaths appear. |
 | `11_drills.png` | `11_drills.png` | Browser `Sources` with the `drill` layer visible (eye on) and selected, showing its form (Role `Drill`, Side `Both`, Color `#808080`, Format `excellon`, 88 ent.); Inspector reads `From layer drill` with Operation and Tool selectors (`Choose...`). | FlatCAM's `drill_04` Excellon/CNC Job with tool tables (`0.3 mm`, `0.5 mm`, `0.7 mm`, `1 mm`), tool-change programs and per-diameter drilling; camcraft's flow does not author a drill toolpath (the earlier `The tool list is not available: [object Object]` error is gone). |
 | `12_flow2_complete.png` | `12_flow2_complete.png` | State before the B4 block: all 8 layers restored with `Show all layers`, board fitted with `Zoom fit`, `drill` still selected, Home ribbon with `Generate plan` disabled and `Layers`/`Origin`/`2-Sided` enabled. | FlatCAM's complete flow (`bottom_crc`, `drill_04` selected, TCL Shell log of the exported G-code and saved `flatcam_flow.FlatPrj`). Camcraft has no toolpaths yet at this point, no G-code export from a generated plan and no Excellon drilling in this path; the native file dialogs (Save, Open) are outside WebDriver, so the status bar stays on `Unsaved changes`. |
@@ -48,27 +48,54 @@ with non-zero moves; all seven have no 1:1 golden and are described under **Extr
 
 ## Extra captures (no 1:1 golden)
 
-| Capture | md5 | What it shows |
-|---|---|---|
-| `14_layers_dialog.png` | `e0eac4d9c382dacd6c048ed5c278bb9d` | `Home → Layers` (`LayersDialog`) open over the board with the document layer list from `cam_context`: rows for `bottom` (64 ent.), `drill` (88 ent.), `mask-bottom` (169 ent.), `mask-top` (126 ent.), `outline` (2 ent.) and `silk-bottom` (347 ent.) visible, with Name, Role, Side, Visible, Color and Entities columns (scrollable to the remaining two). Nothing was edited; the dialog was closed with its Close button. |
-| `15_origin_dialog.png` | `f9603aa5cd5c729c89497ff19a395698` | `Home → Origin` (`OriginDialog`) showing `Current origin: Bottom left bottom_left` and the three machine XY origin corner buttons (`Bottom left` selected, `Top left`, `Center`). No corner was pressed; the dialog was closed with Close. |
-| `18_plan_overlay.png` | `3ef1e1c6c0216b2ffa46d97e7ef06e7d` | B4 after authoring `board_outline` (`cutout` on `outline`, tool `e2e-cutout-135` Ø0.135 mm, margin `-0.0675` mm = −tool radius so the tool centre rides the vector) and clicking `Generate plan`: Home ribbon with `Generate plan` enabled, Browser `Sources` with `Toolpaths 1`, Inspector showing `board_outline` (`cutout`, Z cut 1.6 mm) and the **cyan plan overlay drawn along the board outline** on the 2D canvas, status bar `valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)`, `No errors`. [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) records the generated plan status, G-code lines and 3D moves/time. |
-| `16_two_sided_dialog.png` | `4cee55590a1f2e7dfa12ca73bfbf02d5` | `Home → 2-Sided` (`TwoSidedDialog`) showing the Alignment frame defaults `Frame X 25`, `Frame Y 20`, `Drill diameter 0.3` mm, the corner hint `(-25, 20), (25, 20), (-25, -20), (25, -20)`, `Create alignment frame`, and the `Reflect in X` section with its selector and button. Neither action was executed (both change the document); the dialog was closed with Close. |
-| `17_console.png` | `d50c84433fbb51511a79569f59c929c6` | `View → Console` (`ConsoleDialog`) after confirming the empty help state (`cam-cli script commands`), typing `validate`, clicking Run and waiting for the report entry: `valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`. The same report appears in the Inspector status and status bar; the document was not changed. The dialog was closed with Close and the ribbon returned to `Home`. |
-| `19_code_editor.png` | `998e3867bfcfe1b568562ac003ce8059` | `View → Code editor` with the built-in post `GRBL (mm) (*.nc)` (`builtin:grbl`) selected in `#post-selector` and Refresh pressed: **204 lines / 202 blocks of real G-code** in `pre[data-testid="program-text"]`, starting `G21 G90 G94 G17`, `M3 S1000`, `G0X12.150Y10.050Z5.000`, plunge `G12-0.500F25` and feed `F120.0` (the cutting data seeded via `cam-cli tools add`), footer `Time 605.3 s · Travel 77.2 mm · Cut 889.1 mm`. |
-| `20_simulation_3d.png` | `41fa10da28ead5e364350dd92dd238c1` | `View → 3D Area` after the generated plan: `3D simulation · 270 triangles · 605.3 s`, stats `200 moves · 0 crashes · 605.3 s` and the projected stock surface with the cut centreline drawn on it. |
+| Capture | What it shows |
+|---|---|
+| `14_layers_dialog.png` | `Home → Layers` (`LayersDialog`) open over the board with the document layer list from `cam_context`: rows for `bottom` (64 ent.), `drill` (88 ent.), `mask-bottom` (169 ent.), `mask-top` (126 ent.), `outline` (2 ent.) and `silk-bottom` (347 ent.) visible, with Name, Role, Side, Visible, Color and Entities columns (scrollable to the remaining two). Nothing was edited; the dialog was closed with its Close button. |
+| `15_origin_dialog.png` | `Home → Origin` (`OriginDialog`) showing `Current origin: Bottom left bottom_left` and the three machine XY origin corner buttons (`Bottom left` selected, `Top left`, `Center`). No corner was pressed; the dialog was closed with Close. |
+| `18_plan_overlay.png` | B4 after authoring `top_clear` (`non_copper_clear` on `copper_top`, tool `e2e-cutout-135` Ø0.135 mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb, cut_depth 0.1, rest false) and clicking `Generate plan`: Home ribbon with `Generate plan` enabled, Browser `Sources` with `Toolpaths 1`, Inspector showing `top_clear` (`non_copper_clear`, Z cut 0.1 mm, tool T1 Flat end mill 0.135 mm) and the **cyan clearing overlay over the top copper** on the 2D canvas, status bar `Unsaved changes`, `No errors`. [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) records the generated plan status, parameters, G-code lines and 3D moves. |
+| `16_two_sided_dialog.png` | `Home → 2-Sided` (`TwoSidedDialog`) showing the Alignment frame defaults `Frame X 25`, `Frame Y 20`, `Drill diameter 0.3` mm, the corner hint `(-25, 20), (25, 20), (-25, -20), (25, -20)`, `Create alignment frame`, and the `Reflect in X` section with its selector and button. Neither action was executed (both change the document); the dialog was closed with Close. |
+| `17_console.png` | `View → Console` (`ConsoleDialog`) after confirming the empty help state (`cam-cli script commands`), typing `validate`, clicking Run and waiting for the report entry: `valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`. The same report appears in the Inspector status and status bar; the document was not changed. The dialog was closed with Close and the ribbon returned to `Home`. |
+| `19_code_editor.png` | `View → Code editor` with the built-in post `GRBL (mm) (*.nc)` (`builtin:grbl`) selected in `#post-selector` and Refresh pressed: **12955 lines / 12953 blocks of real G-code** in `pre[data-testid="program-text"]`, starting `G21 G90 G94 G17`, `M3 S1000`, `G0X24.383Y10.063Z5.000`, plunge `G12-0.100F25` and feed `F120.0` (`G1X24.387Y10.068F120.0`, cutting data seeded via `cam-cli tools add`), footer `Time 5878.4 s · Travel 2153.3 mm · Cut 2797.2 mm`. |
+| `20_simulation_3d.png` | `View → 3D Area` after the generated plan: `3D simulation · 270 triangles · 5878.4 s`, stats `12951 moves · 0 crashes · 5878.4 s` and the projected stock surface with a faint clearing trace drawn on it. |
 
-The md5 values above are from the final verification run recorded on 2026-12-24 and match
-`md5sum fixtures/e2e/camcraft/*`; the live perf HUD can shift a few pixels between runs, so
-byte-for-byte equality across runs is not asserted.
+### md5 de la corrida registrada (2026-12-24)
+
+| Archivo | md5 |
+|---|---|
+| `01_gerber_x11.png` | `77c0f474f07b8fc56d56e2f0ae74eb5f` |
+| `03_clearing_top.png` | `2cc09cc0731c4c7f7f8a07e0e57f9d1d` |
+| `03_clearing_top_reason.txt` | `31e2c064a8c3eed1f8554e140e3518e4` |
+| `05_cncjob_top.png` | `ea9e9a15ae2d4040935f4993905648fd` |
+| `07_top_cnc_3d.png` | `dc88bb43ff84b66f412b9e44c47d4ea2` |
+| `10_bottom_clearing.png` | `531b11287351a1bf09e25f22ac3d9873` |
+| `11_drills.png` | `40558c6dcd7d63bbc164f5059cf23819` |
+| `12_flow2_complete.png` | `2e329391ebfdda64e933ba1f449002a0` |
+| `14_layers_dialog.png` | `e0eac4d9c382dacd6c048ed5c278bb9d` |
+| `15_origin_dialog.png` | `f9603aa5cd5c729c89497ff19a395698` |
+| `16_two_sided_dialog.png` | `ce897a7ec3e22d706eadccdd19b4f26b` |
+| `17_console.png` | `d50c84433fbb51511a79569f59c929c6` |
+| `18_plan_overlay.png` | `9010b009708473d44ddaa839c9f4920a` |
+| `18_plan_overlay_reason.txt` | `ceb13e7ba93e92c8240430d3fe7aa260` |
+| `19_code_editor.png` | `dcd939eb849f2af3974f7c24fd25e4d8` |
+| `20_simulation_3d.png` | `c4ce705beeb026a1d8a72642c42e414d` |
+| `board-loaded.png` | `837a7e8fe18daafd8ff47fac1ca9b981` |
+| `menu-view.png` | `7fed9cf1daaf662cd5ce36ebcd8c1366` |
+| `step1-ncc.png` | `b221452459b7f9b205d98e40db49a6c3` |
+
+(`README.md` se excluye de la tabla porque su propio md5 cambiaría al editarla.) Los valores
+corresponden a la corrida final verificada y coinciden con `md5sum fixtures/e2e/camcraft/*` salvo
+`README.md`; el HUD de rendimiento en vivo puede desplazar unos píxeles entre corridas, así que no
+se afirma igualdad byte a byte entre corridas.
 
 Goldens with no equivalent capture (`04_clearing_top_plotted.png`, `06_geometry_edited_top.png`,
 `08_frame_excellon.png`, `09_frame_drill_cnc.png`, `13_flow_final_state.png`, `menu-alt.png`) all
 depend on capabilities not exercised by this seeded board flow: no geometry editor, no Excellon
 frame/drilling and no saved project / G-code export through native file dialogs. The closest captures
 to `04_clearing_top_plotted.png`, `05_cncjob_top.png` and `07_top_cnc_3d.png` are now `18_`, `19_`
-and `20_`: they show a real plan overlay, real G-code and a real 3D simulation with 200 moves, but
-for a **board-outline cutout** rather than FlatCAM's top-copper non-copper clearing. `02_shelltest.png`
+and `20_`: they show a real plan overlay, real G-code and a real 3D simulation for the **same
+top-copper non-copper clearing** as FlatCAM (`top_clear`, Ø0.135 mm, 60% overlap, standard), with
+12951 moves; the remaining differences are path cost/density and the missing CNC Job / Tools Table
+UI, detailed below. `02_shelltest.png`
 has only a partial counterpart in `17_console.png`: the console runs cam-cli script lines (`validate`
 was used here, not FlatCAM's TCL `version`), and native file dialogs (Save, Open) stay outside
 WebDriver. They are listed step by step in `../../odd/reports/e2e-camcraft-vs-flatcam.md`.
@@ -79,46 +106,53 @@ The app now runs against `$CAMCRAFT_DATA_DIR` (`$TMP_ROOT/data` created by the h
 user's `~/.local/share/me.jvegaf.camcraft/camcraft/tools.sqlite`. `board-flow.sh` seeds that
 isolated directory with one tool via `cam-cli tools add`, with explicit cutting data
 (`--feed 120 --plunge 25 --spindle 1000`): `e2e-cutout-135` (Ø0.135 mm, T1, the diameter of the
-FlatCAM golden and the corpus `cam-cli ncc` test), used by the B4 `cutout` on `outline`. Because
-`OperationInspector` calls `tool_library_tree` once in `onMount`, the flow seeds before issuing one
-WebDriver page refresh so the Inspector's `#new-toolpath-tool` lists it. Seeding is guarded by the
-presence of the `e2e-cutout-135` id in the library: a second run against the same
+FlatCAM golden and the corpus `cam-cli ncc` test), used by the B4 `non_copper_clear` on `copper_top`.
+Because `OperationInspector` calls `tool_library_tree` once in `onMount`, the flow seeds before
+issuing one WebDriver page refresh so the Inspector's `#new-toolpath-tool` lists it. Seeding is
+guarded by the presence of the `e2e-cutout-135` id in the library: a second run against the same
 `CAMCRAFT_DATA_DIR` skips it instead of inserting duplicates or overwriting caller state, while a
 library that exists without that id (for example one with caller tools) still gets it added.
 
 With cutting data present, the earlier `toolpath_generate_failed: tool "tool-2" has no feed rate in
 the tool library, and toolpath "TP-TOP-ISO" cannot run without one: a substitute the generator
-invented would be a number nobody measured` refusal is gone. Generation on this board still hit
-kernel geometry refusals for the operations closer to the FlatCAM golden, recorded verbatim during
-this work:
+invented would be a number nobody measured` refusal is gone. The backend fix in
+`src-tauri/crates/cam-app/src/authoring.rs` also resolves the earlier kernel refusal for
+`non_copper_clear` from the form: `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be
+cleared: toolpath "top_clear" cannot be cleared: edit refused: the arrangement revisits a piece, so
+its pieces cannot be chained closed` happened when the form's `layerId` cited only the 35
+`copper_top` entities; `resolve_selection` now appends the `outline` contours (deduped, document
+order) for `Operation::NonCopperClear`, giving the same 37-entity selection as `cam-cli ncc` of the
+corpus. Two other operations probed during this investigation were refused on this board and are
+not used by the flow: `isolation` on `copper_top` with a Ø1.0 mm tool
+(`toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit; edit
+refused: the arrangement revisits a piece, so its pieces cannot be chained closed`) and `cutout` on
+`outline` with margin `0` (`toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE" cannot be
+generated: the tool does not fit: offset collapsed the contour: an arc radius would collapse`).
 
-- `isolation` on `copper_top` with a Ø1.0 mm tool: `toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit; edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`.
-- `non_copper_clear` (`top_clear`, Ø0.135 mm, overlap 0.6, standard) on `copper_top`: `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be cleared: toolpath "top_clear" cannot be cleared: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`. The creation form submits `layerId` only (35 top-copper entities), whereas the corpus `cam-cli ncc` test composes because it cites `copper_top` **and** `outline` (37 entities); the UI cannot cite both layers at once.
-- `cutout` on `outline` with margin `0` (Ø1.0 mm and Ø0.135 mm): `toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE" cannot be generated: the tool does not fit: offset collapsed the contour: an arc radius would collapse`.
+B4 therefore authors **only** `top_clear` (`non_copper_clear` on `copper_top`, `e2e-cutout-135`
+Ø0.135 mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb,
+cut_depth 0.1, rest false) — no cutout step or fallback is needed because the clearing generates on
+both verification runs. It refreshes `document_status` by running `validate` in the Console (the UI
+does not refresh `toolpathCount` on `toolpath_add`), clicks `Generate plan` and produces a real
+`cam-plan@1` clearing overlay, 12955 lines of GRBL G-code and a 3D simulation of
+`12951 moves · 0 crashes · 5878.4 s`. The flow fails closed on an `Error:` /
+`toolpath_generate_failed` status from `Generate plan` (the refusal is written verbatim to
+[`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) before exiting 1) and when the post emits
+no G-code. In the 3D dialog, stats `N moves · …` — including `0 moves` — are accepted as a rendered
+surface and recorded verbatim there as `simulation: <text>`; a literal backend rejection in place of
+stats is recorded as `simulation: refused: <text>`. The `status:` line in the reason file is the
+Inspector Status text read after generation (`Unsaved changes`, set by the document update); a
+successful `refreshPlan` writes no validation message of its own.
 
-The flow therefore authors `board_outline` (`cutout` on the `outline` layer) with `e2e-cutout-135`
-and `#param-margin -0.0675` (computed in the flow as half the seeded diameter, so the tool centre
-rides the board vector with zero lateral offset). That produces a real `cam-plan@1` overlay, 204
-lines of GRBL G-code and a 3D simulation of `200 moves · 0 crashes · 605.3 s`. The flow fails
-closed only on an `Error:` / `toolpath_generate_failed` status from `Generate plan` and when the
-post emits no G-code (both exit 1 instead of being reported as a green capture). In the 3D
-dialog, stats `N moves · …` — including `0 moves` — are accepted as a rendered surface and
-recorded verbatim in [`18_plan_overlay_reason.txt`](18_plan_overlay_reason.txt) as
-`simulation: <text>`; a literal backend rejection in place of stats is recorded there as
-`simulation: refused: <text>` and the flow continues. Running `validate` in the Console
-refreshes `document_status` (the UI does not refresh `toolpathCount` on `toolpath_add`), which is why
-`Generate plan` is enabled in `18_plan_overlay.png`; the status line remains
-`valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)` because a successful `refreshPlan` writes no status
-message of its own.
-
-**What stays different from the FlatCAM goldens (`05_cncjob_top.png`, `07_top_cnc_3d.png`):** FlatCAM
-clears the top copper with a Ø0.135 mm tool at 60% overlap (`top_cnc`, travelled 3275.3765 mm,
-estimated 23.0 min, dense red clearing paths inside the copper, CNC Tools Table + G-Code Editor),
-while camcraft cuts the board outline once (`cut 889.1 mm`, `travel 77.2 mm`, 605.3 s ≈ 10.1 min,
-204 G-code lines, no dense copper-clearing paths). The camcraft 3D dialog shows the projected stock
-mesh with a faint cut centreline and the `200 moves` statistics, not FlatCAM's dense blue 3D milling
-trajectory over the green copper; `Hits` and `Time` in the Inspector stay `—` because they are read
-from `cam_operations` rather than from the generated plan/program.
+**What stays different from the FlatCAM goldens (`05_cncjob_top.png`, `07_top_cnc_3d.png`):** the
+operation, tool diameter, 60% overlap and standard method now match FlatCAM's top-copper clearing,
+but the generated path is much denser and slower: camcraft emits 12955 G-code lines, `cut 2797.2 mm`,
+`travel 2153.3 mm`, `5878.4 s ≈ 98.0 min` and 12951 moves, whereas FlatCAM's `top_cnc` reports
+`travelled 3275.3765 mm`, `estimated 23.0 min`. FlatCAM also shows a `CNC Job Object` panel with
+the CNC Tools Table, G-Code Editor, `Leveling`/`Save`, dense red clearing paths over the green
+copper and a dense blue 3D milling trajectory; camcraft's 3D dialog shows the projected stock mesh
+with a faint clearing trace and the `12951 moves` statistics, and `Hits` and `Time` in the Inspector
+stay `—` because they are read from `cam_operations` rather than from the generated plan/program.
 
 ## Reproduce
 

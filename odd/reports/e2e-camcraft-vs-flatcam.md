@@ -9,7 +9,7 @@ las capturas de [`fixtures/e2e/goldens/`](../../fixtures/e2e/goldens/). Parte ac
 
 El recorrido termina con exit 0 y produce 16 PNG nuevos, todos de 1440x900 y con md5 distintos entre
 sí (detalle y tabla de md5 de la corrida registrada, que coinciden con
-`md5sum fixtures/e2e/camcraft/*`, en
+`md5sum fixtures/e2e/camcraft/*` salvo `README.md`, en
 [`fixtures/e2e/camcraft/README.md`](../../fixtures/e2e/camcraft/README.md)); con `board-loaded.png`
 el directorio reúne 17 PNG. El HUD de rendimiento en vivo puede desplazar unos píxeles entre
 corridas, así que no se afirma igualdad byte a byte entre corridas. Ninguna captura está inventada:
@@ -19,14 +19,16 @@ actual y añaden siete pasos: los cuatro diálogos/consola `14_`–`17_` y los t
 `18_plan_overlay.png`, `19_code_editor.png` y `20_simulation_3d.png`, además de
 [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt) con el estado
 real del plan, las líneas de G-code y los movimientos 3D. **B1, B2, B3, B5 y B6 están cerradas en
-código y B4 está capturada con movimientos reales**: el arnés aísla `CAMCRAFT_DATA_DIR` en
-`$TMP_ROOT/data` y el flujo siembra esa biblioteca, solo cuando `tools.sqlite` no existe aún, con
-una sola fresa `e2e-cutout-135` (Ø0,135 mm, T1, `flat-end-mill`, feed 120, plunge 25, spindle 1000)
-mediante `cam-cli tools add`, de modo que `18_plan_overlay.png` dibuja la superposición del plan,
-`19_code_editor.png` emite 204 líneas de G-code GRBL y `20_simulation_3d.png` simula
-`200 moves · 0 crashes · 605.3 s`. La operación generada es un `cutout` del contorno de placa, no
-la limpieza de cobre superior del golden; los rechazos del kernel para `isolation` y
-`non_copper_clear` se documentan literalmente abajo.
+código y B4 está capturada con la limpieza real de cobre superior**: el arnés aísla
+`CAMCRAFT_DATA_DIR` en `$TMP_ROOT/data` y el flujo siembra esa biblioteca, solo cuando falta el id
+`e2e-cutout-135`, con una sola fresa `e2e-cutout-135` (Ø0,135 mm, T1, `flat-end-mill`, feed 120,
+plunge 25, spindle 1000) mediante `cam-cli tools add`. Con el arreglo de `authoring.rs`, B4 autoriza
+`top_clear` (`non_copper_clear` sobre `copper_top`: overlap 0,6, margin 0, method standard,
+connect false, contour false, direction climb, cut_depth 0,1, rest false), de modo que
+`18_plan_overlay.png` dibuja la superposición de limpieza sobre el cobre, `19_code_editor.png` emite
+**12955 líneas de G-code GRBL** y `20_simulation_3d.png` simula
+**`12951 moves · 0 crashes · 5878.4 s`**. Quedan diferencias de coste/densidad de trayectoria y de
+interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07, documentadas abajo.
 
 ## Lagunas ordenadas por lo que bloquean el flujo
 
@@ -38,9 +40,9 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    [`03_clearing_top_reason.txt`](../../fixtures/e2e/camcraft/03_clearing_top_reason.txt); WebKit no
    dibuja el tooltip nativo en la captura) y `Toolpaths 0`
    ([`step1-ncc.png`](../../fixtures/e2e/camcraft/step1-ncc.png)). Al final el flujo crea
-   `board_outline` (`cutout` sobre `outline`) con la fresa sembrada `e2e-cutout-135` y pulsa
-   `Generate plan`: `Toolpaths 1`, `Generate plan` habilitado y la **superposición cian del plan**
-   sobre el contorno de la placa se ven en
+   `top_clear` (`non_copper_clear` sobre `copper_top`) con la fresa sembrada `e2e-cutout-135` y pulsa
+   `Generate plan`: `Toolpaths 1`, `Generate plan` habilitado y la **superposición cian de la limpieza
+   sobre el cobre superior** se ven en
    [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png), seguida de G-code real
    y movimientos 3D (B4).
 
@@ -55,7 +57,7 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    biblioteca real del usuario; el flujo siembra una sola fresa con `cam-cli tools add` y datos de
    corte explícitos (`--diameter 0.135 --number 1 --kind flat-end-mill --feed 120 --plunge 25
    --spindle 1000`): `e2e-cutout-135` (Ø0,135 mm, T1), visible en `#new-toolpath-tool`. El sembrado
-   está guardado por la ausencia de `$CAMCRAFT_E2E_DATA_DIR/tools.sqlite`: una segunda corrida
+   está guardado por la presencia del id `e2e-cutout-135` en `tools.sqlite`: una segunda corrida
    contra el mismo `CAMCRAFT_DATA_DIR` lo omite y deja intactas las herramientas del llamador.
    `OperationInspector` lee `tool_library_tree` una sola vez en `onMount`, por lo que el flujo
    refresca la página cuando siembra.
@@ -71,42 +73,55 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    documento. La pestaña `View` sigue ofreciendo `Show all layers`, `Hide all layers`,
    `Toggle browser` y `Toggle inspector` ([`menu-view.png`](../../fixtures/e2e/camcraft/menu-view.png)).
 
-4. **B4 · Capturada con plan, G-code y 3D reales; sigue pendiente la limpieza de cobre superior.**
-   Antes de crear el toolpath, `05_cncjob_top.png` muestra `no toolpaths: the document holds no
-   toolpath, so there is no program to emit` y `07_top_cnc_3d.png` una malla plana azul de
-   `270 triangles · 0.0 s` con `0 moves · 0 crashes · 0.0 s`. Con la biblioteca aislada sembrada,
-   el rechazo previo `toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library,
-   and toolpath "TP-TOP-ISO" cannot run without one: a substitute the generator invented would be a
-   number nobody measured` desaparece, pero las operaciones sobre `copper_top` encontraron rechazos
-   del kernel que se registran literalmente:
-   - `isolation` con Ø1,0 mm en `copper_top`: `toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit; edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`.
-   - `non_copper_clear` (`top_clear`, Ø0,135 mm, overlap 0,6, standard) desde `copper_top`: `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be cleared: toolpath "top_clear" cannot be cleared: edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed` (el formulario envía `layerId` de una sola capa, 35 entidades de `top`, mientras el corpus `cam-cli ncc` compone al citar `copper_top` **y** `outline`, 37 entidades).
-   - `cutout` sobre `outline` con `margin 0` (Ø1,0 y Ø0,135 mm): `toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE" cannot be generated: the tool does not fit: offset collapsed the contour: an arc radius would collapse`.
+4. **B4 · Capturada con la limpieza real de cobre superior (plan, G-code y 3D); quedan
+   diferencias de densidad y de UI frente a los goldens 03–07.** Antes de crear el toolpath,
+   `05_cncjob_top.png` muestra `no toolpaths: the document holds no toolpath, so there is no program
+   to emit` y `07_top_cnc_3d.png` una malla plana azul de `270 triangles · 0.0 s` con
+   `0 moves · 0 crashes · 0.0 s`. Con la biblioteca aislada sembrada, el rechazo previo
+   `toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library, and toolpath
+   "TP-TOP-ISO" cannot run without one: a substitute the generator invented would be a number nobody
+   measured` desaparece. El arreglo de `src-tauri/crates/cam-app/src/authoring.rs` resuelve también
+   el rechazo previo de `non_copper_clear` desde el formulario:
+   `toolpath_generate_failed: toolpath "TP-TOP-CLEAR" cannot be cleared: toolpath "top_clear"
+   cannot be cleared: edit refused: the arrangement revisits a piece, so its pieces cannot be chained
+   closed` ocurría cuando `resolve_selection` citaba sólo las 35 entidades de `copper_top`; ahora
+   añade los contornos de `outline` (37 entidades en total, deduplicadas), igual que `cam-cli ncc`
+   del corpus. Dos operaciones probadas durante la investigación siguen rechazando en esta placa y
+   no se usan en el flujo: `isolation` con Ø1,0 mm en `copper_top`
+   (`toolpath_generate_failed: toolpath "TP-TOP-ISO" cannot be generated: the tool does not fit;
+   edit refused: the arrangement revisits a piece, so its pieces cannot be chained closed`) y
+   `cutout` sobre `outline` con `margin 0` (`toolpath_generate_failed: toolpath "TP-BOARD-OUTLINE"
+   cannot be generated: the tool does not fit: offset collapsed the contour: an arc radius would
+   collapse`).
 
-   El flujo crea entonces `board_outline` (`cutout` sobre `outline`, `e2e-cutout-135` Ø0,135 mm,
-   `margin -0.0675` = −radio de la fresa, calculado en el flujo a partir del diámetro sembrado para
-   que el centro siga el vector sin offset lateral),
-   refresca `document_status` con `validate` en la consola y pulsa `Generate plan`.
-   [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) muestra `Toolpaths 1`,
-   `Generate plan` habilitado, el Inspector con `board_outline` y la **superposición cian del plan**
-   sobre el contorno; [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) muestra
-   `builtin:grbl` y **204 líneas / 202 bloques de G-code** en `pre[data-testid="program-text"]`
-   (`M3 S1000`, `F120.0`, plunge `F25`, `Time 605.3 s · Travel 77.2 mm · Cut 889.1 mm`);
+   El flujo crea **sólo** `top_clear` (`non_copper_clear` sobre `copper_top`, `e2e-cutout-135`
+   Ø0,135 mm, overlap 0,6, margin 0, method standard, connect false, contour false, direction climb,
+   cut_depth 0,1, rest false) —sin paso de `cutout` de respaldo, porque la limpieza genera en las
+   dos corridas de verificación—, refresca `document_status` con `validate` en la consola y pulsa
+   `Generate plan`. [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) muestra
+   `Toolpaths 1`, `Generate plan` habilitado, el Inspector con `top_clear` (`non_copper_clear`,
+   Z cut 0,1 mm) y la **superposición cian de la limpieza sobre el cobre superior**, barra de estado
+   `Unsaved changes · No errors`;
+   [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) muestra `builtin:grbl` y
+   **12955 líneas / 12953 bloques de G-code** en `pre[data-testid="program-text"]`
+   (`M3 S1000`, `G12-0.100F25`, `F120.0`, `Time 5878.4 s · Travel 2153.3 mm · Cut 2797.2 mm`);
    [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra
-   `3D simulation · 270 triangles · 605.3 s` y **`200 moves · 0 crashes · 605.3 s`**. Los valores
+   `3D simulation · 270 triangles · 5878.4 s` y **`12951 moves · 0 crashes · 5878.4 s`**. Los valores
    observados se registran en
    [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt). El bloque
    B4 es fail-closed: si `generate_plan_and_wait` devuelve `Error:`/`toolpath_generate_failed`, la
-   rama de rechazo de `Generate plan` escribe `generated: none` en `18_plan_overlay_reason.txt` y
-   aborta (`exit 1`); si el plan se genera, el archivo registra `generated: cutout (board_outline, …)`
-   antes de abrir el editor de código, y un G-code ausente (`program_lines == 0`) aborta después sin
-   reescribirlo, por lo que `generated: cutout` permanece y no se añaden las líneas `gcode:` ni
-   `simulation:`; en la simulación 3D
-   unas estadísticas `N moves · …` (incluso `0 moves`) se aceptan como superficie proyectada y solo
-   el rechazo literal del backend se registra por separado como `refused:`.
-   **Falta para igualar los goldens 03–07:** una operación de limpieza de cobre superior con datos
-   de corte que el kernel acepte desde el formulario (hoy `isolation` y `non_copper_clear` rechazan
-   en esta placa), y una vista 3D con la trayectoria densa de fresado sobre el cobre.
+   rama de rechazo de `Generate plan` escribe el motivo literal en `18_plan_overlay_reason.txt` y
+   aborta (`exit 1`); si el plan se genera, el archivo registra `generated: non_copper_clear
+   (top_clear, …)` antes de abrir el editor de código, y un G-code ausente (`program_lines == 0`)
+   aborta después sin reescribirlo, por lo que `generated: non_copper_clear` permanece y no se añaden
+   las líneas `gcode:` ni `simulation:`; en la simulación 3D unas estadísticas `N moves · …` (incluso
+   `0 moves`) se aceptan como superficie proyectada y solo el rechazo literal del backend se registra
+   por separado como `refused:`.
+   **Falta para igualar los goldens 03–07:** la trayectoria es mucho más densa y lenta que la de
+   FlatCAM (`cut 2797,2 mm`, `travel 2153,3 mm`, `5878,4 s ≈ 98,0 min`, 12951 movimientos frente a
+   `travelled 3275,3765 mm`, `estimated 23,0 min` de `top_cnc`), no hay `CNC Job Object` con CNC
+   Tools Table ni G-Code Editor embebido, y la vista 3D proyecta una marca tenue sobre la malla en
+   lugar de la trayectoria densa de fresado azul sobre el cobre verde.
 
 5. **B5 · Cerrada en código, no ejercitada en este recorrido (bloquea la cara inferior y los pasos 8–11).**
    [`16_two_sided_dialog.png`](../../fixtures/e2e/camcraft/16_two_sided_dialog.png) muestra
@@ -142,13 +157,13 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
 | Golden de FlatCAM | Qué muestra el reference | Qué muestra camcraft hoy (captura) | Laguna concreta a arreglar |
 |---|---|---|---|
 | [`01_gerber_x11.png`](../../fixtures/e2e/goldens/01_gerber_x11.png) | `top.gbr` abierto: cobre verde con pistas, rejilla milimetrada, árbol Project (`top.gbr`, `top.gbr_1`, `top.gbr_2`, `Excellon`, `Geometry`, `CNC Job`, `Document`), TCL Shell con `[SUCCESS]: Opened .../top.gbr`. | [`01_gerber_x11.png`](../../fixtures/e2e/camcraft/01_gerber_x11.png): placa completa en el lienzo 2D, Browser `Sources` con las 8 capas y sus recuentos (top 35, bottom 64, drill 88, mask-top 126, mask-bottom 169, outline 2, silk-top 152, silk-bottom 347), cinta `Home`, Inspector vacío. Coincide la geometría de la placa y el inventario de capas. | B6 (sin TCL Shell ni árbol Project/Properties); estética y pestaña `Toolpaths` en lugar de pestañas Project/Properties/NCC; el aspecto verde de máscara no se reproduce (camcraft dibuja la pila completa). |
-| [`step1-ncc.png`](../../fixtures/e2e/goldens/step1-ncc.png) | `top.gbr` abierto antes de NCC, con la pestaña `NCC` lista y el toolbar `Cleaning` / `Isolation` / `NCC`. | [`step1-ncc.png`](../../fixtures/e2e/camcraft/step1-ncc.png): pestaña `Toolpaths` seleccionada, `Toolpaths 0`, `No toolpaths reported by cam_context.` | B1: el plan está conectado pero este tablero no tiene toolpaths que generar ni objeto NCC que dibujar. |
+| [`step1-ncc.png`](../../fixtures/e2e/goldens/step1-ncc.png) | `top.gbr` abierto antes de NCC, con la pestaña `NCC` lista y el toolbar `Cleaning` / `Isolation` / `NCC`. | [`step1-ncc.png`](../../fixtures/e2e/camcraft/step1-ncc.png): pestaña `Toolpaths` seleccionada, `Toolpaths 0`, `No toolpaths reported by cam_context.` | B1: el plan está conectado pero este tablero no tiene toolpaths que generar ni objeto NCC que dibujar; B4 crea al final el `top_clear` (`non_copper_clear`) con los mismos parámetros que el golden. |
 | [`02_shelltest.png`](../../fixtures/e2e/goldens/02_shelltest.png) | `top.gbr` abierto, comando `version` en la TCL Shell. | [`17_console.png`](../../fixtures/e2e/camcraft/17_console.png) (parcial): `View → Console` abierto sobre el tablero con `validate` en el log y `valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`. | B6: es un intérprete de líneas `cam-cli`, no TCL (`version` no se ejecutó); `dwell` oculto en el formulario de taladrado. |
-| [`03_clearing_top.png`](../../fixtures/e2e/goldens/03_clearing_top.png) | `top_clear` (Geometry Object) seleccionado: Tools Table Ø0.135 mm, `Geometry Editor`, Plugins `Milling`/`Paint`/`NCC`, Transformations; trazados rojos de limpieza sobre el cobre verde. | [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) + [`03_clearing_top_reason.txt`](../../fixtures/e2e/camcraft/03_clearing_top_reason.txt): fila `top` seleccionada con su formulario (Role `Copper Top`, Side `Top`, Color `#c87533`, File `.../top.gbr`, Format `gerber`), `Layers`, `Origin` y `2-Sided` habilitados y `Generate plan` deshabilitado en la cinta `Home` (`— no toolpath to plan yet`). Los diálogos de `Layers` y `Origin` se abren después en [`14_layers_dialog.png`](../../fixtures/e2e/camcraft/14_layers_dialog.png) y [`15_origin_dialog.png`](../../fixtures/e2e/camcraft/15_origin_dialog.png); el toolpath se crea al final en `18_plan_overlay.png`. | B4: en este paso no hay aún toolpath; al final sí se dibuja una superposición del plan, pero de un `cutout` del contorno (cian), no la geometría roja de limpieza del cobre; tampoco hay Tools Table ni editor de geometría. |
-| [`04_clearing_top_plotted.png`](../../fixtures/e2e/goldens/04_clearing_top_plotted.png) | `top_clear` reploteado (`plot_all`) tras aplicar parámetros, con la misma geometría roja. | Sin captura dedicada: el estado más cercano tras crear el toolpath y pulsar `Generate plan` es [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png), con la superposición cian del `cutout` sobre el contorno y `valid: 8 layer(s), 983 entity(ies), 1 toolpath(s)` en la barra. | B4: `isolation` y `non_copper_clear` sobre `copper_top` rechazan en el kernel de esta placa; tampoco hay comando de reploteo de geometría. |
-| [`05_cncjob_top.png`](../../fixtures/e2e/goldens/05_cncjob_top.png) | `top_cnc` (CNC Job Object): travelled distance 3275,3765 mm, estimated time 23,0 min, CNC Tools Table Ø0.135 mm, `G-Code Editor`, `Leveling`, `Save`, trazados rojos sobre cobre verde. | [`05_cncjob_top.png`](../../fixtures/e2e/camcraft/05_cncjob_top.png): antes de crear el toolpath, `no toolpaths: the document holds no toolpath, so there is no program to emit`. Tras crearlo, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) abre el editor con `GRBL (mm) (*.nc)` (`builtin:grbl`), Refresh pulsado y **204 líneas / 202 bloques de G-code** en `pre[data-testid="program-text"]` (`M3 S1000`, `F120.0`, plunge `F25`, `Time 605.3 s · Travel 77.2 mm · Cut 889.1 mm`). | B4: hay G-code real con los datos de corte sembrados, pero es un recorte del contorno (889,1 mm de corte, 605,3 s ≈ 10,1 min), no la limpieza del cobre superior del golden (3275,3765 mm, 23,0 min); tampoco hay CNC Tools Table ni G-Code Editor embebido en un panel `CNC Job Object`. |
-| [`06_geometry_edited_top.png`](../../fixtures/e2e/goldens/06_geometry_edited_top.png) | `top_clear` tras borrar artefactos en modo edición (`subtract_rectangle top_clear 154.98 -119.5 158.30 -108.4`, 563 paths). | Sin captura dedicada: [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) es el estado máximo alcanzable (solo propiedades de capa). | B1: no hay geometría NCC ni editor de geometría para eliminar trazados. |
-| [`07_top_cnc_3d.png`](../../fixtures/e2e/goldens/07_top_cnc_3d.png) | Paso a 3D del programa superior: vista 3D azul con trayectoria de fresado y estimación de tiempo. | [`07_top_cnc_3d.png`](../../fixtures/e2e/camcraft/07_top_cnc_3d.png): antes del toolpath, `270 triangles · 0.0 s`, `0 moves · 0 crashes · 0.0 s`, malla plana azul sin recorrido. Tras crearlo, [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra `3D simulation · 270 triangles · 605.3 s`, `200 moves · 0 crashes · 605.3 s` y la superficie proyectada con la línea de corte. | B4: `cam_simulation` ya recibe un `MoveStream` real con 200 movimientos y tiempo estimado, pero corresponde al recorte del contorno, no a la trayectoria densa de limpieza del cobre superior; la proyección muestra la línea de corte tenue sobre la placa, no el recorrido 3D azul del golden. |
+| [`03_clearing_top.png`](../../fixtures/e2e/goldens/03_clearing_top.png) | `top_clear` (Geometry Object) seleccionado: Tools Table Ø0.135 mm, `Geometry Editor`, Plugins `Milling`/`Paint`/`NCC`, Transformations; trazados rojos de limpieza sobre el cobre verde. | [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) + [`03_clearing_top_reason.txt`](../../fixtures/e2e/camcraft/03_clearing_top_reason.txt): fila `top` seleccionada con su formulario (Role `Copper Top`, Side `Top`, Color `#c87533`, File `.../top.gbr`, Format `gerber`), `Layers`, `Origin` y `2-Sided` habilitados y `Generate plan` deshabilitado en la cinta `Home` (`— no toolpath to plan yet`). Los diálogos de `Layers` y `Origin` se abren después en [`14_layers_dialog.png`](../../fixtures/e2e/camcraft/14_layers_dialog.png) y [`15_origin_dialog.png`](../../fixtures/e2e/camcraft/15_origin_dialog.png); el toolpath `top_clear` se crea al final en `18_plan_overlay.png`. | B4: en este paso no hay aún toolpath; al final sí se dibuja la superposición cian de la limpieza del cobre superior, pero no la geometría roja ni la Tools Table / Geometry Editor del golden. |
+| [`04_clearing_top_plotted.png`](../../fixtures/e2e/goldens/04_clearing_top_plotted.png) | `top_clear` reploteado (`plot_all`) tras aplicar parámetros, con la misma geometría roja. | Sin captura dedicada: el estado más cercano tras crear `top_clear` y pulsar `Generate plan` es [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png), con la superposición cian de la limpieza sobre el cobre y `Unsaved changes · No errors` en la barra. | B4: la limpieza ya genera, pero no hay objeto de geometría NCC ni comando de reploteo de geometría (`plot_all`). |
+| [`05_cncjob_top.png`](../../fixtures/e2e/goldens/05_cncjob_top.png) | `top_cnc` (CNC Job Object): travelled distance 3275,3765 mm, estimated time 23,0 min, CNC Tools Table Ø0.135 mm, `G-Code Editor`, `Leveling`, `Save`, trazados rojos sobre cobre verde. | [`05_cncjob_top.png`](../../fixtures/e2e/camcraft/05_cncjob_top.png): antes de crear el toolpath, `no toolpaths: the document holds no toolpath, so there is no program to emit`. Tras crear `top_clear`, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) abre el editor con `GRBL (mm) (*.nc)` (`builtin:grbl`), Refresh pulsado y **12955 líneas / 12953 bloques de G-code** en `pre[data-testid="program-text"]` (`M3 S1000`, `G12-0.100F25`, `F120.0`, `Time 5878.4 s · Travel 2153.3 mm · Cut 2797.2 mm`). | B4: hay G-code real de la limpieza del cobre superior con los datos de corte sembrados, pero la trayectoria es mucho más densa y lenta (2797,2 mm de corte, 5878,4 s ≈ 98,0 min frente a los 3275,3765 mm y 23,0 min del golden); tampoco hay CNC Tools Table ni G-Code Editor embebido en un panel `CNC Job Object`. |
+| [`06_geometry_edited_top.png`](../../fixtures/e2e/goldens/06_geometry_edited_top.png) | `top_clear` tras borrar artefactos en modo edición (`subtract_rectangle top_clear 154.98 -119.5 158.30 -108.4`, 563 paths). | Sin captura dedicada: [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) muestra el `top_clear` generado como superposición del plan (y [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) las propiedades de capa antes de crearlo). | B1: no hay geometría NCC ni editor de geometría para eliminar trazados. |
+| [`07_top_cnc_3d.png`](../../fixtures/e2e/goldens/07_top_cnc_3d.png) | Paso a 3D del programa superior: vista 3D azul con trayectoria de fresado y estimación de tiempo. | [`07_top_cnc_3d.png`](../../fixtures/e2e/camcraft/07_top_cnc_3d.png): antes del toolpath, `270 triangles · 0.0 s`, `0 moves · 0 crashes · 0.0 s`, malla plana azul sin recorrido. Tras crear `top_clear`, [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra `3D simulation · 270 triangles · 5878.4 s`, `12951 moves · 0 crashes · 5878.4 s` y la superficie proyectada con una marca tenue de la limpieza. | B4: `cam_simulation` recibe un `MoveStream` real de la limpieza del cobre superior, pero la proyección no dibuja la trayectoria densa de fresado 3D azul sobre el cobre verde del golden, y el tiempo estimado (5878,4 s ≈ 98,0 min) es mucho mayor que los 23,0 min de FlatCAM. |
 | [`08_frame_excellon.png`](../../fixtures/e2e/goldens/08_frame_excellon.png) | `frame` (Excellon Object): 4 taladros Ø0,3 mm añadidos con `add_drill`, Tools Table y puntos de alineación fuera del área de pistas. | [`16_two_sided_dialog.png`](../../fixtures/e2e/camcraft/16_two_sided_dialog.png) muestra el formulario del marco (`±25`, `±20`, Ø0,3 mm) y [`11_drills.png`](../../fixtures/e2e/camcraft/11_drills.png) la capa `drill` del KiCad sin marco. | B5: el marco no se ejecutó en el flujo; cuando se ejecuta son 4 comandos `geometry_add_drill`, no un objeto Excellon `frame`. |
 | [`09_frame_drill_cnc.png`](../../fixtures/e2e/goldens/09_frame_drill_cnc.png) | `frame_cnc` (CNC Job): 4 taladros, Ø0,3 mm, Cut Z −1,7 mm, travelled distance 443,2961 mm, estimated time 52,0 s. | Sin captura dedicada: no se puede generar ningún CNC de taladro sobre este tablero. | B5 + B1: sin marco ni toolpaths de taladrado; `dwell` oculto (sólo 0, generation rechaza `DwellUnsupported`). |
 | [`10_bottom_clearing.png`](../../fixtures/e2e/goldens/10_bottom_clearing.png) | `bottom_clear` reflejado en X con el marco de 4 taladros y las rayas amarillas al origen `(0, 0)`; geometría roja densa sobre la cara inferior. | [`10_bottom_clearing.png`](../../fixtures/e2e/camcraft/10_bottom_clearing.png): se apagaron `copper_top`, `outline` y `silk_top` mediante los botones de ojo (`data-layer-visibility`) y queda visible el cobre inferior (azul) con `Home` abierta y `2-Sided` presente. Coincide la visibilidad selectiva de capas. | B5 + B1: el diálogo `2-Sided` se abre en [`16_two_sided_dialog.png`](../../fixtures/e2e/camcraft/16_two_sided_dialog.png), pero no se ejecutan sus acciones, así que no hay geometría `bottom_clear` reflejada, ni marco ni rayas al origen. |
@@ -170,16 +185,18 @@ arnés aísla `CAMCRAFT_DATA_DIR` en `$TMP_ROOT/data` y el flujo siembra una sol
 `spindle 1000`) mediante `cam-cli tools add`, solo si `tools.sqlite` no existe aún, de modo que la
 negativa `toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library …` ya no
 aparece.
-Sobre `copper_top`, `isolation` (Ø1,0 mm) y `non_copper_clear` (Ø0,135 mm) siguen rechazando en el
-kernel de esta placa (`the arrangement revisits a piece, so its pieces cannot be chained closed`;
-el formulario no puede citar `copper_top` y `outline` a la vez). El flujo autoriza entonces
-`board_outline` (`cutout` sobre `outline`, `e2e-cutout-135` Ø0,135 mm, `margin -0.0675`) y obtiene
+El arreglo de `authoring.rs` permite que `non_copper_clear` desde el formulario cite también los
+contornos de `outline`, de modo que `top_clear` (Ø0,135 mm, overlap 0,6, standard) genera sobre
+`copper_top` sin el rechazo previo del kernel. El flujo autoriza **sólo** esa limpieza y obtiene
 [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) con superposición cian del
-plan, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) con 204 líneas de
-G-code GRBL (`builtin:grbl`) y [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png)
-con `200 moves · 0 crashes · 605.3 s` ([`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt)).
-Lo que aún no iguala a los goldens `03_`–`07_` es la **limpieza de cobre superior**: el plan y la
-trayectoria 3D son de un recorte del contorno de placa (889,1 mm de corte), no las densas pasadas
-rojas/azules sobre el cobre del golden (3275,3765 mm, 23,0 min). Tampoco se ejecutaron las acciones
+plan sobre el cobre, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) con
+12955 líneas de G-code GRBL (`builtin:grbl`) y
+[`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) con
+`12951 moves · 0 crashes · 5878.4 s`
+([`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt)).
+Lo que aún no iguala a los goldens `03_`–`07_` es la **densidad y el coste de la trayectoria**
+(2797,2 mm de corte, 5878,4 s ≈ 98,0 min frente a los 3275,3765 mm y 23,0 min de FlatCAM), la
+proyección 3D (marca tenue sobre la malla, sin la trayectoria densa de fresado azul) y la ausencia
+de `CNC Job Object`, CNC Tools Table y editor de geometría NCC. Tampoco se ejecutaron las acciones
 de 2-Sided (el marco son 4 comandos `geometry_add_drill`, `dwell` está oculto) ni el guardado de
 proyecto (diálogos nativos fuera de WebDriver), por lo que la barra queda en `Unsaved changes`.
