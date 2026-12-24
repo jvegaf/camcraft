@@ -261,7 +261,7 @@ export const CATALOG: readonly CatalogEntry[] = [
           icon: 'layers',
           label: 'Layers',
           disabled: true,
-          reason: '— not available yet: the layer tree is not wired.'
+          reason: '— no document is open to configure.'
         }
       }
     ]

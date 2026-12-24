@@ -128,6 +128,35 @@ describe('catalog manifest', () => {
     expect(findCatalogEntry('')).toBeUndefined();
   });
 
+  it('pins the RibbonCommand disabled reason to the wired ribbon truth (154 T8)', () => {
+    // The catalog used to advertise `Layers` as disabled with «— not available yet: the layer
+    // tree is not wired.». All five commands are now wired; only the absence of a document (or
+    // toolpath for Generate plan) disables them, with the reasons RibbonToolbar actually uses.
+    const toolbarModules = import.meta.glob(
+      '/src/lib/components/organisms/RibbonToolbar.svelte',
+      { query: '?raw', import: 'default', eager: true }
+    ) as Record<string, string>;
+    const toolbar = Object.values(toolbarModules).join('');
+    for (const label of [
+      'Layers',
+      'Origin',
+      '2-Sided',
+      'Generate plan',
+      'Console'
+    ]) {
+      expect(toolbar, label).toContain(`label="${label}"`);
+    }
+    const noDocumentReason = '— no document is open to configure.';
+    expect(toolbar).toContain(`const NO_DOCUMENT_REASON = '${noDocumentReason}';`);
+    expect(toolbar).toContain("const NO_TOOLPATH_REASON = '— no toolpath to plan yet';");
+
+    const disabled = findCatalogEntry('ribbon-command')?.states.find(
+      state => state.label === 'disabled with reason'
+    );
+    expect(disabled?.props.reason).toBe(noDocumentReason);
+    expect(disabled?.props.reason).not.toContain('not available yet');
+  });
+
   it('keeps tool library fixtures DS-only and renders the window through the DS preview (041 T5 S10)', () => {
     // Boundary: no product component or route imports the DS fixtures/preview source.
     // Source-scan via Vite glob (no node:fs types needed) so this fails if product code imports it.

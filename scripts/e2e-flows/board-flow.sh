@@ -213,3 +213,51 @@ click_css 'button[aria-label="Zoom fit"]'
 click_xpath '//button[@role="tab" and normalize-space()="Home"]'
 wait_for css '[role="tabpanel"][aria-label="Home commands"]'
 wd_screenshot "$CAPTURES/12_flow2_complete.png"
+
+# 14_layers_dialog.png — Home → Layers abre el diálogo con la lista de capas del documento.
+# Se espera a que `cam_context` publique las filas (el diálogo arranca en «Loading layers…»).
+click_css 'button[aria-label="Layers"]'
+wait_for css 'div[role="dialog"][aria-label="Layers"]'
+wait_for css 'div[role="dialog"][aria-label="Layers"] [role="list"][aria-label="Document layers"] [data-layer-row]'
+wait_gone xpath '//div[@role="dialog" and @aria-label="Layers"]//p[contains(., "Loading layers from cam_context")]'
+wd_screenshot "$CAPTURES/14_layers_dialog.png"
+click_xpath '//div[@role="dialog" and @aria-label="Layers"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="Layers"]'
+
+# 15_origin_dialog.png — Home → Origin muestra el origen actual (Bottom left) y las tres esquinas.
+click_css 'button[aria-label="Origin"]'
+wait_for css 'div[role="dialog"][aria-label="Origin"]'
+wait_for css 'div[role="dialog"][aria-label="Origin"] [data-testid="origin-current"]'
+wait_for css 'div[role="dialog"][aria-label="Origin"] [role="group"][aria-label="Origin corners"] button'
+wd_screenshot "$CAPTURES/15_origin_dialog.png"
+click_xpath '//div[@role="dialog" and @aria-label="Origin"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="Origin"]'
+
+# 16_two_sided_dialog.png — Home → 2-Sided con el marco de alineación (±25, ±20, Ø0,3 mm) y
+# «Reflect in X», sin ejecutar ninguna de las dos acciones (dejaría el documento cambiado).
+click_css 'button[aria-label="2-Sided"]'
+wait_for css 'div[role="dialog"][aria-label="2-Sided"]'
+wait_for css 'div[role="dialog"][aria-label="2-Sided"] section[aria-label="Alignment frame"] input[type="number"]'
+wait_for css 'div[role="dialog"][aria-label="2-Sided"] section[aria-label="Reflect in X"] button'
+wd_screenshot "$CAPTURES/16_two_sided_dialog.png"
+click_xpath '//div[@role="dialog" and @aria-label="2-Sided"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="2-Sided"]'
+
+# 17_console.png — View → Console: primero el estado de ayuda con el log vacío, luego se escribe
+# `validate` (no modifica el documento), se ejecuta y se captura con la entrada del informe visible.
+click_xpath '//button[@role="tab" and normalize-space()="View"]'
+wait_for css '[role="tabpanel"][aria-label="View commands"]'
+click_css 'button[aria-label="Console"]'
+wait_for css 'div[role="dialog"][aria-label="Console"]'
+wait_for css 'div[role="dialog"][aria-label="Console"] [data-testid="console-help"]'
+click_css 'div[role="dialog"][aria-label="Console"] [data-testid="console-textarea"]'
+wd_type "$(wd_find css 'div[role="dialog"][aria-label="Console"] [data-testid="console-textarea"]')" 'validate'
+click_xpath '//div[@role="dialog" and @aria-label="Console"]//button[normalize-space()="Run"]'
+wait_gone css 'div[role="dialog"][aria-label="Console"] [data-testid="console-help"]'
+wait_for css 'div[role="dialog"][aria-label="Console"] [data-testid="console-entry"] pre[data-ok]'
+wd_screenshot "$CAPTURES/17_console.png"
+click_xpath '//div[@role="dialog" and @aria-label="Console"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="Console"]'
+# Devolver la cinta a Home, como al cerrar el paso 12.
+click_xpath '//button[@role="tab" and normalize-space()="Home"]'
+wait_for css '[role="tabpanel"][aria-label="Home commands"]'
