@@ -63,12 +63,15 @@ function bridge(overrides: Record<string, unknown> = {}) {
     }
   });
   for (const [command, answer] of Object.entries(overrides)) {
+    // Capture the current implementation before replacing it: reading it inside the replacement
+    // would recurse into the override itself for every other command.
+    const previous = invokeMock.getMockImplementation();
     invokeMock.mockImplementation((cmd: string) =>
       cmd === command
         ? typeof answer === 'function'
           ? (answer as () => unknown)()
           : Promise.resolve(answer)
-        : invokeMock.getMockImplementation()?.(cmd)
+        : previous?.(cmd)
     );
   }
 }
@@ -219,6 +222,68 @@ describe('ConsoleDialog', () => {
         }) as HTMLTextAreaElement
       ).value
     ).toBe('validte');
+  });
+
+  it('keeps the success entry and clears the text when the document refresh fails', async () => {
+    const user = userEvent.setup();
+    bridge({
+      document_status: () =>
+        Promise.reject(new Error('document refresh offline'))
+    });
+    render(ConsoleDialog);
+    render(StatusBar);
+
+    const textarea = screen.getByRole('textbox', { name: 'Script text' });
+    await user.type(textarea, 'import board.dxf');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    const entries = await screen.findAllByTestId('console-entry');
+    expect(entries).toHaveLength(1);
+    expect(entries[0].textContent).toContain('import board.dxf');
+    expect(entries[0].textContent).toContain('valid: document is valid');
+    expect(entries[0].querySelector('[data-ok]')?.getAttribute('data-ok')).toBe(
+      'true'
+    );
+    expect(workbenchState.consoleEntries).toEqual([
+      { text: 'import board.dxf', ok: true, output: 'valid: document is valid' }
+    ]);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /script ran, but refreshing the view failed: .*document refresh offline/i
+      )
+    ).toBeTruthy();
+    expect((textarea as HTMLTextAreaElement).value).toBe('');
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'script_run_inline')
+    ).toHaveLength(1);
+  });
+
+  it('keeps the success entry and clears the text when cam_context refresh fails', async () => {
+    const user = userEvent.setup();
+    bridge({
+      cam_context: () => Promise.reject(new Error('cam_context offline'))
+    });
+    render(ConsoleDialog);
+    render(StatusBar);
+
+    const textarea = screen.getByRole('textbox', { name: 'Script text' });
+    await user.type(textarea, 'ncc');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    const entries = await screen.findAllByTestId('console-entry');
+    expect(entries).toHaveLength(1);
+    expect(workbenchState.consoleEntries).toEqual([
+      { text: 'ncc', ok: true, output: 'valid: document is valid' }
+    ]);
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /script ran, but refreshing the view failed: .*desktop app/i
+      )
+    ).toBeTruthy();
+    expect((textarea as HTMLTextAreaElement).value).toBe('');
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'script_run_inline')
+    ).toHaveLength(1);
   });
 
   it('empties the log with Clear log', async () => {

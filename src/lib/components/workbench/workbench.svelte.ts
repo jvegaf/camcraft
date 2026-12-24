@@ -1622,22 +1622,18 @@ function appendConsoleEntry(entry: ConsoleEntry): void {
  * naming the line that stopped the run. Every attempt appends one entry to the bounded session
  * log, and a successful run refreshes `document` and `cam_context` the same way `invokeLayerEdit`
  * does, because a script may have changed the open document.
+ *
+ * The invoke and the post-commit refresh are separate phases: once `script_run_inline` resolves,
+ * the command is already committed (possibly non-idempotent), so a refresh failure is reported on
+ * the status line alone and never turns the run into a refusal the operator could retry.
  */
 export async function runConsoleScript(text: string): Promise<boolean> {
+  let result: InlineScriptResult;
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    const result = await invoke<InlineScriptResult>('script_run_inline', {
+    result = await invoke<InlineScriptResult>('script_run_inline', {
       request: { text }
     });
-    const output = [result.report, result.notices]
-      .filter(part => typeof part === 'string' && part.trim() !== '')
-      .join('\n');
-    appendConsoleEntry({ text, ok: true, output });
-    await refreshDocumentStatus();
-    bumpBoardRevision();
-    await refreshCamContext();
-    setStatus(output || 'Script ran', 'ok');
-    return true;
   } catch (error) {
     const refusal = normalizeCommandRefusal(error);
     const output = `${refusal.code}: ${refusal.message}`;
@@ -1645,4 +1641,37 @@ export async function runConsoleScript(text: string): Promise<boolean> {
     setStatus(`Error: ${output}`, 'error');
     return false;
   }
+
+  const output = [result.report, result.notices]
+    .filter(part => typeof part === 'string' && part.trim() !== '')
+    .join('\n');
+  appendConsoleEntry({ text, ok: true, output });
+
+  let refreshError: string | null = null;
+  try {
+    await refreshDocumentStatus();
+    bumpBoardRevision();
+    await refreshCamContext();
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    refreshError = `${refusal.code}: ${refusal.message}`;
+  }
+  // Both refresh helpers report their own bridge errors instead of throwing: one through the
+  // status line, the other through the browser load state. Keep either visible rather than
+  // overwriting it with the script's report.
+  if (refreshError === null && workbenchState.statusKind === 'error') {
+    refreshError = workbenchState.statusMessage.replace(/^(?:Error:\s*)+/, '');
+  }
+  if (refreshError === null && workbenchState.browserLoad.status === 'error') {
+    refreshError = workbenchState.browserLoad.message;
+  }
+  if (refreshError !== null) {
+    setStatus(
+      `Script ran, but refreshing the view failed: ${refreshError}`,
+      'error'
+    );
+    return true;
+  }
+  setStatus(output || 'Script ran', 'ok');
+  return true;
 }

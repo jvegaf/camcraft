@@ -1,6 +1,6 @@
 ---
 name: e2e-review
-description: Trigger: e2e tests, end-to-end verification, drive the real app, compare against FlatCAM, sway headless captures, corroborar especificaciones. Run real use-case flows in camcraft and in FlatCAM side by side, capture each step and fix the discrepancies.
+description: "Trigger: e2e tests, end-to-end verification, drive the real app, compare against FlatCAM, sway headless captures, corroborar especificaciones. Run real use-case flows in camcraft and in FlatCAM side by side, capture each step and fix the discrepancies."
 ---
 
 # e2e-review

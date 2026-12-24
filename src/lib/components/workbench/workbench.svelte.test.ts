@@ -2772,6 +2772,72 @@ describe('workbench command console (154 T7, S7)', () => {
     expect(workbenchState.statusKind).toBe('error');
   });
 
+  it('reports a post-commit refresh failure without rejecting the script or appending a refusal', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'script_run_inline') {
+        return {
+          schema: 'cam-script-run@1',
+          report: 'import: board imported',
+          notices: ''
+        };
+      }
+      if (cmd === 'document_status') {
+        throw new Error('document refresh offline');
+      }
+      if (cmd === 'cam_context') return camContext;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const ok = await runConsoleScript('import board.dxf');
+
+    expect(ok).toBe(true);
+    expect(calls).toEqual([
+      ['script_run_inline', { request: { text: 'import board.dxf' } }],
+      ['document_status', {}],
+      ['cam_context', {}]
+    ]);
+    expect(workbenchState.consoleEntries).toEqual([
+      {
+        text: 'import board.dxf',
+        ok: true,
+        output: 'import: board imported'
+      }
+    ]);
+    expect(workbenchState.boardRevision).toBe(1);
+    expect(workbenchState.statusMessage).toBe(
+      'Script ran, but refreshing the view failed: document refresh offline'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('reports a cam_context refresh failure distinctly after a committed script', async () => {
+    restore = installBridge(async cmd => {
+      if (cmd === 'script_run_inline') {
+        return {
+          schema: 'cam-script-run@1',
+          report: 'ncc: toolpaths written',
+          notices: ''
+        };
+      }
+      if (cmd === 'document_status') return documentStatus;
+      if (cmd === 'cam_context') throw new Error('cam_context offline');
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const ok = await runConsoleScript('ncc');
+
+    expect(ok).toBe(true);
+    expect(workbenchState.consoleEntries).toEqual([
+      { text: 'ncc', ok: true, output: 'ncc: toolpaths written' }
+    ]);
+    expect(workbenchState.statusMessage).toBe(
+      'Script ran, but refreshing the view failed: cam_context unavailable: Error: cam_context offline'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
   it('keeps the log bounded to the newest entries', async () => {
     restore = installBridge(async (cmd, args) => {
       if (cmd === 'script_run_inline') {
