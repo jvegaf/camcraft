@@ -970,6 +970,85 @@ fn ncc_fill_rings_clears_a_wide_area_joined_through_a_sub_tool_slit() {
   );
 }
 
+/// The corpus board outline's outer contour (E448): a 12.3 x 11.5 mm lower tab on a
+/// 16.6 x 27.3 mm body, with rounded inner corners and a top slot. Its first inward offset
+/// leaves sub-millimetre slivers at the concave corners alongside the main lobe, so it is the
+/// smallest witness of the fill's island restart on the real corpus geometry.
+fn corpus_outline_contour() -> Contour {
+  let vertices = [
+    (12.150000000000006, 10.050000000000011, 0.41421356237309503),
+    (12.200000000000017, 10.000000000000014, 0.0),
+    (24.400000000000006, 10.0, 0.41421356237309503),
+    (24.450000000000017, 10.050000000000011, 0.0),
+    (24.450000000000017, 21.500000000000014, 0.0),
+    (25.30000000000001, 21.5, 0.41421356237309503),
+    (26.600000000000023, 22.80000000000001, 0.0),
+    (26.600000000000023, 48.80000000000001, 0.41421356237309503),
+    (25.30000000000001, 50.10000000000001, 0.0),
+    (20.55000000000001, 50.10000000000002, 0.41421356237309503),
+    (20.25, 49.80000000000001, 0.0),
+    (20.25, 49.55000000000001, -0.41421356237309503),
+    (19.80000000000001, 49.10000000000001, 0.0),
+    (16.80000000000001, 49.10000000000001, -0.41421356237309503),
+    (16.350000000000023, 49.55000000000001, 0.0),
+    (16.350000000000023, 49.80000000000001, 0.41421356237309503),
+    (16.05000000000001, 50.10000000000001, 0.0),
+    (11.300000000000011, 50.10000000000002, 0.41421356237309503),
+    (10.0, 48.80000000000001, 0.0),
+    (10.0, 22.80000000000001, 0.41421356237309503),
+    (11.300000000000011, 21.500000000000014, 0.0),
+    (12.150000000000006, 21.5, 0.0),
+  ];
+  let verts = vertices
+    .iter()
+    .map(|&(x, y, bulge)| cam_geom::Vertex::new(Point2::new(x, y), bulge))
+    .collect();
+  Contour::new(verts, true).expect("the corpus outline contour")
+}
+
+#[test]
+fn ncc_fill_rings_does_not_restart_split_pieces_at_inset() {
+  // When an offset step returns several pieces, each piece's chain must continue the absolute
+  // distance already reached (one stepover from the piece boundary, then one stepover per ring)
+  // instead of starting a fresh chain that stalls, halves the step and re-sweeps bands. On the
+  // corpus outline the lower tab is 12.3 mm wide, so a 0.135 mm tool at 60% overlap (stepover
+  // 0.054 mm) fits at most (12.3 - 0.135) / (2 * 0.054) + 1 = 113 rings; allow a small margin
+  // for extra boundaries per ring, but not the ~200 extra rings a restart produces.
+  let tol = TolerancePolicy::standard();
+  let board = region_from_contours(vec![corpus_outline_contour()]);
+  let tool = 0.135;
+  let fill = ncc_fill_rings(&board, tool, 0.6, tol).expect("the board fills");
+  eprintln!("corpus outline fill contours={}", fill.contours.len());
+  assert!(
+    fill.degraded.is_none(),
+    "the fill is complete, not degraded: {:?}",
+    fill.degraded
+  );
+  assert!(
+    fill.contours.len() <= 170,
+    "split pieces must continue the ring chain rather than restart at inset: {} contours",
+    fill.contours.len()
+  );
+  // Coverage must stay complete: no band may be skipped by a restarted chain.
+  let swept = swept_coverage(&fill.contours, tool, tol);
+  let uncovered = cam_geom::boolean::combine(
+    &board,
+    &swept,
+    cam_geom::boolean::BooleanOp::Difference,
+    tol,
+  )
+  .expect("uncovered difference");
+  let uncovered_area = match uncovered {
+    cam_geom::boolean::Combined::Empty => 0.0,
+    cam_geom::boolean::Combined::Region { region, .. } => region_area(&region),
+  };
+  let board_area = region_area(&board);
+  assert!(
+    uncovered_area <= 0.02 * board_area + 1.0,
+    "the continued chain still covers the board: uncovered {uncovered_area} of {board_area}"
+  );
+}
+
 fn total_length(contours: &[Contour]) -> f64 {
   contours.iter().map(Contour::perimeter).sum()
 }

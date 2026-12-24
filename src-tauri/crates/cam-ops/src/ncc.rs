@@ -116,10 +116,11 @@ pub struct NccFill {
 /// Minkowski erosion, which composes, and a region that never splits is the same geometry as
 /// offsetting the original by the accumulated distance. A pinch in the envelope (a notch closing, an
 /// island meeting a wall) makes the distance proof drop a whole contour even though most of the
-/// region is still clearable; the fill then continues from the last good ring with a halved step. A
-/// smaller step only increases overlap, so it can never cut where the previous ring did not, and it
-/// clears the remainder instead of ending at the first pinch. A candidate ring that would not
-/// shrink the region is a spent sliver and ends the fill; rings that collapse because the area is
+/// region is still clearable; the fill then continues from the last good ring at the full stepover
+/// and halves the step only when that offset fails, restoring the full stepover as soon as a ring
+/// succeeds. A smaller step only increases overlap, so it can never cut where the previous ring did
+/// not, and it clears the remainder instead of ending at the first pinch. A candidate ring that would
+/// not shrink the region is a spent sliver and ends the fill; rings that collapse because the area is
 /// exhausted are omitted, and the first ring must fit. A boundary that collapses under its offset
 /// is retried with its arcs tessellated before it is dropped, so a corner narrower than the step
 /// does not end the fill; the kernel's distance proof still measures the retried pieces against the
@@ -127,10 +128,11 @@ pub struct NccFill {
 /// footprint, the fill carries the reason in [`NccFill::degraded`] instead of looking like a
 /// complete clear.
 ///
-/// When an offset step splits a region into several disjoint polygons, each one is kept on a
-/// worklist and continued with the remaining ring budget instead of only the first. Following one
-/// chain would leave the other lobes uncleared even though the tool fits in them, and it would
-/// report the loss as either success or an unexplained degraded marker.
+/// When an offset step splits a region into several disjoint polygons, each piece is kept on a
+/// worklist and continued from the distance already reached by its boundary with the remaining
+/// ring budget instead of only the first. Following one chain would leave the other lobes uncleared
+/// even though the tool fits in them, and it would report the loss as either success or an
+/// unexplained degraded marker.
 ///
 /// Independent island components are filled in parallel (E4.4) and merged in a stable deterministic
 /// order, so the output is identical regardless of `RAYON_NUM_THREADS`.
@@ -280,8 +282,8 @@ fn fill_component(
           produced += 1;
           let components = island_components(&next, tolerance);
           if components.len() > 1 {
-            // The offset came back as several disjoint pieces. Each one is its own clearing
-            // problem from here on, with a fresh full step and the remaining budget.
+            // The offset came back as several disjoint pieces. Each one continues from the
+            // distance already reached by its boundary with the remaining budget.
             for component in components {
               worklist.push_back(FillWork {
                 region: component,
@@ -297,6 +299,11 @@ fn fill_component(
             .into_iter()
             .next()
             .expect("a non-empty offset has a component");
+          if work.origin.is_none() {
+            // A halved step was a local retry around a pinch. Once it succeeds, the rest of the
+            // chain goes back to the full stepover so it does not keep re-sweeping the same band.
+            work.step = stepover;
+          }
           if work.origin.is_some() {
             work.index += 1;
           } else if leftover_area(&work.region, tool_diameter, tolerance) <= inset * inset {
@@ -316,10 +323,12 @@ fn fill_component(
             });
           }
           if work.origin.is_some() {
-            // The exact chain hit its first obstruction: continue from the last good ring with
-            // a halved step, which only adds overlap and can cross the pinch locally.
+            // The exact distance proof against the original boundary can no longer be met (a
+            // notch closed or a pinch appeared). Continue from the last good ring at the full
+            // stepover: halving here would re-sweep the same bands several times over. Halving
+            // remains the fallback when a step from the last good ring actually fails.
             work.origin = None;
-            work.step = stepover / 2.0;
+            work.step = stepover;
           } else if work.step > floor {
             work.step /= 2.0;
           } else {
@@ -341,7 +350,7 @@ fn fill_component(
           }
           if work.origin.is_some() {
             work.origin = None;
-            work.step = stepover / 2.0;
+            work.step = stepover;
           } else if work.step > floor {
             work.step /= 2.0;
           } else {

@@ -2469,3 +2469,172 @@ fn a_filled_board_outline_with_a_uniformly_inset_cutout_clears_the_outer_interio
      got min x = {min_x}"
   );
 }
+
+/// The corpus top clear must cover the clearable area after the split chains are fixed.
+///
+/// The clearable area for the tool centre is the board inset by the tool radius minus the
+/// protected copper grown by that radius: `non_copper_envelope` with both margins at the radius.
+/// A chain that skips a band or loses a lobe leaves measurable material outside the swept band.
+#[test]
+fn corpus_top_clear_covers_the_clearable_area() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let imported = cam_import::import_folder(
+    &root.join("fixtures/corpus/kicad-2l-simple"),
+    &cam_import::ImportOptions { tolerance: 0.01 },
+  )
+  .expect("the corpus board imports");
+  let mut document = imported.document;
+  document.setup.safe_z = Length::from_mm(1.0);
+
+  let mut entity_ids = Vec::new();
+  for role in [LayerRole::CopperTop, LayerRole::Outline] {
+    for layer in document.layers.iter().filter(|layer| layer.role == role) {
+      entity_ids.extend(layer.entities.iter().map(|entity| entity.id.clone()));
+    }
+  }
+  document.toolpaths.push(Toolpath {
+    id: "TP1".to_owned(),
+    name: "Top clear".to_owned(),
+    entity_ids: entity_ids.clone(),
+    tool_id: None,
+    tool_number: 1,
+    operation: Operation::NonCopperClear(NonCopperClearParams {
+      overlap: 0.6,
+      margin: Length::from_mm(0.0),
+      method: FillMethod::Standard,
+      connect: false,
+      contour: false,
+      copper_offset: None,
+      direction: MillingDirection::Climb,
+      cut_depth: Length::from_mm(0.1),
+      rest: false,
+    }),
+  });
+  let toolpath = document.toolpaths.last().expect("the clearing toolpath");
+  let Operation::NonCopperClear(params) = &toolpath.operation else {
+    unreachable!("the toolpath clears non-copper")
+  };
+  let tol = TolerancePolicy::default();
+  let diameter = 0.135;
+  let cleared = clear_non_copper(&document, toolpath, params, Length::from_mm(diameter), tol, &[])
+    .expect("the corpus top clear completes");
+  assert!(
+    cleared.degraded.is_none(),
+    "the corpus top clear is complete: {:?}",
+    cleared.degraded
+  );
+
+  let mut board_contours = Vec::new();
+  let mut copper = Vec::new();
+  for layer in &document.layers {
+    let role = if entity_ids
+      .iter()
+      .any(|id| layer.entities.iter().any(|entity| &entity.id == id))
+    {
+      Some(layer.role)
+    } else {
+      None
+    };
+    for entity in &layer.entities {
+      if !entity_ids.contains(&entity.id) {
+        continue;
+      }
+      let Some(contour) = entity.kind.as_contour() else {
+        continue;
+      };
+      if role == Some(LayerRole::Outline) {
+        board_contours.push(contour.clone());
+      } else {
+        copper.push(contour.clone());
+      }
+    }
+  }
+  // The corpus outline is a stroked band: the board is its largest boundary's interior.
+  let outline = Region::new(board_contours)
+    .expect("outline region")
+    .normalize(tol)
+    .expect("outline normalizes")
+    .region;
+  let outer = outline
+    .boundaries
+    .iter()
+    .max_by(|a, b| {
+      a.signed_area()
+        .abs()
+        .partial_cmp(&b.signed_area().abs())
+        .expect("finite areas")
+    })
+    .expect("outline has an outer boundary");
+  let board = Region::new(vec![outer.clone()]).expect("board region");
+  let radius = diameter / 2.0;
+  let limit = board
+    .offset_retrying_tessellated(radius, tol)
+    .expect("the inset clearing limit")
+    .region;
+  let united = cam_ops::unite_copper(&copper, tol).expect("united copper");
+  let clip_keepout = united
+    .offset_retrying_tessellated(-radius, tol)
+    .expect("the copper keep-out")
+    .region;
+  let clearable = match cam_geom::boolean::combine(
+    &limit,
+    &clip_keepout,
+    cam_geom::boolean::BooleanOp::Difference,
+    tol,
+  )
+  .expect("the tool-centre clearable region")
+  {
+    cam_geom::boolean::Combined::Empty => Region::new(Vec::new()).expect("empty region"),
+    cam_geom::boolean::Combined::Region { region, .. } => region,
+  };
+  // Sample the clearable interior: every point inside it must be within one tool radius of a
+  // cut path. A skipped band or a lost lobe shows up as a cluster of uncovered points without
+  // asking the kernel to arrange thousands of touching swept bands.
+  let segments: Vec<Vec<cam_geom::Segment>> = cleared
+    .paths
+    .iter()
+    .map(|contour| contour.segments())
+    .collect();
+  let grid = cam_ops::ncc_index::SpatialGrid::build(&segments, radius);
+  let mut bounds = cam_geom::Bounds::empty();
+  for boundary in &clearable.boundaries {
+    bounds = bounds.union(boundary.bounds());
+  }
+  let step = 0.25;
+  let mut samples = 0usize;
+  let mut uncovered = 0usize;
+  let mut y = bounds.min.y + step / 2.0;
+  while y < bounds.max.y {
+    let mut x = bounds.min.x + step / 2.0;
+    while x < bounds.max.x {
+      let point = Point2::new(x, y);
+      if clearable.contains(point, tol) {
+        samples += 1;
+        let query = cam_ops::ncc_index::Aabb::from_bounds(cam_geom::Bounds {
+          min: Point2::new(x - radius, y - radius),
+          max: Point2::new(x + radius, y + radius),
+        });
+        let near = grid.query_aabb(query).iter().any(|ref_| {
+          segments[ref_.contour][ref_.segment].distance_to_point(point) <= radius + 0.005
+        });
+        if !near {
+          uncovered += 1;
+        }
+      }
+      x += step;
+    }
+    y += step;
+  }
+  eprintln!(
+    "corpus top clear: paths={} moves={} samples={} uncovered={}",
+    cleared.paths.len(),
+    cleared.moves.len(),
+    samples,
+    uncovered
+  );
+  assert!(samples > 1000, "the sample covers the clearable region: {samples}");
+  assert!(
+    uncovered <= samples / 50,
+    "the clear leaves no missed clearing area: {uncovered} of {samples} samples"
+  );
+}
