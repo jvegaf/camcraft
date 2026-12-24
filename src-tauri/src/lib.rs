@@ -1005,6 +1005,72 @@ pub struct GeometryMoveRequestDto {
   pub dy: f64,
 }
 
+/// One request to add a single drilled hole (154 T6, S6 · B5).
+///
+/// The numbers are document millimetres: `x`/`y` are the hole centre and `diameter` is the finished
+/// hole diameter, stored as `EntityKind::Drill` just like an Excellon import does.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryAddDrillRequestDto {
+  /// Layer to add the drill entity to.
+  pub layer_id: String,
+  /// Identifier for the new entity.
+  pub entity_id: String,
+  /// Hole centre along X, in millimetres.
+  pub x: f64,
+  /// Hole centre along Y, in millimetres.
+  pub y: f64,
+  /// Finished hole diameter, in millimetres.
+  pub diameter: f64,
+}
+
+/// One request to add a circle as two half-turn arcs.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryAddCircleRequestDto {
+  /// Layer to add the entity to.
+  pub layer_id: String,
+  /// Identifier for the new entity.
+  pub entity_id: String,
+  /// Centre along X, in millimetres.
+  pub x: f64,
+  /// Centre along Y, in millimetres.
+  pub y: f64,
+  /// Radius in millimetres.
+  pub radius: f64,
+}
+
+/// Which coordinate a mirror flips (154 T6, S6 · B5).
+///
+/// `X` reflects X about the requested `x` (a vertical mirror line, FlatCAM's 2-Sided X mirror),
+/// while `Y` reflects Y about the requested `y` (a horizontal mirror line). The axis names the
+/// coordinate that changes sign, not the direction of the line, so `X` is not `OriginCorner::TopLeft`
+/// (which reflects Y).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum MirrorAxisDto {
+  /// Flip X about `x`.
+  #[serde(alias = "x")]
+  X,
+  /// Flip Y about `y`.
+  #[serde(alias = "y")]
+  Y,
+}
+
+/// One request to mirror a selection about a point and an axis as one undo step.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeometryMirrorRequestDto {
+  /// Entities to mirror; at least one and no repeats.
+  pub entity_ids: Vec<String>,
+  /// X coordinate of a point on the mirror line, in millimetres.
+  pub x: f64,
+  /// Y coordinate of a point on the mirror line, in millimetres.
+  pub y: f64,
+  /// Which coordinate to flip.
+  pub axis: MirrorAxisDto,
+}
+
 /// One request to delete a selection in one undo step.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -1135,6 +1201,59 @@ fn geometry_move_impl(
       entity_ids: request.entity_ids,
       transform: cam_app::Transform::Translate {
         delta: cam_geom::Vec2::new(request.dx, request.dy),
+      },
+    },
+    Vec::new(),
+  )
+}
+
+fn geometry_add_drill_impl(
+  runtime: &AppRuntime,
+  request: GeometryAddDrillRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::AddDrill {
+      layer_id: request.layer_id,
+      entity_id: request.entity_id,
+      center: cam_geom::Point2::new(request.x, request.y),
+      diameter: request.diameter,
+    },
+    Vec::new(),
+  )
+}
+
+fn geometry_add_circle_impl(
+  runtime: &AppRuntime,
+  request: GeometryAddCircleRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::AddCircle {
+      layer_id: request.layer_id,
+      entity_id: request.entity_id,
+      at: cam_geom::Point2::new(request.x, request.y),
+      radius: request.radius,
+    },
+    Vec::new(),
+  )
+}
+
+fn geometry_mirror_impl(
+  runtime: &AppRuntime,
+  request: GeometryMirrorRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  let direction = match request.axis {
+    MirrorAxisDto::X => cam_geom::Vec2::new(0.0, 1.0),
+    MirrorAxisDto::Y => cam_geom::Vec2::new(1.0, 0.0),
+  };
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::TransformEntities {
+      entity_ids: request.entity_ids,
+      transform: cam_app::Transform::Mirror {
+        point: cam_geom::Point2::new(request.x, request.y),
+        direction,
       },
     },
     Vec::new(),
@@ -2199,6 +2318,37 @@ fn geometry_move(
   request: GeometryMoveRequestDto,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   catch_command_panics(|| geometry_move_impl(&runtime, request))
+}
+
+/// Add one drilled hole as one undoable document step (154 T6, S6 · B5).
+#[tauri::command]
+fn geometry_add_drill(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryAddDrillRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  catch_command_panics(|| geometry_add_drill_impl(&runtime, request))
+}
+
+/// Add one circle as one undoable document step.
+#[tauri::command]
+fn geometry_add_circle(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryAddCircleRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  catch_command_panics(|| geometry_add_circle_impl(&runtime, request))
+}
+
+/// Mirror a selection about a point and an X or Y axis as one undoable document step (154 T6, S6 · B5).
+///
+/// The kernel's `Transform::Mirror` does the geometry; the command only chooses the mirror line's
+/// direction from the requested axis. `axis: "X"` flips X about `x`, which is the 2-Sided reflection
+/// FlatCAM performs when a board is turned over left-to-right.
+#[tauri::command]
+fn geometry_mirror(
+  runtime: State<'_, AppRuntime>,
+  request: GeometryMirrorRequestDto,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  catch_command_panics(|| geometry_mirror_impl(&runtime, request))
 }
 
 /// Delete a selection, refusing an entity a toolpath cites.
@@ -3824,6 +3974,9 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     toolpath_set_tool,
     toolpath_delete,
     geometry_move,
+    geometry_add_drill,
+    geometry_add_circle,
+    geometry_mirror,
     geometry_delete,
     geometry_combine,
     geometry_subtract,
@@ -10910,6 +11063,296 @@ mod tests {
       deleted["removedEntities"],
       serde_json::json!(["E2"]),
       "the answer names what it consumed"
+    );
+  }
+
+  /// A small board with one copper rectangle and one alignment drill, as 154 T6 (S6, gap B5) works on.
+  fn geometry_drill_document() -> Document {
+    let mut doc = geometry_document();
+    doc.layers.push(layer_with(
+      "drill",
+      cam_model::LayerRole::Drill,
+      vec![cam_model::Entity {
+        id: "D1".to_owned(),
+        kind: cam_model::EntityKind::Drill {
+          center: cam_geom::Point2::new(-25.0, 20.0),
+          diameter: cam_units::Length::from_mm(0.3),
+        },
+        source: cam_model::Provenance::default(),
+      }],
+    ));
+    doc
+  }
+
+  #[test]
+  fn geometry_add_drill_creates_a_drill_entity_visible_in_cam_context_as_one_undo_step() {
+    let app = toolpath_app(runtime_with(geometry_drill_document()));
+    let webview = mock_webview(&app);
+    let before = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(before["layers"][1]["entityCount"], 1);
+
+    let added = invoke(
+      &webview,
+      "geometry_add_drill",
+      request_body(serde_json::json!({
+        "layerId": "drill",
+        "entityId": "D2",
+        "x": 25.0,
+        "y": 20.0,
+        "diameter": 0.5,
+      })),
+    )
+    .expect("geometry_add_drill is registered and answers");
+    assert_eq!(added["schema"], "cam-geometry@1");
+    assert_eq!(added["historyDepth"], 1);
+    assert_eq!(added["canUndo"], true);
+    assert_eq!(added["canRedo"], false);
+    assert_eq!(added["document"]["dirty"], true);
+    assert_eq!(added["createdEntities"], serde_json::json!([]));
+    assert_eq!(added["removedEntities"], serde_json::json!([]));
+
+    let after = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(after["layers"][1]["entityCount"], 2);
+
+    let runtime = app.state::<AppRuntime>();
+    let mut state = runtime.0.lock().expect("runtime state");
+    let entity = state
+      .app
+      .document()
+      .entity("D2")
+      .expect("the added drill is in the document");
+    assert_eq!(
+      entity.kind,
+      cam_model::EntityKind::Drill {
+        center: cam_geom::Point2::new(25.0, 20.0),
+        diameter: cam_units::Length::from_mm(0.5),
+      }
+    );
+    assert!(state.app.undo(), "adding a drill is one undo step");
+    assert!(state.app.document().entity("D2").is_none());
+    assert_eq!(state.app.history_depth(), 0);
+  }
+
+  #[test]
+  fn geometry_add_circle_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let added = invoke(
+      &webview,
+      "geometry_add_circle",
+      request_body(serde_json::json!({
+        "layerId": "top",
+        "entityId": "E3",
+        "x": 20.0,
+        "y": 20.0,
+        "radius": 2.5,
+      })),
+    )
+    .expect("geometry_add_circle is registered and answers");
+    assert_eq!(added["schema"], "cam-geometry@1");
+    assert_eq!(added["historyDepth"], 1);
+    assert_eq!(added["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["layers"][0]["entityCount"], 3);
+
+    let runtime = app.state::<AppRuntime>();
+    let mut state = runtime.0.lock().expect("runtime state");
+    let contour = state
+      .app
+      .document()
+      .entity("E3")
+      .and_then(|entity| entity.kind.as_contour())
+      .expect("the added circle is a contour");
+    assert!(contour.is_closed() && contour.has_arcs());
+    let bounds = contour.bounds();
+    assert!((bounds.min.x - 17.5).abs() < 1.0e-9);
+    assert!((bounds.max.x - 22.5).abs() < 1.0e-9);
+    assert!((bounds.min.y - 17.5).abs() < 1.0e-9);
+    assert!((bounds.max.y - 22.5).abs() < 1.0e-9);
+    assert!(state.app.undo(), "adding a circle is one undo step");
+    assert!(state.app.document().entity("E3").is_none());
+  }
+
+  #[test]
+  fn geometry_mirror_flips_coordinates_about_the_requested_axis_and_is_undoable() {
+    let app = toolpath_app(runtime_with(geometry_drill_document()));
+    let webview = mock_webview(&app);
+
+    let mirrored = invoke(
+      &webview,
+      "geometry_mirror",
+      request_body(serde_json::json!({
+        "entityIds": ["D1", "E1"],
+        "x": 0.0,
+        "y": 0.0,
+        "axis": "X",
+      })),
+    )
+    .expect("geometry_mirror is registered and answers");
+    assert_eq!(mirrored["schema"], "cam-geometry@1");
+    assert_eq!(mirrored["historyDepth"], 1);
+    assert_eq!(mirrored["canUndo"], true);
+    assert_eq!(mirrored["createdEntities"], serde_json::json!([]));
+    assert_eq!(mirrored["removedEntities"], serde_json::json!([]));
+
+    {
+      let runtime = app.state::<AppRuntime>();
+      let mut state = runtime.0.lock().expect("runtime state");
+      let drill = state.app.document().entity("D1").expect("the drill");
+      assert_eq!(
+        drill.kind.as_drill(),
+        Some((
+          cam_geom::Point2::new(25.0, 20.0),
+          cam_units::Length::from_mm(0.3)
+        )),
+        "axis X flips x about x = 0 and leaves y and the diameter alone"
+      );
+      let bounds = state
+        .app
+        .document()
+        .entity("E1")
+        .and_then(|entity| entity.kind.as_contour())
+        .expect("the rectangle")
+        .bounds();
+      assert!((bounds.min.x + 10.0).abs() < 1.0e-9);
+      assert!(bounds.max.x.abs() < 1.0e-9);
+      assert!(state.app.undo(), "the mirror is one undo step");
+      assert_eq!(state.app.history_depth(), 0);
+      let restored = state.app.document().entity("D1").expect("the drill");
+      assert_eq!(
+        restored.kind.as_drill(),
+        Some((
+          cam_geom::Point2::new(-25.0, 20.0),
+          cam_units::Length::from_mm(0.3)
+        ))
+      );
+      let bounds = state
+        .app
+        .document()
+        .entity("E1")
+        .and_then(|entity| entity.kind.as_contour())
+        .expect("the rectangle")
+        .bounds();
+      assert!(bounds.min.x.abs() < 1.0e-9);
+      assert!((bounds.max.x - 10.0).abs() < 1.0e-9);
+    }
+
+    let mirrored_y = invoke(
+      &webview,
+      "geometry_mirror",
+      request_body(serde_json::json!({
+        "entityIds": ["D1", "E1"],
+        "x": 0.0,
+        "y": 0.0,
+        "axis": "Y",
+      })),
+    )
+    .expect("axis Y mirror answers");
+    assert_eq!(mirrored_y["historyDepth"], 1);
+    {
+      let runtime = app.state::<AppRuntime>();
+      let mut state = runtime.0.lock().expect("runtime state");
+      let drill = state.app.document().entity("D1").expect("the drill");
+      assert_eq!(
+        drill.kind.as_drill(),
+        Some((
+          cam_geom::Point2::new(-25.0, -20.0),
+          cam_units::Length::from_mm(0.3)
+        )),
+        "axis Y flips y about y = 0"
+      );
+      assert!(state.app.undo(), "the Y mirror is undoable");
+    }
+
+    let mirrored_offset = invoke(
+      &webview,
+      "geometry_mirror",
+      request_body(serde_json::json!({
+        "entityIds": ["D1"],
+        "x": 5.0,
+        "y": 0.0,
+        "axis": "X",
+      })),
+    )
+    .expect("offset mirror answers");
+    assert_eq!(mirrored_offset["historyDepth"], 1);
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("runtime state");
+    assert_eq!(
+      state
+        .app
+        .document()
+        .entity("D1")
+        .and_then(|entity| entity.kind.as_drill()),
+      Some((
+        cam_geom::Point2::new(35.0, 20.0),
+        cam_units::Length::from_mm(0.3)
+      )),
+      "the mirror point sets the reflection axis, not just the origin"
+    );
+  }
+
+  #[test]
+  fn geometry_add_drill_and_geometry_mirror_refuse_unknown_layer_or_entity_before_touching_the_document() {
+    let app = toolpath_app(runtime_with(geometry_drill_document()));
+    let webview = mock_webview(&app);
+    let before = {
+      let runtime = app.state::<AppRuntime>();
+      let state = runtime.0.lock().expect("runtime state");
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+        state.app.is_dirty(),
+      )
+    };
+
+    let unknown_layer = invoke(
+      &webview,
+      "geometry_add_drill",
+      request_body(serde_json::json!({
+        "layerId": "missing",
+        "entityId": "D2",
+        "x": 1.0,
+        "y": 2.0,
+        "diameter": 0.5,
+      })),
+    )
+    .expect_err("an unknown layer is refused");
+    assert_eq!(unknown_layer["code"], "geometry_edit_refused");
+    assert_eq!(
+      unknown_layer["message"],
+      "layer \"missing\" does not exist"
+    );
+
+    let unknown_entity = invoke(
+      &webview,
+      "geometry_mirror",
+      request_body(serde_json::json!({
+        "entityIds": ["D1", "missing"],
+        "x": 0.0,
+        "y": 0.0,
+        "axis": "X",
+      })),
+    )
+    .expect_err("an unknown entity is refused");
+    assert_eq!(unknown_entity["code"], "geometry_entity_unknown");
+    assert!(unknown_entity["message"].as_str().unwrap().contains("missing"));
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("runtime state");
+    assert_eq!(
+      (
+        serde_json::to_string(state.app.document()).expect("the document serialises"),
+        state.app.history_depth(),
+        state.app.is_dirty(),
+      ),
+      before,
+      "a refusal leaves the document, history and dirty flag untouched"
     );
   }
 

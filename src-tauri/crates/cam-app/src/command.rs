@@ -155,6 +155,20 @@ pub enum Command {
     /// Radius in millimetres.
     radius: f64,
   },
+  /// Add one drilled hole, as its centre and finished diameter (154 T6, S6 · B5).
+  ///
+  /// The hole is stored as [`EntityKind::Drill`], the same kind Excellon import mints, so a drilling
+  /// toolpath can cite it directly instead of approximating it with a circle contour.
+  AddDrill {
+    /// Layer to add the entity to.
+    layer_id: String,
+    /// Identifier for the new entity.
+    entity_id: String,
+    /// Hole centre, in millimetres.
+    center: Point2,
+    /// Finished hole diameter, in millimetres.
+    diameter: f64,
+  },
   /// Add a straight line, as an open contour.
   AddLine {
     /// Layer to add the entity to.
@@ -544,6 +558,7 @@ impl Command {
       Self::SetOrigin { .. } => "set setup origin",
       Self::AddRectangle { .. } => "add rectangle",
       Self::AddCircle { .. } => "add circle",
+      Self::AddDrill { .. } => "add drill",
       Self::AddLine { .. } => "add line",
       Self::AddPolyline { .. } => "add polyline",
       Self::AddArc { .. } => "add arc",
@@ -653,6 +668,25 @@ impl Command {
         add_shape(document, layer_id, entity_id, || {
           primitive::circle(*at, *radius)
         })
+      }
+      Self::AddDrill {
+        layer_id,
+        entity_id,
+        center,
+        diameter,
+      } => {
+        ensure_id_is_free(document, entity_id)?;
+        require_positive("drill diameter", *diameter)?;
+        push_entity_kind(
+          document,
+          layer_id,
+          entity_id,
+          EntityKind::Drill {
+            center: *center,
+            diameter: cam_units::Length::from_mm(*diameter),
+          },
+        )?;
+        Ok(CommandOutcome::default())
       }
       Self::AddLine {
         layer_id,

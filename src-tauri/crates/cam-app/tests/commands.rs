@@ -3588,3 +3588,95 @@ fn the_toolpath_commands_have_human_labels() {
     "delete toolpath"
   );
 }
+
+// 154 T6 (S6, gap B5): a drill is a first-class entity that can be authored and undone.
+#[test]
+fn adding_a_drill_stores_its_center_and_finished_diameter_as_one_undo_step() {
+  let mut app = state_with_layers(&["D1"]);
+  let id = app.next_entity_id();
+
+  let outcome = app
+    .execute_with_outcome(Command::AddDrill {
+      layer_id: "D1".to_owned(),
+      entity_id: id.clone(),
+      center: Point2::new(-25.0, 20.0),
+      diameter: 0.3,
+    })
+    .expect("the drill is added");
+
+  assert!(outcome.created_entities.is_empty());
+  assert_eq!(outcome.max_radial_error, None);
+  let command = Command::AddDrill {
+    layer_id: "D1".to_owned(),
+    entity_id: id.clone(),
+    center: Point2::new(-25.0, 20.0),
+    diameter: 0.3,
+  };
+  assert_eq!(command.label(), "add drill");
+  assert!(app.is_dirty());
+  assert_eq!(layer_holding(&app, &id), "D1");
+  assert_eq!(
+    app.document().entity(&id).expect("the drill exists").kind,
+    EntityKind::Drill {
+      center: Point2::new(-25.0, 20.0),
+      diameter: Length::from_mm(0.3),
+    }
+  );
+  assert_eq!(app.history_depth(), 1);
+  assert!(app.undo(), "adding a drill is one undo step");
+  assert!(app.document().entity(&id).is_none());
+  assert_eq!(app.history_depth(), 0);
+}
+
+#[test]
+fn adding_a_drill_refuses_bad_diameter_duplicate_id_and_unknown_layer_atomically() {
+  let mut app = state_with_layers(&["D1"]);
+  let id = app.next_entity_id();
+  app
+    .execute(Command::AddDrill {
+      layer_id: "D1".to_owned(),
+      entity_id: id.clone(),
+      center: Point2::new(1.0, 2.0),
+      diameter: 0.5,
+    })
+    .expect("the first drill is added");
+
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::AddDrill {
+      layer_id: "D1".to_owned(),
+      entity_id: "E2".to_owned(),
+      center: Point2::new(1.0, 2.0),
+      diameter: 0.0,
+    },
+  );
+  assert_eq!(
+    error,
+    CommandError::NonPositiveSize {
+      kind: "drill diameter",
+      value: 0.0,
+    }
+  );
+
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::AddDrill {
+      layer_id: "D1".to_owned(),
+      entity_id: id.clone(),
+      center: Point2::new(3.0, 4.0),
+      diameter: 0.7,
+    },
+  );
+  assert_eq!(error, CommandError::DuplicateEntity(id));
+
+  let error = assert_refused_atomically(
+    &mut app,
+    Command::AddDrill {
+      layer_id: "missing".to_owned(),
+      entity_id: "E2".to_owned(),
+      center: Point2::new(3.0, 4.0),
+      diameter: 0.7,
+    },
+  );
+  assert_eq!(error, CommandError::UnknownLayer("missing".to_owned()));
+}
