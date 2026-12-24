@@ -1,3 +1,3 @@
-Generate plan: — not available yet: the backend does not expose plan generation.
-Layers: — not available yet: the layer tree is not wired.
-Origin: — not available yet: the setup origin is not wired.
+Generate plan: — no toolpath to plan yet
+Layers: enabled
+Origin: enabled

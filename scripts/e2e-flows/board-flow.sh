@@ -73,9 +73,14 @@ wait_any() {
     for ((k = 0; k < ${#specs[@]}; k += 2)); do
       using=${specs[k]}
       value=${specs[k + 1]}
-      if wd_presence "$using" "$value" >/dev/null; then return 0; fi
-      status=$?
-      if (( status == 2 )); then return 2; fi
+      if wd_presence "$using" "$value" >/dev/null; then
+        return 0
+      else
+        # `$?` se lee dentro del `else`: tras un `if` sin rama verdadera, bash devuelve 0 y el
+        # fallo de WebDriver (2) se perdería.
+        status=$?
+        if (( status == 2 )); then return 2; fi
+      fi
     done
     sleep "$INTERVAL"
   done
@@ -86,18 +91,29 @@ wait_any() {
 click_css()   { wd_click "$(wd_find css "$1")"; }
 click_xpath() { wd_click "$(wd_find xpath "$1")"; }
 
-title_of() { # aria-label -> imprime el atributo title del elemento, o falla si falta
-  local id resp title
+# aria-label -> imprime el `title` del botón deshabilitado (motivo), o `enabled` si está activo.
+# Un RibbonCommand habilitado no lleva atributo `title`; un botón deshabilitado sin motivo sigue
+# siendo un fallo, igual que un error de WebDriver o un botón ausente.
+title_or_enabled() {
+  local id resp title disabled
   if ! id=$(wd_find css "button[aria-label=\"$1\"]"); then
     echo "board-flow: no se encontró button[aria-label=\"$1\"]" >&2
     return 1
   fi
   resp=$(wd_call GET "/session/$WD_SESSION_ID/element/$id/attribute/title")
-  if ! title=$(jq -er '.value // empty' <<<"$resp"); then
-    echo "board-flow: falta el atributo title en button[aria-label=\"$1\"]" >&2
+  # WebKitWebDriver devuelve {"value":""} (no null) cuando el atributo `title` no existe.
+  title=$(jq -r '.value // empty' <<<"$resp")
+  if [[ -n "$title" ]]; then
+    printf '%s\n' "$title"
+    return 0
+  fi
+  resp=$(wd_call GET "/session/$WD_SESSION_ID/element/$id/property/disabled")
+  disabled=$(jq -r '.value // empty' <<<"$resp")
+  if [[ "$disabled" == "true" ]]; then
+    echo "board-flow: button[aria-label=\"$1\"] está deshabilitado sin atributo title" >&2
     return 1
   fi
-  printf '%s\n' "$title"
+  printf '%s\n' 'enabled'
 }
 
 # 01_gerber_x11.png — tablero sembrado, las 8 capas en el Browser y la cinta Home.
@@ -111,19 +127,20 @@ wait_for css '#browser-tab-toolpaths[aria-selected="true"]'
 wait_for css '[data-empty="toolpaths"]'
 wd_screenshot "$CAPTURES/step1-ncc.png"
 
-# 03_clearing_top.png — cinta Home con «Generate plan» deshabilitado y la fila de cobre superior
-# seleccionada (muestra el formulario de propiedades de la capa). El motivo del deshabilitado vive
-# en el atributo `title` del botón; WebKit no pinta ese tooltip nativo en la captura, así que se
-# recoge literalmente del DOM junto a la imagen.
+# 03_clearing_top.png — cinta Home con «Generate plan» deshabilitado (sin toolpaths en el tablero
+# sembrado), «Layers» y «Origin» habilitados, y la fila de cobre superior seleccionada (muestra el
+# formulario de propiedades de la capa). El motivo del deshabilitado vive en el atributo `title`
+# del botón; WebKit no pinta ese tooltip nativo en la captura, así que se recoge literalmente del
+# DOM junto a la imagen, marcando los botones activos como `enabled`.
 click_css '#browser-tab-sources'
 wait_for css '#browser-tab-sources[aria-selected="true"]'
 click_xpath '//button[@data-layer-visibility="copper_top"]/following-sibling::button'
 wait_for css 'form[data-layer-form="copper_top"]'
-# Cada título se captura en su propia asignación: dentro de `echo`, un fallo de command
-# substitution no haría fallar a `echo` y dejaría un motivo vacío sin abortar el flujo.
-generate_plan_title=$(title_of 'Generate plan')
-layers_title=$(title_of 'Layers')
-origin_title=$(title_of 'Origin')
+# Cada sondeo se captura en su propia asignación con `|| exit`: dentro de `echo` o de una command
+# substitution, un fallo no abortaría el flujo y dejaría un motivo vacío.
+generate_plan_title=$(title_or_enabled 'Generate plan') || exit
+layers_title=$(title_or_enabled 'Layers') || exit
+origin_title=$(title_or_enabled 'Origin') || exit
 {
   echo "Generate plan: $generate_plan_title"
   echo "Layers: $layers_title"
@@ -169,7 +186,7 @@ for layer in copper_top outline silk_top; do
   wait_for css "button[data-layer-visibility=\"$layer\"][aria-pressed=\"false\"]"
 done
 # Volver a Home deja la cinta distinta de la de `menu-view.png` (la View ya estaba activa al
-# cerrar la ventana de simulación) y muestra el botón deshabilitado «Generate plan» junto al cobre
+# cerrar la ventana de simulación) y muestra «Generate plan» deshabilitado junto al cobre
 # inferior visible.
 click_xpath '//button[@role="tab" and normalize-space()="Home"]'
 wait_for css '[role="tabpanel"][aria-label="Home commands"]'
