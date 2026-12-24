@@ -8,6 +8,7 @@ import type { CamOperation } from '../workbench/workbench.svelte';
 import {
   addToolpath,
   deleteToolpath,
+  normalizeCommandRefusal,
   renameToolpath,
   retoolToolpath,
   setToolpathOperation,
@@ -335,7 +336,14 @@ async function loadTools() {
     toolsUnavailable = null;
     toolsLoad = 'ready';
   } catch (e) {
-    toolsUnavailable = `The tool list is not available: ${String(e)}`;
+    // Tauri rejects a command with its `CommandErrorDto` object (`{ code, message }`), which
+    // `String(e)` would render as `[object Object]`; use the same refusal shape as the other panels.
+    const refusal = normalizeCommandRefusal(e);
+    const reason =
+      refusal.code === 'command_failed'
+        ? refusal.message
+        : `${refusal.code}: ${refusal.message}`;
+    toolsUnavailable = `The tool list is not available: ${reason}`;
     toolsLoad = 'unavailable';
   }
 }

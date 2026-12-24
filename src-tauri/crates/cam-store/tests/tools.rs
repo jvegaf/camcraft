@@ -179,6 +179,141 @@ fn an_older_library_is_migrated_forward_without_losing_rows() {
   std::fs::remove_dir_all(&directory).ok();
 }
 
+/// Build a library left at `version` by applying the migration ladder up to that rung only, then
+/// put one tool into it using only the columns that rung had.
+fn legacy_library(path: &std::path::Path, version: usize) {
+  let connection = rusqlite::Connection::open(path).expect("open legacy");
+  connection
+    .execute_batch(
+      "CREATE TABLE migration (version INTEGER NOT NULL, subversion INTEGER NOT NULL,
+                               name TEXT NOT NULL, checksum TEXT NOT NULL,
+                               PRIMARY KEY (version, subversion));",
+    )
+    .expect("migration table");
+  for (index, migration) in MIGRATIONS.iter().take(version).enumerate() {
+    assert_eq!(index + 1, migration.version as usize);
+    connection
+      .execute_batch(migration.sql)
+      .unwrap_or_else(|err| panic!("migration {}: {err}", migration.version));
+    connection
+      .execute(
+        "INSERT INTO migration (version, subversion, name, checksum) VALUES (?1, 0, ?2, 'x')",
+        rusqlite::params![migration.version as i64, migration.name],
+      )
+      .expect("record migration");
+  }
+}
+
+#[test]
+fn a_v3_library_is_read_tolerantly_and_nothing_is_written() {
+  let directory = scratch("read-only-v3");
+  let path = directory.join("v3.sqlite");
+  legacy_library(&path, 3);
+  {
+    let connection = rusqlite::Connection::open(&path).expect("open v3");
+    connection
+      .execute(
+        "INSERT INTO tool_geometry
+           (id, name_format, notes, tool_type, units, diameter, shank_diameter, overall_length,
+            custom_attributes)
+         VALUES ('G1', '{Tool Type} ({Diameter|F}{Units Short})', NULL, 1, 0, 1.0, 3.175, 38.0, 'v3')",
+        [],
+      )
+      .expect("v3 geometry row");
+    connection
+      .execute(
+        "INSERT INTO tool_cutting_data (id, rate_units, feed_rate, tool_number)
+         VALUES ('C1', 0, 100.0, 1)",
+        [],
+      )
+      .expect("cutting data row");
+    connection
+      .execute(
+        "INSERT INTO tool_entity (id, tool_geometry_id, tool_cutting_data_id)
+         VALUES ('E1', 'G1', 'C1')",
+        [],
+      )
+      .expect("entity row");
+  }
+  let before = listing(&directory);
+  let bytes = std::fs::read(&path).expect("v3 bytes");
+
+  let library = ToolLibrary::open_read_only(&path).expect("a v3 library opens read-only");
+  assert_eq!(library.schema_version().expect("version"), 3);
+  let tools = library.tools().expect("the v3 tools read");
+  assert_eq!(
+    tools.len(),
+    1,
+    "the tool the v3 file holds is read: {tools:?}"
+  );
+  let geometry = &tools[0].geometry;
+  assert_eq!(geometry.id, "G1");
+  assert_eq!(geometry.diameter, Some(Length::from_mm(1.0)));
+  assert_eq!(
+    geometry.shank_diameter,
+    Some(Length::from_mm(3.175)),
+    "v3 columns still have their values"
+  );
+  assert_eq!(geometry.overall_length, Some(Length::from_mm(38.0)));
+  assert_eq!(geometry.custom_attributes.as_deref(), Some("v3"));
+  assert_eq!(
+    (geometry.tol_min, geometry.tol_max, geometry.destination),
+    (None, None, None),
+    "v4-only columns decode as None"
+  );
+  assert_eq!(tools[0].cutting.feed_rate, Some(100.0));
+  assert_eq!(
+    library
+      .geometry("G1")
+      .expect("single geometry reads")
+      .expect("present"),
+    *geometry
+  );
+  assert_eq!(
+    library
+      .tool_for_number(1)
+      .expect("number reads")
+      .expect("T1 resolves")
+      .0,
+    *geometry
+  );
+
+  assert_eq!(std::fs::read(&path).expect("v3 bytes after"), bytes);
+  assert_eq!(listing(&directory), before, "reading creates no companion");
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn a_version_5_library_is_still_refused_and_writes_nothing() {
+  let directory = scratch("read-only-v5");
+  let path = directory.join("v5.sqlite");
+  {
+    let library = ToolLibrary::open(&path).expect("head library");
+    library.put_geometry(&end_mill()).expect("geometry");
+    let connection = rusqlite::Connection::open(&path).expect("open to stamp v5");
+    connection
+      .execute(
+        "INSERT INTO migration (version, subversion, name, checksum) VALUES (5, 0, 'future', 'x')",
+        [],
+      )
+      .expect("record v5");
+  }
+  let before = listing(&directory);
+  let bytes = std::fs::read(&path).expect("v5 bytes");
+
+  let error = match ToolLibrary::open_read_only(&path) {
+    Ok(_) => panic!("a newer schema cannot be read by this build"),
+    Err(error) => error.to_string(),
+  };
+  assert!(
+    error.contains("cannot be used") && error.contains("schema version 5"),
+    "the refusal names the file and the unknown version: {error}"
+  );
+  assert_eq!(std::fs::read(&path).expect("v5 bytes after"), bytes);
+  assert_eq!(listing(&directory), before);
+  std::fs::remove_dir_all(&directory).ok();
+}
+
 #[test]
 fn a_read_only_open_reads_a_library_and_writes_nothing() {
   let directory = scratch("read-only");

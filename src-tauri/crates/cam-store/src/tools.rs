@@ -466,10 +466,46 @@ pub struct StoredTool {
   pub cutting: CuttingData,
 }
 
+/// The columns [`ToolLibrary::geometry`] decodes into [`ToolGeometry`], in row order.
+///
+/// The invariant that makes a tolerant read of an older library safe: every rung after v1 in
+/// [`MIGRATIONS`] is a nullable `ALTER TABLE ... ADD COLUMN` on `tool_geometry` (v2
+/// `custom_attributes`, v3 `shank_diameter`/`overall_length`, v4 `tol_min`/`tol_max`/`destination`),
+/// so at [`head_version()`] the table holds exactly these columns plus `notes`. A library at an
+/// older rung therefore has a subset of them, and every column it lacks decodes as `NULL` → `None`.
+/// No migration is ever run on a read (see [`ToolLibrary::open_read_only`]).
+const GEOMETRY_READ_COLUMNS: &[&str] = &[
+  "id",
+  "name_format",
+  "tool_type",
+  "units",
+  "diameter",
+  "included_angle",
+  "flat_diameter",
+  "num_flutes",
+  "flute_length",
+  "tip_radius",
+  "shank_diameter",
+  "overall_length",
+  "tol_min",
+  "tol_max",
+  "destination",
+  "custom_attributes",
+];
+
+/// How many of [`GEOMETRY_READ_COLUMNS`] v1 established; without them no geometry can be decoded.
+const V1_GEOMETRY_COLUMN_COUNT: usize = 10;
+
 /// An open tool library.
 pub struct ToolLibrary {
   connection: Connection,
   path: String,
+  /// `SELECT` list for `tool_geometry`, with `NULL AS <column>` standing for every column the
+  /// file's older schema does not have yet.
+  geometry_select: String,
+  /// Order clause for [`Self::tools`]: destination grouping when the v4 column exists, plain `e.id`
+  /// for an older library whose rows all have no destination.
+  tools_order: &'static str,
 }
 
 /// The magic every SQLite database file starts with.
@@ -565,9 +601,11 @@ impl ToolLibrary {
     let mut library = Self {
       connection,
       path: display,
+      geometry_select: String::new(),
+      tools_order: "",
     };
     library.migrate()?;
-    Ok(library)
+    library.with_geometry_shape()
   }
 
   /// Open an existing library **read-only**: no directory is created, no file is created, nothing is
@@ -581,14 +619,19 @@ impl ToolLibrary {
   /// write to, so a symlink beside a document could still make the writer create a library in a file
   /// outside the document's directory — which is exactly the hole this constructor closes.
   ///
-  /// The price is that a library this build cannot read without writing is **refused** rather than
-  /// repaired: a file that has never been initialised has no schema to read, a library left at an older
-  /// [`MIGRATIONS`] rung needs a migration this constructor will not perform, and a library is refused
-  /// whenever reading it would make SQLite create a companion beside it — one whose header declares
-  /// **WAL** journal mode, and one that carries a non-empty `-wal` log beside a header that does not,
-  /// since SQLite builds its `-shm` index for either. All are [`StoreError::ToolLibrary`] errors naming
-  /// the file and the reason. An owner that means to create or migrate its own library still calls
-  /// [`Self::open`], which keeps doing exactly that.
+  /// A library left at an older [`MIGRATIONS`] rung is **read tolerantly**, not migrated: every rung
+  /// from v1 to [`head_version()`] only adds nullable columns to `tool_geometry` (see
+  /// [`GEOMETRY_READ_COLUMNS`]), so a missing column is selected as SQL `NULL` and decodes as `None`
+  /// without writing a single byte. An owner that means to move the file forward still calls
+  /// [`Self::open`], which runs the pending migrations.
+  ///
+  /// A library this build cannot read without writing is **refused** rather than repaired: a file that
+  /// has never been initialised has no schema version to read, a version newer than
+  /// [`head_version()`] may have dropped or changed columns this build does not understand, and a
+  /// library is refused whenever reading it would make SQLite create a companion beside it — one
+  /// whose header declares **WAL** journal mode, and one that carries a non-empty `-wal` log beside
+  /// a header that does not, since SQLite builds its `-shm` index for either. All are
+  /// [`StoreError::ToolLibrary`] errors naming the file and the reason.
   pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self, StoreError> {
     let path = path.as_ref();
     let display = path.display().to_string();
@@ -624,6 +667,8 @@ impl ToolLibrary {
     let library = Self {
       connection,
       path: display,
+      geometry_select: String::new(),
+      tools_order: "",
     };
     let version = library
       .stored_version()
@@ -634,20 +679,75 @@ impl ToolLibrary {
         ),
       })?;
     match version {
-      Some(version) if version == head_version() => Ok(library),
+      // Older than head: safe to read tolerantly, because v1..head only added nullable columns.
+      Some(version) if version <= head_version() => library.with_geometry_shape(),
       Some(version) => Err(StoreError::ToolLibrary {
-        path: library.path.clone(),
+        path: library.path,
         reason: format!(
-          "it is at schema version {version} and this build reads version {}; a library is never \
-           moved forward by reading it",
+          "it is at schema version {version} and this build reads version {}; a newer library \
+           may have changed the columns this build expects",
           head_version()
         ),
       }),
       None => Err(StoreError::ToolLibrary {
-        path: library.path.clone(),
+        path: library.path,
         reason: "it holds no schema version, so it has never been initialised".to_owned(),
       }),
     }
+  }
+
+  /// Fill in the tolerant read shape of `tool_geometry` once the connection's schema is known.
+  ///
+  /// `PRAGMA table_info` only reads the schema, so it never creates a companion or writes to the
+  /// file. Present columns must stay within [`GEOMETRY_READ_COLUMNS`] plus `notes` and include
+  /// every v1 column: a file whose shape falls outside that invariant is refused instead of
+  /// silently misread. For a shape inside it, every column in [`GEOMETRY_READ_COLUMNS`] the older
+  /// schema lacks is selected as `NULL AS <column>`, so the same row decoder yields `None` for it
+  /// and nothing is ever written back to move the library forward.
+  fn with_geometry_shape(mut self) -> Result<Self, StoreError> {
+    let present: Vec<String> = self
+      .connection
+      .prepare("PRAGMA table_info(tool_geometry)")
+      .and_then(|mut statement| {
+        statement
+          .query_map([], |row| row.get::<_, String>(1))?
+          .collect::<Result<Vec<_>, _>>()
+      })
+      .map_err(|source| self.error(source))?;
+    let has = |column: &str| present.iter().any(|candidate| candidate == column);
+    for column in &present {
+      if column != "notes" && !GEOMETRY_READ_COLUMNS.contains(&column.as_str()) {
+        return Err(StoreError::ToolLibrary {
+          path: self.path.clone(),
+          reason: format!("its tool_geometry table has an unknown column ({column})"),
+        });
+      }
+    }
+    for column in &GEOMETRY_READ_COLUMNS[..V1_GEOMETRY_COLUMN_COUNT] {
+      if !has(column) {
+        return Err(StoreError::ToolLibrary {
+          path: self.path.clone(),
+          reason: format!("its tool_geometry table is missing the required column {column}"),
+        });
+      }
+    }
+    self.geometry_select = GEOMETRY_READ_COLUMNS
+      .iter()
+      .map(|column| {
+        if has(column) {
+          (*column).to_owned()
+        } else {
+          format!("NULL AS {column}")
+        }
+      })
+      .collect::<Vec<_>>()
+      .join(", ");
+    self.tools_order = if has("destination") {
+      "ORDER BY g.destination IS NULL, g.destination, e.id"
+    } else {
+      "ORDER BY e.id"
+    };
+    Ok(self)
   }
 
   /// Open an in-memory library. Used by tests and by tools that need a scratch library.
@@ -659,9 +759,11 @@ impl ToolLibrary {
     let mut library = Self {
       connection,
       path: "<memory>".to_owned(),
+      geometry_select: String::new(),
+      tools_order: "",
     };
     library.migrate()?;
-    Ok(library)
+    library.with_geometry_shape()
   }
 
   /// The path this library was opened from.
@@ -797,35 +899,32 @@ impl ToolLibrary {
 
   /// Read a tool geometry by id.
   pub fn geometry(&self, id: &str) -> Result<Option<ToolGeometry>, StoreError> {
+    let sql = format!(
+      "SELECT {} FROM tool_geometry WHERE id = ?1",
+      self.geometry_select
+    );
     self
       .connection
-      .query_row(
-        "SELECT id, name_format, tool_type, units, diameter, included_angle, flat_diameter,
-                num_flutes, flute_length, tip_radius, shank_diameter, overall_length,
-                tol_min, tol_max, destination, custom_attributes
-         FROM tool_geometry WHERE id = ?1",
-        params![id],
-        |row| {
-          Ok(ToolGeometry {
-            id: row.get(0)?,
-            name_format: row.get(1)?,
-            tool_type: row.get(2)?,
-            units: decode_units(row.get(3)?),
-            diameter: row.get::<_, Option<f64>>(4)?.map(Length::from_mm),
-            included_angle: row.get::<_, Option<f64>>(5)?.map(Angle::from_degrees),
-            flat_diameter: row.get::<_, Option<f64>>(6)?.map(Length::from_mm),
-            num_flutes: row.get(7)?,
-            flute_length: row.get::<_, Option<f64>>(8)?.map(Length::from_mm),
-            tip_radius: row.get::<_, Option<f64>>(9)?.map(Length::from_mm),
-            shank_diameter: row.get::<_, Option<f64>>(10)?.map(Length::from_mm),
-            overall_length: row.get::<_, Option<f64>>(11)?.map(Length::from_mm),
-            tol_min: row.get::<_, Option<f64>>(12)?.map(Length::from_mm),
-            tol_max: row.get::<_, Option<f64>>(13)?.map(Length::from_mm),
-            destination: ToolDestination::decode(row.get(14)?),
-            custom_attributes: row.get(15)?,
-          })
-        },
-      )
+      .query_row(&sql, params![id], |row| {
+        Ok(ToolGeometry {
+          id: row.get(0)?,
+          name_format: row.get(1)?,
+          tool_type: row.get(2)?,
+          units: decode_units(row.get(3)?),
+          diameter: row.get::<_, Option<f64>>(4)?.map(Length::from_mm),
+          included_angle: row.get::<_, Option<f64>>(5)?.map(Angle::from_degrees),
+          flat_diameter: row.get::<_, Option<f64>>(6)?.map(Length::from_mm),
+          num_flutes: row.get(7)?,
+          flute_length: row.get::<_, Option<f64>>(8)?.map(Length::from_mm),
+          tip_radius: row.get::<_, Option<f64>>(9)?.map(Length::from_mm),
+          shank_diameter: row.get::<_, Option<f64>>(10)?.map(Length::from_mm),
+          overall_length: row.get::<_, Option<f64>>(11)?.map(Length::from_mm),
+          tol_min: row.get::<_, Option<f64>>(12)?.map(Length::from_mm),
+          tol_max: row.get::<_, Option<f64>>(13)?.map(Length::from_mm),
+          destination: ToolDestination::decode(row.get(14)?),
+          custom_attributes: row.get(15)?,
+        })
+      })
       .optional()
       .map_err(|source| self.error(source))
   }
@@ -940,21 +1039,24 @@ impl ToolLibrary {
 
   /// Every tool in the library, geometry paired with its cutting data.
   pub fn tools(&self) -> Result<Vec<StoredTool>, StoreError> {
-    let mut statement = self
-      .connection
-      .prepare(
-        // Grouped by destination, destinationless last (G-GEO-09): the order the library reads in
-        // is the order the page shows. A library whose rows all carry no destination reads in its
-        // old `id` order exactly, so nothing that declares nothing new moves.
-        "SELECT e.tool_geometry_id, e.tool_cutting_data_id
-         FROM tool_entity e
-         JOIN tool_geometry g ON g.id = e.tool_geometry_id
-         ORDER BY g.destination IS NULL, g.destination, e.id",
-      )
-      .map_err(|source| StoreError::ToolLibrary {
-        path: self.path.clone(),
-        reason: source.to_string(),
-      })?;
+    let sql = format!(
+      "SELECT e.tool_geometry_id, e.tool_cutting_data_id
+       FROM tool_entity e
+       JOIN tool_geometry g ON g.id = e.tool_geometry_id
+       {}",
+      self.tools_order
+    );
+    // Grouped by destination, destinationless last (G-GEO-09): the order the library reads in is
+    // the order the page shows. An older library has no destination column and every row is
+    // destinationless, so its plain `e.id` order is the same ordering.
+    let mut statement =
+      self
+        .connection
+        .prepare(&sql)
+        .map_err(|source| StoreError::ToolLibrary {
+          path: self.path.clone(),
+          reason: source.to_string(),
+        })?;
     let pairs = statement
       .query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))

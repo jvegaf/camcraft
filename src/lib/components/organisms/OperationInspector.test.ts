@@ -488,6 +488,29 @@ describe('OperationInspector', () => {
     }
   });
 
+  it('formats a structured tool-list refusal as a readable message', async () => {
+    setOperations([known]);
+    selectOperation('op-2');
+    restore = installBridge(async cmd => {
+      if (cmd === 'tool_library_tree') {
+        throw {
+          code: 'tool_library_unreadable',
+          message:
+            'tool library tools.sqlite cannot be used: it is in WAL journal mode'
+        };
+      }
+      return operationsPayload([known]);
+    });
+
+    render(OperationInspector);
+    const note = await screen.findByText(/The tool list is not available:/);
+    expect(note.textContent).toBe(
+      'The tool list is not available: tool_library_unreadable: tool library tools.sqlite cannot be used: it is in WAL journal mode'
+    );
+    expect(note.textContent).not.toContain('[object Object]');
+    expect(screen.queryByLabelText('Tool')).toBeNull();
+  });
+
   // 129 T4 (S4, S6): the create action. The Browser's selection addresses a layer, and the form
   // turns it into a toolpath. A new toolpath has no parameters until the operator supplies them, so
   // every field starts unset and a submit with one missing is refused, naming it — no depth or
