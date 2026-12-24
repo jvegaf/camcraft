@@ -1243,6 +1243,18 @@ fn layer_set_visible_impl(
   )
 }
 
+/// Move the machine's XY origin to `corner` as one undoable document step (154 T3, S4).
+fn board_set_origin_impl(
+  runtime: &AppRuntime,
+  corner: OriginCorner,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  geometry_edit_impl(
+    runtime,
+    cam_app::Command::SetOrigin { corner },
+    Vec::new(),
+  )
+}
+
 /// Why a layer-rename command was refused, as a page receives it.
 ///
 /// This command's own refusals get their own codes — the unknown layer, the blank name, and the
@@ -2245,6 +2257,19 @@ fn layer_set_visible(
   visible: bool,
 ) -> Result<GeometryEditDto, CommandErrorDto> {
   catch_command_panics(|| layer_set_visible_impl(&runtime, layer_id, visible))
+}
+
+/// Move the machine's XY origin to one of the board's corners as one undoable document step.
+///
+/// `corner` uses the model's own serde spelling (`bottom_left`, `top_left`, `center`), so an unknown
+/// string is refused by deserialization before the command touches the document, and the re-read
+/// `cam_context` publishes the new value as `setupOrigin`.
+#[tauri::command]
+fn board_set_origin(
+  runtime: State<'_, AppRuntime>,
+  corner: OriginCorner,
+) -> Result<GeometryEditDto, CommandErrorDto> {
+  catch_command_panics(|| board_set_origin_impl(&runtime, corner))
 }
 
 /// Rename one layer as one undoable document step (145 T4, S13).
@@ -3805,6 +3830,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     geometry_join,
     geometry_trim,
     layer_set_visible,
+    board_set_origin,
     cam_output,
     cam_simulation,
     cam_plan_generate,
@@ -11366,6 +11392,81 @@ mod tests {
     )
     .expect_err("an unknown layer is refused");
     assert_eq!(refusal["code"], "layer_unknown");
+  }
+
+  // 154 T3 (S4, gap B3): the setup origin is a one-step undoable document edit published in
+  // `cam_context` as `setupOrigin`, using the model's own serde spelling on the wire.
+  #[test]
+  fn board_set_origin_changes_setup_origin_as_one_undoable_step() {
+    let rt = runtime_with(geometry_document());
+    let context = cam_context_impl(&rt).expect("context");
+    assert_eq!(context.setup_origin, OriginCorner::BottomLeft);
+
+    let changed = board_set_origin_impl(&rt, OriginCorner::TopLeft).expect("set the origin");
+    assert_eq!(changed.schema, "cam-geometry@1");
+    assert_eq!(changed.history_depth, 1);
+    assert!(changed.can_undo);
+    assert!(!changed.can_redo);
+    assert!(changed.created_entities.is_empty());
+    assert!(changed.removed_entities.is_empty());
+    assert!(changed.document.dirty);
+    assert_eq!(
+      cam_context_impl(&rt).expect("context").setup_origin,
+      OriginCorner::TopLeft
+    );
+
+    let mut state = rt.0.lock().expect("runtime state");
+    assert!(state.app.undo(), "setting the origin is one undo step");
+    assert_eq!(state.app.document().board.origin, OriginCorner::BottomLeft);
+  }
+
+  #[test]
+  fn board_set_origin_refuses_an_unknown_corner_before_touching_the_document() {
+    let unknown = serde_json::json!("upper_left");
+    assert!(
+      serde_json::from_value::<OriginCorner>(unknown).is_err(),
+      "the model's own deserialization refuses an unknown corner"
+    );
+
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+    let refusal = invoke(
+      &webview,
+      "board_set_origin",
+      serde_json::json!({ "corner": "upper_left" }),
+    )
+    .expect_err("an unknown corner is refused by deserialization");
+    assert!(
+      refusal.to_string().contains("upper_left"),
+      "the deserialization error names the bad corner: {refusal}"
+    );
+
+    let status = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    assert_eq!(status["dirty"], false);
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["setupOrigin"], "bottom_left");
+  }
+
+  #[test]
+  fn board_set_origin_is_registered_and_answers_over_ipc() {
+    let app = toolpath_app(runtime_with(geometry_document()));
+    let webview = mock_webview(&app);
+
+    let changed = invoke(
+      &webview,
+      "board_set_origin",
+      serde_json::json!({ "corner": "top_left" }),
+    )
+    .expect("board_set_origin answers");
+    assert_eq!(changed["schema"], "cam-geometry@1");
+    assert_eq!(changed["historyDepth"], 1);
+    assert_eq!(changed["canUndo"], true);
+
+    let context = invoke(&webview, "cam_context", serde_json::json!({}))
+      .expect("cam_context answers");
+    assert_eq!(context["setupOrigin"], "top_left");
   }
 
   // 145 T5 (S15): the three layer-property commands are registered and answer over IPC, the

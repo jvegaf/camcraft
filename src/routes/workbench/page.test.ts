@@ -1850,4 +1850,117 @@ describe('workbench page', () => {
       vi.useRealTimers();
     }
   });
+
+  // 154 T3 (S4, gap B3): both Board commands open their dialogs from the ribbon and reach the
+  // layer / origin commands with the document's own ids and corner vocabulary.
+  it('opens the Layers dialog from the ribbon and lists cam_context layers', async () => {
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    const button = await screen.findByRole('button', { name: 'Layers' });
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    );
+    await user.click(button);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Layers' });
+    expect(
+      within(dialog).getByRole('textbox', { name: 'Name of F.Cu' })
+    ).toHaveProperty('value', 'F.Cu');
+    expect(within(dialog).getByText('12')).toBeTruthy();
+  });
+
+  it('opens the Origin dialog and calls board_set_origin with the chosen corner', async () => {
+    const user = userEvent.setup();
+    let origin = 'bottom_left';
+    invoke.mockImplementation(
+      (command: string, args?: Record<string, unknown>) => {
+        switch (command) {
+          case 'document_status':
+            return Promise.resolve(documentStatus);
+          case 'cam_context':
+            return Promise.resolve({ ...camContext, setupOrigin: origin });
+          case 'cam_operations':
+            return Promise.resolve({ operations: [] });
+          case 'list_recents':
+            return Promise.resolve(recents);
+          case 'board_set_origin':
+            origin = String(args?.corner);
+            return Promise.resolve(documentStatus);
+          case 'cam_plan_generate':
+            return Promise.resolve({
+              schema: 'cam-plan@1',
+              segments: [],
+              timeS: 0,
+              cutMm: 0,
+              travelMm: 0
+            });
+          default:
+            return Promise.reject(new Error(`no bridge for ${command}`));
+        }
+      }
+    );
+    render(WorkbenchPage, {});
+
+    const button = await screen.findByRole('button', { name: 'Origin' });
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    );
+    await user.click(button);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Origin' });
+    await user.click(within(dialog).getByRole('button', { name: 'Center' }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('board_set_origin', {
+        corner: 'center'
+      })
+    );
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /Setup origin: Center/
+      )
+    ).toBeTruthy();
+  });
+
+  it('shows an origin refusal on the status bar', async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case 'document_status':
+          return Promise.resolve(documentStatus);
+        case 'cam_context':
+          return Promise.resolve({ ...camContext, setupOrigin: 'bottom_left' });
+        case 'cam_operations':
+          return Promise.resolve({ operations: [] });
+        case 'list_recents':
+          return Promise.resolve(recents);
+        case 'board_set_origin':
+          return Promise.reject({
+            code: 'origin_refused',
+            message: 'the origin cannot be changed right now'
+          });
+        default:
+          return Promise.reject(new Error(`no bridge for ${command}`));
+      }
+    });
+    render(WorkbenchPage, {});
+
+    const button = await screen.findByRole('button', { name: 'Origin' });
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    );
+    await user.click(button);
+    const dialog = await screen.findByRole('dialog', { name: 'Origin' });
+    await user.click(within(dialog).getByRole('button', { name: 'Top left' }));
+
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText('Status bar')).getByText(/origin_refused/)
+      ).toBeTruthy()
+    );
+    expect(within(dialog).getByRole('alert').textContent).toContain(
+      'the origin cannot be changed right now'
+    );
+  });
 });

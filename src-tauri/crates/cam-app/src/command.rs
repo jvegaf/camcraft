@@ -16,7 +16,9 @@ use cam_geom::region::Region;
 use cam_geom::transform;
 use cam_geom::trim::trim;
 use cam_geom::{primitive, Bounds, Contour, Point2, TolerancePolicy, Vec2};
-use cam_model::{Document, Entity, EntityKind, LayerRole, ModelError, Operation, Side, Toolpath};
+use cam_model::{
+  Document, Entity, EntityKind, LayerRole, ModelError, Operation, OriginCorner, Side, Toolpath,
+};
 
 /// One geometric transform applied to a whole selection.
 ///
@@ -120,6 +122,14 @@ pub enum Command {
     height: f64,
     /// Stock thickness.
     thickness: f64,
+  },
+  /// Change which corner of the board the machine's XY origin sits on (154 T3, S4).
+  ///
+  /// Only `document.board.origin` moves; the geometry and the dimensions stay where they are, so
+  /// one undo restores the previous frame exactly, just like [`Command::SetJob`].
+  SetOrigin {
+    /// Which corner the machine's XY origin sits on.
+    corner: OriginCorner,
   },
   /// Add a rectangle, counter-clockwise, with its lower-left corner at `at`.
   AddRectangle {
@@ -531,6 +541,7 @@ impl Command {
   pub fn label(&self) -> &'static str {
     match self {
       Self::SetJob { .. } => "set job size",
+      Self::SetOrigin { .. } => "set setup origin",
       Self::AddRectangle { .. } => "add rectangle",
       Self::AddCircle { .. } => "add circle",
       Self::AddLine { .. } => "add line",
@@ -613,6 +624,10 @@ impl Command {
         document.board.width = cam_units::Length::from_mm(*width);
         document.board.height = cam_units::Length::from_mm(*height);
         document.board.thickness = cam_units::Length::from_mm(*thickness);
+        Ok(CommandOutcome::default())
+      }
+      Self::SetOrigin { corner } => {
+        document.board.origin = *corner;
         Ok(CommandOutcome::default())
       }
       Self::AddRectangle {

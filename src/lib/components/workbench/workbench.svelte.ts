@@ -201,6 +201,13 @@ export type CamContextToolpath = {
 
 export type BrowserTab = 'sources' | 'toolpaths';
 
+/**
+ * 154 T3 (S4, gap B3): the model's `OriginCorner` serde spelling on the wire (`cam_context.setupOrigin`
+ * and `board_set_origin.corner`), kept as one closed set so the dialog offers only what the command
+ * can apply.
+ */
+export type OriginCorner = 'bottom_left' | 'top_left' | 'center';
+
 export type BrowserSourceRow = {
   kind: 'source';
   id: string;
@@ -265,6 +272,16 @@ export type WorkbenchState = {
   aboutOpen: boolean;
   /** 149 T3 (S3 · G-UI-17): whether the Report a bug dialog is showing. */
   bugReportOpen: boolean;
+  /** 154 T3 (S4, gap B3): whether the Layers dialog is showing. */
+  layersOpen: boolean;
+  /** 154 T3 (S4, gap B3): whether the Origin dialog is showing. */
+  originOpen: boolean;
+  /** `cam_context.setupOrigin`, the corner the machine's XY origin sits on. */
+  setupOrigin: OriginCorner | null;
+  /** Last refusal of a layer edit, verbatim as `{ code, message }`. */
+  layerRefusal: CommandRefusal | null;
+  /** Last `board_set_origin` refusal, verbatim as `{ code, message }`. */
+  originRefusal: CommandRefusal | null;
   /** O20, S15: whether the G-code editor window is showing (`Toggle Code Editor`, Shift+E). */
   programOpen: boolean;
   /** S2 · G-DOC-11: whether the 3D simulation window is showing. */
@@ -315,6 +332,11 @@ export const workbenchState: WorkbenchState = $state({
   calculatorsOpen: false,
   aboutOpen: false,
   bugReportOpen: false,
+  layersOpen: false,
+  originOpen: false,
+  setupOrigin: null,
+  layerRefusal: null,
+  originRefusal: null,
   programOpen: false,
   simulationOpen: false,
   gcodeFile: null,
@@ -416,6 +438,11 @@ export async function refreshRecents(): Promise<void> {
  * document owns.
  */
 export function clearProject() {
+  workbenchState.layersOpen = false;
+  workbenchState.originOpen = false;
+  workbenchState.setupOrigin = null;
+  workbenchState.layerRefusal = null;
+  workbenchState.originRefusal = null;
   workbenchState.document = null;
   workbenchState.selection = null;
   workbenchState.pointer = null;
@@ -483,6 +510,25 @@ export function openBugReport() {
 
 export function closeBugReport() {
   workbenchState.bugReportOpen = false;
+}
+
+/** 154 T3 (S4, gap B3): the Layers and Origin dialogs, opened from the ribbon's Board group. */
+export function openLayers() {
+  workbenchState.layersOpen = true;
+}
+
+export function closeLayers() {
+  workbenchState.layersOpen = false;
+  workbenchState.layerRefusal = null;
+}
+
+export function openOrigin() {
+  workbenchState.originOpen = true;
+}
+
+export function closeOrigin() {
+  workbenchState.originOpen = false;
+  workbenchState.originRefusal = null;
 }
 
 /**
@@ -620,10 +666,18 @@ function normalizeToolpathRow(value: unknown): BrowserToolpathRow | null {
  * Returns an error when the payload is not the expected shape (no `layers` array),
  * so the panel can report absence instead of fabricating rows.
  */
-export function normalizeCamContext(
-  payload: unknown
-):
-  | { sources: BrowserSourceRow[]; toolpaths: BrowserToolpathRow[] }
+function normalizeOriginCorner(value: unknown): OriginCorner | null {
+  return value === 'bottom_left' || value === 'top_left' || value === 'center'
+    ? value
+    : null;
+}
+
+export function normalizeCamContext(payload: unknown):
+  | {
+      sources: BrowserSourceRow[];
+      toolpaths: BrowserToolpathRow[];
+      setupOrigin: OriginCorner | null;
+    }
   | { error: string } {
   const obj = asObject(payload);
   if (!obj) {
@@ -645,7 +699,11 @@ export function normalizeCamContext(
       .filter((row): row is BrowserToolpathRow => row !== null);
   }
 
-  return { sources, toolpaths };
+  return {
+    sources,
+    toolpaths,
+    setupOrigin: normalizeOriginCorner(obj.setupOrigin)
+  };
 }
 
 export function setBrowserLoading() {
@@ -656,6 +714,7 @@ export function setBrowserError(message: string) {
   workbenchState.browserSources = [];
   workbenchState.browserToolpaths = [];
   workbenchState.browserSelectedId = null;
+  workbenchState.setupOrigin = null;
   workbenchState.browserLoad = { status: 'error', message };
 }
 
@@ -666,6 +725,7 @@ export function applyCamContext(payload: unknown) {
     return;
   }
   workbenchState.browserSources = normalized.sources;
+  workbenchState.setupOrigin = normalized.setupOrigin;
   // `cam_context` publishes layers, not toolpaths: `CamContextDto` has no `toolpaths` field
   // (`src-tauri/src/lib.rs:208-232`). Absence is not an empty list, so a payload that carries none
   // leaves the rows `cam_operations` published (`applyOperationsPayload`) in place.
@@ -738,26 +798,13 @@ type GeometryEdit = { document: DocumentStatus };
  * hidden layer keeps its place in the board bounds, so the view redraws without refitting.
  *
  * A refusal answers `false` and writes nothing: the row keeps its displayed state and the board is
- * not refetched. The refusal sentence is not surfaced today — the browser only refreshes
- * `cam_context` on the next read.
+ * not refetched. `invokeLayerEdit` keeps the refusal readable on the status line.
  */
 export async function setLayerVisible(
   layerId: string,
   visible: boolean
 ): Promise<boolean> {
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    const edit = await invoke<GeometryEdit>('layer_set_visible', {
-      layerId,
-      visible
-    });
-    setDocument(edit.document);
-    bumpBoardRevision();
-    await refreshCamContext();
-    return true;
-  } catch {
-    return false;
-  }
+  return invokeLayerEdit('layer_set_visible', { layerId, visible });
 }
 
 // The toolpath document (129 T4, S4 + S6). Five commands author a toolpath — `toolpath_add`,
@@ -1216,11 +1263,23 @@ async function invokeLayerEdit(
     const edit = await invoke<GeometryEdit>(command, args);
     setDocument(edit.document);
     bumpBoardRevision();
+    workbenchState.layerRefusal = null;
     await refreshCamContext();
     return true;
-  } catch {
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    workbenchState.layerRefusal = refusal;
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
     return false;
   }
+}
+
+/** `layer_rename` `{ layerId, name }`: a blank or duplicate name is the command's refusal. */
+export async function renameLayer(
+  layerId: string,
+  name: string
+): Promise<boolean> {
+  return invokeLayerEdit('layer_rename', { layerId, name });
 }
 
 /** `layer_set_role` `{ layerId, role }`: the model's own serde tag, never a free-text guess. */
@@ -1245,6 +1304,44 @@ export async function setLayerColor(
   color: string
 ): Promise<boolean> {
   return invokeLayerEdit('layer_set_color', { layerId, color });
+}
+
+// --- 154 T3 (S4, gap B3): the setup origin -----------------------------------------------------
+
+/** The three corners `board_set_origin` accepts, paired with their operator-facing names. */
+export const ORIGIN_CORNERS: { corner: OriginCorner; label: string }[] = [
+  { corner: 'bottom_left', label: 'Bottom left' },
+  { corner: 'top_left', label: 'Top left' },
+  { corner: 'center', label: 'Center' }
+];
+
+export function originLabel(corner: OriginCorner | null): string {
+  return ORIGIN_CORNERS.find(item => item.corner === corner)?.label ?? '—';
+}
+
+/**
+ * Set the board's machine XY origin (`board_set_origin`) as one undoable document step.
+ *
+ * The command answers the same `GeometryEditDto` the layer commands answer, so its document status
+ * is installed and `cam_context` is re-read for the value the dialog and status bar show. A refusal
+ * is kept verbatim through `normalizeCommandRefusal` and leaves the published origin untouched.
+ */
+export async function setBoardOrigin(corner: OriginCorner): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const edit = await invoke<GeometryEdit>('board_set_origin', { corner });
+    setDocument(edit.document);
+    bumpBoardRevision();
+    workbenchState.originRefusal = null;
+    await refreshCamContext();
+    setStatus(`Setup origin: ${originLabel(workbenchState.setupOrigin)}`, 'ok');
+    return true;
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    workbenchState.originRefusal = refusal;
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+    return false;
+  }
 }
 
 // --- 145 T6 (S16 + S17): the display settings the organisms read --------------------------------

@@ -33,10 +33,10 @@ import {
 // `design/ribbon-toolbar/02-tabbed-ribbon.html` — a 32px tab strip over the command band,
 // collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
 // change the import and the tag. 124 T5 folds the old viewport `ToolRail` into the `Board` group:
-// `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` are the rail's disabled
-// commands with their exact reasons. `Generate plan` already lives in `Job`; 154 T4 (S2, gap B1)
-// enables it when the document holds a toolpath and wires it to `onGeneratePlan`, while Layers and
-// Origin stay disabled. 129 T6 puts `Export G-code` beside it, carrying the page's handler for
+// `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` open the
+// two configuration dialogs when a document is open. `Generate plan` already lives in `Job`; 154 T4
+// (S2, gap B1) enables it when the document holds a toolpath and wires it to `onGeneratePlan`, and
+// 154 T3 (S4, gap B3) wires Layers and Origin to `onLayers` / `onOrigin`. 129 T6 puts `Export G-code` beside it, carrying the page's handler for
 // `cam_program_write` and its own save-to-file glyph.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
@@ -54,6 +54,10 @@ interface Props {
   onSave?: () => void;
   onSaveAs?: () => void;
   onImport?: () => void;
+  /** 154 T3 (S4, gap B3): open the Layers dialog for the open document. */
+  onLayers?: () => void;
+  /** 154 T3 (S4, gap B3): open the Origin dialog for the open document. */
+  onOrigin?: () => void;
   /** 154 T4 (S2, gap B1): generate the machining plan through `refreshPlan`. */
   onGeneratePlan?: () => void;
   onExportGcode?: () => void;
@@ -81,6 +85,8 @@ let {
   onSave,
   onSaveAs,
   onImport,
+  onLayers,
+  onOrigin,
   onGeneratePlan,
   onExportGcode,
   onOpenGcode,
@@ -131,6 +137,11 @@ let hasLayers = $derived((workbenchState.document?.layerCount ?? 0) > 0);
 // command stays disabled with its reason instead of reaching a backend refusal from a dead click.
 const NO_TOOLPATH_REASON = '— no toolpath to plan yet';
 let hasToolpaths = $derived((workbenchState.document?.toolpathCount ?? 0) > 0);
+
+// 154 T3 (S4, gap B3): Layers and Origin configure the open document's layers and setup origin, so
+// the only thing that disables them is having no document to configure.
+const NO_DOCUMENT_REASON = '— no document is open to configure.';
+let hasDocument = $derived(workbenchState.document !== null);
 
 // 145 T8 (S20): the entity delete has a visible affordance beside its keyboard path, and it is
 // dead until a canvas click has named one entity — with nothing selected the key does nothing and
@@ -540,15 +551,17 @@ async function handleTheme() {
             icon="layers"
             label="Layers"
             size="mini"
-            disabled
-            reason="— not available yet: the layer tree is not wired."
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onLayers}
           />
           <RibbonCommand
             icon="origin"
             label="Origin"
             size="mini"
-            disabled
-            reason="— not available yet: the setup origin is not wired."
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onOrigin}
           />
           <div class={miniSep} aria-hidden="true"></div>
           <RibbonCommand
@@ -724,14 +737,16 @@ async function handleTheme() {
           <RibbonCommand
             icon="layers"
             label="Layers"
-            disabled
-            reason="— not available yet: the layer tree is not wired."
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onLayers}
           />
           <RibbonCommand
             icon="origin"
             label="Origin"
-            disabled
-            reason="— not available yet: the setup origin is not wired."
+            disabled={!hasDocument}
+            reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+            onclick={onOrigin}
           />
         </RibbonGroup>
         <RibbonGroup label="Job">

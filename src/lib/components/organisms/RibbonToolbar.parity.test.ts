@@ -46,7 +46,10 @@ const handlers = () => ({
   // 148 T2 (S3): the print rides both states too, as the File action it is.
   onPrintPdf: vi.fn(),
   onSettings: vi.fn(),
-  onToolLibrary: vi.fn()
+  onToolLibrary: vi.fn(),
+  // 154 T3 (S4): the two wired Board commands ride both states like the folder action.
+  onLayers: vi.fn(),
+  onOrigin: vi.fn()
 });
 
 const commandLabels = (root: HTMLElement) =>
@@ -149,6 +152,11 @@ describe('RibbonToolbar parity', () => {
     expect(expanded).toContain('Print (PDF)');
     // 148 T7 (S13): and the G-code open.
     expect(expanded).toContain('Open G-Code');
+    // 154 T3 (S4): Layers and Origin are in both states too.
+    expect(expanded).toContain('Layers');
+    expect(expanded).toContain('Origin');
+    expect(collapsed).toContain('Layers');
+    expect(collapsed).toContain('Origin');
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {

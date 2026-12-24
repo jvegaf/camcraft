@@ -193,20 +193,57 @@ describe('RibbonToolbar', () => {
     expect(screen.getByRole('button', { name: 'Origin' })).toBeTruthy();
   });
 
-  it('renders Layers and Origin disabled with their reasons in the DOM', () => {
-    render(RibbonToolbar, {});
+  // 154 T3 (S4, gap B3): Layers and Origin are real commands; they are dead only when there is no
+  // document to configure, and then say why instead of claiming the tree or setup is not wired.
+  it('disables Layers and Origin with a clear reason only when no document is open', async () => {
+    const user = userEvent.setup();
+    const onLayers = vi.fn();
+    const onOrigin = vi.fn();
+    const { rerender } = render(RibbonToolbar, { onLayers, onOrigin });
 
     const layers = screen.getByRole('button', { name: 'Layers' });
     expect((layers as HTMLButtonElement).disabled).toBe(true);
-    expect(layers.textContent).toContain(
-      '— not available yet: the layer tree is not wired.'
-    );
+    expect(layers.textContent).toContain('— no document is open to configure.');
 
     const origin = screen.getByRole('button', { name: 'Origin' });
     expect((origin as HTMLButtonElement).disabled).toBe(true);
-    expect(origin.textContent).toContain(
-      '— not available yet: the setup origin is not wired.'
-    );
+    expect(origin.textContent).toContain('— no document is open to configure.');
+
+    setDocument({
+      schema: 'camcraft.document',
+      documentSchema: 'camcraft.document/1',
+      dirty: false,
+      path: '/tmp/board.cmc',
+      layerCount: 2,
+      toolpathCount: 0,
+      boardWidthMm: 100,
+      boardHeightMm: 50,
+      boardThicknessMm: 1.6
+    });
+    await rerender({ onLayers, onOrigin });
+
+    expect(
+      (screen.getByRole('button', { name: 'Layers' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: 'Origin' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Layers' }));
+    await user.click(screen.getByRole('button', { name: 'Origin' }));
+    expect(onLayers).toHaveBeenCalledTimes(1);
+    expect(onOrigin).toHaveBeenCalledTimes(1);
+
+    await rerender({ collapsed: true, onLayers, onOrigin });
+    const miniLayers = screen.getByRole('button', { name: 'Layers' });
+    const miniOrigin = screen.getByRole('button', { name: 'Origin' });
+    expect((miniLayers as HTMLButtonElement).disabled).toBe(false);
+    expect((miniOrigin as HTMLButtonElement).disabled).toBe(false);
+    await user.click(miniLayers);
+    await user.click(miniOrigin);
+    expect(onLayers).toHaveBeenCalledTimes(2);
+    expect(onOrigin).toHaveBeenCalledTimes(2);
   });
 
   it('renders Generate plan disabled with its reason when the document has no toolpath', () => {
@@ -679,7 +716,15 @@ describe('RibbonToolbar', () => {
     const user = userEvent.setup();
     const onImport = vi.fn();
     const onExportGcode = vi.fn();
-    render(RibbonToolbar, { collapsed: true, onImport, onExportGcode });
+    const onLayers = vi.fn();
+    const onOrigin = vi.fn();
+    render(RibbonToolbar, {
+      collapsed: true,
+      onImport,
+      onExportGcode,
+      onLayers,
+      onOrigin
+    });
 
     const row = screen.getByRole('group', {
       name: 'Home commands, collapsed'
@@ -717,7 +762,7 @@ describe('RibbonToolbar', () => {
     ).toBe(true);
     expect(
       within(row).getByRole('button', { name: 'Origin' }).textContent
-    ).toContain('— not available yet: the setup origin is not wired.');
+    ).toContain('— no document is open to configure.');
   });
 
   // 145 T1 (S1 + S2 + S3): the `View` tab is where the three view commands live. The transform

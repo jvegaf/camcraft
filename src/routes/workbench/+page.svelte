@@ -13,6 +13,8 @@ import {
   ViewportHud
 } from '$lib/components/organisms';
 import { captureViewPng } from '$lib/components/organisms/boardViewCommands';
+import LayersDialog from '$lib/components/organisms/LayersDialog.svelte';
+import OriginDialog from '$lib/components/organisms/OriginDialog.svelte';
 import { WorkbenchTemplate } from '$lib/components/templates';
 import {
   AUTOSAVE_INTERVAL_MS,
@@ -20,6 +22,8 @@ import {
   clearProject,
   type GcodeFileSummary,
   normalizeCommandRefusal,
+  openLayers,
+  openOrigin,
   openProgram,
   openSettings,
   openToolLibrary,
@@ -701,6 +705,8 @@ function handleBack() {
         onSave={handleSave}
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
+        onLayers={openLayers}
+        onOrigin={openOrigin}
         onGeneratePlan={handleGeneratePlan}
         onExportGcode={handleExportGcode}
         onOpenGcode={handleOpenGcode}
@@ -733,4 +739,8 @@ function handleBack() {
       <StatusBar />
     {/snippet}
   </WorkbenchTemplate>
+  <!-- 154 T3 (S4, gap B3): the two configuration dialogs mounted here, like the other windows in
+       the layout; their open flags and commands live in the shared workbench store. -->
+  <LayersDialog />
+  <OriginDialog />
 </div>

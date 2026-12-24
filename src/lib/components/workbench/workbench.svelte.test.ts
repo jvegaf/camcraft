@@ -8,6 +8,8 @@ import {
   closeAbout,
   closeBugReport,
   closeCalculators,
+  closeLayers,
+  closeOrigin,
   closeToolLibrary,
   DISPLAY_SETTINGS_DEFAULTS,
   deleteToolpath,
@@ -19,17 +21,21 @@ import {
   openAbout,
   openBugReport,
   openCalculators,
+  openLayers,
+  openOrigin,
   openToolLibrary,
   refreshCamContext,
   refreshDisplaySettings,
   refreshOperations,
   refreshPlan,
+  renameLayer,
   renameToolpath,
   retoolToolpath,
   runAutosave,
   selectBoardObject,
   selectBrowserObject,
   selectOperation,
+  setBoardOrigin,
   setBrowserTab,
   setDisplaySettings,
   setDocument,
@@ -2136,5 +2142,175 @@ describe('workbench machining plan (154 T4, S2)', () => {
     expect(workbenchState.plan).toBeNull();
     expect(workbenchState.planRefusal?.code).toBe('plan_invalid');
     expect(workbenchState.planRevision).toBe(1);
+  });
+});
+
+// --- 154 T3 (S4, gap B3): Layers and Origin commands -------------------------------------------
+
+describe('layers and origin commands (154 T3, S4)', () => {
+  let restore: (() => void) | null = null;
+  const documentStatus: DocumentStatus = {
+    schema: 'camcraft.document',
+    documentSchema: 'camcraft.document/1',
+    dirty: false,
+    path: '/tmp/board.cmc',
+    layerCount: 1,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+
+  beforeEach(() => {
+    setDocument(documentStatus);
+    setStatus('Ready', 'ok');
+    applyCamContext({
+      schema: 'cam-context@2',
+      layers: [],
+      setupOrigin: 'bottom_left'
+    });
+    closeLayers();
+    closeOrigin();
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+    closeLayers();
+    closeOrigin();
+  });
+
+  it('publishes setupOrigin from cam_context and clears it on clearProject', () => {
+    applyCamContext({
+      schema: 'cam-context@2',
+      layers: [{ id: 'l1', effectiveName: 'top.gtl' }],
+      setupOrigin: 'top_left',
+      setupSideUp: 'top'
+    });
+    expect(workbenchState.setupOrigin).toBe('top_left');
+
+    clearProject();
+    expect(workbenchState.setupOrigin).toBeNull();
+  });
+
+  it('ignores an unknown setupOrigin instead of inventing a corner', () => {
+    applyCamContext({
+      schema: 'cam-context@2',
+      layers: [],
+      setupOrigin: 'upper_left'
+    });
+    expect(workbenchState.setupOrigin).toBeNull();
+  });
+
+  it('setBoardOrigin sends { corner }, installs the edit and re-reads cam_context', async () => {
+    const calls: [string, unknown][] = [];
+    let origin = 'bottom_left';
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'board_set_origin') {
+        origin = String(args?.corner);
+        return {
+          schema: 'cam-geometry@1',
+          document: { ...documentStatus, dirty: true }
+        };
+      }
+      if (cmd === 'cam_context') {
+        return { schema: 'cam-context@2', layers: [], setupOrigin: origin };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await setBoardOrigin('center');
+
+    expect(applied).toBe(true);
+    expect(calls).toEqual([
+      ['board_set_origin', { corner: 'center' }],
+      ['cam_context', {}]
+    ]);
+    expect(workbenchState.setupOrigin).toBe('center');
+    expect(workbenchState.document?.dirty).toBe(true);
+    expect(workbenchState.statusMessage).toBe('Setup origin: Center');
+    expect(workbenchState.statusKind).toBe('ok');
+    expect(workbenchState.originRefusal).toBeNull();
+  });
+
+  it('setBoardOrigin surfaces a refusal through normalizeCommandRefusal and writes nothing', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      throw {
+        code: 'origin_refused',
+        message: 'the origin cannot be set without a document'
+      };
+    });
+
+    const applied = await setBoardOrigin('top_left');
+
+    expect(applied).toBe(false);
+    expect(calls).toEqual(['board_set_origin']);
+    expect(workbenchState.setupOrigin).toBe('bottom_left');
+    expect(workbenchState.originRefusal).toEqual({
+      code: 'origin_refused',
+      message: 'the origin cannot be set without a document'
+    });
+    expect(workbenchState.statusMessage).toBe(
+      'Error: origin_refused: the origin cannot be set without a document'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('renameLayer sends { layerId, name } and surfaces a refusal on the status line', async () => {
+    const calls: [string, unknown][] = [];
+    let name = 'top.gtl';
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'layer_rename') {
+        if (args?.name === '') {
+          throw {
+            code: 'layer_name_empty',
+            message: 'a layer name cannot be blank'
+          };
+        }
+        name = String(args?.name);
+        return { schema: 'cam-geometry@1', document: documentStatus };
+      }
+      if (cmd === 'cam_context') {
+        return {
+          schema: 'cam-context@2',
+          layers: [{ id: 'l1', effectiveName: name }],
+          setupOrigin: 'bottom_left'
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    expect(await renameLayer('l1', 'front copper')).toBe(true);
+    expect(calls[0]).toEqual([
+      'layer_rename',
+      { layerId: 'l1', name: 'front copper' }
+    ]);
+    expect(workbenchState.browserSources[0].name).toBe('front copper');
+    expect(workbenchState.layerRefusal).toBeNull();
+
+    expect(await renameLayer('l1', '')).toBe(false);
+    expect(workbenchState.browserSources[0].name).toBe('front copper');
+    expect(workbenchState.layerRefusal).toEqual({
+      code: 'layer_name_empty',
+      message: 'a layer name cannot be blank'
+    });
+    expect(workbenchState.statusMessage).toBe(
+      'Error: layer_name_empty: a layer name cannot be blank'
+    );
+  });
+
+  it('opens and closes the Layers and Origin dialogs', () => {
+    openLayers();
+    openOrigin();
+    expect(workbenchState.layersOpen).toBe(true);
+    expect(workbenchState.originOpen).toBe(true);
+    closeLayers();
+    closeOrigin();
+    expect(workbenchState.layersOpen).toBe(false);
+    expect(workbenchState.originOpen).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ use cam_app::{AlignMode, AppState, Command, CommandError, Transform, VertexEdit}
 use cam_geom::{primitive, transform, Point2, Vec2};
 use cam_model::{
   CutoutParams, Document, Entity, EntityKind, IsolationKind, IsolationParams, Job, Layer,
-  LayerRole, MillingDirection, ModelError, Operation, TabKind,
+  LayerRole, MillingDirection, ModelError, Operation, OriginCorner, TabKind,
 };
 use cam_units::Length;
 
@@ -450,6 +450,9 @@ fn every_command_has_a_label_for_the_interface() {
       width: 100.0,
       height: 100.0,
       thickness: 10.0,
+    },
+    Command::SetOrigin {
+      corner: OriginCorner::TopLeft,
     },
     Command::AddRectangle {
       layer_id: "L1".to_owned(),
@@ -3160,6 +3163,34 @@ fn set_job_refuses_a_dimension_a_stock_cannot_have() {
     // reach the panic `Job::outline` documents.
     assert_eq!(document.board.outline(), Job::default_sheet().outline());
   }
+}
+
+/// Setting the setup origin is one undo step on `document.board.origin`, just like `SetJob`.
+#[test]
+fn setting_the_origin_is_one_undo_step_that_marks_the_document_dirty() {
+  let mut app = AppState::new(Document::new(Job::default_sheet()));
+  assert_eq!(app.document().board.origin, OriginCorner::BottomLeft);
+  assert!(!app.is_dirty());
+
+  app
+    .execute(Command::SetOrigin {
+      corner: OriginCorner::TopLeft,
+    })
+    .expect("the origin is set");
+
+  assert_eq!(app.document().board.origin, OriginCorner::TopLeft);
+  assert!(app.is_dirty());
+  assert_eq!(app.history_depth(), 1);
+  assert!(app.can_undo());
+  assert!(!app.can_redo());
+
+  assert!(app.undo(), "one undo restores the previous corner");
+  assert_eq!(app.document().board.origin, OriginCorner::BottomLeft);
+  assert!(!app.can_undo());
+  assert!(app.can_redo());
+
+  assert!(app.redo(), "redo reapplies the corner");
+  assert_eq!(app.document().board.origin, OriginCorner::TopLeft);
 }
 
 // --- the toolpath vocabulary: add, retool, re-operate and delete (S7) --------------------------
