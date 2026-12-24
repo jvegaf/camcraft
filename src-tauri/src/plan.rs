@@ -79,16 +79,6 @@ pub struct PlanDto {
   pub travel_mm: f64,
 }
 
-/// The same refusal the simulation command publishes when no document is open (its `no_document`
-/// helper is private to `simulation`): matching its code and message keeps the shell's error
-/// handling uniform for state-dependent commands.
-fn no_document() -> CommandErrorDto {
-  CommandErrorDto::new(
-    "no_document",
-    "no document is open, so there is no surface to simulate",
-  )
-}
-
 /// Project the open document's assembled stream into the plan DTO.
 pub(crate) fn plan_generate_impl(runtime: &AppRuntime) -> Result<PlanDto, CommandErrorDto> {
   // Only the document crosses the lock: generation and projection are the expensive part and run
@@ -103,7 +93,12 @@ pub(crate) fn plan_generate_impl(runtime: &AppRuntime) -> Result<PlanDto, Comman
     state.app.document().clone()
   };
   if !crate::simulation::has_document(&document) {
-    return Err(no_document());
+    // The `no_document` code is shared with the other state-dependent commands so the shell
+    // handles them uniformly; the message says what this command cannot do.
+    return Err(CommandErrorDto::new(
+      "no_document",
+      "no document is open, so there is no machining plan to generate",
+    ));
   }
   let tools = crate::read_tool_library(runtime)?;
   if document.toolpaths.is_empty() {

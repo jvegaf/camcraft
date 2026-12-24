@@ -471,9 +471,10 @@ pub struct StoredTool {
 /// The invariant that makes a tolerant read of an older library safe: every rung after v1 in
 /// [`MIGRATIONS`] is a nullable `ALTER TABLE ... ADD COLUMN` on `tool_geometry` (v2
 /// `custom_attributes`, v3 `shank_diameter`/`overall_length`, v4 `tol_min`/`tol_max`/`destination`),
-/// so at [`head_version()`] the table holds exactly these columns plus `notes`. A library at an
-/// older rung therefore has a subset of them, and every column it lacks decodes as `NULL` → `None`.
-/// No migration is ever run on a read (see [`ToolLibrary::open_read_only`]).
+/// so at [`head_version()`] the table holds exactly these columns plus `notes`, including every
+/// column of [`V1_GEOMETRY_COLUMNS`]. A library at an older rung therefore has a subset of them,
+/// and every column it lacks decodes as `NULL` → `None`. No migration is ever run on a read (see
+/// [`ToolLibrary::open_read_only`]).
 const GEOMETRY_READ_COLUMNS: &[&str] = &[
   "id",
   "name_format",
@@ -493,8 +494,19 @@ const GEOMETRY_READ_COLUMNS: &[&str] = &[
   "custom_attributes",
 ];
 
-/// How many of [`GEOMETRY_READ_COLUMNS`] v1 established; without them no geometry can be decoded.
-const V1_GEOMETRY_COLUMN_COUNT: usize = 10;
+/// The columns v1 established in `tool_geometry`; without all of them no geometry can be decoded.
+const V1_GEOMETRY_COLUMNS: &[&str] = &[
+  "id",
+  "name_format",
+  "tool_type",
+  "units",
+  "diameter",
+  "included_angle",
+  "flat_diameter",
+  "num_flutes",
+  "flute_length",
+  "tip_radius",
+];
 
 /// An open tool library.
 pub struct ToolLibrary {
@@ -723,7 +735,7 @@ impl ToolLibrary {
         });
       }
     }
-    for column in &GEOMETRY_READ_COLUMNS[..V1_GEOMETRY_COLUMN_COUNT] {
+    for column in V1_GEOMETRY_COLUMNS {
       if !has(column) {
         return Err(StoreError::ToolLibrary {
           path: self.path.clone(),
@@ -1359,7 +1371,7 @@ fn decode_units(value: i64) -> UnitSystem {
 mod tests {
   use super::{
     stored_tool_for_number, stored_tools_for_number, CuttingData, StoredTool, ToolGeometry,
-    ToolLibrary,
+    ToolLibrary, GEOMETRY_READ_COLUMNS, V1_GEOMETRY_COLUMNS,
   };
   use cam_units::{Length, UnitSystem};
 
@@ -1396,6 +1408,16 @@ mod tests {
         tool_number: number,
         notes: None,
       },
+    }
+  }
+
+  #[test]
+  fn every_v1_geometry_column_is_in_the_read_columns() {
+    for column in V1_GEOMETRY_COLUMNS {
+      assert!(
+        GEOMETRY_READ_COLUMNS.contains(column),
+        "v1 column {column} must be one of the columns the decoder reads"
+      );
     }
   }
 

@@ -10908,10 +10908,20 @@ mod tests {
     let refusal = plan::plan_generate_impl(&runtime()).expect_err("no document is open");
     assert_eq!(
       serde_json::to_value(&refusal).expect("json"),
+      serde_json::json!({
+        "code": "no_document",
+        "message": "no document is open, so there is no machining plan to generate"
+      })
+    );
+    assert_eq!(
       serde_json::to_value(
         simulation::simulate_open_document(&runtime()).expect_err("no document")
       )
-      .expect("json")
+      .expect("json"),
+      serde_json::json!({
+        "code": "no_document",
+        "message": "no document is open, so there is no surface to simulate"
+      })
     );
   }
 

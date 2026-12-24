@@ -284,6 +284,56 @@ fn a_v3_library_is_read_tolerantly_and_nothing_is_written() {
 }
 
 #[test]
+fn a_v1_library_reads_tolerantly_and_a_missing_v1_column_is_refused() {
+  let directory = scratch("read-only-v1");
+  let path = directory.join("v1.sqlite");
+  legacy_library(&path, 1);
+  {
+    let connection = rusqlite::Connection::open(&path).expect("open v1");
+    connection
+      .execute(
+        "INSERT INTO tool_geometry (id, name_format, tool_type, units, diameter)
+         VALUES ('G1', '{Tool Type}', 0, 0, 3.0)",
+        [],
+      )
+      .expect("v1 geometry row");
+  }
+  let before = listing(&directory);
+  let bytes = std::fs::read(&path).expect("v1 bytes");
+
+  let library = ToolLibrary::open_read_only(&path).expect("a v1 library opens read-only");
+  assert_eq!(library.schema_version().expect("version"), 1);
+  let geometry = library.geometry("G1").expect("query").expect("v1 row");
+  assert_eq!(geometry.diameter, Some(Length::from_mm(3.0)));
+  assert_eq!(geometry.shank_diameter, None);
+  assert_eq!(std::fs::read(&path).expect("v1 bytes after"), bytes);
+  assert_eq!(listing(&directory), before);
+
+  {
+    let connection = rusqlite::Connection::open(&path).expect("open v1 to drop a column");
+    connection
+      .execute_batch("ALTER TABLE tool_geometry DROP COLUMN tip_radius;")
+      .expect("drop a v1 column");
+  }
+  let bytes_after_drop = std::fs::read(&path).expect("v1 bytes after dropping a column");
+  let error = match ToolLibrary::open_read_only(&path) {
+    Ok(_) => panic!("a library missing a v1 column cannot be decoded"),
+    Err(error) => error.to_string(),
+  };
+  assert!(
+    error.contains("missing the required column tip_radius"),
+    "the refusal names the missing v1 column: {error}"
+  );
+  assert_eq!(
+    std::fs::read(&path).expect("v1 bytes after refusal"),
+    bytes_after_drop,
+    "refusing the malformed library writes nothing"
+  );
+  assert_eq!(listing(&directory), before);
+  std::fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
 fn a_version_5_library_is_still_refused_and_writes_nothing() {
   let directory = scratch("read-only-v5");
   let path = directory.join("v5.sqlite");
