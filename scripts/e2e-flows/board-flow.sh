@@ -39,15 +39,28 @@ cam_cli() { # args…
 
 # Se siembra antes de cualquier formulario: OperationInspector lee `tool_library_tree` una sola
 # vez en onMount, así que un refresh de WebDriver vuelve a consultar la biblioteca recién sembrada.
-# Sembrado idempotente: si el directorio de datos ya tiene biblioteca (segunda corrida contra el
-# mismo CAMCRAFT_DATA_DIR o datos propios del llamador), no se insertan ni se sobrescriben tool ids.
-if [[ ! -e "$TOOL_LIBRARY" ]]; then
+# Sembrado idempotente por presencia del id, no por existencia del archivo: una segunda corrida
+# contra el mismo CAMCRAFT_DATA_DIR o una biblioteca con herramientas propias del llamador debe
+# conservar sus tools y, aun así, recibir $CUTOUT_TOOL_ID si falta. `cam-cli tools list` imprime el
+# nombre renderizado (no el id), así que se consulta el id exacto en las filas enlazadas de la
+# biblioteca; una biblioteca inexistente o ilegible cuenta como «sin sembrar».
+tool_seeded() {
+  local found
+  [[ -f "$TOOL_LIBRARY" ]] || return 1
+  found=$(sqlite3 "$TOOL_LIBRARY" \
+    "SELECT 1 FROM tool_entity e JOIN tool_geometry g ON g.id = e.tool_geometry_id
+     WHERE g.id = '$CUTOUT_TOOL_ID' LIMIT 1;" 2>/dev/null) || return 1
+  [[ -n "$found" ]]
+}
+
+if ! tool_seeded; then
   cam_cli tools add "$TOOL_LIBRARY" \
     --id "$CUTOUT_TOOL_ID" --diameter "$CUTOUT_DIAMETER" --number 1 --kind flat-end-mill \
     --feed 120 --plunge 25 --spindle 1000
+  echo "board-flow: added $CUTOUT_TOOL_ID to $TOOL_LIBRARY" >&2
   wd_call POST "/session/$WD_SESSION_ID/refresh" '{}' >/dev/null
 else
-  echo "board-flow: biblioteca $TOOL_LIBRARY ya existe; se omite el sembrado" >&2
+  echo "board-flow: skipped seeding; $TOOL_LIBRARY ya contiene $CUTOUT_TOOL_ID" >&2
 fi
 
 # Techo de espera de estado observable: POLLS × INTERVAL segundos, definido una sola vez.

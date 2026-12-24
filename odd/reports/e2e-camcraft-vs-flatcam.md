@@ -96,8 +96,12 @@ la limpieza de cobre superior del golden; los rechazos del kernel para `isolatio
    `3D simulation · 270 triangles · 605.3 s` y **`200 moves · 0 crashes · 605.3 s`**. Los valores
    observados se registran en
    [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt). El bloque
-   B4 es fail-closed: un `Error:`/`toolpath_generate_failed` de `Generate plan` o un G-code ausente
-   hace fallar el flujo y deja `generated: none` en `18_plan_overlay_reason.txt`; en la simulación 3D
+   B4 es fail-closed: si `generate_plan_and_wait` devuelve `Error:`/`toolpath_generate_failed`, la
+   rama de rechazo de `Generate plan` escribe `generated: none` en `18_plan_overlay_reason.txt` y
+   aborta (`exit 1`); si el plan se genera, el archivo registra `generated: cutout (board_outline, …)`
+   antes de abrir el editor de código, y un G-code ausente (`program_lines == 0`) aborta después sin
+   reescribirlo, por lo que `generated: cutout` permanece y no se añaden las líneas `gcode:` ni
+   `simulation:`; en la simulación 3D
    unas estadísticas `N moves · …` (incluso `0 moves`) se aceptan como superficie proyectada y solo
    el rechazo literal del backend se registra por separado como `refused:`.
    **Falta para igualar los goldens 03–07:** una operación de limpieza de cobre superior con datos

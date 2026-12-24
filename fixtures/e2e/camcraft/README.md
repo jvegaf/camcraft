@@ -6,8 +6,9 @@ Tauri window through `scripts/e2e-webdriver.sh run scripts/e2e-flows/board-flow.
 with `CAMCRAFT_DATA_DIR` pointed at `$TMP_ROOT/data` (isolated from the user's real
 `~/.local/share/me.jvegaf.camcraft/camcraft/tools.sqlite`), exported to the flow as
 `CAMCRAFT_E2E_DATA_DIR`; `board-flow.sh` seeds that library with `cam-cli tools add` before creating
-a toolpath, only when `tools.sqlite` does not exist yet (so a second run against the same
-`CAMCRAFT_DATA_DIR` skips seeding and leaves caller tools untouched).
+a toolpath, only when `e2e-cutout-135` is absent from `tools.sqlite` (so a second run against the same
+`CAMCRAFT_DATA_DIR`, or one with caller tools already present, skips seeding and leaves caller tools
+untouched while still adding the required id if it is missing).
 
 - `board-loaded.png`: `fixtures/corpus/kicad-2l-simple` loaded through the debug seed
   (`CAMCRAFT_E2E_BOARD`) on a headless sway, captured with
@@ -81,8 +82,9 @@ isolated directory with one tool via `cam-cli tools add`, with explicit cutting 
 FlatCAM golden and the corpus `cam-cli ncc` test), used by the B4 `cutout` on `outline`. Because
 `OperationInspector` calls `tool_library_tree` once in `onMount`, the flow seeds before issuing one
 WebDriver page refresh so the Inspector's `#new-toolpath-tool` lists it. Seeding is guarded by the
-absence of `tools.sqlite`: a second run against the same `CAMCRAFT_DATA_DIR` skips it instead of
-inserting duplicates or overwriting caller state.
+presence of the `e2e-cutout-135` id in the library: a second run against the same
+`CAMCRAFT_DATA_DIR` skips it instead of inserting duplicates or overwriting caller state, while a
+library that exists without that id (for example one with caller tools) still gets it added.
 
 With cutting data present, the earlier `toolpath_generate_failed: tool "tool-2" has no feed rate in
 the tool library, and toolpath "TP-TOP-ISO" cannot run without one: a substitute the generator
@@ -128,7 +130,7 @@ XDG_RUNTIME_DIR=$(mktemp -d) \
 
 The harness sets `CAMCRAFT_DATA_DIR` to `$TMP_ROOT/data` and exports it as
 `CAMCRAFT_E2E_DATA_DIR` unless the caller already set `CAMCRAFT_DATA_DIR` (in which case that path is
-respected; seeding happens only when its `tools.sqlite` does not exist yet).
+respected; seeding happens only when its `tools.sqlite` lacks `e2e-cutout-135`).
 `WD_CURL_MAX_TIME` defaults to 180 s because generation on this board can block the UI thread; it
 can be overridden by the caller.
 
