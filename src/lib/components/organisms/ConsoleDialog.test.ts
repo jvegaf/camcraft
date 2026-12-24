@@ -10,7 +10,7 @@ import {
   setStatus,
   workbenchState
 } from '../workbench/workbench.svelte';
-import ConsoleDialog from './ConsoleDialog.svelte';
+import ConsoleDialog, { SCRIPT_COMMANDS } from './ConsoleDialog.svelte';
 import StatusBar from './StatusBar.svelte';
 
 // 154 T7 (S7, gap B6): the command console. It is FlatCAM's TCL Shell equivalent: the operator
@@ -106,21 +106,11 @@ describe('ConsoleDialog', () => {
     expect(screen.getByRole('dialog', { name: 'Console' })).toBeTruthy();
   });
 
-  it('shows a help state naming the cam-cli script commands when the log is empty', () => {
+  it('shows a help state naming every cam-cli script command when the log is empty', () => {
     render(ConsoleDialog);
 
     const help = screen.getByTestId('console-help');
-    for (const word of [
-      'open',
-      'import',
-      'isolate',
-      'ncc',
-      'drill',
-      'cutout',
-      'export',
-      'validate',
-      'save'
-    ]) {
+    for (const word of SCRIPT_COMMANDS) {
       expect(help.textContent, word).toContain(word);
     }
     expect(screen.getByTestId('console-log').textContent).not.toContain(

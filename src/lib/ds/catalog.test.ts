@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import RibbonToolbar from '$lib/components/organisms/RibbonToolbar.svelte';
+import { setDocument } from '$lib/components/workbench/workbench.svelte';
 import {
   buildBoard,
   CATALOG,
@@ -8,6 +13,19 @@ import {
 import type { ComponentEntry } from './inventory';
 import { layerForPath } from './inventory';
 import { inventory } from './inventory.generated';
+
+// The ribbon toolbar reads the theme store through Tauri; render it below with the same bridge the
+// component tests use.
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+
+beforeEach(() => {
+  setDocument(null);
+  document.documentElement.removeAttribute('data-theme');
+});
+afterEach(() => {
+  setDocument(null);
+  document.documentElement.removeAttribute('data-theme');
+});
 
 // Contract for the catalog manifest and the progress board (097 T2 + T3, S2). Two honesty rules are
 // pinned here: the manifest covers exactly the components the inventory derived, and a component
@@ -128,33 +146,67 @@ describe('catalog manifest', () => {
     expect(findCatalogEntry('')).toBeUndefined();
   });
 
-  it('pins the RibbonCommand disabled reason to the wired ribbon truth (154 T8)', () => {
+  it('pins the RibbonCommand disabled reason to the wired ribbon truth (154 T8)', async () => {
     // The catalog used to advertise `Layers` as disabled with «— not available yet: the layer
     // tree is not wired.». All five commands are now wired; only the absence of a document (or
     // toolpath for Generate plan) disables them, with the reasons RibbonToolbar actually uses.
-    const toolbarModules = import.meta.glob(
-      '/src/lib/components/organisms/RibbonToolbar.svelte',
-      { query: '?raw', import: 'default', eager: true }
-    ) as Record<string, string>;
-    const toolbar = Object.values(toolbarModules).join('');
-    for (const label of [
-      'Layers',
-      'Origin',
-      '2-Sided',
-      'Generate plan',
-      'Console'
-    ]) {
-      expect(toolbar, label).toContain(`label="${label}"`);
-    }
-    const noDocumentReason = '— no document is open to configure.';
-    expect(toolbar).toContain(`const NO_DOCUMENT_REASON = '${noDocumentReason}';`);
-    expect(toolbar).toContain("const NO_TOOLPATH_REASON = '— no toolpath to plan yet';");
-
+    // Assert through the rendered toolbar instead of scanning its source text, so a refactor that
+    // keeps the behavior cannot break this contract.
     const disabled = findCatalogEntry('ribbon-command')?.states.find(
       state => state.label === 'disabled with reason'
     );
-    expect(disabled?.props.reason).toBe(noDocumentReason);
-    expect(disabled?.props.reason).not.toContain('not available yet');
+    const catalogReason = disabled?.props.reason;
+    expect(catalogReason).toBe('— no document is open to configure.');
+    expect(catalogReason).not.toContain('not available yet');
+
+    const user = userEvent.setup();
+    const handlers = {
+      onLayers: vi.fn(),
+      onOrigin: vi.fn(),
+      onTwoSided: vi.fn(),
+      onGeneratePlan: vi.fn(),
+      onConsole: vi.fn()
+    };
+    render(RibbonToolbar, handlers);
+
+    // With no document, the four document-gated commands carry the catalog's exact reason.
+    for (const label of ['Layers', 'Origin', '2-Sided']) {
+      const button = screen.getByRole('button', { name: label });
+      expect((button as HTMLButtonElement).disabled, label).toBe(true);
+      expect(button.getAttribute('title'), label).toBe(catalogReason);
+    }
+    const plan = screen.getByRole('button', { name: 'Generate plan' });
+    expect((plan as HTMLButtonElement).disabled).toBe(true);
+    expect(plan.getAttribute('title')).toBe('— no toolpath to plan yet');
+
+    // Console lives in the View band.
+    await user.click(screen.getByRole('tab', { name: 'View' }));
+    const consoleButton = screen.getByRole('button', { name: 'Console' });
+    expect((consoleButton as HTMLButtonElement).disabled).toBe(true);
+    expect(consoleButton.getAttribute('title')).toBe(catalogReason);
+
+    // With a document holding a toolpath, all five wired commands are enabled.
+    setDocument({
+      schema: 'camcraft.document',
+      documentSchema: 'camcraft.document/1',
+      dirty: false,
+      path: '/tmp/board.cmc',
+      layerCount: 2,
+      toolpathCount: 1,
+      boardWidthMm: 100,
+      boardHeightMm: 50,
+      boardThicknessMm: 1.6
+    });
+    await tick();
+    expect((consoleButton as HTMLButtonElement).disabled).toBe(false);
+    expect(consoleButton.getAttribute('title')).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Home' }));
+    for (const label of ['Layers', 'Origin', '2-Sided', 'Generate plan']) {
+      const button = screen.getByRole('button', { name: label });
+      expect((button as HTMLButtonElement).disabled, label).toBe(false);
+      expect(button.getAttribute('title'), label).toBeNull();
+    }
   });
 
   it('keeps tool library fixtures DS-only and renders the window through the DS preview (041 T5 S10)', () => {

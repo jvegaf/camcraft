@@ -1,3 +1,25 @@
+<script module lang="ts">
+// The words of the cam-cli script command table in
+// `src-tauri/crates/cam-cli/src/script.rs` (`COMMANDS`), which the engine dispatches and prints in
+// its unknown-command refusal. Kept here as one list so the console help is derived from it rather
+// than a second hand-copied string; when the table grows, update this list with it.
+export const SCRIPT_COMMANDS = [
+  'open',
+  'import',
+  'isolate',
+  'ncc',
+  'drill',
+  'cutout',
+  'export',
+  'validate',
+  'save',
+  'sheet',
+  'part',
+  'parts',
+  'cutlist'
+] as const;
+</script>
+
 <script lang="ts">
 import { css } from 'styled-system/css';
 import { iconButton as iconButtonRecipe } from 'styled-system/recipes';
@@ -15,9 +37,7 @@ import {
 // so the store owns the command and the refresh; this dialog only owns the input and the view.
 const NO_DOCUMENT_REASON =
   'No document is open. Open a board or project to run script lines on.';
-
-const SCRIPT_COMMANDS =
-  'open, import, isolate, ncc, drill, cutout, export, validate, save, sheet, part, parts, cutlist';
+const scriptCommandsHelp = SCRIPT_COMMANDS.join(', ');
 
 let scriptText = $state('');
 let running = $state(false);
@@ -248,7 +268,7 @@ const hint = css({ fontSize: '11px', color: 'textOff' });
           {#if workbenchState.consoleEntries.length === 0}
             <div class={help} data-testid="console-help">
               <p class={helpTitle}>cam-cli script commands</p>
-              <p class={helpText}>{SCRIPT_COMMANDS}</p>
+              <p class={helpText}>{scriptCommandsHelp}</p>
               <p class={helpHint}>
                 One command per line; # comments; Ctrl+Enter runs.
               </p>
