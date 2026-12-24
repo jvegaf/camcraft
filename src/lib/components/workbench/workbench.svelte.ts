@@ -74,6 +74,37 @@ export type CamOperation = {
 export type CommandRefusal = { code: string; message: string };
 
 /**
+ * 154 T4 (S2, gap B1): one move of the machining plan as `cam_plan_generate` publishes it.
+ * Coordinates are board millimetres `[x, y, z]`; `arc` names a circular move's centre and
+ * orientation in the XY plane, or `null` for a straight move.
+ */
+export type PlanMove = {
+  kind: 'rapid' | 'cut' | 'retract';
+  from: [number, number, number];
+  to: [number, number, number];
+  arc: { center: [number, number]; ccw: boolean } | null;
+};
+
+/** One named, tool-bound run of moves in `cam-plan@1`. */
+export type PlanSegment = {
+  name: string;
+  toolNumber: number;
+  moves: PlanMove[];
+};
+
+/**
+ * The `cam-plan@1` payload verbatim: the segments to draw and the totals the backend measured.
+ * It is a plan, not a program: nothing here invents moves the command did not publish.
+ */
+export type PlanOverlay = {
+  schema: 'cam-plan@1';
+  segments: PlanSegment[];
+  timeS: number;
+  cutMm: number;
+  travelMm: number;
+};
+
+/**
  * 148 T7 (S13 · G-UI-01): what the `open_gcode` command answers for a program it read: the file,
  * its move count and the machine time those moves cost.
  */
@@ -253,6 +284,12 @@ export type WorkbenchState = {
    * sets it.
    */
   operationsRefusal: CommandRefusal | null;
+  /** 154 T4 (S2, gap B1): the generated machining plan drawn by `BoardCanvas`, or absence. */
+  plan: PlanOverlay | null;
+  /** The last `cam_plan_generate` refusal, verbatim as `{ code, message }`. */
+  planRefusal: CommandRefusal | null;
+  /** Bumped on every `refreshPlan` so the 2D view redraws even when a refusal clears the plan. */
+  planRevision: number;
   selectedOperationId: string | null;
   selectedBoardObjectId: string | null;
   collapsedSections: CamSectionId[];
@@ -284,6 +321,9 @@ export const workbenchState: WorkbenchState = $state({
   operations: [],
   operationsLoad: { status: 'idle' },
   operationsRefusal: null,
+  plan: null,
+  planRefusal: null,
+  planRevision: 0,
   selectedOperationId: null,
   selectedBoardObjectId: null,
   collapsedSections: [],
@@ -383,6 +423,8 @@ export function clearProject() {
   workbenchState.operations = [];
   workbenchState.operationsLoad = { status: 'idle' };
   workbenchState.operationsRefusal = null;
+  workbenchState.plan = null;
+  workbenchState.planRefusal = null;
   workbenchState.selectedOperationId = null;
   workbenchState.selectedBoardObjectId = null;
   workbenchState.browserSources = [];
@@ -849,6 +891,135 @@ function setOperationsError(message: string) {
   workbenchState.selectedOperationId = null;
   applyToolpathRows([]);
   workbenchState.operationsLoad = { status: 'error', message };
+}
+
+function asPoint3(value: unknown): [number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 3) return null;
+  const x = asNumber(value[0]);
+  const y = asNumber(value[1]);
+  const z = asNumber(value[2]);
+  if (x === null || y === null || z === null) return null;
+  return [x, y, z];
+}
+
+function asPoint2(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const x = asNumber(value[0]);
+  const y = asNumber(value[1]);
+  if (x === null || y === null) return null;
+  return [x, y];
+}
+
+function normalizePlanMove(
+  value: unknown,
+  where: string
+): PlanMove | { error: string } {
+  const obj = asObject(value);
+  if (!obj) return { error: `${where} is not an object.` };
+  const kind = obj.kind;
+  if (kind !== 'rapid' && kind !== 'cut' && kind !== 'retract') {
+    return { error: `${where} has an unknown move kind.` };
+  }
+  const from = asPoint3(obj.from);
+  const to = asPoint3(obj.to);
+  if (!from || !to) return { error: `${where} has invalid coordinates.` };
+  let arc: PlanMove['arc'] = null;
+  if (obj.arc !== null && obj.arc !== undefined) {
+    const arcObj = asObject(obj.arc);
+    const center = arcObj ? asPoint2(arcObj.center) : null;
+    const ccw = arcObj ? asBool(arcObj.ccw) : null;
+    if (!center || ccw === null) {
+      return { error: `${where} has an invalid arc.` };
+    }
+    arc = { center, ccw };
+  }
+  return { kind, from, to, arc };
+}
+
+/**
+ * Normalize the `cam-plan@1` payload defensively.
+ *
+ * A malformed plan is reported as an error rather than installed: a move with a wrong kind or a
+ * coordinate that is not a finite number would draw geometry the backend never generated. Missing
+ * `arc` is treated as the DTO's `null` (no arc), while a present malformed `arc` is refused.
+ */
+export function normalizePlanPayload(
+  payload: unknown
+): { plan: PlanOverlay } | { error: string } {
+  const obj = asObject(payload);
+  if (!obj) {
+    return { error: 'cam_plan_generate payload is not an object.' };
+  }
+  if (obj.schema !== 'cam-plan@1') {
+    return { error: 'cam_plan_generate payload is not a cam-plan@1 plan.' };
+  }
+  if (!Array.isArray(obj.segments)) {
+    return {
+      error:
+        'cam_plan_generate payload does not expose a segment list (segments).'
+    };
+  }
+  const timeS = asNumber(obj.timeS);
+  const cutMm = asNumber(obj.cutMm);
+  const travelMm = asNumber(obj.travelMm);
+  if (timeS === null || cutMm === null || travelMm === null) {
+    return {
+      error: 'cam_plan_generate payload does not publish numeric totals.'
+    };
+  }
+  const segments: PlanSegment[] = [];
+  for (const [index, entry] of obj.segments.entries()) {
+    const segment = asObject(entry);
+    const name = segment ? asString(segment.name) : null;
+    const toolNumber = segment ? asNumber(segment.toolNumber) : null;
+    const moves = segment ? segment.moves : null;
+    if (name === null || toolNumber === null || !Array.isArray(moves)) {
+      return { error: `cam_plan_generate segment ${index} is malformed.` };
+    }
+    const normalizedMoves: PlanMove[] = [];
+    for (const [moveIndex, rawMove] of moves.entries()) {
+      const move = normalizePlanMove(
+        rawMove,
+        `cam_plan_generate segment ${index} move ${moveIndex}`
+      );
+      if ('error' in move) return move;
+      normalizedMoves.push(move);
+    }
+    segments.push({ name, toolNumber, moves: normalizedMoves });
+  }
+  return { plan: { schema: 'cam-plan@1', segments, timeS, cutMm, travelMm } };
+}
+
+/**
+ * 154 T4 (S2, gap B1): generate the machining plan through `cam_plan_generate` and publish it to
+ * the canvas. A refusal (for example `no_toolpaths`) clears any stale plan, is kept verbatim via
+ * `normalizeCommandRefusal` and is shown on the status line; either way the revision is bumped so
+ * the view never keeps an old overlay after a failed regeneration.
+ */
+export async function refreshPlan(): Promise<void> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const payload = await invoke<unknown>('cam_plan_generate');
+    const normalized = normalizePlanPayload(payload);
+    if ('error' in normalized) {
+      workbenchState.plan = null;
+      workbenchState.planRefusal = {
+        code: 'plan_invalid',
+        message: normalized.error
+      };
+      setStatus(`Error: plan_invalid: ${normalized.error}`, 'error');
+    } else {
+      workbenchState.plan = normalized.plan;
+      workbenchState.planRefusal = null;
+    }
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    workbenchState.plan = null;
+    workbenchState.planRefusal = refusal;
+    setStatus(`Error: ${refusal.code}: ${refusal.message}`, 'error');
+  } finally {
+    workbenchState.planRevision += 1;
+  }
 }
 
 /**

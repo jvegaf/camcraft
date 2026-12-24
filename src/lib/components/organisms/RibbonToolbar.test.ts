@@ -7,6 +7,7 @@ import {
   closeBugReport,
   closeCalculators,
   closeSimulation,
+  setDocument,
   setStatus,
   setViewportZoom,
   workbenchState
@@ -31,6 +32,7 @@ const resetTheme = () => document.documentElement.removeAttribute('data-theme');
 describe('RibbonToolbar', () => {
   beforeEach(() => {
     resetTheme();
+    setDocument(null);
     setStatus('Ready', 'ok');
     invokeMock.mockReset();
     // The backend echoes what it stored, exactly like `update_settings_impl` does.
@@ -207,14 +209,57 @@ describe('RibbonToolbar', () => {
     );
   });
 
-  it('renders Generate plan disabled with its reason in the DOM', () => {
+  it('renders Generate plan disabled with its reason when the document has no toolpath', () => {
     render(RibbonToolbar, {});
 
     const button = screen.getByRole('button', { name: 'Generate plan' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
-    expect(button.textContent).toContain(
-      '— not available yet: the backend does not expose plan generation.'
-    );
+    expect(button.textContent).toContain('— no toolpath to plan yet');
+
+    setDocument({
+      schema: 'camcraft.document',
+      documentSchema: 'camcraft.document/1',
+      dirty: false,
+      path: '/tmp/board.cmc',
+      layerCount: 2,
+      toolpathCount: 0,
+      boardWidthMm: 100,
+      boardHeightMm: 50,
+      boardThicknessMm: 1.6
+    });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.textContent).toContain('— no toolpath to plan yet');
+  });
+
+  // 154 T4 (S2, gap B1): with a toolpath in the document, `Generate plan` reaches the page's
+  // `onGeneratePlan` handler in both the band and the collapsed mini row.
+  it('enables Generate plan when the document has toolpaths and calls onGeneratePlan', async () => {
+    const user = userEvent.setup();
+    const onGeneratePlan = vi.fn();
+    setDocument({
+      schema: 'camcraft.document',
+      documentSchema: 'camcraft.document/1',
+      dirty: false,
+      path: '/tmp/board.cmc',
+      layerCount: 2,
+      toolpathCount: 1,
+      boardWidthMm: 100,
+      boardHeightMm: 50,
+      boardThicknessMm: 1.6
+    });
+    const { rerender } = render(RibbonToolbar, { onGeneratePlan });
+
+    const button = screen.getByRole('button', { name: 'Generate plan' });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(button.getAttribute('title')).toBeNull();
+    await user.click(button);
+    expect(onGeneratePlan).toHaveBeenCalledTimes(1);
+
+    await rerender({ collapsed: true, onGeneratePlan });
+    const mini = screen.getByRole('button', { name: 'Generate plan' });
+    expect((mini as HTMLButtonElement).disabled).toBe(false);
+    await user.click(mini);
+    expect(onGeneratePlan).toHaveBeenCalledTimes(2);
   });
 
   // 129 T6 (S4 + S9): `Export G-code` is the Job command that reaches `cam_program_write` through
@@ -622,9 +667,7 @@ describe('RibbonToolbar', () => {
     ).toBe('');
     expect(
       screen.getByRole('button', { name: 'Generate plan' }).textContent
-    ).toContain(
-      '— not available yet: the backend does not expose plan generation.'
-    );
+    ).toContain('— no toolpath to plan yet');
     expect(screen.queryByRole('group', { name: 'File' })).toBeNull();
   });
 

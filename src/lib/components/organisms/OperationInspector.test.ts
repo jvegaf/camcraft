@@ -633,18 +633,198 @@ describe('OperationInspector', () => {
     expect(Array.from(select.options).map(option => option.value)).toEqual([
       '',
       'isolation',
+      'non_copper_clear',
       'cutout'
     ]);
-    // Paint and panelize have no authoring strategy at all, so no form offers them. Clearing is
-    // authorable but has no form here: the payload enables what it enables, and this panel offers
-    // the part of it it can edit.
-    for (const refused of ['non_copper_clear', 'paint', 'panelize']) {
+    // Paint and panelize have no authoring strategy at all, so no form offers them.
+    for (const refused of ['paint', 'panelize']) {
       expect(
         within(select).queryByRole('option', { name: refused })
       ).toBeNull();
     }
     await user.selectOptions(select, 'cutout');
     expect(screen.getByLabelText('Margin')).toBeTruthy();
+  });
+
+  // 154 T4 (S2, gap B1): non-copper clearing is the FlatCAM clearing flow, so the Inspector has to
+  // author it from a selected layer through `toolpath_add` with the model's own serde field names.
+  // `copper_offset` is the one optional field: leaving it blank sends `null`, not an invented 0.
+  it('creates a non_copper_clear toolpath with copper_offset left unset', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const created = {
+      kind: 'non_copper_clear',
+      overlap: 0.6,
+      margin: 0.5,
+      method: 'standard',
+      connect: true,
+      contour: false,
+      copper_offset: null,
+      direction: 'climb',
+      cut_depth: 0.1,
+      rest: false
+    };
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'TP-CLEAR-NON-COPPER',
+          name: 'Clear non-copper',
+          operationType: 'non_copper_clear',
+          operation: created,
+          zCutMm: 0.1
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Clear non-copper'
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Operation'),
+      'non_copper_clear'
+    );
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    await user.type(screen.getByLabelText('Overlap'), '0.6');
+    await user.type(screen.getByLabelText('Margin'), '0.5');
+    await user.selectOptions(screen.getByLabelText('Method'), 'standard');
+    await user.selectOptions(screen.getByLabelText('Connect'), 'true');
+    await user.selectOptions(screen.getByLabelText('Contour'), 'false');
+    // Copper offset is optional: leaving it blank is not a missing parameter.
+    await user.selectOptions(screen.getByLabelText('Direction'), 'climb');
+    await user.type(screen.getByLabelText('Cut depth'), '0.1');
+    await user.selectOptions(screen.getByLabelText('Rest'), 'false');
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    await waitFor(() =>
+      expect(workbenchState.selectedOperationId).toBe('TP-CLEAR-NON-COPPER')
+    );
+    expect(writesIn(calls)).toEqual([
+      [
+        'toolpath_add',
+        {
+          request: {
+            toolpathId: 'TP-CLEAR-NON-COPPER',
+            name: 'Clear non-copper',
+            layerId: 'l1',
+            toolId: 'tool-1',
+            toolNumber: 1,
+            operation: created
+          }
+        }
+      ]
+    ]);
+    expect(workbenchState.operationsRefusal).toBeNull();
+  });
+
+  it('refuses a non_copper_clear create while a required field is unset, without naming copper_offset', async () => {
+    const user = userEvent.setup();
+    workbenchState.operations = [];
+    workbenchState.browserSources = [layerRow];
+    selectBrowserObject('l1');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () => operationsPayload([]));
+
+    render(OperationInspector);
+    await user.type(
+      (await screen.findByLabelText('Name')) as HTMLInputElement,
+      'Clear non-copper'
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Operation'),
+      'non_copper_clear'
+    );
+    await user.selectOptions(
+      (await screen.findByLabelText('Tool')) as HTMLSelectElement,
+      'tool-1'
+    );
+    await user.click(screen.getByRole('button', { name: 'Create toolpath' }));
+
+    const missing = await screen.findByText(/^Missing: /);
+    for (const label of [
+      'Overlap',
+      'Margin',
+      'Method',
+      'Connect',
+      'Contour',
+      'Direction',
+      'Cut depth',
+      'Rest'
+    ]) {
+      expect(missing.textContent).toContain(label);
+    }
+    expect(missing.textContent).not.toContain('Copper offset');
+    expect(calls.filter(([cmd]) => cmd === 'toolpath_add')).toEqual([]);
+  });
+
+  it('saves a non_copper_clear edit whole, including clearing copper_offset to null', async () => {
+    const user = userEvent.setup();
+    const stored = {
+      kind: 'non_copper_clear',
+      overlap: 0.6,
+      margin: 0.5,
+      method: 'standard',
+      connect: false,
+      contour: true,
+      copper_offset: 0.2,
+      direction: 'climb',
+      cut_depth: 0.1,
+      rest: false
+    };
+    const edited = {
+      ...stored,
+      method: 'lines',
+      copper_offset: null,
+      rest: true
+    };
+    setOperations([
+      {
+        ...known,
+        id: 'op-12',
+        name: 'Clear non-copper',
+        operationType: 'non_copper_clear',
+        operation: stored,
+        zCutMm: 0.1
+      }
+    ]);
+    selectOperation('op-12');
+
+    const calls: [string, unknown][] = [];
+    restore = bridgeWith(calls, async () =>
+      operationsPayload([
+        operationRow({
+          id: 'op-12',
+          name: 'Clear non-copper',
+          operationType: 'non_copper_clear',
+          operation: edited
+        })
+      ])
+    );
+
+    render(OperationInspector);
+    expect(
+      (screen.getByLabelText('Copper offset') as HTMLInputElement).value
+    ).toBe('0.2');
+    await user.clear(screen.getByLabelText('Copper offset'));
+    await user.selectOptions(screen.getByLabelText('Method'), 'lines');
+    await user.selectOptions(screen.getByLabelText('Rest'), 'true');
+    await user.click(screen.getByRole('button', { name: 'Save parameters' }));
+
+    await waitFor(() =>
+      expect(workbenchState.operations[0].operation).toEqual(edited)
+    );
+    expect(writesIn(calls)).toEqual([
+      ['toolpath_set_operation', { toolpathId: 'op-12', operation: edited }]
+    ]);
   });
 
   // 129 T3 (S7): the layer the operator selected decides which operations are offered, and it does so

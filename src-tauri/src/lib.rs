@@ -18,6 +18,7 @@ mod board_geometry;
 mod export;
 mod gcode;
 mod pdf;
+mod plan;
 mod posts;
 mod program;
 mod script;
@@ -2326,6 +2327,13 @@ fn cam_program(
   catch_command_panics(|| program::program_impl(&runtime, request))
 }
 
+/// Project the open document's assembled machining stream as a plan of moves, so the window can
+/// draw the toolpaths and enable plan generation without holding a geometry engine (S2, B1).
+#[tauri::command]
+fn cam_plan_generate(runtime: State<'_, AppRuntime>) -> Result<plan::PlanDto, CommandErrorDto> {
+  catch_command_panics(|| plan::plan_generate_impl(&runtime))
+}
+
 /// Emit the open document and write the program to the path the host's save dialog returned.
 #[tauri::command]
 fn cam_program_write(
@@ -2506,9 +2514,10 @@ fn tool_library_read_error(err: cam_store::StoreError) -> CommandErrorDto {
 /// The library read as a snapshot: every tool, in the library's own order.
 ///
 /// Read-only, and never a writer. A library file that does not exist yet is not an error and not a
-/// reason to create one, so it reads as the empty library it would be; every refusal the store itself
-/// makes — an older schema version, a WAL library, a file that is not a library — is reported as a
-/// structured error naming the file and the reason. Validation of a tool is the store's too
+/// reason to create one, so it reads as the empty library it would be; an older schema version is
+/// read tolerantly, without migrating or writing the file, while every refusal the store itself
+/// makes — a newer schema version, a WAL library, a file that is not a usable library — is reported
+/// as a structured error naming the file and the reason. Validation of a tool is the store's too
 /// (`cam_store::tool_edit::validate_tool`, run by `save_tool`), so nothing here repeats it.
 fn read_tool_library(runtime: &AppRuntime) -> Result<Vec<StoredTool>, CommandErrorDto> {
   let path = {
@@ -3798,6 +3807,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     layer_set_visible,
     cam_output,
     cam_simulation,
+    cam_plan_generate,
     cam_program,
     cam_program_write,
     open_gcode,
@@ -10616,6 +10626,188 @@ mod tests {
     assert_eq!(stored.entity_ids, vec!["E2".to_owned()]);
 
     let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// S2 · B1: the backend exposes the machining plan of the open document as the very stream
+  /// `cam_program` emits from — same moves, same document coordinates, same time and distances.
+  #[test]
+  fn plan_generate_projects_the_open_document_and_matches_the_program() {
+    let dir = library_dir("plan-generate");
+    seed_library(&dir, &[measured_tool()]);
+    let rt = program_runtime(&dir, program_document());
+    let post = write_post(&dir);
+    let program = program::program_impl(
+      &rt,
+      program::ProgramRequest {
+        post_path: Some(post.to_string_lossy().into_owned()),
+      },
+    )
+    .expect("the program emits");
+    let plan = plan::plan_generate_impl(&rt).expect("the plan generates");
+
+    assert_eq!(plan.schema, "cam-plan@1");
+    assert_eq!(plan.time_s, program.total_time_s);
+    assert_eq!(plan.cut_mm, program.cut_mm);
+    assert_eq!(plan.travel_mm, program.travel_mm);
+    assert_eq!(plan.segments.len(), 1);
+    assert_eq!(plan.segments[0].name, "Top isolation");
+    assert_eq!(plan.segments[0].tool_number, 7);
+    assert!(
+      !plan.segments[0].moves.is_empty(),
+      "the plan carries motion"
+    );
+
+    // Every move starts where the previous one ended, beginning at the stream's entry point, and
+    // its coordinates are the document's millimetres rather than screen or mesh coordinates.
+    let (document, tools) = {
+      let state = rt.0.lock().expect("state");
+      (state.app.document().clone(), vec![measured_tool()])
+    };
+    let stream = program::assembled_stream(&document, &tools).expect("the assembled stream");
+    let mut from = [stream.home.x, stream.home.y, stream.safe_z.mm()];
+    let mut saw_cut = false;
+    for (segment_dto, segment) in plan.segments.iter().zip(&stream.segments) {
+      assert_eq!(segment_dto.name, segment.name);
+      assert_eq!(segment_dto.tool_number, segment.tool_number);
+      assert_eq!(segment_dto.moves.len(), segment.moves.len());
+      for (move_dto, movement) in segment_dto.moves.iter().zip(&segment.moves) {
+        let to = [
+          movement.destination().x.mm(),
+          movement.destination().y.mm(),
+          movement.destination().z.mm(),
+        ];
+        assert_eq!(move_dto.from, from);
+        assert_eq!(move_dto.to, to);
+        assert!(to.iter().all(|value| value.is_finite()));
+        if move_dto.kind == plan::PlanMoveKind::Cut {
+          saw_cut = true;
+          assert!(
+            (9.0..=31.0).contains(&to[0]) && (9.0..=21.0).contains(&to[1]),
+            "cutting stays on the document's 10..30 x 10..20 square: {to:?}"
+          );
+        }
+        from = to;
+      }
+    }
+    assert!(saw_cut, "the plan has cutting motion on the square");
+
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  /// S2 · B1: a document with layers but no toolpath has no plan, and the default empty document
+  /// has none either — both refuse with the command's own stable codes.
+  #[test]
+  fn plan_generate_refuses_without_a_document_or_toolpaths() {
+    let dir = library_dir("plan-no-toolpaths");
+    let mut doc = Document::new(Board::default_board());
+    doc
+      .layers
+      .push(layer_with("top", cam_model::LayerRole::CopperTop, vec![]));
+    let rt = program_runtime(&dir, doc);
+    let refusal = plan::plan_generate_impl(&rt).expect_err("no toolpath to generate");
+    assert_eq!(
+      serde_json::to_value(&refusal).expect("json"),
+      serde_json::json!({
+        "code": "no_toolpaths",
+        "message": "the document holds no toolpath, so there is no program to emit"
+      })
+    );
+    let _ = fs::remove_dir_all(&dir);
+
+    let refusal = plan::plan_generate_impl(&runtime()).expect_err("no document is open");
+    assert_eq!(
+      serde_json::to_value(&refusal).expect("json"),
+      serde_json::to_value(
+        simulation::simulate_open_document(&runtime()).expect_err("no document")
+      )
+      .expect("json")
+    );
+  }
+
+  /// S2 · B1: the plan crosses the boundary with the exact camelCase keys the window reads.
+  #[test]
+  fn plan_dto_serializes_with_camel_case_keys() {
+    let dto = plan::PlanDto {
+      schema: plan::PLAN_SCHEMA.to_owned(),
+      segments: vec![plan::PlanSegmentDto {
+        name: "Top isolation".to_owned(),
+        tool_number: 7,
+        moves: vec![
+          plan::PlanMoveDto {
+            kind: plan::PlanMoveKind::Rapid,
+            from: [0.0, 0.0, 5.0],
+            to: [10.0, 10.0, 5.0],
+            arc: None,
+          },
+          plan::PlanMoveDto {
+            kind: plan::PlanMoveKind::Cut,
+            from: [10.0, 10.0, -0.1],
+            to: [20.0, 10.0, -0.1],
+            arc: Some(plan::PlanArcDto {
+              center: [15.0, 15.0],
+              ccw: true,
+            }),
+          },
+          plan::PlanMoveDto {
+            kind: plan::PlanMoveKind::Retract,
+            from: [20.0, 10.0, -0.1],
+            to: [20.0, 10.0, 5.0],
+            arc: None,
+          },
+        ],
+      }],
+      time_s: 1.5,
+      cut_mm: 10.0,
+      travel_mm: 20.0,
+    };
+    assert_eq!(
+      serde_json::to_value(&dto).expect("json"),
+      serde_json::json!({
+        "schema": "cam-plan@1",
+        "segments": [{
+          "name": "Top isolation",
+          "toolNumber": 7,
+          "moves": [
+            { "kind": "rapid", "from": [0.0, 0.0, 5.0], "to": [10.0, 10.0, 5.0], "arc": null },
+            { "kind": "cut", "from": [10.0, 10.0, -0.1], "to": [20.0, 10.0, -0.1], "arc": { "center": [15.0, 15.0], "ccw": true } },
+            { "kind": "retract", "from": [20.0, 10.0, -0.1], "to": [20.0, 10.0, 5.0], "arc": null }
+          ]
+        }],
+        "timeS": 1.5,
+        "cutMm": 10.0,
+        "travelMm": 20.0
+      })
+    );
+  }
+
+  /// S2 · B1: `cam_plan_generate` is registered in `invoke_handler()`, so the shell reaches it
+  /// over IPC and receives the same plan and refusals as the library body.
+  #[test]
+  fn cam_plan_generate_is_registered_and_answers_over_ipc() {
+    let dir = library_dir("plan-ipc");
+    seed_library(&dir, &[measured_tool()]);
+    let app = toolpath_app(program_runtime(&dir, program_document()));
+    let webview = mock_webview(&app);
+
+    let answer = invoke(&webview, "cam_plan_generate", serde_json::json!({}))
+      .expect("the registered command answers");
+    assert_eq!(answer["schema"], "cam-plan@1");
+    assert_eq!(answer["segments"][0]["toolNumber"], 7);
+    assert!(
+      !answer["segments"][0]["moves"]
+        .as_array()
+        .expect("moves")
+        .is_empty()
+    );
+    assert!(answer["timeS"].as_f64().expect("timeS") > 0.0);
+
+    let _ = fs::remove_dir_all(&dir);
+
+    let empty = toolpath_app(runtime_with(Document::new(Board::default_board())));
+    let webview = mock_webview(&empty);
+    let refusal = invoke(&webview, "cam_plan_generate", serde_json::json!({}))
+      .expect_err("no document refuses over IPC");
+    assert_eq!(refusal["code"], "no_document");
   }
 
   fn line_entity(id: &str, from: cam_geom::Point2, to: cam_geom::Point2) -> cam_model::Entity {

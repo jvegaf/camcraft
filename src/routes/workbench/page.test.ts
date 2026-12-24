@@ -105,6 +105,14 @@ describe('workbench page', () => {
           return Promise.resolve(recents);
         case 'cam_operations':
           return Promise.resolve({ operations: [] });
+        case 'cam_plan_generate':
+          return Promise.resolve({
+            schema: 'cam-plan@1',
+            segments: [],
+            timeS: 0,
+            cutMm: 0,
+            travelMm: 0
+          });
         default:
           // `board_geometry` lands here: these tests mount the shell without a board, so
           // `BoardCanvas` takes its no-geometry path and the shell must render without it. jsdom
@@ -115,6 +123,9 @@ describe('workbench page', () => {
     setDocument(null);
     setStatus('Ready', 'info');
     workbenchState.recents = [];
+    workbenchState.plan = null;
+    workbenchState.planRefusal = null;
+    workbenchState.planRevision = 0;
   });
 
   it('renders the frame and every region the artboard names', () => {
@@ -222,6 +233,58 @@ describe('workbench page', () => {
       workbenchView.entitySelection = null;
       vi.unstubAllGlobals();
     }
+  });
+
+  // 154 T4 (S2, gap B1): Generate plan reaches `cam_plan_generate` through the page, and its
+  // refusal is shown verbatim on the status bar instead of leaving a dead button.
+  it('generates a plan from the ribbon when the document has toolpaths', async () => {
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    const button = await screen.findByRole('button', { name: 'Generate plan' });
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    );
+    await user.click(button);
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('cam_plan_generate')
+    );
+    expect(workbenchState.planRevision).toBeGreaterThan(0);
+    expect(workbenchState.plan?.schema).toBe('cam-plan@1');
+  });
+
+  it('reports a plan refusal on the status bar', async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === 'document_status') return Promise.resolve(documentStatus);
+      if (command === 'cam_context') return Promise.resolve(camContext);
+      if (command === 'cam_operations')
+        return Promise.resolve({ operations: [] });
+      if (command === 'list_recents') return Promise.resolve(recents);
+      if (command === 'cam_plan_generate') {
+        return Promise.reject({
+          code: 'no_toolpaths',
+          message: 'the document holds no toolpath to generate a plan from'
+        });
+      }
+      return Promise.reject(new Error(`no bridge for ${command}`));
+    });
+    const user = userEvent.setup();
+    render(WorkbenchPage, {});
+
+    const button = await screen.findByRole('button', { name: 'Generate plan' });
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    );
+    await user.click(button);
+
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText('Status bar')).getByText(/no_toolpaths/)
+      ).toBeTruthy()
+    );
+    expect(workbenchState.plan).toBeNull();
+    expect(workbenchState.planRefusal?.code).toBe('no_toolpaths');
   });
 
   it('asks the bridge for document status on mount', async () => {

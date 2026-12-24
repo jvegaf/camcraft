@@ -26,6 +26,7 @@ import {
   refreshCamContext,
   refreshDocumentStatus,
   refreshOperations,
+  refreshPlan,
   refreshRecents,
   runAutosave,
   setDocument,
@@ -649,6 +650,12 @@ async function handleOpenGcode() {
   }
 }
 
+// 154 T4 (S2, gap B1): generate the plan and let the store publish it to the 2D canvas; the
+// command's own refusal (e.g. `no_toolpaths`) is formatted and shown by `refreshPlan`.
+function handleGeneratePlan() {
+  void refreshPlan();
+}
+
 function handleSettings() {
   openSettings();
 }
@@ -694,6 +701,7 @@ function handleBack() {
         onSave={handleSave}
         onSaveAs={handleSaveAs}
         onImport={handleOpenBoardSources}
+        onGeneratePlan={handleGeneratePlan}
         onExportGcode={handleExportGcode}
         onOpenGcode={handleOpenGcode}
         onExportDocument={handleExportDocument}

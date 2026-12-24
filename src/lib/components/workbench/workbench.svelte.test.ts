@@ -15,6 +15,7 @@ import {
   normalizeCommandRefusal,
   normalizeDisplaySettings,
   normalizeOperationsPayload,
+  normalizePlanPayload,
   openAbout,
   openBugReport,
   openCalculators,
@@ -22,6 +23,7 @@ import {
   refreshCamContext,
   refreshDisplaySettings,
   refreshOperations,
+  refreshPlan,
   renameToolpath,
   retoolToolpath,
   runAutosave,
@@ -1994,5 +1996,145 @@ describe('display settings in the store (145 T6)', () => {
 
     expect(read).toBe(true);
     expect(workbenchState.displaySettings.language).toBe('en');
+  });
+});
+
+// 154 T4 (S2, gap B1): `cam_plan_generate` publishes the machining plan as `cam-plan@1`. The store
+// validates the DTO instead of trusting it, keeps a refusal verbatim through `normalizeCommandRefusal`,
+// and bumps a revision so the 2D canvas knows when to redraw its overlay.
+const planPayload = {
+  schema: 'cam-plan@1',
+  segments: [
+    {
+      name: 'Clear non-copper',
+      toolNumber: 1,
+      moves: [
+        {
+          kind: 'rapid',
+          from: [0, 0, 5],
+          to: [10, 0, 5],
+          arc: null
+        },
+        {
+          kind: 'cut',
+          from: [10, 0, -0.1],
+          to: [10, 10, -0.1],
+          arc: { center: [0, 0], ccw: true }
+        },
+        { kind: 'retract', from: [10, 10, -0.1], to: [10, 10, 5], arc: null }
+      ]
+    }
+  ],
+  timeS: 12.5,
+  cutMm: 120,
+  travelMm: 30
+};
+
+describe('workbench machining plan (154 T4, S2)', () => {
+  let restore: (() => void) | null = null;
+
+  beforeEach(() => {
+    workbenchState.plan = null;
+    workbenchState.planRefusal = null;
+    workbenchState.planRevision = 0;
+    setStatus('Ready', 'ok');
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  it('normalizes a cam-plan@1 payload without losing a move or an arc', () => {
+    expect(normalizePlanPayload(planPayload)).toEqual({ plan: planPayload });
+  });
+
+  it('rejects a payload that is not a cam-plan@1 plan instead of fabricating geometry', () => {
+    for (const payload of [
+      null,
+      { schema: 'cam-plan@2', segments: [], timeS: 0, cutMm: 0, travelMm: 0 },
+      { schema: 'cam-plan@1', timeS: 0, cutMm: 0, travelMm: 0 },
+      { ...planPayload, timeS: '12.5' },
+      {
+        ...planPayload,
+        segments: [
+          {
+            ...planPayload.segments[0],
+            moves: [
+              {
+                kind: 'cut',
+                from: [0, 0, 0],
+                to: [1, 1, 0],
+                arc: { center: [0], ccw: true }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        ...planPayload,
+        segments: [
+          {
+            ...planPayload.segments[0],
+            moves: [
+              { kind: 'plunge', from: [0, 0, 0], to: [1, 1, 0], arc: null }
+            ]
+          }
+        ]
+      }
+    ]) {
+      const result = normalizePlanPayload(payload);
+      expect('error' in result).toBe(true);
+    }
+  });
+
+  it('invokes cam_plan_generate with no args, stores the plan and bumps the revision', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (command, args) => {
+      calls.push([command, args]);
+      return planPayload;
+    });
+
+    await refreshPlan();
+
+    // `@tauri-apps/api/core` passes `{}` when no args object is given.
+    expect(calls).toEqual([['cam_plan_generate', {}]]);
+    expect(workbenchState.plan).toEqual(planPayload);
+    expect(workbenchState.planRefusal).toBeNull();
+    expect(workbenchState.planRevision).toBe(1);
+  });
+
+  it('formats a structured refusal, clears any stale plan and still bumps the revision', async () => {
+    workbenchState.plan = planPayload;
+    workbenchState.planRevision = 4;
+    restore = installBridge(async () => {
+      throw {
+        code: 'no_toolpaths',
+        message: 'the document holds no toolpath to generate a plan from'
+      };
+    });
+
+    await refreshPlan();
+
+    expect(workbenchState.plan).toBeNull();
+    expect(workbenchState.planRefusal).toEqual({
+      code: 'no_toolpaths',
+      message: 'the document holds no toolpath to generate a plan from'
+    });
+    expect(workbenchState.planRevision).toBe(5);
+    expect(workbenchState.statusMessage).toBe(
+      'Error: no_toolpaths: the document holds no toolpath to generate a plan from'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('reports an invalid payload as a refusal instead of installing it', async () => {
+    restore = installBridge(async () => ({ schema: 'not-a-plan' }));
+
+    await refreshPlan();
+
+    expect(workbenchState.plan).toBeNull();
+    expect(workbenchState.planRefusal?.code).toBe('plan_invalid');
+    expect(workbenchState.planRevision).toBe(1);
   });
 });

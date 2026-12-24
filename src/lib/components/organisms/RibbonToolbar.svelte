@@ -34,9 +34,10 @@ import {
 // collapsing to the 34px mini row. It replaces `TopBar` and keeps its prop names so the routes only
 // change the import and the tag. 124 T5 folds the old viewport `ToolRail` into the `Board` group:
 // `Open board sources` carries the page's folder-dialog handler, and `Layers` / `Origin` are the rail's disabled
-// commands with their exact reasons. `Generate plan` already lives in `Job`; 129 T6 puts
-// `Export G-code` beside it, carrying the page's handler for `cam_program_write` and its own
-// save-to-file glyph.
+// commands with their exact reasons. `Generate plan` already lives in `Job`; 154 T4 (S2, gap B1)
+// enables it when the document holds a toolpath and wires it to `onGeneratePlan`, while Layers and
+// Origin stay disabled. 129 T6 puts `Export G-code` beside it, carrying the page's handler for
+// `cam_program_write` and its own save-to-file glyph.
 //
 // It owns no document state: the file actions are the page's handlers, the active tab is local UI
 // state and `collapsed` is a prop because the page root carries the geometry attribute. The theme
@@ -53,6 +54,8 @@ interface Props {
   onSave?: () => void;
   onSaveAs?: () => void;
   onImport?: () => void;
+  /** 154 T4 (S2, gap B1): generate the machining plan through `refreshPlan`. */
+  onGeneratePlan?: () => void;
   onExportGcode?: () => void;
   /** 148 T7 (S13 · G-UI-01): open an existing G-code program and show its summary. */
   onOpenGcode?: () => void;
@@ -78,6 +81,7 @@ let {
   onSave,
   onSaveAs,
   onImport,
+  onGeneratePlan,
   onExportGcode,
   onOpenGcode,
   onExportDocument,
@@ -122,6 +126,11 @@ let jumpText = $state('');
 // about the window, so they are always available — hiding the HUD or leaving fullscreen needs no
 // board.
 let hasLayers = $derived((workbenchState.document?.layerCount ?? 0) > 0);
+
+// 154 T4 (S2, gap B1): planning needs at least one toolpath in the open document; without one the
+// command stays disabled with its reason instead of reaching a backend refusal from a dead click.
+const NO_TOOLPATH_REASON = '— no toolpath to plan yet';
+let hasToolpaths = $derived((workbenchState.document?.toolpathCount ?? 0) > 0);
 
 // 145 T8 (S20): the entity delete has a visible affordance beside its keyboard path, and it is
 // dead until a canvas click has named one entity — with nothing selected the key does nothing and
@@ -547,8 +556,9 @@ async function handleTheme() {
             label="Generate plan"
             size="mini"
             tone="cut"
-            disabled
-            reason="— not available yet: the backend does not expose plan generation."
+            disabled={!hasToolpaths}
+            reason={hasToolpaths ? undefined : NO_TOOLPATH_REASON}
+            onclick={onGeneratePlan}
           />
           {#if onExportGcode}
             <RibbonCommand
@@ -729,8 +739,9 @@ async function handleTheme() {
             icon="arrow-right"
             label="Generate plan"
             tone="cut"
-            disabled
-            reason="— not available yet: the backend does not expose plan generation."
+            disabled={!hasToolpaths}
+            reason={hasToolpaths ? undefined : NO_TOOLPATH_REASON}
+            onclick={onGeneratePlan}
           />
           {#if onExportGcode}
             <RibbonCommand

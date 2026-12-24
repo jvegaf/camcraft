@@ -174,6 +174,8 @@ type ParamField = {
   key: string;
   label: string;
   kind: ParamKind;
+  /** An optional field submits `null` when blank instead of blocking the form. */
+  optional?: boolean;
   unit?: string;
   choices?: { value: string; label: string }[];
   rows?: { key: keyof TabDraft; label: string; kind: 'decimal' | 'length' }[];
@@ -189,11 +191,12 @@ const DIRECTION_CHOICES = [
 /**
  * The operation variants this panel has a form for, with the model's own field names.
  *
- * Only these three: `non_copper_clear` is authorable (the guard consumes contours for it) but has no
- * form here, and `paint` and `panelize` have no authoring strategy at all, so `cam_app::authoring`
- * refuses them with its own reasons. Which of these a layer offers is not this table's decision:
- * `cam_context` publishes the operations the layer carries and the creation selector offers the
- * intersection — the payload decides enabling, this table decides what the panel can render.
+ * Four variants: `isolation`, `non_copper_clear` (154 T4, S2, gap B1 — the FlatCAM clearing flow),
+ * `cutout` and `drilling`. `paint` and `panelize` have no authoring strategy at all, so
+ * `cam_app::authoring` refuses them with its own reasons. Which of these a layer offers is not this
+ * table's decision: `cam_context` publishes the operations the layer carries and the creation
+ * selector offers the intersection — the payload decides enabling, this table decides what the
+ * panel can render.
  */
 const AUTHORABLE_OPERATIONS: OperationSchema[] = [
   {
@@ -220,6 +223,41 @@ const AUTHORABLE_OPERATIONS: OperationSchema[] = [
       },
       { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
       { key: 'keep_pours', label: 'Keep pours', kind: 'boolean' }
+    ]
+  },
+  {
+    kind: 'non_copper_clear',
+    label: 'Non-copper clear',
+    fields: [
+      { key: 'overlap', label: 'Overlap', kind: 'decimal' },
+      { key: 'margin', label: 'Margin', kind: 'length', unit: 'mm' },
+      {
+        key: 'method',
+        label: 'Method',
+        kind: 'enum',
+        choices: [
+          { value: 'standard', label: 'Standard' },
+          { value: 'seed', label: 'Seed' },
+          { value: 'lines', label: 'Lines' }
+        ]
+      },
+      { key: 'connect', label: 'Connect', kind: 'boolean' },
+      { key: 'contour', label: 'Contour', kind: 'boolean' },
+      {
+        key: 'copper_offset',
+        label: 'Copper offset',
+        kind: 'length',
+        unit: 'mm',
+        optional: true
+      },
+      {
+        key: 'direction',
+        label: 'Direction',
+        kind: 'enum',
+        choices: DIRECTION_CHOICES
+      },
+      { key: 'cut_depth', label: 'Cut depth', kind: 'length', unit: 'mm' },
+      { key: 'rest', label: 'Rest', kind: 'boolean' }
     ]
   },
   {
@@ -654,7 +692,7 @@ function parseNumber(
 
 function isFilled(param: ParamField, raw: string | undefined): boolean {
   const value = raw ?? '';
-  if (value === '') return false;
+  if (value === '') return Boolean(param.optional);
   if (
     param.kind === 'integer' ||
     param.kind === 'decimal' ||
@@ -692,6 +730,17 @@ function missingParameters(
       continue;
     }
     if (!isFilled(param, current[param.key])) missing.push(param.label);
+    else if (param.optional && (current[param.key] ?? '') !== '') {
+      // An optional numeric field that was filled still has to parse to the number shown.
+      if (
+        (param.kind === 'integer' ||
+          param.kind === 'decimal' ||
+          param.kind === 'length') &&
+        parseNumber(param.kind, current[param.key] ?? '') === null
+      ) {
+        missing.push(param.label);
+      }
+    }
   }
   return missing;
 }
@@ -719,7 +768,10 @@ function buildOperation(
       case 'integer':
       case 'decimal':
       case 'length':
-        built[param.key] = parseNumber(param.kind, raw);
+        // An optional field left blank becomes `null` (the model's `None`), never an invented 0,
+        // and clears a value the published object previously carried.
+        built[param.key] =
+          param.optional && raw === '' ? null : parseNumber(param.kind, raw);
         break;
       case 'boolean':
         built[param.key] = raw === 'true';

@@ -1,3 +1,73 @@
+<script module lang="ts">
+import type {
+  PlanMove,
+  PlanOverlay
+} from '$lib/components/workbench/workbench.svelte';
+
+// 154 T4 (S2, gap B1): the plan overlay colours are distinct from the grid, the workspace sheet,
+// the measure trace, the selection highlight and the layer colours, so tool motion never reads as
+// board geometry or as viewport chrome.
+export const PLAN_CUT_COLOUR = '#5ce1b8';
+export const PLAN_TRAVEL_COLOUR = 'rgba(92,225,184,0.35)';
+
+export type PlanPaths = { cut: Path2D; travel: Path2D };
+
+function appendPlanMove(path: Path2D, move: PlanMove): void {
+  path.moveTo(move.from[0], move.from[1]);
+  const [tx, ty] = move.to;
+  const arc = move.arc;
+  if (!arc) {
+    path.lineTo(tx, ty);
+    return;
+  }
+  const [cx, cy] = arc.center;
+  const rStart = Math.hypot(move.from[0] - cx, move.from[1] - cy);
+  const rEnd = Math.hypot(tx - cx, ty - cy);
+  // The DTO's `arc` names a centre and an orientation but no radius or helix interpolation. When
+  // start and end share a radius around that centre we sample the circular arc in the board plane
+  // (one straight chord would hide the curve); otherwise we approximate with the straight chord.
+  if (!(rStart > 0) || Math.abs(rStart - rEnd) > 1e-6) {
+    path.lineTo(tx, ty);
+    return;
+  }
+  const startAngle = Math.atan2(move.from[1] - cy, move.from[0] - cx);
+  const endAngle = Math.atan2(ty - cy, tx - cx);
+  const fullTurn = Math.PI * 2;
+  const sweep = arc.ccw
+    ? (endAngle - startAngle + fullTurn) % fullTurn
+    : (startAngle - endAngle + fullTurn) % fullTurn;
+  // A zero sweep means start and end are the same point: drawing a full circle here would invent
+  // motion the plan never published.
+  if (sweep < 1e-9) {
+    path.lineTo(tx, ty);
+    return;
+  }
+  const steps = Math.max(2, Math.ceil((sweep / Math.PI) * 12));
+  for (let i = 1; i <= steps; i++) {
+    if (i === steps) {
+      path.lineTo(tx, ty);
+    } else {
+      const angle = arc.ccw
+        ? startAngle + (sweep * i) / steps
+        : startAngle - (sweep * i) / steps;
+      path.lineTo(cx + rStart * Math.cos(angle), cy + rStart * Math.sin(angle));
+    }
+  }
+}
+
+/** One solid path for cut motion and one dashed path for rapid/retract travel, in board mm. */
+export function buildPlanPaths(plan: PlanOverlay): PlanPaths {
+  const cut = new Path2D();
+  const travel = new Path2D();
+  for (const segment of plan.segments) {
+    for (const move of segment.moves) {
+      appendPlanMove(move.kind === 'cut' ? cut : travel, move);
+    }
+  }
+  return { cut, travel };
+}
+</script>
+
 <script lang="ts">
 import { invoke } from '@tauri-apps/api/core';
 import { css } from 'styled-system/css';
@@ -86,6 +156,10 @@ type LayerPaths = {
 
 // Imperative render state, never reactive: a pan or zoom must not rebuild the paths.
 let layerPaths: LayerPaths[] = [];
+// The plan paths are cached by plan identity and revision for the same reason.
+let cachedPlan: PlanOverlay | null = null;
+let cachedPlanRevision = -1;
+let planPaths: PlanPaths | null = null;
 let view: ViewTransform | null = null;
 let fittedBounds: Bounds | null = null;
 let viewportWidth = 0;
@@ -163,6 +237,27 @@ function buildLayerPaths(layer: BoardLayer): LayerPaths {
     drills,
     slots: [...slots].map(([width, path]) => ({ width, path }))
   };
+}
+
+function currentPlanPaths(): PlanPaths | null {
+  const plan = workbenchState.plan;
+  if (!plan) {
+    cachedPlan = null;
+    cachedPlanRevision = -1;
+    planPaths = null;
+    return null;
+  }
+  if (
+    planPaths &&
+    cachedPlan === plan &&
+    cachedPlanRevision === workbenchState.planRevision
+  ) {
+    return planPaths;
+  }
+  cachedPlan = plan;
+  cachedPlanRevision = workbenchState.planRevision;
+  planPaths = buildPlanPaths(plan);
+  return planPaths;
 }
 
 function clampTo(value: number, min: number, max: number): number {
@@ -286,6 +381,30 @@ function draw() {
       ctx.lineWidth = slot.width;
       ctx.stroke(slot.path);
     }
+    ctx.restore();
+  }
+
+  const overlay = currentPlanPaths();
+  if (overlay) {
+    ctx.save();
+    ctx.transform(
+      transform.scale,
+      0,
+      0,
+      -transform.scale,
+      transform.offsetX,
+      transform.offsetY
+    );
+    // Rapid and retract travel is a fainter dashed trace; cut motion is a solid, bolder stroke,
+    // both in the same mm→screen transform as the layers so pan and zoom keep them registered.
+    ctx.strokeStyle = PLAN_TRAVEL_COLOUR;
+    ctx.lineWidth = 1 / transform.scale;
+    ctx.setLineDash([4 / transform.scale, 3 / transform.scale]);
+    ctx.stroke(overlay.travel);
+    ctx.setLineDash([]);
+    ctx.strokeStyle = PLAN_CUT_COLOUR;
+    ctx.lineWidth = 2 / transform.scale;
+    ctx.stroke(overlay.cut);
     ctx.restore();
   }
 
@@ -544,6 +663,14 @@ $effect(() => {
   if (key === lastDocumentKey) return;
   lastDocumentKey = key;
   void loadGeometry();
+});
+
+// 154 T4 (S2, gap B1): `refreshPlan` publishes a new plan (or a refusal) and bumps the revision,
+// so the canvas rebuilds its cached Path2D and redraws the overlay over the layers.
+$effect(() => {
+  void workbenchState.planRevision;
+  void workbenchState.plan;
+  draw();
 });
 
 // 145 T3 (S9): the measure trace is canvas chrome driven by the shared measure state, so a change

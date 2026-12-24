@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PlanOverlay } from '../workbench/workbench.svelte';
 import {
   applyCamContext,
   bumpBoardRevision,
@@ -15,7 +16,11 @@ import {
   toggleMeasure,
   workbenchView
 } from '../workbench/workbenchView.svelte';
-import BoardCanvas from './BoardCanvas.svelte';
+import BoardCanvas, {
+  buildPlanPaths,
+  PLAN_CUT_COLOUR,
+  PLAN_TRAVEL_COLOUR
+} from './BoardCanvas.svelte';
 import { fitToBounds, measureDistanceMm, worldToScreen } from './boardView';
 
 // Organism contract (131 T3, S3 + S8 + S9 + S10). The canvas draws `board_geometry`, the open
@@ -70,6 +75,7 @@ class FakeContext {
   lines: DrawnOp[] = [];
   lineWidths: number[] = [];
   fillTexts: string[] = [];
+  dashes: unknown[] = [];
   lineCap = 'butt';
   font = '';
   textAlign = '';
@@ -127,7 +133,9 @@ class FakeContext {
   fillText(text: string) {
     this.fillTexts.push(text);
   }
-  setLineDash() {}
+  setLineDash(pattern?: unknown) {
+    this.dashes.push(pattern);
+  }
 }
 
 class FakeResizeObserver {
@@ -214,6 +222,9 @@ beforeEach(() => {
   // 145 T8 (S20): the canvas click and the delete key own the entity selection, so every test
   // starts from a selection no entity is named by.
   workbenchView.entitySelection = null;
+  workbenchState.plan = null;
+  workbenchState.planRefusal = null;
+  workbenchState.planRevision = 0;
 });
 
 afterEach(() => {
@@ -982,5 +993,140 @@ describe('BoardCanvas', () => {
     await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
     expect(ctx.fillTexts).not.toContain('A4');
     expect(ctx.styles).not.toContain(WORKSPACE_COLOUR);
+  });
+});
+
+// 154 T4 (S2, gap B1): the generated plan is drawn over the layers — cut moves in one solid tone,
+// rapid/retract moves in a fainter dashed tone — and an arc is sampled along the centre the DTO
+// names rather than reduced to a chord that would hide the curve.
+const plan: PlanOverlay = {
+  schema: 'cam-plan@1',
+  segments: [
+    {
+      name: 'Clear non-copper',
+      toolNumber: 1,
+      moves: [
+        {
+          kind: 'rapid',
+          from: [0, 0, 5],
+          to: [10, 0, 5],
+          arc: null
+        },
+        {
+          kind: 'cut',
+          from: [10, 0, -0.1],
+          to: [20, 0, -0.1],
+          arc: null
+        },
+        {
+          kind: 'cut',
+          from: [10, 0, -0.1],
+          to: [0, 10, -0.1],
+          arc: { center: [0, 0], ccw: true }
+        },
+        {
+          kind: 'retract',
+          from: [0, 10, -0.1],
+          to: [0, 10, 5],
+          arc: null
+        }
+      ]
+    }
+  ],
+  timeS: 12.5,
+  cutMm: 120,
+  travelMm: 30
+};
+
+describe('BoardCanvas plan overlay (154 T4, S2)', () => {
+  it('builds separate cut and travel paths and samples an arc', () => {
+    const paths = buildPlanPaths(plan);
+
+    const travel = paths.travel as FakePath2D;
+    const cut = paths.cut as FakePath2D;
+    expect(travel.ops).toEqual([
+      { type: 'moveTo', x: 0, y: 0 },
+      { type: 'lineTo', x: 10, y: 0 },
+      { type: 'moveTo', x: 0, y: 10 },
+      { type: 'lineTo', x: 0, y: 10 }
+    ]);
+    expect(cut.ops[0]).toEqual({ type: 'moveTo', x: 10, y: 0 });
+    expect(cut.ops[1]).toEqual({ type: 'lineTo', x: 20, y: 0 });
+    // The quarter-circle arc around (0, 0) is sampled, not drawn as one chord.
+    const arcLines = cut.ops.filter(op => op.type === 'lineTo').slice(1);
+    expect(arcLines.length).toBeGreaterThan(2);
+    const last = arcLines.at(-1);
+    expect(last?.x).toBeCloseTo(0, 6);
+    expect(last?.y).toBeCloseTo(10, 6);
+    for (const point of arcLines) {
+      expect(Math.hypot(point.x, point.y)).toBeCloseTo(10, 6);
+    }
+  });
+
+  it('falls back to a straight chord when from and to have different arc radii', () => {
+    const skewed: PlanOverlay = {
+      ...plan,
+      segments: [
+        {
+          ...plan.segments[0],
+          moves: [
+            {
+              kind: 'cut',
+              from: [10, 0, 0],
+              to: [0, 20, 0],
+              arc: { center: [0, 0], ccw: true }
+            }
+          ]
+        }
+      ]
+    };
+    const cut = buildPlanPaths(skewed).cut as FakePath2D;
+    expect(cut.ops).toEqual([
+      { type: 'moveTo', x: 10, y: 0 },
+      { type: 'lineTo', x: 0, y: 20 }
+    ]);
+  });
+
+  it('draws the plan over the layers when planRevision changes and clears it on a refusal', async () => {
+    invoke.mockImplementation(command =>
+      command === 'board_geometry'
+        ? Promise.resolve(geometry())
+        : Promise.reject(new Error(`unexpected command ${command}`))
+    );
+    await mountAndWaitForGeometry();
+    await waitFor(() => expect(ctx.strokes.length).toBeGreaterThan(0));
+    expect(ctx.styles).not.toContain(PLAN_CUT_COLOUR);
+    expect(ctx.styles).not.toContain(PLAN_TRAVEL_COLOUR);
+
+    workbenchState.plan = plan;
+    workbenchState.planRevision += 1;
+    await tick();
+    await tick();
+
+    expect(ctx.styles).toContain('#e04c4c');
+    expect(ctx.styles).toContain(PLAN_CUT_COLOUR);
+    expect(ctx.styles).toContain(PLAN_TRAVEL_COLOUR);
+    // The travel path is stroked dashed, the cut path solid.
+    expect(
+      ctx.dashes.some(pattern => Array.isArray(pattern) && pattern.length > 0)
+    ).toBe(true);
+    expect(
+      ctx.dashes.some(pattern => Array.isArray(pattern) && pattern.length === 0)
+    ).toBe(true);
+
+    ctx.styles.length = 0;
+    ctx.strokes.length = 0;
+    workbenchState.plan = null;
+    workbenchState.planRefusal = {
+      code: 'no_toolpaths',
+      message: 'no toolpath'
+    };
+    workbenchState.planRevision += 1;
+    await tick();
+    await tick();
+
+    expect(ctx.styles).toContain('#e04c4c');
+    expect(ctx.styles).not.toContain(PLAN_CUT_COLOUR);
+    expect(ctx.styles).not.toContain(PLAN_TRAVEL_COLOUR);
   });
 });
