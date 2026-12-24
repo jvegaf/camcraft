@@ -151,3 +151,4 @@ archivo y no cambia nunca; el estado es el que declara el propio documento de la
 | 151 | [arc-linearization-hardening](151-arc-linearization-hardening.md)                   | delivered                                                                     | 2026-12-22 | `9326a15`     |
 | 152 | [operation-coverage-and-post-preference](152-operation-coverage-and-post-preference.md) | delivered                                                                     | 2026-12-22 | `2cfda8a`     |
 | 153 | [ncc-fill-fragmentation](153-ncc-fill-fragmentation.md)                             | delivered (T1-T4; 5028→278 contornos)                                        | 2026-12-23 | `27c8206`     |
+| 154 | [e2e-flow-gaps](154-e2e-flow-gaps.md) | open | 2026-12-24 | `—` |
