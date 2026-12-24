@@ -72,6 +72,8 @@ interface Props {
   onPrintPdf?: () => void;
   /** 148 T3 (S5): run a .cam script over the open document through the CLI's engine. */
   onRunScript?: () => void;
+  /** 154 T7 (S7, gap B6): open the command console for the open document. */
+  onConsole?: () => void;
   /** 148 T1 (S2): the view capture, a command on the mounted canvas like the zoom commands. */
   onSaveView?: () => void;
   onSettings?: () => void;
@@ -97,6 +99,7 @@ let {
   onExportDocument,
   onPrintPdf,
   onRunScript,
+  onConsole,
   onSaveView,
   onSettings,
   onToolLibrary,
@@ -376,6 +379,18 @@ async function handleTheme() {
       {size}
       onclick={openProgram}
     />
+    <!-- 154 T7 (S7, gap B6): the command console next to the code editor, dead only when there is
+         no document to run script lines over. -->
+    {#if onConsole}
+      <RibbonCommand
+        icon="code"
+        label="Console"
+        {size}
+        disabled={!hasDocument}
+        reason={hasDocument ? undefined : NO_DOCUMENT_REASON}
+        onclick={onConsole}
+      />
+    {/if}
   {/snippet}
   {#snippet simulationCommands(size: 'big' | 'mini')}
     <!-- S2 · G-DOC-11: the 3D preview of the simulated surface, a window toggle like the code

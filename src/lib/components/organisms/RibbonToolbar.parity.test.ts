@@ -51,12 +51,14 @@ const handlers = () => ({
   onLayers: vi.fn(),
   onOrigin: vi.fn(),
   // 154 T6 (S6, gap B5): 2-Sided rides both states beside them.
-  onTwoSided: vi.fn()
+  onTwoSided: vi.fn(),
+  // 154 T7 (S7, gap B6): Console rides the View tab beside Code editor in both states.
+  onConsole: vi.fn()
 });
 
 const commandLabels = (root: HTMLElement) =>
   within(root)
-    .getAllByRole('button')
+    .queryAllByRole('button')
     .map(button => button.getAttribute('aria-label'))
     .filter((label): label is string => label !== null);
 
@@ -161,6 +163,38 @@ describe('RibbonToolbar parity', () => {
     expect(collapsed).toContain('Layers');
     expect(collapsed).toContain('Origin');
     expect(collapsed).toContain('2-Sided');
+  });
+
+  // 154 T7 (S7, gap B6): the View band keeps the same command set and order when it collapses,
+  // including `Console` beside `Code editor`.
+  it('keeps the View command set including Console in the same order when the ribbon collapses', async () => {
+    const { rerender } = render(RibbonToolbar, {
+      ...handlers(),
+      collapsed: false,
+      ontogglecollapse: vi.fn()
+    });
+
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'View' }));
+    const band = screen.getByRole('tabpanel', { name: 'View commands' });
+    const expanded = within(band)
+      .getAllByRole('group')
+      .flatMap(group => commandLabels(group));
+
+    await rerender({
+      ...handlers(),
+      collapsed: true,
+      ontogglecollapse: vi.fn()
+    });
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'View' }));
+    const row = screen.getByRole('group', {
+      name: 'View commands, collapsed'
+    });
+
+    expect(commandLabels(row)).toEqual(expanded);
+    expect(expanded).toContain('Console');
+    expect(expanded.indexOf('Console')).toBe(
+      expanded.indexOf('Code editor') + 1
+    );
   });
 
   it('keeps Theme and Settings reachable while the ribbon is collapsed', async () => {

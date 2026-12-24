@@ -13,6 +13,7 @@ import {
   ViewportHud
 } from '$lib/components/organisms';
 import { captureViewPng } from '$lib/components/organisms/boardViewCommands';
+import ConsoleDialog from '$lib/components/organisms/ConsoleDialog.svelte';
 import LayersDialog from '$lib/components/organisms/LayersDialog.svelte';
 import OriginDialog from '$lib/components/organisms/OriginDialog.svelte';
 import TwoSidedDialog from '$lib/components/organisms/TwoSidedDialog.svelte';
@@ -23,6 +24,7 @@ import {
   clearProject,
   type GcodeFileSummary,
   normalizeCommandRefusal,
+  openConsole,
   openLayers,
   openOrigin,
   openProgram,
@@ -716,6 +718,7 @@ function handleBack() {
         onExportDocument={handleExportDocument}
         onPrintPdf={handlePrintPdf}
         onRunScript={handleRunScript}
+        onConsole={openConsole}
         onSaveView={handleSaveView}
         onSettings={handleSettings}
         onToolLibrary={handleToolLibrary}
@@ -747,6 +750,9 @@ function handleBack() {
        B5) mounts the 2-Sided dialog on open so its form starts from the FlatCAM defaults. -->
   <LayersDialog />
   <OriginDialog />
+  <!-- 154 T7 (S7, gap B6): the command console, mounted once so its session log survives
+       closing and reopening the window. -->
+  <ConsoleDialog />
   {#if workbenchState.twoSidedOpen}
     <TwoSidedDialog />
   {/if}

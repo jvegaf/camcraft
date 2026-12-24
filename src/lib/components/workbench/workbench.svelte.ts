@@ -74,6 +74,15 @@ export type CamOperation = {
 export type CommandRefusal = { code: string; message: string };
 
 /**
+ * 154 T7 (S7, gap B6): one line (or block) the operator ran in the command console, with the
+ * engine's report or the refusal's `{ code, message }` formatted with `normalizeCommandRefusal`.
+ */
+export type ConsoleEntry = { text: string; ok: boolean; output: string };
+
+/** Upper bound of the console's session log, so a long session cannot grow without limit. */
+export const CONSOLE_MAX_ENTRIES = 100;
+
+/**
  * 154 T4 (S2, gap B1): one move of the machining plan as `cam_plan_generate` publishes it.
  * Coordinates are board millimetres `[x, y, z]`; `arc` names a circular move's centre and
  * orientation in the XY plane, or `null` for a straight move.
@@ -278,6 +287,10 @@ export type WorkbenchState = {
   originOpen: boolean;
   /** 154 T6 (S6, gap B5): whether the 2-Sided dialog is showing. */
   twoSidedOpen: boolean;
+  /** 154 T7 (S7, gap B6): whether the command console is showing. */
+  consoleOpen: boolean;
+  /** 154 T7 (S7, gap B6): the bounded session log of script runs and their reports/refusals. */
+  consoleEntries: ConsoleEntry[];
   /** `cam_context.setupOrigin`, the corner the machine's XY origin sits on. */
   setupOrigin: OriginCorner | null;
   /** Last refusal of a layer edit, verbatim as `{ code, message }`. */
@@ -339,6 +352,8 @@ export const workbenchState: WorkbenchState = $state({
   layersOpen: false,
   originOpen: false,
   twoSidedOpen: false,
+  consoleOpen: false,
+  consoleEntries: [],
   setupOrigin: null,
   layerRefusal: null,
   originRefusal: null,
@@ -447,6 +462,7 @@ export function clearProject() {
   workbenchState.layersOpen = false;
   workbenchState.originOpen = false;
   workbenchState.twoSidedOpen = false;
+  workbenchState.consoleOpen = false;
   workbenchState.setupOrigin = null;
   workbenchState.layerRefusal = null;
   workbenchState.originRefusal = null;
@@ -547,6 +563,19 @@ export function openTwoSided() {
 export function closeTwoSided() {
   workbenchState.twoSidedOpen = false;
   workbenchState.twoSidedRefusal = null;
+}
+
+/** 154 T7 (S7, gap B6): the command console, whose log belongs to the session, not to one open. */
+export function openConsole() {
+  workbenchState.consoleOpen = true;
+}
+
+export function closeConsole() {
+  workbenchState.consoleOpen = false;
+}
+
+export function clearConsole() {
+  workbenchState.consoleEntries = [];
 }
 
 /**
@@ -1566,6 +1595,54 @@ export async function refreshDisplaySettings(): Promise<boolean> {
     setDisplaySettings(normalizeDisplaySettings(payload));
     return true;
   } catch {
+    return false;
+  }
+}
+
+// --- 154 T7 (S7, gap B6): the command console --------------------------------------------------
+
+type InlineScriptResult = {
+  schema: string;
+  report: string;
+  notices: string;
+};
+
+function appendConsoleEntry(entry: ConsoleEntry): void {
+  workbenchState.consoleEntries = [
+    ...workbenchState.consoleEntries,
+    entry
+  ].slice(-CONSOLE_MAX_ENTRIES);
+}
+
+/**
+ * Run the operator's script text over the open document as one transaction.
+ *
+ * `script_run_inline` replaces the document only when every line was accepted, and answers the
+ * engine's report and notices; a refusal is `{ code, message }` with the `line L:C` diagnostic
+ * naming the line that stopped the run. Every attempt appends one entry to the bounded session
+ * log, and a successful run refreshes `document` and `cam_context` the same way `invokeLayerEdit`
+ * does, because a script may have changed the open document.
+ */
+export async function runConsoleScript(text: string): Promise<boolean> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const result = await invoke<InlineScriptResult>('script_run_inline', {
+      request: { text }
+    });
+    const output = [result.report, result.notices]
+      .filter(part => typeof part === 'string' && part.trim() !== '')
+      .join('\n');
+    appendConsoleEntry({ text, ok: true, output });
+    await refreshDocumentStatus();
+    bumpBoardRevision();
+    await refreshCamContext();
+    setStatus(output || 'Script ran', 'ok');
+    return true;
+  } catch (error) {
+    const refusal = normalizeCommandRefusal(error);
+    const output = `${refusal.code}: ${refusal.message}`;
+    appendConsoleEntry({ text, ok: false, output });
+    setStatus(`Error: ${output}`, 'error');
     return false;
   }
 }

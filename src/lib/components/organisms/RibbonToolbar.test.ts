@@ -837,6 +837,56 @@ describe('RibbonToolbar', () => {
       setViewportZoom(null);
     });
 
+    // 154 T7 (S7, gap B6): Console rides the View tab beside Code editor, in both ribbon states,
+    // and reaches the page's `onConsole` handler when a document is open.
+    it('offers Console beside Code editor in the View tab and collapsed row', async () => {
+      const user = userEvent.setup();
+      const onConsole = vi.fn();
+      const { rerender } = render(RibbonToolbar, { onConsole });
+
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      const code = screen.getByRole('group', { name: 'Code' });
+      expect(
+        within(code)
+          .getAllByRole('button')
+          .map(button => button.getAttribute('aria-label'))
+      ).toEqual(['Code editor', 'Console']);
+      const consoleButton = within(code).getByRole('button', {
+        name: 'Console'
+      });
+      expect((consoleButton as HTMLButtonElement).disabled).toBe(true);
+      expect(consoleButton.textContent).toContain(
+        '— no document is open to configure.'
+      );
+
+      setDocument({
+        schema: 'camcraft.document',
+        documentSchema: 'camcraft.document/1',
+        dirty: false,
+        path: '/tmp/board.cmc',
+        layerCount: 2,
+        toolpathCount: 0,
+        boardWidthMm: 100,
+        boardHeightMm: 50,
+        boardThicknessMm: 1.6
+      });
+      await rerender({ onConsole });
+      expect(
+        (screen.getByRole('button', { name: 'Console' }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+      await user.click(screen.getByRole('button', { name: 'Console' }));
+      expect(onConsole).toHaveBeenCalledTimes(1);
+
+      await rerender({ collapsed: true, onConsole });
+      await user.click(screen.getByRole('tab', { name: 'View' }));
+      const mini = screen.getByRole('button', { name: 'Console' });
+      expect((mini as HTMLButtonElement).disabled).toBe(false);
+      await user.click(mini);
+      expect(onConsole).toHaveBeenCalledTimes(2);
+      setDocument(null);
+    });
+
     it('opens the 3D simulation window from the View tab', async () => {
       const user = userEvent.setup();
       closeSimulation();

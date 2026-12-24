@@ -2571,6 +2571,17 @@ fn script_run(
   catch_command_panics(|| script::script_run_impl(&runtime, request))
 }
 
+/// Run inline script text typed into the console over the open document (154 T7, S7 · B6).
+///
+/// Same engine, transaction and answer as `script_run`; only the source of the text differs.
+#[tauri::command]
+fn script_run_inline(
+  runtime: State<'_, AppRuntime>,
+  request: script::ScriptRunInlineRequest,
+) -> Result<script::ScriptRunDto, CommandErrorDto> {
+  catch_command_panics(|| script::script_run_inline_impl(&runtime, request))
+}
+
 /// Print the open document to PDF, one page per toolpath, into the path the host's save dialog
 /// returned (148 T2, S3 · G-EXP-04).
 ///
@@ -3993,6 +4004,7 @@ fn invoke_handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool
     document_export_write,
     view_image_write,
     script_run,
+    script_run_inline,
     pdf_print_write,
     list_posts,
     select_post,
@@ -13740,6 +13752,112 @@ mod tests {
       "the script authored nesting on the board"
     );
     drop(state);
+    let _ = fs::remove_dir_all(&dir);
+  }
+
+  // S7 · B6: the console's inline script text runs over the open document through the same
+  // in-memory engine as `script_run`, and reaches the window over IPC.
+  #[test]
+  fn script_run_inline_is_registered_and_runs_text_over_the_open_document() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let answer = invoke(
+      &webview,
+      "script_run_inline",
+      request_body(serde_json::json!({ "text": "sheet 300 200\nvalidate\n" })),
+    )
+    .expect("the registered inline script command answers");
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-script-run@1",
+        "report": "valid: 0 layer(s), 0 entity(ies), 0 toolpath(s)\n",
+        "notices": "",
+      })
+    );
+
+    let runtime = app.state::<AppRuntime>();
+    let state = runtime.0.lock().expect("state");
+    let nesting = state
+      .app
+      .document()
+      .nesting
+      .as_ref()
+      .expect("the inline script authored nesting on the open document");
+    assert_eq!(nesting.sheets.len(), 1);
+    assert_eq!(nesting.sheets[0].width, Length::from_mm(300.0));
+    assert_eq!(nesting.sheets[0].height, Length::from_mm(200.0));
+  }
+
+  #[test]
+  fn script_run_inline_refuses_a_bad_line_and_leaves_the_document_untouched() {
+    use tauri::Manager;
+
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+    let before = serde_json::to_value(app.state::<AppRuntime>().0.lock().expect("state").app.document())
+      .expect("the document serializes");
+
+    let refusal = invoke(
+      &webview,
+      "script_run_inline",
+      request_body(serde_json::json!({ "text": "sheet 300 200\nnope\n" })),
+    )
+    .expect_err("an unknown command refuses the run");
+    assert_eq!(refusal["code"], "script_failed");
+    assert!(
+      refusal["message"].as_str().expect("a message").starts_with("line 2:1:"),
+      "the engine's located diagnostic is carried untouched: {refusal}"
+    );
+    assert!(
+      refusal["message"].as_str().expect("a message").contains("unknown script command \"nope\""),
+      "{refusal}"
+    );
+
+    let state = app.state::<AppRuntime>();
+    let runtime = state.0.lock().expect("state");
+    let after = serde_json::to_value(runtime.app.document()).expect("the document serializes");
+    assert_eq!(before, after, "the earlier accepted line does not survive the refusal");
+    drop(runtime);
+    let status = invoke(&webview, "document_status", serde_json::json!({}))
+      .expect("document_status answers");
+    assert_eq!(status["dirty"], false, "a refused run does not dirty the document");
+  }
+
+  /// The file-based command shares the inline command's transaction plumbing: pin its previous
+  /// behavior so the extraction cannot change what a `.cam` file run answers or writes.
+  #[test]
+  fn script_run_is_registered_and_runs_a_file_over_the_open_document() {
+    use tauri::Manager;
+
+    let dir = unique_temporary_dir("script-run");
+    let script = dir.join("console.cam");
+    fs::write(&script, "sheet 300 200\nvalidate\n").expect("the script is written");
+    let app = toolpath_app(runtime());
+    let webview = mock_webview(&app);
+
+    let answer = invoke(
+      &webview,
+      "script_run",
+      request_body(serde_json::json!({ "scriptPath": script.to_string_lossy() })),
+    )
+    .expect("the registered script command answers");
+    assert_eq!(
+      answer,
+      serde_json::json!({
+        "schema": "cam-script-run@1",
+        "report": "valid: 0 layer(s), 0 entity(ies), 0 toolpath(s)\n",
+        "notices": "",
+      })
+    );
+    let runtime = app.state::<AppRuntime>();
+    assert!(
+      runtime.0.lock().expect("state").app.document().nesting.is_some(),
+      "the .cam file authored nesting on the open document"
+    );
     let _ = fs::remove_dir_all(&dir);
   }
 }

@@ -5,10 +5,13 @@ import {
   addAlignmentFrame,
   addToolpath,
   applyCamContext,
+  CONSOLE_MAX_ENTRIES,
+  clearConsole,
   clearProject,
   closeAbout,
   closeBugReport,
   closeCalculators,
+  closeConsole,
   closeLayers,
   closeOrigin,
   closeToolLibrary,
@@ -24,6 +27,7 @@ import {
   openAbout,
   openBugReport,
   openCalculators,
+  openConsole,
   openLayers,
   openOrigin,
   openToolLibrary,
@@ -36,6 +40,7 @@ import {
   renameToolpath,
   retoolToolpath,
   runAutosave,
+  runConsoleScript,
   selectBoardObject,
   selectBrowserObject,
   selectOperation,
@@ -2633,5 +2638,168 @@ describe('workbench 2-Sided geometry edits', () => {
       'Error: mirror_refused: the selection is empty'
     );
     expect(workbenchState.statusKind).toBe('error');
+  });
+});
+
+// 154 T7 (S7, gap B6): the command console runs script lines over the open document through
+// `script_run_inline` as one transaction. Every run appends one bounded entry with the exact text
+// and its report or refusal; a successful script may have changed the document, so the store
+// refreshes `document` and `cam_context` the same way `invokeLayerEdit` does.
+describe('workbench command console (154 T7, S7)', () => {
+  let restore: (() => void) | null = null;
+  const documentStatus: DocumentStatus = {
+    schema: 'camcraft.document',
+    documentSchema: 'camcraft.document/1',
+    dirty: false,
+    path: '/tmp/board.cmc',
+    layerCount: 2,
+    toolpathCount: 0,
+    boardWidthMm: 100,
+    boardHeightMm: 50,
+    boardThicknessMm: 1.6
+  };
+  const camContext = {
+    schema: 'cam-context@2',
+    layers: [
+      { id: 'top', effectiveName: 'F.Cu', role: 'copper_top', entityCount: 3 }
+    ]
+  };
+
+  beforeEach(() => {
+    setDocument(documentStatus);
+    setStatus('Ready', 'ok');
+    clearConsole();
+    closeConsole();
+    workbenchState.boardRevision = 0;
+    workbenchState.browserSources = [];
+  });
+
+  afterEach(() => {
+    restore?.();
+    restore = null;
+    closeConsole();
+    clearConsole();
+  });
+
+  it('opens and closes the console and clears its log', () => {
+    expect(workbenchState.consoleOpen).toBe(false);
+    openConsole();
+    expect(workbenchState.consoleOpen).toBe(true);
+    closeConsole();
+    expect(workbenchState.consoleOpen).toBe(false);
+
+    workbenchState.consoleEntries = [
+      { text: 'validate', ok: true, output: 'valid' }
+    ];
+    clearConsole();
+    expect(workbenchState.consoleEntries).toEqual([]);
+  });
+
+  it('runs the exact text through script_run_inline and refreshes document and cam_context', async () => {
+    const calls: [string, unknown][] = [];
+    const changed = { ...documentStatus, dirty: true, layerCount: 3 };
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'script_run_inline') {
+        return {
+          schema: 'cam-script-run@1',
+          report: 'valid: document is valid',
+          notices: 'wrote things'
+        };
+      }
+      if (cmd === 'document_status') return changed;
+      if (cmd === 'cam_context') return camContext;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const ok = await runConsoleScript('import board.dxf');
+
+    expect(ok).toBe(true);
+    expect(calls).toEqual([
+      ['script_run_inline', { request: { text: 'import board.dxf' } }],
+      ['document_status', {}],
+      ['cam_context', {}]
+    ]);
+    expect(workbenchState.consoleEntries).toEqual([
+      {
+        text: 'import board.dxf',
+        ok: true,
+        output: 'valid: document is valid\nwrote things'
+      }
+    ]);
+    expect(workbenchState.document).toEqual(changed);
+    expect(workbenchState.boardRevision).toBe(1);
+    expect(workbenchState.browserSources.map(row => row.entityCount)).toEqual([
+      3
+    ]);
+    expect(workbenchState.statusMessage).toBe(
+      'valid: document is valid\nwrote things'
+    );
+    expect(workbenchState.statusKind).toBe('ok');
+  });
+
+  it('appends the refusal through normalizeCommandRefusal and leaves the document untouched', async () => {
+    const calls: [string, unknown][] = [];
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'script_run_inline') {
+        throw {
+          code: 'script_refused',
+          message: 'line 1:1: unknown command "validte"'
+        };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const ok = await runConsoleScript('validte');
+
+    expect(ok).toBe(false);
+    expect(calls).toEqual([
+      ['script_run_inline', { request: { text: 'validte' } }]
+    ]);
+    expect(workbenchState.consoleEntries).toEqual([
+      {
+        text: 'validte',
+        ok: false,
+        output: 'script_refused: line 1:1: unknown command "validte"'
+      }
+    ]);
+    expect(workbenchState.document).toEqual(documentStatus);
+    expect(workbenchState.boardRevision).toBe(0);
+    expect(workbenchState.statusMessage).toBe(
+      'Error: script_refused: line 1:1: unknown command "validte"'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('keeps the log bounded to the newest entries', async () => {
+    restore = installBridge(async (cmd, args) => {
+      if (cmd === 'script_run_inline') {
+        return {
+          schema: 'cam-script-run@1',
+          report: String((args as { request: { text: string } }).request.text),
+          notices: ''
+        };
+      }
+      if (cmd === 'document_status') return documentStatus;
+      if (cmd === 'cam_context') return camContext;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    for (let n = 1; n <= CONSOLE_MAX_ENTRIES + 3; n += 1) {
+      await runConsoleScript(`validate ${n}`);
+    }
+
+    expect(workbenchState.consoleEntries).toHaveLength(CONSOLE_MAX_ENTRIES);
+    expect(workbenchState.consoleEntries[0].text).toBe('validate 4');
+    expect(workbenchState.consoleEntries.at(-1)?.text).toBe(
+      `validate ${CONSOLE_MAX_ENTRIES + 3}`
+    );
+  });
+
+  it('closes the console when the project is cleared', () => {
+    openConsole();
+    clearProject();
+    expect(workbenchState.consoleOpen).toBe(false);
   });
 });

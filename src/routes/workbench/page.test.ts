@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_INTERVAL_MS,
+  clearConsole,
+  closeConsole,
   closeTwoSided,
   setDocument,
   setStatus,
@@ -127,6 +129,8 @@ describe('workbench page', () => {
     workbenchState.plan = null;
     workbenchState.planRefusal = null;
     workbenchState.planRevision = 0;
+    closeConsole();
+    clearConsole();
   });
 
   it('renders the frame and every region the artboard names', () => {
@@ -253,6 +257,42 @@ describe('workbench page', () => {
     );
     expect(workbenchState.planRevision).toBeGreaterThan(0);
     expect(workbenchState.plan?.schema).toBe('cam-plan@1');
+  });
+
+  // 154 T7 (S7, gap B6): the View ribbon's Console opens the console dialog and runs lines
+  // through `script_run_inline` over the open document.
+  it('opens the console from the View tab and runs a script line over the open document', async () => {
+    const user = userEvent.setup();
+    const previous = invoke.getMockImplementation();
+    invoke.mockImplementation((command: string, args?: unknown) =>
+      command === 'script_run_inline'
+        ? Promise.resolve({
+            schema: 'cam-script-run@1',
+            report: 'valid: document is valid',
+            notices: ''
+          })
+        : previous?.(command, args)
+    );
+    render(WorkbenchPage, {});
+
+    await user.click(screen.getByRole('tab', { name: 'View' }));
+    await user.click(screen.getByRole('button', { name: 'Console' }));
+    const dialog = screen.getByRole('dialog', { name: 'Console' });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Script text' }),
+      'validate'
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('script_run_inline', {
+        request: { text: 'validate' }
+      })
+    );
+    expect(within(dialog).getByTestId('console-entry').textContent).toContain(
+      'valid: document is valid'
+    );
+    closeConsole();
   });
 
   it('reports a plan refusal on the status bar', async () => {

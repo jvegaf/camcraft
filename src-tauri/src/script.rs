@@ -1,11 +1,13 @@
-//! Run a `.cam` script over the open document, through the same engine `cam-cli script` uses (148
-//! T3, S5).
+//! Run a `.cam` script or inline script text over the open document, through the same engine
+//! `cam-cli script` uses (148 T3, S5; 154 T7, S7 · B6).
 //!
-//! The window picks a script file and runs it on the document it already holds. The execution is the
-//! CLI's own [`cam_cli::script::run_script_on_open`]: `open` is a no-op because the document is
-//! already the one, `save` is refused because the host owns the document, and the report /
-//! `line L:C` diagnostic are the engine's own — so the window shows the same text the CLI would
-//! produce over the same file and document, not a second interpretation of it.
+//! The window picks a script file — or types commands into its console — and runs them on the
+//! document it already holds. Execution is the CLI's own hosted entry point
+//! ([`cam_cli::script::run_script_on_open`] / [`cam_cli::script::run_script_text_on_open`]):
+//! `open` is a no-op because the document is already the one, `save` is refused because the host owns
+//! the document, and the report / `line L:C` diagnostic are the engine's own — so the window shows
+//! the same text the CLI would produce over the same script and document, not a second
+//! interpretation of it.
 
 use std::path::Path;
 
@@ -19,6 +21,14 @@ use crate::CommandErrorDto;
 pub struct ScriptRunRequest {
   /// Path to the `.cam` script file.
   pub script_path: String,
+}
+
+/// What the console needs to run inline script text: the commands the operator typed.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScriptRunInlineRequest {
+  /// Script text, in the same line-oriented language as a `.cam` file.
+  pub text: String,
 }
 
 /// The report a successful script run produced.
@@ -42,7 +52,47 @@ pub fn script_run_impl(
   runtime: &crate::AppRuntime,
   request: ScriptRunRequest,
 ) -> Result<ScriptRunDto, CommandErrorDto> {
-  let script_path = Path::new(&request.script_path);
+  script_run_transaction(runtime, |document, document_path, reports, notices| {
+    cam_cli::script::run_script_on_open(
+      Path::new(&request.script_path),
+      document,
+      document_path,
+      reports,
+      notices,
+    )
+  })
+}
+
+/// Run inline script `text` over the open document (154 T7, S7 · B6).
+///
+/// Same transaction and DTO as [`script_run_impl`], with the text coming from the console instead of
+/// a `.cam` file.
+pub fn script_run_inline_impl(
+  runtime: &crate::AppRuntime,
+  request: ScriptRunInlineRequest,
+) -> Result<ScriptRunDto, CommandErrorDto> {
+  script_run_transaction(runtime, |document, document_path, reports, notices| {
+    cam_cli::script::run_script_text_on_open(
+      &request.text,
+      document,
+      document_path,
+      reports,
+      notices,
+    )
+  })
+}
+
+/// The shared transaction for hosted script runs: copy the open document, let the engine run over
+/// the copy, and replace the open document (undoably) only on success when it actually changed.
+fn script_run_transaction(
+  runtime: &crate::AppRuntime,
+  run: impl FnOnce(
+    &mut cam_model::Document,
+    Option<&Path>,
+    &mut Vec<u8>,
+    &mut Vec<u8>,
+  ) -> Result<(), cam_cli::Failure>,
+) -> Result<ScriptRunDto, CommandErrorDto> {
   let mut reports = Vec::new();
   let mut notices = Vec::new();
 
@@ -55,8 +105,7 @@ pub fn script_run_impl(
   let mut document = state.app.document().clone();
   let document_path = state.path.clone();
 
-  cam_cli::script::run_script_on_open(
-    script_path,
+  run(
     &mut document,
     document_path.as_deref(),
     &mut reports,

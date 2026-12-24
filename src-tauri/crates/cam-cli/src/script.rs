@@ -367,6 +367,33 @@ pub fn run_script_on_open_with_params(
   params: &[(String, String)],
 ) -> Result<(), Failure> {
   let text = read_script(script)?;
+  run_text_on_open(&text, document, document_path, reports, notices, params)
+}
+
+/// Run inline script `text` against the open document the caller owns (154 T7, S7 · B6).
+///
+/// The console's equivalent of [`run_script_on_open`]: the only difference is where the text comes
+/// from — the operator typed it instead of picking a `.cam` file. Same engine, same hosted mode,
+/// same one-transaction document swap, and the same reports and `line L:C` diagnostics.
+pub fn run_script_text_on_open(
+  text: &str,
+  document: &mut Document,
+  document_path: Option<&Path>,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+) -> Result<(), Failure> {
+  run_text_on_open(text, document, document_path, reports, notices, &[])
+}
+
+/// The one hosted session and transaction, shared by file and inline text runs.
+fn run_text_on_open(
+  text: &str,
+  document: &mut Document,
+  document_path: Option<&Path>,
+  reports: &mut dyn Write,
+  notices: &mut dyn Write,
+  params: &[(String, String)],
+) -> Result<(), Failure> {
   let mut session = Session {
     document: Some(document.clone()),
     path: document_path.map(Path::to_path_buf),
@@ -377,7 +404,7 @@ pub fn run_script_on_open_with_params(
     out: reports,
     notices,
   };
-  run_lines(&text, &mut session)?;
+  run_lines(text, &mut session)?;
   *document = session
     .document
     .take()
