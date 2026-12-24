@@ -23,6 +23,11 @@
 # Semillas de sólo-debug: `CAMCRAFT_E2E_BOARD` y `CAMCRAFT_E2E_SCRIPT` se reenvían al proceso de la
 # app tal como vengan del entorno del llamador; sin ellas la ventana arranca vacía. El diálogo nativo
 # de archivos de GTK sigue fuera del alcance de WebDriver, así que la forma de abrir archivos es esa.
+#
+# La app NO toca los datos reales del usuario: por defecto corre con `CAMCRAFT_DATA_DIR` apuntando a
+# `$TMP_ROOT/data` y ese mismo camino se exporta como `CAMCRAFT_E2E_DATA_DIR` para que el flujo
+# pueda sembrar `tools.sqlite` con la biblioteca de la corrida. Si el llamador fijó
+# `CAMCRAFT_DATA_DIR`, se respeta y también se reenvía como `CAMCRAFT_E2E_DATA_DIR`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,8 +38,10 @@ NATIVE_DRIVER=${NATIVE_DRIVER:-/usr/bin/WebKitWebDriver}
 APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
 
 # Techo de tiempo de cada llamada WebDriver en segundos: sin él, un driver colgado dejaba al flujo
-# esperando para siempre. Es por llamada (screenshot incluida), no por corrida.
-WD_CURL_MAX_TIME=30
+# esperando para siempre. Es por llamada (screenshot incluida), no por corrida. Una generación real
+# de plan/programa/simulación sobre este tablero bloquea el hilo de la UI ~60 s, así que el techo
+# por defecto deja margen (el llamador puede bajarlo con WD_CURL_MAX_TIME).
+WD_CURL_MAX_TIME=${WD_CURL_MAX_TIME:-180}
 # La creación de sesión lanza la app, que siembra CAMCRAFT_E2E_BOARD al abrir: eso tarda más que
 # una llamada de flujo (medido: el siembado del tablero kicad-2l-simple pasa de los 30 s), así que
 # lleva su propio techo.
@@ -68,6 +75,9 @@ variables:
   CAMCRAFT_E2E_APP                binario de la app (por defecto target/debug/camcraft)
   CAMCRAFT_E2E_BOARD              tablero sembrado al abrir (sólo debug)
   CAMCRAFT_E2E_SCRIPT             script sembrado al abrir (sólo debug)
+  CAMCRAFT_DATA_DIR               datos de la app (por defecto $TMP_ROOT/data; si lo fija el llamador, se respeta)
+  CAMCRAFT_E2E_DATA_DIR           el mismo directorio, exportado al flujo para sembrar tools.sqlite
+  WD_CURL_MAX_TIME                techo por llamada WebDriver (180 s por defecto)
   W, H                            tamaño de la salida headless (1440x900)
 TXT
 }
@@ -165,6 +175,19 @@ wd_delete() {
 export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE WD_CURL_MAX_TIME WD_SESSION_MAX_TIME WD_KEY_TAB
 export -f wd_call wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete
 
+# El directorio de datos de la corrida se define al nivel del archivo para que los tests puedan
+# ejercitarlo al importar el arnés, sin arrancar compositor ni driver.
+setup_data_dir() {
+  if [[ -n "${CAMCRAFT_DATA_DIR:-}" ]]; then
+    CAMCRAFT_E2E_DATA_DIR=$CAMCRAFT_DATA_DIR
+  else
+    CAMCRAFT_E2E_DATA_DIR=$TMP_ROOT/data
+  fi
+  mkdir -p "$CAMCRAFT_E2E_DATA_DIR"
+  CAMCRAFT_E2E_DATA_DIR=$(cd "$CAMCRAFT_E2E_DATA_DIR" && pwd)
+  export CAMCRAFT_DATA_DIR="$CAMCRAFT_E2E_DATA_DIR" CAMCRAFT_E2E_DATA_DIR
+}
+
 # La limpieza se define al nivel del archivo (no dentro de `main`) para que también exista al
 # importar el arnés: los tests la prueban con un TMP_ROOT suyo.
 cleanup() {
@@ -252,6 +275,7 @@ fi
 
 TMP_ROOT=$(mktemp -d)
 trap cleanup EXIT
+setup_data_dir
 
 # --- sway headless -------------------------------------------------------
 export WLR_BACKENDS=headless WLR_RENDERER=pixman
@@ -364,8 +388,8 @@ if ! kill -0 "$driver_pid" 2>/dev/null; then
   exit 1
 fi
 
-# La app la lanza tauri-driver con el entorno de este proceso, así que CAMCRAFT_E2E_BOARD y
-# CAMCRAFT_E2E_SCRIPT llegan al binario tal como vinieron del llamador, sin re-exportarlas.
+# La app la lanza tauri-driver con el entorno de este proceso, así que CAMCRAFT_DATA_DIR,
+# CAMCRAFT_E2E_BOARD y CAMCRAFT_E2E_SCRIPT llegan al binario sin re-exportarlas.
 session_payload=$(jq -cn --arg app "$APP" \
   '{capabilities: {alwaysMatch: {"tauri:options": {application: $app}}}}')
 session=$(wd_call POST /session "$session_payload")

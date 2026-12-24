@@ -16,6 +16,34 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CAPTURES="$ROOT/fixtures/e2e/camcraft"
 mkdir -p "$CAPTURES"
 
+# La app corre contra el directorio aislado del arnés (`CAMCRAFT_DATA_DIR`), exportado al flujo
+# como `CAMCRAFT_E2E_DATA_DIR`. La biblioteca de la corrida lleva datos de corte explícitos para
+# la herramienta; el generador se niega a inventar un feed rate si faltan.
+: "${CAMCRAFT_E2E_DATA_DIR:?board-flow necesita CAMCRAFT_E2E_DATA_DIR del arnés}"
+SEEDED_TOOL_ID=e2e-flat-2
+# El tool de 1 mm no cabe en el aislamiento ni en el recorte de esta placa; el de 0,135 mm (el
+# diámetro del golden de FlatCAM) permite recortar el contorno sin colapsar sus arcos.
+CLEAR_TOOL_ID=e2e-flat-135
+
+cam_cli() { # args…
+  local bin="$ROOT/target/debug/cam-cli"
+  if [[ -x "$bin" ]]; then
+    "$bin" "$@"
+  else
+    (cd "$ROOT" && cargo run -q -p cam-cli -- "$@")
+  fi
+}
+
+# Se siembra antes de cualquier formulario: OperationInspector lee `tool_library_tree` una sola
+# vez en onMount, así que un refresh de WebDriver vuelve a consultar la biblioteca recién sembrada.
+cam_cli tools add "$CAMCRAFT_E2E_DATA_DIR/tools.sqlite" \
+  --id "$SEEDED_TOOL_ID" --diameter 1.0 --number 2 --kind flat-end-mill \
+  --feed 120 --plunge 25 --spindle 1000
+cam_cli tools add "$CAMCRAFT_E2E_DATA_DIR/tools.sqlite" \
+  --id "$CLEAR_TOOL_ID" --diameter 0.135 --number 1 --kind flat-end-mill \
+  --feed 120 --plunge 25 --spindle 1000
+wd_call POST "/session/$WD_SESSION_ID/refresh" '{}' >/dev/null
+
 # Techo de espera de estado observable: POLLS × INTERVAL segundos, definido una sola vez.
 POLLS=120
 INTERVAL=0.1
@@ -60,6 +88,9 @@ poll_element() { # presente|ausente css|xpath valor
 wait_for()  { poll_element presente "$@"; }
 wait_gone() { poll_element ausente "$@"; }
 
+# Tras sembrar y refrescar, esperar a que el workbench vuelva a estar montado.
+wait_for css '#browser-tab-sources'
+
 # Espera a que aparezca cualquiera de los selectores (pares css|xpath valor): permite exigir un
 # estado terminal del diálogo sin depender de qué rama (contenido, error o rechazo) se alcanzó.
 wait_any() {
@@ -90,6 +121,138 @@ wait_any() {
 
 click_css()   { wd_click "$(wd_find css "$1")"; }
 click_xpath() { wd_click "$(wd_find xpath "$1")"; }
+
+# property/<nombre> -> imprime el valor de la propiedad (vacío si el DOM devuelve null).
+prop() { # id propiedad
+  wd_call GET "/session/$WD_SESSION_ID/element/$1/property/$2" | jq -r '.value // empty'
+}
+
+# Fija un <select> por el `value` de su <option> y comprueba la lectura posterior.
+# WebKitWebDriver responde a POST /element/<id>/value con typeahead sobre las etiquetas
+# visibles de las opciones, no sobre su atributo `value`: por eso se toma `textContent` del
+# option y se verifica el `value` efectivo del select. Si el typeahead no alcanza, se abre el
+# select y se pulsa la opción; en los dos casos el valor leído decide si el paso fue real.
+select_css() { # css valor
+  local select_id option_id label got payload
+  select_id=$(wd_find css "$1")
+  option_id=$(wd_find css "$1 option[value=\"$2\"]")
+  label=$(prop "$option_id" textContent)
+  [[ -n "$label" ]] || { echo "board-flow: opción sin etiqueta: $1=$2" >&2; return 1; }
+  payload=$(jq -cn --arg t "$label" '{text: $t, value: ($t | explode)}')
+  wd_call POST "/session/$WD_SESSION_ID/element/$select_id/value" "$payload" >/dev/null
+  got=$(prop "$select_id" value)
+  if [[ "$got" != "$2" ]]; then
+    wd_click "$select_id"
+    wd_click "$option_id"
+    got=$(prop "$select_id" value)
+  fi
+  if [[ "$got" != "$2" ]]; then
+    echo "board-flow: no se pudo seleccionar $1=$2 (etiqueta «$label»): quedó «$got»" >&2
+    return 1
+  fi
+}
+
+# Escribe en un input/textarea con acciones de teclado reales: POST /element/<id>/value rellena
+# la propiedad del DOM pero WebKit no despacha `input`, así que los `oninput` de Svelte no
+# registran lo escrito y el formulario rechazaría los campos como vacíos.
+type_keys() { # css texto
+  local id payload
+  id=$(wd_find css "$1")
+  wd_click "$id"
+  payload=$(jq -cn --arg t "$2" \
+    '{actions: [{type: "key", id: "keyboard", actions: [$t | explode[] as $c | {type: "keyDown", value: ([$c] | implode)}, {type: "keyUp", value: ([$c] | implode)}]}]}')
+  wd_call POST "/session/$WD_SESSION_ID/actions" "$payload" >/dev/null
+}
+
+# Texto de la sección Status del Inspector (el estado exacto que publica el backend).
+inspector_status() {
+  local id
+  id=$(wd_find xpath '//section[.//h3[normalize-space()="Status"]]//div[contains(@class, "panelSection__body")]/div[1]')
+  prop "$id" textContent
+}
+
+# Espera a que el texto del elemento cumpla la expresión regular y lo imprime.
+poll_text() { # css regex
+  local selector=$1 pattern=$2 i status id value
+  for ((i = 1; i <= POLLS; i++)); do
+    if wd_presence css "$selector" >/dev/null; then
+      id=$(wd_find css "$selector")
+      value=$(prop "$id" textContent)
+      if grep -Eq "$pattern" <<<"$value"; then
+        printf '%s\n' "$value"
+        return 0
+      fi
+    else
+      status=$?
+      if (( status == 2 )); then return 2; fi
+    fi
+    sleep "$INTERVAL"
+  done
+  return 1
+}
+
+# Envía «Create toolpath» y espera un estado terminal del formulario: el Inspector pasa al
+# toolpath creado o el atributo data-missing nombra los campos que faltaron.
+submit_new_toolpath() {
+  local id
+  click_xpath '//button[normalize-space()="Create toolpath"]'
+  wait_any \
+    css '#inspector-toolpath-name' \
+    css 'p[data-missing="new-toolpath"][role="alert"]'
+  if wd_presence css 'p[data-missing="new-toolpath"][role="alert"]'; then
+    id=$(wd_find css 'p[data-missing="new-toolpath"][role="alert"]')
+    echo "board-flow: el formulario rechazó el toolpath: $(prop "$id" textContent)" >&2
+    return 1
+  fi
+}
+
+# `toolpath_add` actualiza `cam_operations`, pero no `document_status`, de donde la cinta toma
+# `toolpathCount` para habilitar «Generate plan». `validate` en la consola no modifica el documento
+# y refresca ese estado por la única vía que hoy ofrece la UI; deja la cinta en Home.
+refresh_document_via_console() {
+  click_xpath '//button[@role="tab" and normalize-space()="View"]'
+  wait_for css '[role="tabpanel"][aria-label="View commands"]'
+  click_css 'button[aria-label="Console"]'
+  wait_for css 'div[role="dialog"][aria-label="Console"] [data-testid="console-textarea"]'
+  type_keys 'div[role="dialog"][aria-label="Console"] [data-testid="console-textarea"]' 'validate'
+  click_xpath '//div[@role="dialog" and @aria-label="Console"]//button[normalize-space()="Run"]'
+  wait_gone css 'div[role="dialog"][aria-label="Console"] [data-testid="console-help"]'
+  wait_for css 'div[role="dialog"][aria-label="Console"] [data-testid="console-entry"] pre[data-ok]'
+  click_xpath '//div[@role="dialog" and @aria-label="Console"]//button[@aria-label="Close"]'
+  wait_gone css 'div[role="dialog"][aria-label="Console"]'
+  click_xpath '//button[@role="tab" and normalize-space()="Home"]'
+  wait_for css '[role="tabpanel"][aria-label="Home commands"]'
+}
+
+# Pulsa «Generate plan» y espera un estado terminal observable. En rechazo, `refreshPlan` escribe
+# `Error: …` en el Inspector; en éxito no escribe estado, así que se espera a que el estado se
+# mantenga estable tras el clic. Devuelve el estado terminal leído.
+generate_plan_and_wait() {
+  local before=$1 title cur stable=0 i
+  title=$(title_or_enabled 'Generate plan') || return 1
+  [[ "$title" == "enabled" ]] || { echo "board-flow: Generate plan no habilitado: $title" >&2; return 1; }
+  click_css 'button[aria-label="Generate plan"]'
+  for ((i = 1; i <= POLLS; i++)); do
+    cur=$(inspector_status)
+    if [[ "$cur" == Error:* ]]; then
+      printf '%s\n' "$cur"
+      return 0
+    fi
+    if [[ "$cur" != "$before" ]]; then
+      before=$cur
+      stable=0
+    else
+      stable=$((stable + 1))
+      if (( stable >= 20 )); then
+        printf '%s\n' "$cur"
+        return 0
+      fi
+    fi
+    sleep "$INTERVAL"
+  done
+  echo "board-flow: timeout esperando el estado de Generate plan" >&2
+  return 1
+}
 
 # aria-label -> imprime el `title` del botón deshabilitado (motivo), o `enabled` si está activo.
 # Un RibbonCommand habilitado no lleva atributo `title`; un botón deshabilitado sin motivo sigue
@@ -261,3 +424,98 @@ wait_gone css 'div[role="dialog"][aria-label="Console"]'
 # Devolver la cinta a Home, como al cerrar el paso 12.
 click_xpath '//button[@role="tab" and normalize-space()="Home"]'
 wait_for css '[role="tabpanel"][aria-label="Home commands"]'
+
+# --- B4: crear un toolpath, generar el plan y capturar overlay, G-code y simulación 3D ---------
+# `validate` en el paso 17 ya refrescó `document_status` a 0 toolpaths. Sobre `outline` (dos
+# contornos cerrados) se crea un `cutout` con la fresa sembrada `$CLEAR_TOOL_ID` (Ø0,135 mm,
+# feed 120 / plunge 25 / spindle 1000) y margin `-0.0675`: es la configuración que el generador de
+# esta placa sí resuelve sin rechazo del kernel, a diferencia de `isolation` (`the tool does not fit`),
+# de `non_copper_clear` desde el formulario (`layerId` no puede citar `copper_top` y `outline` a la
+# vez) y de `cutout` con margin 0 (`an arc radius would collapse`). Si aun así la generación
+# rechaza, el motivo literal se guarda en `18_plan_overlay_reason.txt` y las capturas 18–20 muestran
+# el estado alcanzado, sin inventar nada.
+click_xpath '//button[@data-layer-visibility="outline"]/following-sibling::button'
+wait_for css 'form[data-layer-form="outline"]'
+wait_for css '#new-toolpath-operation option'
+select_css '#new-toolpath-operation' 'cutout'
+select_css '#new-toolpath-tool' "$CLEAR_TOOL_ID"
+type_keys '#new-toolpath-name' 'board_outline'
+# allowance = -radius deja el centro de la fresa exactamente sobre el vector (offset 0), sin
+# colapsar los arcos pequeños del contorno de esta placa.
+type_keys '#param-margin' '-0.0675'
+select_css '#param-tabs' 'none'
+select_css '#param-tab_kind' 'straight'
+type_keys '#param-pass_depth' '0.5'
+type_keys '#param-cut_depth' '1.6'
+select_css '#param-cut_interiors' 'false'
+submit_new_toolpath
+wait_for css '#inspector-toolpath-name'
+refresh_document_via_console
+plan_status=$(generate_plan_and_wait "$(inspector_status)")
+{
+  echo "status: $plan_status"
+  if [[ "$plan_status" == Error:* ]]; then
+    echo "generated: none"
+  else
+    echo "generated: cutout (board_outline, $CLEAR_TOOL_ID, Ø0.135 mm, margin -0.0675 mm)"
+  fi
+} >"$CAPTURES/18_plan_overlay_reason.txt"
+
+# 18_plan_overlay.png — cinta Home y pestaña Sources limpias, con el estado del plan en el
+# Inspector: superposición de movimientos si se generó, o el rechazo literal del backend.
+click_css '#browser-tab-sources'
+wait_for css '#browser-tab-sources[aria-selected="true"]'
+click_xpath '//button[@role="tab" and normalize-space()="Home"]'
+wait_for css '[role="tabpanel"][aria-label="Home commands"]'
+wd_screenshot "$CAPTURES/18_plan_overlay.png"
+
+# 19_code_editor.png — View → Code editor: seleccionar el post grbl si no hay ninguno, refrescar
+# el programa y capturar el G-code emitido o el rechazo literal que lo sustituye.
+click_xpath '//button[@role="tab" and normalize-space()="View"]'
+wait_for css '[role="tabpanel"][aria-label="View commands"]'
+click_css 'button[aria-label="Code editor"]'
+wait_for css 'div[role="dialog"][aria-label="Code editor"]'
+wait_gone xpath '//div[@role="dialog" and @aria-label="Code editor"]//p[contains(., "Reading the program")]'
+wait_for css 'select#post-selector'
+post_id=$(wd_find css 'select#post-selector')
+if [[ -z "$(prop "$post_id" value)" ]]; then
+  select_css '#post-selector' 'builtin:grbl'
+fi
+click_css 'button[aria-label="Refresh program"]'
+wait_any \
+  css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]' \
+  css 'div[role="dialog"][aria-label="Code editor"] p[aria-live="assertive"]'
+wd_screenshot "$CAPTURES/19_code_editor.png"
+program_lines=0
+if wd_presence css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]'; then
+  program_lines=$(prop "$(wd_find css 'div[role="dialog"][aria-label="Code editor"] [data-testid="program-text"]')" textContent | grep -c '[^[:space:]]' || true)
+fi
+
+# 20_simulation_3d.png — View → 3D Area: esperar estadísticas con movimientos no nulos; si la
+# simulación se rechaza, esperar el estado terminal (malla o párrafo de rechazo) y capturarlo.
+click_xpath '//div[@role="dialog" and @aria-label="Code editor"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="Code editor"]'
+click_css 'button[aria-label="3D Area"]'
+wait_for css 'div[role="dialog"][aria-label="3D simulation"]'
+wait_gone xpath '//div[@role="dialog" and @aria-label="3D simulation"]//p[contains(., "Simulating")]'
+sim_stats=''
+if sim_stats=$(poll_text 'div[role="dialog"][aria-label="3D simulation"] p' '^[1-9][0-9]* moves ·'); then
+  :
+else
+  wait_any \
+    css 'div[role="dialog"][aria-label="3D simulation"] svg[aria-label="Projected surface"]' \
+    xpath '//div[@role="dialog" and @aria-label="3D simulation"]//p[contains(@class, "c_danger")]'
+fi
+wd_screenshot "$CAPTURES/20_simulation_3d.png"
+{
+  echo "gcode: $program_lines lines in pre[data-testid=\"program-text\"] (builtin:grbl)"
+  echo "simulation: ${sim_stats:-refused}"
+} >>"$CAPTURES/18_plan_overlay_reason.txt"
+
+# Cerrar el diálogo y dejar la cinta en Home con la pestaña Sources seleccionada.
+click_xpath '//div[@role="dialog" and @aria-label="3D simulation"]//button[@aria-label="Close"]'
+wait_gone css 'div[role="dialog"][aria-label="3D simulation"]'
+click_xpath '//button[@role="tab" and normalize-space()="Home"]'
+wait_for css '[role="tabpanel"][aria-label="Home commands"]'
+click_css '#browser-tab-sources'
+wait_for css '#browser-tab-sources[aria-selected="true"]'

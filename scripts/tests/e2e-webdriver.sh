@@ -130,6 +130,74 @@ for pid in sway_pid driver_pid; do
   fi
 done
 
+echo "== el directorio de datos es aislado y se comparte con el flujo =="
+# El arnés corre la app contra $TMP_ROOT/data (nunca contra ~/.local/share/... del usuario) y
+# exporta el mismo camino como CAMCRAFT_E2E_DATA_DIR para que el flujo pueda sembrar tools.sqlite.
+# Si el llamador fijó CAMCRAFT_DATA_DIR, se respeta tal cual.
+for needle in 'CAMCRAFT_DATA_DIR' 'CAMCRAFT_E2E_DATA_DIR' '$TMP_ROOT/data' 'setup_data_dir'; do
+  if grep -Fq -- "$needle" "$HARNESS"; then
+    pass "el arnés nombra $needle"
+  else
+    fail "el arnés no nombra $needle"
+  fi
+done
+if grep -Eq '^[[:space:]]*setup_data_dir[[:space:]]*$' "$HARNESS"; then
+  pass "main instala el directorio de datos aislado"
+else
+  fail "main no llama a setup_data_dir"
+fi
+bash "$HARNESS" >"$WORK/out" 2>"$WORK/err"
+if grep -Fq 'CAMCRAFT_DATA_DIR' "$WORK/out"; then
+  pass "la ayuda documenta CAMCRAFT_DATA_DIR"
+else
+  fail "la ayuda no documenta CAMCRAFT_DATA_DIR"
+fi
+if grep -Fq 'CAMCRAFT_E2E_DATA_DIR' "$WORK/out"; then
+  pass "la ayuda documenta CAMCRAFT_E2E_DATA_DIR"
+else
+  fail "la ayuda no documenta CAMCRAFT_E2E_DATA_DIR"
+fi
+# Prueba funcional de setup_data_dir sin arrancar sway ni driver: al importar el arnés sólo se
+# definen funciones, así que se puede llamar la del directorio de datos con un TMP_ROOT de prueba.
+rm -rf "$WORK/data-iso"
+mkdir -p "$WORK/data-iso"
+if (
+  TMP_ROOT="$WORK/data-iso"
+  unset CAMCRAFT_DATA_DIR CAMCRAFT_E2E_DATA_DIR
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  setup_data_dir
+  [[ -d "$TMP_ROOT/data" ]] || exit 10
+  [[ "$CAMCRAFT_DATA_DIR" == "$WORK/data-iso/data" ]] || exit 11
+  [[ "$CAMCRAFT_E2E_DATA_DIR" == "$WORK/data-iso/data" ]] || exit 12
+  bash -uc '[[ "$CAMCRAFT_DATA_DIR" == "$CAMCRAFT_E2E_DATA_DIR" ]]'
+) >"$WORK/out" 2>"$WORK/err"; then
+  pass "sin CAMCRAFT_DATA_DIR, setup_data_dir crea y exporta \$TMP_ROOT/data"
+else
+  fail "setup_data_dir no aisló el directorio de datos (exit $?)"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+rm -rf "$WORK/data-override"
+mkdir -p "$WORK/data-override"
+if (
+  TMP_ROOT="$WORK/data-override"
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  unset CAMCRAFT_E2E_DATA_DIR
+  CAMCRAFT_DATA_DIR="$WORK/data-del-llamador"
+  setup_data_dir
+  [[ -d "$WORK/data-del-llamador" ]] || exit 10
+  [[ ! -e "$TMP_ROOT/data" ]] || exit 11
+  [[ "$CAMCRAFT_DATA_DIR" == "$WORK/data-del-llamador" ]] || exit 12
+  [[ "$CAMCRAFT_E2E_DATA_DIR" == "$WORK/data-del-llamador" ]] || exit 13
+) >"$WORK/out" 2>"$WORK/err"; then
+  pass "con CAMCRAFT_DATA_DIR del llamador, se respeta y se reenvía al flujo"
+else
+  fail "setup_data_dir no respetó CAMCRAFT_DATA_DIR del llamador (exit $?)"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+rm -rf "$WORK/data-del-llamador"
+
 echo "== los helpers documentados existen en el arnés =="
 for helper in wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete; do
   if grep -Eq "^${helper}\\(\\)" "$HARNESS"; then
