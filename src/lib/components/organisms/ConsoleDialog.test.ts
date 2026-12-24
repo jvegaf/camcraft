@@ -286,6 +286,118 @@ describe('ConsoleDialog', () => {
     ).toHaveLength(1);
   });
 
+  it('shows the script report after a prior refusal when the refreshes are healthy', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    bridge({
+      script_run_inline: () => {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject({
+            code: 'script_refused',
+            message: 'line 1:1: unknown command "validte"'
+          });
+        }
+        return Promise.resolve({
+          schema: 'cam-script-run@1',
+          report: 'valid: document is valid',
+          notices: ''
+        });
+      },
+      // A refresh that succeeds without publishing a document leaves the status line untouched,
+      // so the refusal's error status from the first run is still there before this run starts.
+      document_status: () =>
+        calls === 1 ? Promise.resolve(documentStatus) : Promise.resolve(null)
+    });
+    render(ConsoleDialog);
+    render(StatusBar);
+
+    const textarea = screen.getByRole('textbox', { name: 'Script text' });
+    await user.type(textarea, 'validte');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await waitFor(() =>
+      expect(workbenchState.statusMessage).toBe(
+        'Error: script_refused: line 1:1: unknown command "validte"'
+      )
+    );
+    expect(workbenchState.statusKind).toBe('error');
+
+    await user.clear(textarea);
+    await user.type(textarea, 'validate');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await waitFor(() =>
+      expect(workbenchState.consoleEntries).toEqual([
+        {
+          text: 'validte',
+          ok: false,
+          output: 'script_refused: line 1:1: unknown command "validte"'
+        },
+        {
+          text: 'validate',
+          ok: true,
+          output: 'valid: document is valid'
+        }
+      ])
+    );
+    await waitFor(() =>
+      expect(workbenchState.statusMessage).toBe('valid: document is valid')
+    );
+    expect(workbenchState.statusKind).toBe('ok');
+    const bar = within(screen.getByLabelText('Status bar'));
+    expect(bar.getByText('valid: document is valid')).toBeTruthy();
+    expect(bar.queryByText(/refreshing the view failed/i)).toBeNull();
+  });
+
+  it('still reports a real refresh failure after a prior refusal', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    bridge({
+      script_run_inline: () => {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject({
+            code: 'script_refused',
+            message: 'line 1:1: unknown command "validte"'
+          });
+        }
+        return Promise.resolve({
+          schema: 'cam-script-run@1',
+          report: 'import: board imported',
+          notices: ''
+        });
+      },
+      document_status: () =>
+        calls === 1
+          ? Promise.resolve(documentStatus)
+          : Promise.reject(new Error('document refresh offline'))
+    });
+    render(ConsoleDialog);
+    render(StatusBar);
+
+    const textarea = screen.getByRole('textbox', { name: 'Script text' });
+    await user.type(textarea, 'validte');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(workbenchState.statusKind).toBe('error'));
+
+    await user.clear(textarea);
+    await user.type(textarea, 'import board.dxf');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await waitFor(() =>
+      expect(workbenchState.statusMessage).toBe(
+        'Script ran, but refreshing the view failed: document refresh offline'
+      )
+    );
+    expect(workbenchState.statusKind).toBe('error');
+    expect(
+      within(screen.getByLabelText('Status bar')).getByText(
+        /script ran, but refreshing the view failed: .*document refresh offline/i
+      )
+    ).toBeTruthy();
+  });
+
   it('empties the log with Clear log', async () => {
     const user = userEvent.setup();
     render(ConsoleDialog);

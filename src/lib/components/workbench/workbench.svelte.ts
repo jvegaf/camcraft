@@ -1449,13 +1449,15 @@ export type AlignmentFrameRequest = {
  *
  * The ids are minted against the document's own entity ids so an existing `frame1` cannot clash;
  * the document status installed is the one the backend answered with, and the board revision and
- * `cam_context` are refreshed only after the writes succeeded (or, on a partial failure, after the
- * drills that did land). A refusal answers `false` and is shown verbatim on the status line.
+ * `cam_context` are refreshed only after the writes succeeded. If a later add fails, the drills
+ * already created in this attempt are removed through one compensating `geometry_delete` so a
+ * retry can reuse the same ids; the original refusal is still the one reported on the status line.
+ * A refusal answers `false` and is shown verbatim.
  */
 export async function addAlignmentFrame(
   request: AlignmentFrameRequest
 ): Promise<boolean> {
-  let created = 0;
+  const createdIds: string[] = [];
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const geometry = await invoke<BoardGeometryPayload>('board_geometry');
@@ -1482,7 +1484,7 @@ export async function addAlignmentFrame(
           diameter: request.diameter
         }
       });
-      created += 1;
+      createdIds.push(ids[index]);
       setDocument(edit.document);
     }
     bumpBoardRevision();
@@ -1493,11 +1495,23 @@ export async function addAlignmentFrame(
   } catch (error) {
     const refusal = normalizeCommandRefusal(error);
     workbenchState.twoSidedRefusal = refusal;
-    if (created > 0) {
+    let rolledBack = true;
+    if (createdIds.length > 0) {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const reverted = await invoke<GeometryEdit>('geometry_delete', {
+          request: { entityIds: createdIds }
+        });
+        setDocument(reverted.document);
+      } catch {
+        rolledBack = false;
+      }
       bumpBoardRevision();
       await refreshCamContext();
       setStatus(
-        `Error: ${refusal.code}: ${refusal.message} (${created} of 4 drills added)`,
+        rolledBack
+          ? `Error: ${refusal.code}: ${refusal.message}`
+          : `Error: ${refusal.code}: ${refusal.message} (${createdIds.length} of 4 drills added; rollback failed)`,
         'error'
       );
     } else {
@@ -1647,6 +1661,11 @@ export async function runConsoleScript(text: string): Promise<boolean> {
     .join('\n');
   appendConsoleEntry({ text, ok: true, output });
 
+  // Establish the committed run's own status before refreshing: an error left on the status bar
+  // by an earlier refusal is not a refresh failure of this run, and only a new error (or a new
+  // browser-load failure) produced during this refresh phase counts as one.
+  const priorBrowserLoad = workbenchState.browserLoad;
+  setStatus(output || 'Script ran', 'ok');
   let refreshError: string | null = null;
   try {
     await refreshDocumentStatus();
@@ -1662,7 +1681,11 @@ export async function runConsoleScript(text: string): Promise<boolean> {
   if (refreshError === null && workbenchState.statusKind === 'error') {
     refreshError = workbenchState.statusMessage.replace(/^(?:Error:\s*)+/, '');
   }
-  if (refreshError === null && workbenchState.browserLoad.status === 'error') {
+  if (
+    refreshError === null &&
+    workbenchState.browserLoad.status === 'error' &&
+    workbenchState.browserLoad !== priorBrowserLoad
+  ) {
     refreshError = workbenchState.browserLoad.message;
   }
   if (refreshError !== null) {

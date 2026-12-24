@@ -2576,6 +2576,146 @@ describe('workbench 2-Sided geometry edits', () => {
     expect(workbenchState.statusKind).toBe('error');
   });
 
+  it('addAlignmentFrame rolls back drills added before a later failure and reports the original refusal', async () => {
+    const calls: [string, unknown][] = [];
+    const live = new Set(['c1', 'D1', 'S1']);
+    const refusal = {
+      code: 'geometry_refused',
+      message: 'drill layer is full'
+    };
+    let rejectThird = true;
+    restore = installBridge(async (cmd, args) => {
+      calls.push([cmd, args]);
+      if (cmd === 'board_geometry') {
+        return {
+          ...geometry,
+          layers: geometry.layers.map(layer => ({
+            ...layer,
+            contours: (layer.contours ?? []).filter(e => live.has(e.id)),
+            drills: (layer.drills ?? []).filter(e => live.has(e.id)),
+            slots: (layer.slots ?? []).filter(e => live.has(e.id))
+          }))
+        };
+      }
+      if (cmd === 'geometry_add_drill') {
+        const id = (args as { request: { entityId: string } }).request.entityId;
+        if (live.has(id)) {
+          throw { code: 'duplicate_entity', message: `id ${id} taken` };
+        }
+        if (rejectThird && id === 'frame3') throw refusal;
+        live.add(id);
+        return geometryEdit();
+      }
+      if (cmd === 'geometry_delete') {
+        for (const id of (args as { request: { entityIds: string[] } }).request
+          .entityIds) {
+          live.delete(id);
+        }
+        return geometryEdit(false);
+      }
+      if (cmd === 'cam_context') {
+        return { schema: 'cam-context@2', layers: [] };
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const applied = await addAlignmentFrame({
+      layerId: 'drill',
+      x: 25,
+      y: 20,
+      diameter: 0.3
+    });
+
+    expect(applied).toBe(false);
+    expect(calls.map(([cmd]) => cmd)).toEqual([
+      'board_geometry',
+      'geometry_add_drill',
+      'geometry_add_drill',
+      'geometry_add_drill',
+      'geometry_delete',
+      'cam_context'
+    ]);
+    expect(calls[4]).toEqual([
+      'geometry_delete',
+      { request: { entityIds: ['frame1', 'frame2'] } }
+    ]);
+    expect(workbenchState.twoSidedRefusal).toEqual(refusal);
+    expect(workbenchState.statusMessage).toBe(
+      'Error: geometry_refused: drill layer is full'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+    expect(workbenchState.document?.dirty).toBe(false);
+    expect([...live].sort()).toEqual(['D1', 'S1', 'c1']);
+
+    // The compensating delete freed frame1 and frame2, so a retry can reuse them.
+    rejectThird = false;
+    calls.length = 0;
+    expect(
+      await addAlignmentFrame({
+        layerId: 'drill',
+        x: 25,
+        y: 20,
+        diameter: 0.3
+      })
+    ).toBe(true);
+    expect(
+      calls
+        .filter(([cmd]) => cmd === 'geometry_add_drill')
+        .map(
+          ([, args]) =>
+            (args as { request: { entityId: string } }).request.entityId
+        )
+    ).toEqual(['frame1', 'frame2', 'frame3', 'frame4']);
+    expect(calls.some(([cmd]) => cmd === 'geometry_delete')).toBe(false);
+  });
+
+  it('addAlignmentFrame still reports the original refusal when its compensating delete fails', async () => {
+    const calls: string[] = [];
+    restore = installBridge(async cmd => {
+      calls.push(cmd);
+      if (cmd === 'board_geometry') return geometry;
+      if (
+        cmd === 'geometry_add_drill' &&
+        calls.filter(c => c === cmd).length < 3
+      ) {
+        return geometryEdit();
+      }
+      if (cmd === 'geometry_delete') {
+        throw { code: 'rollback_refused', message: 'cannot delete drill' };
+      }
+      if (cmd === 'cam_context') return { schema: 'cam-context@2', layers: [] };
+      throw {
+        code: 'geometry_refused',
+        message: 'drill layer is full'
+      };
+    });
+
+    expect(
+      await addAlignmentFrame({
+        layerId: 'drill',
+        x: 25,
+        y: 20,
+        diameter: 0.3
+      })
+    ).toBe(false);
+    expect(calls).toEqual([
+      'board_geometry',
+      'geometry_add_drill',
+      'geometry_add_drill',
+      'geometry_add_drill',
+      'geometry_delete',
+      'cam_context'
+    ]);
+    expect(workbenchState.twoSidedRefusal).toEqual({
+      code: 'geometry_refused',
+      message: 'drill layer is full'
+    });
+    expect(workbenchState.statusMessage).toBe(
+      'Error: geometry_refused: drill layer is full (2 of 4 drills added; rollback failed)'
+    );
+    expect(workbenchState.statusKind).toBe('error');
+  });
+
   it("mirrorLayerX sends the selected layers' entity ids in one geometry_mirror step", async () => {
     const calls: [string, unknown][] = [];
     restore = installBridge(async (cmd, args) => {
@@ -2770,6 +2910,37 @@ describe('workbench command console (154 T7, S7)', () => {
       'Error: script_refused: line 1:1: unknown command "validte"'
     );
     expect(workbenchState.statusKind).toBe('error');
+  });
+
+  it('reports the script result after an earlier refusal when the refreshes are healthy', async () => {
+    let calls = 0;
+    restore = installBridge(async cmd => {
+      if (cmd === 'script_run_inline') {
+        calls += 1;
+        if (calls === 1) {
+          throw {
+            code: 'script_refused',
+            message: 'line 1:1: unknown command "validte"'
+          };
+        }
+        return {
+          schema: 'cam-script-run@1',
+          report: 'valid: document is valid',
+          notices: ''
+        };
+      }
+      // The second refresh succeeds without publishing a document, leaving the refusal's
+      // error status untouched unless the run establishes its own baseline.
+      if (cmd === 'document_status') return calls === 1 ? documentStatus : null;
+      if (cmd === 'cam_context') return camContext;
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    expect(await runConsoleScript('validte')).toBe(false);
+    expect(workbenchState.statusKind).toBe('error');
+    expect(await runConsoleScript('validate')).toBe(true);
+    expect(workbenchState.statusMessage).toBe('valid: document is valid');
+    expect(workbenchState.statusKind).toBe('ok');
   });
 
   it('reports a post-commit refresh failure without rejecting the script or appending a refusal', async () => {

@@ -26,6 +26,24 @@ let diameter = $state(DEFAULT_DRILL_DIAMETER);
 let frameLayerId = $state('');
 let mirrorTarget = $state(ALL_LAYERS);
 let defaultsApplied = $state(false);
+let pending = $state(false);
+
+function isPositiveFinite(raw: unknown): boolean {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return false;
+  const text = raw.toString().trim();
+  const value = Number(text);
+  return text !== '' && Number.isFinite(value) && value > 0;
+}
+
+async function runPending(action: () => Promise<boolean>) {
+  if (pending) return;
+  pending = true;
+  try {
+    await action();
+  } finally {
+    pending = false;
+  }
+}
 
 const drillLayerId = $derived(
   workbenchState.browserSources.find(layer => layer.role === 'drill')?.id ??
@@ -35,9 +53,9 @@ const cornersText = $derived(
   `(${-Number(halfWidth)}, ${Number(halfHeight)}), (${Number(halfWidth)}, ${Number(halfHeight)}), (${-Number(halfWidth)}, ${-Number(halfHeight)}), (${Number(halfWidth)}, ${-Number(halfHeight)})`
 );
 const frameValid = $derived(
-  Number.isFinite(Number(halfWidth)) &&
-    Number.isFinite(Number(halfHeight)) &&
-    Number.isFinite(Number(diameter)) &&
+  isPositiveFinite(halfWidth) &&
+    isPositiveFinite(halfHeight) &&
+    isPositiveFinite(diameter) &&
     frameLayerId !== ''
 );
 
@@ -82,12 +100,14 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 function handleFrame() {
-  void addAlignmentFrame({
-    layerId: frameLayerId,
-    x: Number(halfWidth),
-    y: Number(halfHeight),
-    diameter: Number(diameter)
-  });
+  void runPending(() =>
+    addAlignmentFrame({
+      layerId: frameLayerId,
+      x: Number(halfWidth),
+      y: Number(halfHeight),
+      diameter: Number(diameter)
+    })
+  );
 }
 
 function handleMirror() {
@@ -95,7 +115,7 @@ function handleMirror() {
     mirrorTarget === ALL_LAYERS
       ? workbenchState.browserSources.map(layer => layer.id)
       : [mirrorTarget];
-  void mirrorLayerX(layerIds);
+  void runPending(() => mirrorLayerX(layerIds));
 }
 
 const overlay = css({
@@ -242,6 +262,11 @@ const empty = css({
   textStyle: 'small',
   color: 'textOff'
 });
+const invalidText = css({
+  m: '0',
+  textStyle: 'small',
+  color: 'danger'
+});
 const refusalText = css({
   m: '0',
   px: '16px',
@@ -336,10 +361,15 @@ const refusalText = css({
             </select>
           </label>
           <p class={hint}>{cornersText}</p>
+          {#if !frameValid && workbenchState.document}
+            <p class={invalidText} data-testid="two-sided-frame-invalid">
+              Frame X, Frame Y, and drill diameter must be positive numbers.
+            </p>
+          {/if}
           <button
             type="button"
             class={action}
-            disabled={!workbenchState.document || !frameValid}
+            disabled={!workbenchState.document || !frameValid || pending}
             onclick={handleFrame}
           >
             Create alignment frame
@@ -376,7 +406,7 @@ const refusalText = css({
           <button
             type="button"
             class={action}
-            disabled={!workbenchState.document}
+            disabled={!workbenchState.document || pending}
             onclick={handleMirror}
           >
             Reflect in X

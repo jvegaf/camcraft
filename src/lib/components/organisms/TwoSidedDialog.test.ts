@@ -79,6 +79,14 @@ const geometryEdit = {
   removedEntities: []
 };
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(res => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 function bridge(overrides: Record<string, unknown> = {}) {
   invokeMock.mockImplementation((command: string) => {
     switch (command) {
@@ -94,12 +102,13 @@ function bridge(overrides: Record<string, unknown> = {}) {
     }
   });
   for (const [command, answer] of Object.entries(overrides)) {
+    const previous = invokeMock.getMockImplementation();
     invokeMock.mockImplementation((cmd: string) =>
       cmd === command
         ? typeof answer === 'function'
           ? (answer as () => unknown)()
           : Promise.resolve(answer)
-        : invokeMock.getMockImplementation()?.(cmd)
+        : previous?.(cmd)
     );
   }
 }
@@ -371,6 +380,142 @@ describe('TwoSidedDialog', () => {
     );
     expect(workbenchState.statusKind).toBe('error');
     expect(workbenchState.document?.dirty).toBe(false);
+  });
+
+  it('disables the frame action with a reason when a numeric field is blank, zero, or negative', async () => {
+    const user = userEvent.setup();
+    render(TwoSidedDialog);
+
+    const dialog = screen.getByRole('dialog', { name: '2-Sided' });
+    const frame = within(dialog).getByRole('button', {
+      name: 'Create alignment frame'
+    }) as HTMLButtonElement;
+    const x = within(dialog).getByRole('spinbutton', { name: 'Frame X (mm)' });
+    const y = within(dialog).getByRole('spinbutton', { name: 'Frame Y (mm)' });
+    const diameter = within(dialog).getByRole('spinbutton', {
+      name: 'Drill diameter (mm)'
+    });
+
+    async function setFields(a: string, b: string, c: string) {
+      for (const [field, value] of [
+        [x, a],
+        [y, b],
+        [diameter, c]
+      ] as const) {
+        await user.clear(field);
+        if (value !== '') await user.type(field, value);
+      }
+    }
+
+    await waitFor(() => expect(frame.disabled).toBe(false));
+    for (const [a, b, c] of [
+      ['', '20', '0.3'],
+      ['0', '20', '0.3'],
+      ['25', '0', '0.3'],
+      ['25', '20', '0'],
+      ['-25', '20', '0.3']
+    ]) {
+      await setFields(a, b, c);
+      expect(frame.disabled, `fields ${a}, ${b}, ${c}`).toBe(true);
+      expect(screen.getByTestId('two-sided-frame-invalid').textContent).toMatch(
+        /positive numbers/i
+      );
+    }
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_add_drill')
+    ).toHaveLength(0);
+
+    await setFields('25', '20', '0.3');
+    expect(frame.disabled).toBe(false);
+    expect(screen.queryByTestId('two-sided-frame-invalid')).toBeNull();
+  });
+
+  it('does not dispatch a second Reflect in X while the first is awaiting IPC', async () => {
+    const user = userEvent.setup();
+    const mirror = deferred<typeof geometryEdit>();
+    bridge({ geometry_mirror: () => mirror.promise });
+    render(TwoSidedDialog);
+
+    const button = (await screen.findByRole('button', {
+      name: 'Reflect in X'
+    })) as HTMLButtonElement;
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('combobox', {
+            name: 'Layers to reflect in X'
+          }) as HTMLSelectElement
+        ).value
+      ).toBe('drill')
+    );
+
+    await user.click(button);
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_mirror')
+      ).toHaveLength(1)
+    );
+    expect(button.disabled).toBe(true);
+    await user.click(button);
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_mirror')
+    ).toHaveLength(1);
+
+    mirror.resolve(geometryEdit);
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_mirror')
+      ).toHaveLength(2)
+    );
+  });
+
+  it('does not dispatch a second alignment frame while the first is awaiting IPC', async () => {
+    const user = userEvent.setup();
+    const drill = deferred<typeof geometryEdit>();
+    bridge({ geometry_add_drill: () => drill.promise });
+    render(TwoSidedDialog);
+
+    const frame = (await screen.findByRole('button', {
+      name: 'Create alignment frame'
+    })) as HTMLButtonElement;
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole('combobox', {
+            name: 'Frame layer'
+          }) as HTMLSelectElement
+        ).value
+      ).toBe('drill')
+    );
+
+    await user.click(frame);
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_add_drill')
+      ).toHaveLength(1)
+    );
+    expect(frame.disabled).toBe(true);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Reflect in X'
+        }) as HTMLButtonElement
+      ).disabled
+    ).toBe(true);
+    await user.click(frame);
+    expect(
+      invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_add_drill')
+    ).toHaveLength(1);
+
+    drill.resolve(geometryEdit);
+    await waitFor(() =>
+      expect(
+        invokeMock.mock.calls.filter(([cmd]) => cmd === 'geometry_add_drill')
+      ).toHaveLength(4)
+    );
+    await waitFor(() => expect(frame.disabled).toBe(false));
   });
 
   it('closes on Escape and on the close button', async () => {
