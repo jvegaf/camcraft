@@ -105,6 +105,15 @@ fn rapid_positions(moves: &[Move]) -> Vec<Point3> {
     .collect()
 }
 
+/// Rapid destinations at the document's safe Z: the approach and reposition rapids, without the
+/// working-clearance descent that precedes each hole's plunge.
+fn safe_z_rapids(moves: &[Move]) -> Vec<Point3> {
+  rapid_positions(moves)
+    .into_iter()
+    .filter(|to| (to.z.mm() - cam_model::DEFAULT_SAFE_Z_MM).abs() < 1.0e-9)
+    .collect()
+}
+
 /// Z of every move that ends the hole, i.e. every retract.
 fn retract_depths(moves: &[Move]) -> Vec<f64> {
   moves
@@ -135,6 +144,9 @@ fn four_holes_on_a_square_follow_the_nearest_neighbour_tour() {
       Move::Rapid {
         to: Point3::new(30.0, 40.0, 5.0)
       },
+      Move::Rapid {
+        to: Point3::new(30.0, 40.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
+      },
       Move::Feed {
         to: Point3::new(30.0, 40.0, -7.0)
       },
@@ -143,6 +155,9 @@ fn four_holes_on_a_square_follow_the_nearest_neighbour_tour() {
       },
       Move::Rapid {
         to: Point3::new(50.0, 40.0, 5.0)
+      },
+      Move::Rapid {
+        to: Point3::new(50.0, 40.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
       },
       Move::Feed {
         to: Point3::new(50.0, 40.0, -7.0)
@@ -153,6 +168,9 @@ fn four_holes_on_a_square_follow_the_nearest_neighbour_tour() {
       Move::Rapid {
         to: Point3::new(50.0, 60.0, 5.0)
       },
+      Move::Rapid {
+        to: Point3::new(50.0, 60.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
+      },
       Move::Feed {
         to: Point3::new(50.0, 60.0, -7.0)
       },
@@ -161,6 +179,9 @@ fn four_holes_on_a_square_follow_the_nearest_neighbour_tour() {
       },
       Move::Rapid {
         to: Point3::new(30.0, 60.0, 5.0)
+      },
+      Move::Rapid {
+        to: Point3::new(30.0, 60.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
       },
       Move::Feed {
         to: Point3::new(30.0, 60.0, -7.0)
@@ -183,6 +204,9 @@ fn pecks_step_down_and_full_retracts_reach_safe_z() {
     vec![
       Move::Rapid {
         to: Point3::new(30.0, 40.0, 5.0)
+      },
+      Move::Rapid {
+        to: Point3::new(30.0, 40.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
       },
       Move::Feed {
         to: Point3::new(30.0, 40.0, -3.0)
@@ -235,6 +259,9 @@ fn amount_retracts_lift_one_amount_above_the_peck_just_finished() {
     vec![
       Move::Rapid {
         to: Point3::new(30.0, 40.0, 5.0)
+      },
+      Move::Rapid {
+        to: Point3::new(30.0, 40.0, cam_ops::shared::PLUNGE_CLEARANCE_MM)
       },
       Move::Feed {
         to: Point3::new(30.0, 40.0, -3.0)
@@ -289,8 +316,8 @@ fn a_zero_peck_depth_cuts_the_hole_in_one_plunge() {
   assert_eq!(plunges, vec![-7.0], "no peck means one plunge");
   assert_eq!(
     path.moves.len(),
-    3,
-    "rapid, one plunge and one retract: {:?}",
+    4,
+    "approach rapid, clearance rapid, one plunge and one retract: {:?}",
     path.moves
   );
   assert_eq!(
@@ -378,7 +405,7 @@ fn holes_are_drilled_at_their_machine_position() {
   let path = run(&holes, &params(0.0, RetractMode::Full, 7.0), &job);
 
   assert_eq!(
-    rapid_positions(&path.moves),
+    safe_z_rapids(&path.moves),
     vec![Point3::new(30.0, 60.0, 5.0)],
     "a top-left origin flips document y onto machine y"
   );
@@ -407,7 +434,7 @@ fn a_bank_of_three_drills_picks_the_nearest_index_and_compensates_x() {
     "from x = 0, 10, 40 and 100 the nearest head is 0, 0, -24 and -64 mm from the hole"
   );
   assert_eq!(
-    rapid_positions(&path.moves),
+    safe_z_rapids(&path.moves),
     vec![
       Point3::new(0.0, 20.0, 5.0),
       Point3::new(10.0, 20.0, 5.0),
@@ -460,7 +487,7 @@ fn head_travel_stays_within_half_the_bank_width() {
   let half_bank = f64::from(count - 1) * pitch / 2.0;
 
   let mut previous = Point2::new(0.0, 0.0);
-  for position in rapid_positions(&path.moves) {
+  for position in safe_z_rapids(&path.moves) {
     let step = (position.x.mm() - previous.x).abs();
     assert!(
       step <= half_bank + 1.0e-9,
@@ -471,7 +498,7 @@ fn head_travel_stays_within_half_the_bank_width() {
 
   // Every compensation is a whole number of pitches below count * pitch, which is what puts a drill
   // over the hole rather than near it.
-  for (position, hole_x) in rapid_positions(&path.moves).iter().zip([0.0, 40.0, 80.0]) {
+  for (position, hole_x) in safe_z_rapids(&path.moves).iter().zip([0.0, 40.0, 80.0]) {
     let rest = hole_x - position.x.mm();
     assert!(
       (-1.0e-9..f64::from(count) * pitch).contains(&rest),
@@ -596,6 +623,48 @@ fn a_non_positive_tool_diameter_is_refused() {
   assert!(
     matches!(error, ToolpathError::InvalidToolDiameter),
     "{error:?}"
+  );
+}
+
+/// Each hole rapids down to a working clearance above the stock top before the first feed plunge;
+/// intermediate pecks still start from their own partial retract, and the last retract still clears
+/// the hole to safe Z.
+#[test]
+fn drill_moves_rapid_to_working_clearance_before_feeding_through_material() {
+  use cam_ops::shared::PLUNGE_CLEARANCE_MM;
+
+  let holes = vec![hole("h1", 30.0, 40.0)];
+  let request = params(
+    2.0,
+    RetractMode::Amount {
+      amount: Length::from_mm(0.5),
+    },
+    5.0,
+  );
+  let path = run(&holes, &request, &job());
+  let safe_z = request.safe_z;
+  let clearance_z = Length::from_mm(PLUNGE_CLEARANCE_MM);
+  let at = |z: f64| Point3::new(30.0, 40.0, z);
+
+  assert_eq!(
+    path.moves,
+    vec![
+      Move::Rapid { to: at(safe_z.mm()) },
+      Move::Rapid { to: at(clearance_z.mm()) },
+      Move::Feed { to: at(-2.0) },
+      Move::Retract { to: at(-1.5) },
+      Move::Feed { to: at(-4.0) },
+      Move::Retract { to: at(-3.5) },
+      Move::Feed { to: at(-5.0) },
+      Move::Retract { to: at(safe_z.mm()) },
+    ],
+    "the first plunge feeds through clearance + first peck, never from safe Z"
+  );
+  let first_plunge = clearance_z.mm() - (-2.0);
+  assert!(
+    (first_plunge - (PLUNGE_CLEARANCE_MM + 2.0)).abs() < 1.0e-9,
+    "the plunge length dropped from {} mm to {first_plunge} mm",
+    safe_z.mm() + 2.0
   );
 }
 

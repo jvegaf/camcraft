@@ -114,7 +114,10 @@ fn run_with(contour: &Contour, params: &PocketParams, tool: &ToolSpec) -> Pocket
 fn work_units(moves: &[Move]) -> Vec<Vec<Move>> {
   let mut work_units: Vec<Vec<Move>> = Vec::new();
   for movement in moves {
-    if work_units.is_empty() || matches!(movement, Move::Rapid { .. }) {
+    // The clearance rapid belongs to the approach of the unit that starts at safe Z.
+    if work_units.is_empty()
+      || matches!(movement, Move::Rapid { to } if (to.z.mm() - cam_model::DEFAULT_SAFE_Z_MM).abs() < 1.0e-9)
+    {
       work_units.push(Vec::new());
     }
     if let Some(current) = work_units.last_mut() {
@@ -143,8 +146,12 @@ fn cut_path(unit: &[Move]) -> Vec<Point2> {
     let to = movement.destination().xy();
     match movement {
       Move::Rapid { .. } => {
-        points.push(to);
-        previous = Some(to);
+        if previous.map_or(true, |last| {
+          !last.is_near(to, cam_geom::TolerancePolicy::uniform(1.0e-9))
+        }) {
+          points.push(to);
+          previous = Some(to);
+        }
       }
       Move::Feed { .. } | Move::Arc { .. } | Move::Helix { .. } => {
         if previous.map_or(true, |last| {
@@ -734,8 +741,10 @@ fn every_cutting_move_is_at_its_pass_depth() {
         }
         Move::Rapid { to } | Move::Retract { to } => {
           assert!(
-            (to.z.mm() - safe_z).abs() < 1.0e-9,
-            "a rapid or retract must sit at safe Z"
+            (to.z.mm() - safe_z).abs() < 1.0e-9
+              || (matches!(movement, Move::Rapid { .. })
+                && (to.z.mm() - cam_ops::shared::PLUNGE_CLEARANCE_MM).abs() < 1.0e-9),
+            "a rapid sits at safe Z or working clearance and a retract sits at safe Z"
           );
         }
       }
@@ -779,6 +788,47 @@ fn invalid_tool_depth_and_range_are_refused() {
     })
     .expect_err("refused");
     assert_eq!(error, expected);
+  }
+}
+
+/// Every pocket ring and raster span rapids down to a working clearance above the stock top
+/// before feeding through the material, so the slow plunge rate only pays for `clearance + depth`.
+#[test]
+fn pocket_moves_rapid_to_working_clearance_before_feeding_through_material() {
+  use cam_ops::shared::PLUNGE_CLEARANCE_MM;
+
+  let safe_z = Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  let clearance_z = Length::from_mm(PLUNGE_CLEARANCE_MM);
+  let cut_depth = 1.2;
+  for strategy in [PocketStrategy::Offset, PocketStrategy::Raster] {
+    let path = run(&square(40.0), &params(strategy, 0.0, 5.0, cut_depth, cut_depth));
+    assert!(!path.moves.is_empty(), "{strategy:?} cuts something");
+    let mut plunges = Vec::new();
+    for (index, movement) in path.moves.iter().enumerate() {
+      match movement {
+        Move::Rapid { to } => assert!(
+          to.z == safe_z || to.z == clearance_z,
+          "{strategy:?}: every rapid sits at safe Z or working clearance, got {}",
+          to.z.mm()
+        ),
+        Move::Feed { to }
+          if index > 0 && to.z < path.moves[index - 1].destination().z =>
+        {
+          plunges.push(path.moves[index - 1].destination().z.mm() - to.z.mm());
+        }
+        Move::Retract { to } => assert_eq!(
+          to.z, safe_z,
+          "{strategy:?}: the retract still lifts to safe Z"
+        ),
+        _ => {}
+      }
+    }
+    assert!(!plunges.is_empty(), "{strategy:?} plunges into material");
+    let expected = PLUNGE_CLEARANCE_MM + cut_depth;
+    assert!(
+      plunges.iter().all(|length| (length - expected).abs() < 1.0e-9),
+      "{strategy:?}: each plunge feeds through clearance + cut depth only ({expected} mm), got {plunges:?}"
+    );
   }
 }
 

@@ -454,7 +454,7 @@ fn pins() -> Vec<Columns> {
     (
       "kicad-large-pours",
       "drill",
-      measured(753, 251, 502, 1812.9604945991339),
+      measured(1004, 251, 753, 1812.9604945991339),
       flatcam(516, 251, 265, 6714.028581935106),
     ),
     (
@@ -472,7 +472,7 @@ fn pins() -> Vec<Columns> {
     (
       "substitute-easyeda",
       "drill",
-      measured(495, 165, 330, 1169.5291553719528),
+      measured(660, 165, 495, 1169.5291553719528),
       flatcam(338, 165, 173, 3935.97866601623),
     ),
   ] {

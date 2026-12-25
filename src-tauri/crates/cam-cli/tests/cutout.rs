@@ -195,7 +195,7 @@ fn cutout_reports_every_cutout_toolpath_it_cuts() {
   assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
   assert_eq!(
     stdout(&output),
-    "cutout Board cutout: 1 contour(s), 14 move(s)\ncutout: 1 toolpath(s), 14 move(s)\n",
+    "cutout Board cutout: 1 contour(s), 16 move(s)\ncutout: 1 toolpath(s), 16 move(s)\n",
     "{}",
     stderr(&output)
   );

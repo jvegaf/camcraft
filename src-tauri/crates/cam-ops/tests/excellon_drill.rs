@@ -234,23 +234,35 @@ fn a_pecked_slot_never_rapids_while_it_changes_height() {
   let moves = &plan.groups[0].moves;
   // The program starts parked at clearance over the machine origin, which is where the first rapid
   // begins: a rapid that lifts from Z0 would be this first move, not a reposition between pecks.
+  // The one descending rapid to working clearance before the first plunge is allowed; no other
+  // rapid (in particular no peck reposition) may change height.
+  let safe_z = cam_model::DEFAULT_SAFE_Z_MM;
+  let clearance_z = cam_ops::shared::PLUNGE_CLEARANCE_MM;
   let mut previous = cam_move::Point3 {
     x: Length::ZERO,
     y: Length::ZERO,
-    z: Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+    z: Length::from_mm(safe_z),
   };
+  let mut clearance_rapids = 0;
   for movement in moves {
     let to = movement.destination();
     if matches!(movement, cam_move::Move::Rapid { .. }) {
-      assert!(
-        (to.z.mm() - previous.z.mm()).abs() < 1.0e-9,
-        "a rapid changed height from {} to {}: {moves:?}",
-        previous.z.mm(),
-        to.z.mm()
-      );
+      if (previous.z.mm() - safe_z).abs() < 1.0e-9
+        && (to.z.mm() - clearance_z).abs() < 1.0e-9
+      {
+        clearance_rapids += 1;
+      } else {
+        assert!(
+          (to.z.mm() - previous.z.mm()).abs() < 1.0e-9,
+          "a rapid changed height from {} to {}: {moves:?}",
+          previous.z.mm(),
+          to.z.mm()
+        );
+      }
     }
     previous = to;
   }
+  assert_eq!(clearance_rapids, 1, "one clearance descent per slot: {moves:?}");
   // And it did peck more than once, so the rule above had a reposition to judge.
   let rapids = moves
     .iter()

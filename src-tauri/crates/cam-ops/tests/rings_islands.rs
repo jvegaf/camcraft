@@ -143,7 +143,10 @@ fn run_error(
 fn work_units(moves: &[Move]) -> Vec<Vec<Move>> {
   let mut work_units: Vec<Vec<Move>> = Vec::new();
   for movement in moves {
-    if work_units.is_empty() || matches!(movement, Move::Rapid { .. }) {
+    // The clearance rapid belongs to the approach of the unit that starts at safe Z.
+    if work_units.is_empty()
+      || matches!(movement, Move::Rapid { to } if (to.z.mm() - cam_model::DEFAULT_SAFE_Z_MM).abs() < 1.0e-9)
+    {
       work_units.push(Vec::new());
     }
     if let Some(current) = work_units.last_mut() {
@@ -161,8 +164,12 @@ fn cut_path(unit: &[Move]) -> Vec<Point2> {
     let to = movement.destination().xy();
     match movement {
       Move::Rapid { .. } => {
-        points.push(to);
-        previous = Some(to);
+        if previous.map_or(true, |last| {
+          !last.is_near(to, cam_geom::TolerancePolicy::uniform(1.0e-9))
+        }) {
+          points.push(to);
+          previous = Some(to);
+        }
       }
       Move::Feed { .. } | Move::Arc { .. } | Move::Helix { .. } => {
         if previous.map_or(true, |last| {

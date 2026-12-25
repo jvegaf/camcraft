@@ -831,20 +831,28 @@ fn a_cutout_appends_its_mouse_bite_drills_to_the_contour_motion() {
 
   let extras = &moves[contour_moves.len()..];
   assert_eq!(
-    extras.len() % 3,
+    extras.len() % 4,
     0,
-    "each bite is rapid-to-centre, plunge, retract: {extras:?}"
+    "each bite is rapid-to-centre, clearance rapid, plunge, retract: {extras:?}"
   );
   let mut centres = Vec::new();
-  for bite in extras.chunks(3) {
-    let (Move::Rapid { to: rapid }, Move::Feed { to: plunge }, Move::Retract { to: retract }) =
-      (bite[0], bite[1], bite[2])
+  for bite in extras.chunks(4) {
+    let (
+      Move::Rapid { to: rapid },
+      Move::Rapid { to: clearance },
+      Move::Feed { to: plunge },
+      Move::Retract { to: retract },
+    ) = (bite[0], bite[1], bite[2], bite[3])
     else {
-      panic!("a bite is a rapid, a plunge and a retract, saw {bite:?}");
+      panic!("a bite is two rapids, a plunge and a retract, saw {bite:?}");
     };
     assert!(
       (rapid.z.mm() - with_bites.safe_z.mm()).abs() < 1.0e-9,
       "the bite approaches at clearance: {rapid:?}"
+    );
+    assert!(
+      (clearance.z.mm() - cam_ops::shared::PLUNGE_CLEARANCE_MM).abs() < 1.0e-9,
+      "the bite drops to working clearance before the plunge: {clearance:?}"
     );
     assert_eq!(
       (rapid.x.mm(), rapid.y.mm()),
@@ -893,7 +901,11 @@ fn a_slot_drills_one_hit_at_its_midpoint_in_drill_mode() {
   .expect("the slot machines without refusal");
 
   let moves = &stream.segments[0].moves;
-  assert_eq!(moves.len(), 3, "one hit: rapid, plunge, retract: {moves:?}");
+  assert_eq!(
+    moves.len(),
+    4,
+    "one hit: approach, clearance rapid, plunge, retract: {moves:?}"
+  );
   for motion in moves {
     let to = motion.destination();
     assert!(
@@ -910,12 +922,22 @@ fn a_slot_drills_one_hit_at_its_midpoint_in_drill_mode() {
     other => panic!("the hit opens with a rapid, got {other:?}"),
   }
   match &moves[1] {
+    Move::Rapid { to } => {
+      assert_eq!(
+        to.z.mm(),
+        cam_ops::shared::PLUNGE_CLEARANCE_MM,
+        "the hit rapids to working clearance before the plunge"
+      );
+    }
+    other => panic!("the hit drops to working clearance with a rapid, got {other:?}"),
+  }
+  match &moves[2] {
     Move::Feed { to } => {
       assert_eq!(to.z.mm(), -1.6, "the plunge reaches the depth the operation asks for");
     }
     other => panic!("the hit plunges with a feed, got {other:?}"),
   }
-  assert!(matches!(moves[2], Move::Retract { .. }), "{moves:?}");
+  assert!(matches!(moves[3], Move::Retract { .. }), "{moves:?}");
 }
 
 /// O21, S17: the same slot at `Trajectory` mode machines as one routed pass along the slot's length,
@@ -932,7 +954,11 @@ fn a_slot_routes_along_its_length_in_trajectory_mode() {
   .expect("the slot machines without refusal");
 
   let moves = &stream.segments[0].moves;
-  assert_eq!(moves.len(), 4, "rapid, plunge, route, retract: {moves:?}");
+  assert_eq!(
+    moves.len(),
+    5,
+    "approach, clearance rapid, plunge, route, retract: {moves:?}"
+  );
   match &moves[0] {
     Move::Rapid { to } => {
       assert_eq!(to.x.mm(), 10.0);
@@ -942,6 +968,16 @@ fn a_slot_routes_along_its_length_in_trajectory_mode() {
     other => panic!("the slot opens with a rapid, got {other:?}"),
   }
   match &moves[1] {
+    Move::Rapid { to } => {
+      assert_eq!(
+        to.z.mm(),
+        cam_ops::shared::PLUNGE_CLEARANCE_MM,
+        "the slot rapids to working clearance before the plunge"
+      );
+    }
+    other => panic!("the slot drops to working clearance with a rapid, got {other:?}"),
+  }
+  match &moves[2] {
     Move::Feed { to } => {
       assert_eq!(to.x.mm(), 10.0);
       assert_eq!(to.y.mm(), 10.0);
@@ -949,7 +985,7 @@ fn a_slot_routes_along_its_length_in_trajectory_mode() {
     }
     other => panic!("the slot plunges with a feed, got {other:?}"),
   }
-  match &moves[2] {
+  match &moves[3] {
     Move::Feed { to } => {
       assert_eq!(to.x.mm(), 20.0, "the route runs the slot's full length");
       assert_eq!(to.y.mm(), 10.0);
@@ -957,7 +993,7 @@ fn a_slot_routes_along_its_length_in_trajectory_mode() {
     }
     other => panic!("the slot routes with a feed, got {other:?}"),
   }
-  match &moves[3] {
+  match &moves[4] {
     Move::Retract { to } => {
       assert_eq!(to.x.mm(), 20.0);
       assert_eq!(to.y.mm(), 10.0);
@@ -1005,12 +1041,14 @@ fn a_panelize_grid_emits_one_copy_of_the_contour_per_grid_position() {
   );
 
   let moves = &stream.segments[0].moves;
-  // One copy is one approach rapid, one plunge and one walk, so the four approaches mark the four
-  // grid positions on the cited square's own start corner (10, 10).
+  // One copy is one approach rapid at safe Z, one clearance rapid, one plunge and one walk, so the
+  // four approaches mark the four grid positions on the cited square's own start corner (10, 10).
   let starts: Vec<(f64, f64)> = moves
     .iter()
     .filter_map(|motion| match motion {
-      Move::Rapid { to } => Some((to.x.mm(), to.y.mm())),
+      Move::Rapid { to } if (to.z.mm() - stream.safe_z.mm()).abs() < 1.0e-9 => {
+        Some((to.x.mm(), to.y.mm()))
+      }
       _ => None,
     })
     .collect();
@@ -1297,7 +1335,9 @@ fn a_panelize_grid_over_the_absolute_cap_is_refused_before_it_is_attempted() {
   let approaches = stream.segments[0]
     .moves
     .iter()
-    .filter(|motion| matches!(motion, Move::Rapid { .. }))
+    .filter(|motion| {
+      matches!(motion, Move::Rapid { to } if (to.z.mm() - stream.safe_z.mm()).abs() < 1.0e-9)
+    })
     .count();
   assert_eq!(approaches, 100, "one approach per copy");
 }

@@ -408,6 +408,10 @@ fn cut_ring(moves: &mut Vec<Move>, job: &Job, safe_z: Length, ring: &Contour, z:
   };
   let start = machine_point(job, first.start_point());
   moves.push(Move::Rapid { to: point3(start, safe_z) });
+  // Rapid down to working clearance above the stock top, then feed only through the material
+  // at the slow plunge rate; never climb above the document's clearance.
+  let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+  moves.push(Move::Rapid { to: point3(start, clearance_z) });
   moves.push(Move::Feed {
     to: point3(start, Length::from_mm(z)),
   });
@@ -439,6 +443,10 @@ fn cut_span(moves: &mut Vec<Move>, job: &Job, safe_z: Length, from: Point2, to: 
   let start = machine_point(job, from);
   let end = machine_point(job, to);
   moves.push(Move::Rapid { to: point3(start, safe_z) });
+  // Rapid down to working clearance above the stock top, then feed only through the material
+  // at the slow plunge rate; never climb above the document's clearance.
+  let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+  moves.push(Move::Rapid { to: point3(start, clearance_z) });
   moves.push(Move::Feed {
     to: point3(start, Length::from_mm(z)),
   });

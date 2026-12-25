@@ -837,7 +837,9 @@ fn contour_passes(moves: &[Move]) -> Vec<&[Move]> {
   let mut passes = Vec::new();
   let mut start = None;
   for (index, movement) in moves.iter().enumerate() {
-    if matches!(movement, Move::Rapid { .. }) {
+    // The clearance rapid is part of its approach, not a new pass.
+    if matches!(movement, Move::Rapid { to } if (to.z.mm() - cam_model::DEFAULT_SAFE_Z_MM).abs() < 1.0e-9)
+    {
       if let Some(from) = start {
         passes.push(&moves[from..index]);
       }
@@ -1180,20 +1182,20 @@ fn cutout_with_extracut_length_extends_the_first_cut_over_the_closing_point() {
     .last()
     .map(|movement| movement.destination())
     .expect("the plain walk ends");
-  let lead_to = extended[2].destination();
+  let lead_to = extended[3].destination();
   assert!(
     (lead_to.z.mm() - -2.0).abs() < 1.0e-9,
     "the lead cuts at depth: {:?}",
-    extended[2]
+    extended[3]
   );
   assert!(
     (lead_to.x.mm() - closing.x.mm()).abs() < 1.0e-9
       && (lead_to.y.mm() - closing.y.mm()).abs() < 1.0e-9,
     "the lead ends on the closing point: {:?} vs {closing:?}",
-    extended[2]
+    extended[3]
   );
   // And it starts 0.1 mm before it: the plunge that opens the pass sits that far back.
-  let origin = extended[1].destination();
+  let origin = extended[2].destination();
   let distance = origin.xy().distance_to(closing.xy());
   assert!(
     (distance - 0.1).abs() < 1.0e-6,
@@ -1201,8 +1203,8 @@ fn cutout_with_extracut_length_extends_the_first_cut_over_the_closing_point() {
   );
   // Everything after the lead is the plain walk, move for move: the extracut only leads the cut.
   assert_eq!(
-    &extended[3..],
-    &plain[2..],
+    &extended[4..],
+    &plain[3..],
     "the contour walk is untouched behind the lead"
   );
 }

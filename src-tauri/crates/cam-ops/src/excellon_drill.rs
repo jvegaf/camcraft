@@ -300,6 +300,16 @@ pub fn route_slots(
     let at_to_xy = (Length::from_mm(to.x), Length::from_mm(to.y));
 
     moves.push(Move::Rapid { to: at_from });
+    // Rapid down to working clearance above the stock top before the first plunge, so the slow
+    // plunge rate only pays for clearance + first peck; intermediate pecks start at their retract.
+    // Never climb above the document's clearance.
+    let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+    moves.push(Move::Rapid {
+      to: Point3 {
+        z: clearance_z,
+        ..at_from
+      },
+    });
     for (position, depth) in pecks.iter().enumerate() {
       // Plunge/feed down at slot start.
       moves.push(Move::Feed {

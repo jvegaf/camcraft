@@ -197,6 +197,16 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
           z: safe_z,
         },
       });
+      // Rapid down to working clearance above the stock top, then feed only through the material
+      // at the slow plunge rate; never climb above the document's clearance.
+      let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+      moves.push(Move::Rapid {
+        to: Point3 {
+          x: Length::from_mm(at.x),
+          y: Length::from_mm(at.y),
+          z: clearance_z,
+        },
+      });
       moves.push(Move::Feed {
         to: Point3 {
           x: Length::from_mm(at.x),
@@ -408,6 +418,16 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
         x: Length::from_mm(approach_machine.x),
         y: Length::from_mm(approach_machine.y),
         z: safe_z,
+      },
+    });
+    // Rapid down to working clearance above the stock top, then feed only through the material
+    // at the slow plunge rate; never climb above the document's clearance.
+    let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+    moves.push(Move::Rapid {
+      to: Point3 {
+        x: Length::from_mm(approach_machine.x),
+        y: Length::from_mm(approach_machine.y),
+        z: clearance_z,
       },
     });
     moves.push(Move::Feed {
