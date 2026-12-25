@@ -1,4 +1,4 @@
 status: Unsaved changes
 generated: non_copper_clear (top_clear, e2e-cutout-135, Ø0.135 mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb, cut_depth 0.1, rest false)
 gcode: 12891 lines in pre[data-testid="program-text"] (builtin:grbl)
-simulation: 12887 moves · 0 crashes · 2624.6 s
+simulation: 12887 moves · 0 crashes · 2146.6 s

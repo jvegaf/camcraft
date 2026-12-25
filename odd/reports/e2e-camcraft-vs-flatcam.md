@@ -1,14 +1,15 @@
 # Comparativa e2e: camcraft frente a los goldens de FlatCAM
 
-Fecha: 2026-12-25 (capturas B4 regeneradas tras `540304d`). Referencia:
+Fecha: 2026-12-25 (capturas B4 regeneradas tras `ee5909b`). Referencia:
 [`fixtures/e2e/flujo_flatcam.md`](../../fixtures/e2e/flujo_flatcam.md) y las capturas de [`fixtures/e2e/goldens/`](../../fixtures/e2e/goldens/). Parte actual: capturas de
 [`fixtures/e2e/camcraft/`](../../fixtures/e2e/camcraft/) generadas por
 [`scripts/e2e-flows/board-flow.sh`](../../scripts/e2e-flows/board-flow.sh) mediante
 [`scripts/e2e-webdriver.sh`](../../scripts/e2e-webdriver.sh) `run`, sobre la ventana Tauri real
 (headless sway, 1440x900) con `CAMCRAFT_E2E_BOARD=$PWD/fixtures/corpus/kicad-2l-simple`. El arnés
 fija `WD_CURL_MAX_TIME` en 180 s por defecto para fallar rápido ante un driver o una app colgados;
-con el join de NCC (`540304d`), `board-flow.sh` eleva `WD_CALL_MAX_TIME=600` sólo para el click de
-`Generate plan`, que supera los 180 s sobre el binario debug (el llamador puede ajustar el default).
+con el join y el desvío acotado de NCC (`540304d`, `ee5909b`), `board-flow.sh` eleva
+`WD_CALL_MAX_TIME=600` sólo para el click de `Generate plan` como margen sobre el binario debug
+(la generación es más rápida tras `ee5909b`; el llamador puede ajustar el default).
 
 El recorrido termina con exit 0 y produce 16 PNG nuevos, todos de 1440x900 y con md5 distintos entre
 sí (detalle y tabla de md5 de la corrida registrada, que coinciden con
@@ -30,7 +31,7 @@ plunge 25, spindle 1000) mediante `cam-cli tools add`. Con el arreglo de `author
 connect false, contour false, direction climb, cut_depth 0,1, rest false), de modo que
 `18_plan_overlay.png` dibuja la superposición de limpieza sobre el cobre, `19_code_editor.png` emite
 **12891 líneas de G-code GRBL** y `20_simulation_3d.png` simula
-**`12887 moves · 0 crashes · 2624.6 s`**. Quedan diferencias de coste/densidad de trayectoria y de
+**`12887 moves · 0 crashes · 2146.6 s`**. Quedan diferencias de coste/densidad de trayectoria y de
 interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07, documentadas abajo.
 
 ## Lagunas ordenadas por lo que bloquean el flujo
@@ -109,9 +110,9 @@ interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07
    `Unsaved changes · No errors`;
    [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) muestra `builtin:grbl` y
    **12891 líneas / 12889 bloques de G-code** en `pre[data-testid="program-text"]`
-   (`M3 S1000`, `G20.500`, `G12-0.100F25.0`, `F120.0`, `Time 2624.6 s · Travel 1941.4 mm · Cut 2857.7 mm`);
+   (`M3 S1000`, `G20.500`, `G12-0.100F25.0`, `F120.0`, `Time 2146.6 s · Travel 1139.4 mm · Cut 2902.5 mm`);
    [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra
-   `3D simulation · 270 triangles · 2624.6 s` y **`12887 moves · 0 crashes · 2624.6 s`**. Los valores
+   `3D simulation · 270 triangles · 2146.6 s` y **`12887 moves · 0 crashes · 2146.6 s`**. Los valores
    observados se registran en
    [`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt). El bloque
    B4 es fail-closed: si `generate_plan_and_wait` devuelve `Error:`/`toolpath_generate_failed`, la
@@ -128,15 +129,18 @@ interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07
    inmersión en lugar de 5,1 mm. El commit `540304d` mejoró además el join del relleno recortado a
    un punto fijo con pasadas extra acotadas y un puente de `max_gap 4×diameter` (cuatro diámetros
    de herramienta, verificado despejado por `bridge_clears`): en el corpus `top_clear` pasa de
-   278 paths a 156 paths / 12887 movimientos con +2,2 % de longitud de corte y
-   la cobertura intacta. En este flujo B4 el join eliminó 342 movimientos y 342 líneas de G-code,
-   bajó `travel` de 3404,3 mm a `1941,4 mm` (−1462,9 mm) y el tiempo en 876,9 s (−25 %) hasta
-   `2624,6 s ≈ 43,7 min`, con `cut` subiendo solo de 2797,2 mm a
-   `2857,7 mm` (+60,5 mm, +2,2 %).
+   278 paths a 156 paths con +2,2 % de longitud de corte y la cobertura intacta. El commit
+   `ee5909b` añadió además un desvío acotado de dos segmentos alrededor de islas pequeñas vedadas
+   (148 de las 156 raíces supervivientes): el clear del corpus baja a **87 paths** (FlatCAM: 120) con
+   +44,7 mm de corte (+1,56 %) y cobertura intacta, sin cambiar el número de movimientos
+   (12887 movimientos / 12891 líneas de G-code / 12889 bloques). En este flujo B4 el desvío bajó
+   `travel` de `1941,4 mm` a `1139,4 mm` (−802,0 mm, −41 %) y el tiempo en 478,0 s (−18 %) hasta
+   `2146,6 s ≈ 35,8 min`, con `cut` subiendo solo de `2857,7 mm` a
+   `2902,5 mm` (+44,8 mm, +1,57 %).
    **Falta para igualar los goldens 03–07:** aun con esas mejoras la trayectoria sigue siendo más
-   densa y lenta que la de FlatCAM (`cut 2857,7 mm`, `travel 1941,4 mm`,
-   `2624,6 s ≈ 43,7 min`, 12887 movimientos frente a `travelled 3275,3765 mm`,
-   `estimated 23,0 min` de `top_cnc`, es decir FlatCAM sigue siendo ~1,9× más rápida), no hay
+   densa y lenta que la de FlatCAM (`cut 2902,5 mm`, `travel 1139,4 mm`,
+   `2146,6 s ≈ 35,8 min`, 12887 movimientos frente a `travelled 3275,3765 mm`,
+   `estimated 23,0 min` de `top_cnc`, es decir FlatCAM sigue siendo ~1,6× más rápida), no hay
    `CNC Job Object` con CNC Tools Table ni G-Code Editor embebido, y la vista 3D proyecta una marca
    tenue sobre la malla en lugar de la trayectoria densa de fresado azul sobre el cobre verde.
 
@@ -178,9 +182,9 @@ interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07
 | [`02_shelltest.png`](../../fixtures/e2e/goldens/02_shelltest.png) | `top.gbr` abierto, comando `version` en la TCL Shell. | [`17_console.png`](../../fixtures/e2e/camcraft/17_console.png) (parcial): `View → Console` abierto sobre el tablero con `validate` en el log y `valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`. | B6: es un intérprete de líneas `cam-cli`, no TCL (`version` no se ejecutó); `dwell` oculto en el formulario de taladrado. |
 | [`03_clearing_top.png`](../../fixtures/e2e/goldens/03_clearing_top.png) | `top_clear` (Geometry Object) seleccionado: Tools Table Ø0.135 mm, `Geometry Editor`, Plugins `Milling`/`Paint`/`NCC`, Transformations; trazados rojos de limpieza sobre el cobre verde. | [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) + [`03_clearing_top_reason.txt`](../../fixtures/e2e/camcraft/03_clearing_top_reason.txt): fila `top` seleccionada con su formulario (Role `Copper Top`, Side `Top`, Color `#c87533`, File `.../top.gbr`, Format `gerber`), `Layers`, `Origin` y `2-Sided` habilitados y `Generate plan` deshabilitado en la cinta `Home` (`— no toolpath to plan yet`). Los diálogos de `Layers` y `Origin` se abren después en [`14_layers_dialog.png`](../../fixtures/e2e/camcraft/14_layers_dialog.png) y [`15_origin_dialog.png`](../../fixtures/e2e/camcraft/15_origin_dialog.png); el toolpath `top_clear` se crea al final en `18_plan_overlay.png`. | B4: en este paso no hay aún toolpath; al final sí se dibuja la superposición cian de la limpieza del cobre superior, pero no la geometría roja ni la Tools Table / Geometry Editor del golden. |
 | [`04_clearing_top_plotted.png`](../../fixtures/e2e/goldens/04_clearing_top_plotted.png) | `top_clear` reploteado (`plot_all`) tras aplicar parámetros, con la misma geometría roja. | Sin captura dedicada: el estado más cercano tras crear `top_clear` y pulsar `Generate plan` es [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png), con la superposición cian de la limpieza sobre el cobre y `Unsaved changes · No errors` en la barra. | B4: la limpieza ya genera, pero no hay objeto de geometría NCC ni comando de reploteo de geometría (`plot_all`). |
-| [`05_cncjob_top.png`](../../fixtures/e2e/goldens/05_cncjob_top.png) | `top_cnc` (CNC Job Object): travelled distance 3275,3765 mm, estimated time 23,0 min, CNC Tools Table Ø0.135 mm, `G-Code Editor`, `Leveling`, `Save`, trazados rojos sobre cobre verde. | [`05_cncjob_top.png`](../../fixtures/e2e/camcraft/05_cncjob_top.png): antes de crear el toolpath, `no toolpaths: the document holds no toolpath, so there is no program to emit`. Tras crear `top_clear`, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) abre el editor con `GRBL (mm) (*.nc)` (`builtin:grbl`), Refresh pulsado y **12891 líneas / 12889 bloques de G-code** en `pre[data-testid="program-text"]` (`M3 S1000`, `G20.500`, `G12-0.100F25.0`, `F120.0`, `Time 2624.6 s · Travel 1941.4 mm · Cut 2857.7 mm`). | B4: hay G-code real de la limpieza del cobre superior con los datos de corte sembrados; `f04f63e` redujo la inmersión de 5,1 mm a 0,6 mm desde un despeje de trabajo de 0,5 mm y `540304d` unió el relleno recortado (278→156 paths en el corpus, −342 movimientos y −876,9 s en este flujo, +2,2 % de corte), pero la trayectoria sigue siendo más densa y lenta (2857,7 mm de corte, 2624,6 s ≈ 43,7 min frente a los 3275,3765 mm y 23,0 min del golden, ~1,9× más rápido); tampoco hay CNC Tools Table ni G-Code Editor embebido en un panel `CNC Job Object`. |
+| [`05_cncjob_top.png`](../../fixtures/e2e/goldens/05_cncjob_top.png) | `top_cnc` (CNC Job Object): travelled distance 3275,3765 mm, estimated time 23,0 min, CNC Tools Table Ø0.135 mm, `G-Code Editor`, `Leveling`, `Save`, trazados rojos sobre cobre verde. | [`05_cncjob_top.png`](../../fixtures/e2e/camcraft/05_cncjob_top.png): antes de crear el toolpath, `no toolpaths: the document holds no toolpath, so there is no program to emit`. Tras crear `top_clear`, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) abre el editor con `GRBL (mm) (*.nc)` (`builtin:grbl`), Refresh pulsado y **12891 líneas / 12889 bloques de G-code** en `pre[data-testid="program-text"]` (`M3 S1000`, `G20.500`, `G12-0.100F25.0`, `F120.0`, `Time 2146.6 s · Travel 1139.4 mm · Cut 2902.5 mm`). | B4: hay G-code real de la limpieza del cobre superior con los datos de corte sembrados; `f04f63e` redujo la inmersión de 5,1 mm a 0,6 mm desde un despeje de trabajo de 0,5 mm, `540304d` unió el relleno recortado (278→156 paths en el corpus) y `ee5909b` añadió un desvío acotado alrededor de islas vedadas (→87 paths en el corpus, FlatCAM: 120; +1,56 % de corte, sin cambiar los 12887 movimientos; −802,0 mm de travel y −478,0 s en este flujo), pero la trayectoria sigue siendo más densa y lenta (2902,5 mm de corte, 2146,6 s ≈ 35,8 min frente a los 3275,3765 mm y 23,0 min del golden, ~1,6× más rápido); tampoco hay CNC Tools Table ni G-Code Editor embebido en un panel `CNC Job Object`. |
 | [`06_geometry_edited_top.png`](../../fixtures/e2e/goldens/06_geometry_edited_top.png) | `top_clear` tras borrar artefactos en modo edición (`subtract_rectangle top_clear 154.98 -119.5 158.30 -108.4`, 563 paths). | Sin captura dedicada: [`18_plan_overlay.png`](../../fixtures/e2e/camcraft/18_plan_overlay.png) muestra el `top_clear` generado como superposición del plan (y [`03_clearing_top.png`](../../fixtures/e2e/camcraft/03_clearing_top.png) las propiedades de capa antes de crearlo). | B1: no hay geometría NCC ni editor de geometría para eliminar trazados. |
-| [`07_top_cnc_3d.png`](../../fixtures/e2e/goldens/07_top_cnc_3d.png) | Paso a 3D del programa superior: vista 3D azul con trayectoria de fresado y estimación de tiempo. | [`07_top_cnc_3d.png`](../../fixtures/e2e/camcraft/07_top_cnc_3d.png): antes del toolpath, `270 triangles · 0.0 s`, `0 moves · 0 crashes · 0.0 s`, malla plana azul sin recorrido. Tras crear `top_clear`, [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra `3D simulation · 270 triangles · 2624.6 s`, `12887 moves · 0 crashes · 2624.6 s` y la superficie proyectada con una marca tenue de la limpieza. | B4: `cam_simulation` recibe un `MoveStream` real de la limpieza del cobre superior (rápidos de despeje de `f04f63e` y 156 paths tras el join de `540304d`), pero la proyección no dibuja la trayectoria densa de fresado 3D azul sobre el cobre verde del golden, y el tiempo estimado (2624,6 s ≈ 43,7 min) sigue siendo mayor que los 23,0 min de FlatCAM (~1,9×). |
+| [`07_top_cnc_3d.png`](../../fixtures/e2e/goldens/07_top_cnc_3d.png) | Paso a 3D del programa superior: vista 3D azul con trayectoria de fresado y estimación de tiempo. | [`07_top_cnc_3d.png`](../../fixtures/e2e/camcraft/07_top_cnc_3d.png): antes del toolpath, `270 triangles · 0.0 s`, `0 moves · 0 crashes · 0.0 s`, malla plana azul sin recorrido. Tras crear `top_clear`, [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) muestra `3D simulation · 270 triangles · 2146.6 s`, `12887 moves · 0 crashes · 2146.6 s` y la superficie proyectada con una marca tenue de la limpieza. | B4: `cam_simulation` recibe un `MoveStream` real de la limpieza del cobre superior (rápidos de despeje de `f04f63e` y 87 paths tras el join de `540304d` y el desvío acotado de `ee5909b`), pero la proyección no dibuja la trayectoria densa de fresado 3D azul sobre el cobre verde del golden, y el tiempo estimado (2146,6 s ≈ 35,8 min) sigue siendo mayor que los 23,0 min de FlatCAM (~1,6×). |
 | [`08_frame_excellon.png`](../../fixtures/e2e/goldens/08_frame_excellon.png) | `frame` (Excellon Object): 4 taladros Ø0,3 mm añadidos con `add_drill`, Tools Table y puntos de alineación fuera del área de pistas. | [`16_two_sided_dialog.png`](../../fixtures/e2e/camcraft/16_two_sided_dialog.png) muestra el formulario del marco (`±25`, `±20`, Ø0,3 mm) y [`11_drills.png`](../../fixtures/e2e/camcraft/11_drills.png) la capa `drill` del KiCad sin marco. | B5: el marco no se ejecutó en el flujo; cuando se ejecuta son 4 comandos `geometry_add_drill`, no un objeto Excellon `frame`. |
 | [`09_frame_drill_cnc.png`](../../fixtures/e2e/goldens/09_frame_drill_cnc.png) | `frame_cnc` (CNC Job): 4 taladros, Ø0,3 mm, Cut Z −1,7 mm, travelled distance 443,2961 mm, estimated time 52,0 s. | Sin captura dedicada: no se puede generar ningún CNC de taladro sobre este tablero. | B5 + B1: sin marco ni toolpaths de taladrado; `dwell` oculto (sólo 0, generation rechaza `DwellUnsupported`). |
 | [`10_bottom_clearing.png`](../../fixtures/e2e/goldens/10_bottom_clearing.png) | `bottom_clear` reflejado en X con el marco de 4 taladros y las rayas amarillas al origen `(0, 0)`; geometría roja densa sobre la cara inferior. | [`10_bottom_clearing.png`](../../fixtures/e2e/camcraft/10_bottom_clearing.png): se apagaron `copper_top`, `outline` y `silk_top` mediante los botones de ojo (`data-layer-visibility`) y queda visible el cobre inferior (azul) con `Home` abierta y `2-Sided` presente. Coincide la visibilidad selectiva de capas. | B5 + B1: el diálogo `2-Sided` se abre en [`16_two_sided_dialog.png`](../../fixtures/e2e/camcraft/16_two_sided_dialog.png), pero no se ejecutan sus acciones, así que no hay geometría `bottom_clear` reflejada, ni marco ni rayas al origen. |
@@ -210,16 +214,19 @@ contornos de `outline`, de modo que `top_clear` (Ø0,135 mm, overlap 0,6, standa
 plan sobre el cobre, [`19_code_editor.png`](../../fixtures/e2e/camcraft/19_code_editor.png) con
 12891 líneas de G-code GRBL (`builtin:grbl`) y
 [`20_simulation_3d.png`](../../fixtures/e2e/camcraft/20_simulation_3d.png) con
-`12887 moves · 0 crashes · 2624.6 s`
+`12887 moves · 0 crashes · 2146.6 s`
 ([`18_plan_overlay_reason.txt`](../../fixtures/e2e/camcraft/18_plan_overlay_reason.txt)).
 `f04f63e` añadió el rápido a 0,5 mm de despeje de trabajo antes de la inmersión; `540304d` unió
-el relleno recortado a un punto fijo con puente de cuatro diámetros (`max_gap 4×diameter`), de
-modo que el clear del corpus pasó de 278 paths a 156 / 12887 movimientos (+2,2 % de
-corte, cobertura intacta) y en este flujo el tiempo bajó otros 876,9 s hasta
-`2624,6 s ≈ 43,7 min` (−25 %), con `travel 1941,4 mm` y `cut 2857,7 mm`.
+el relleno recortado a un punto fijo con puente de cuatro diámetros (`max_gap 4×diameter`, 278→156
+paths en el corpus) y `ee5909b` enrutó un desvío acotado de dos segmentos alrededor de islas
+vedadas pequeñas (148 de las 156 raíces), de modo que el clear del corpus bajó a **87 paths**
+(FlatCAM: 120) con +44,7 mm de corte (+1,56 %, cobertura intacta) y los mismos 12887 movimientos /
+12891 líneas de G-code; en este flujo `travel` bajó a `1139,4 mm` (−802,0 mm), `cut` subió a
+`2902,5 mm` (+44,8 mm, +1,57 %) y el tiempo bajó otros 478,0 s hasta
+`2146,6 s ≈ 35,8 min` (−18 %).
 Lo que aún no iguala a los goldens `03_`–`07_` es la **densidad y el coste de la trayectoria**
-(2857,7 mm de corte, 2624,6 s ≈ 43,7 min frente a los 3275,3765 mm y 23,0 min de FlatCAM,
-~1,9× más rápida), la
+(2902,5 mm de corte, 2146,6 s ≈ 35,8 min frente a los 3275,3765 mm y 23,0 min de FlatCAM,
+~1,6× más rápida), la
 proyección 3D (marca tenue sobre la malla, sin la trayectoria densa de fresado azul) y la ausencia
 de `CNC Job Object`, CNC Tools Table y editor de geometría NCC. Tampoco se ejecutaron las acciones
 de 2-Sided (el marco son 4 comandos `geometry_add_drill`, `dwell` está oculto) ni el guardado de
