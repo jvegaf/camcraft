@@ -2,11 +2,15 @@
 
 use cam_geom::region::Region;
 use cam_geom::{Bounds, Contour, Point2, Segment, TolerancePolicy};
-use cam_ops::ncc::join_clear_paths;
+use cam_model::{BoardSideUp, Job, OriginCorner};
+use cam_move::{Move, MoveStream, Segment as MoveSegment, ToolShape};
+use cam_ops::ncc::{join_clear_paths, ncc_moves};
+use cam_ops::shared::PLUNGE_CLEARANCE_MM;
 use cam_ops::{
   ncc_fill_lines, ncc_fill_rings, ncc_fill_seed, ncc_rest_region, non_copper_envelope,
   swept_band_region, unite_copper,
 };
+use cam_units::Length;
 
 const TOLERANCE: TolerancePolicy = TolerancePolicy::uniform(1.0e-9);
 
@@ -1194,6 +1198,83 @@ fn join_clear_paths_is_deterministic() {
   let second = join_clear_paths(&fragments, &keep_out, &limit, 1.0, TOLERANCE).expect("join");
 
   assert_eq!(first, second, "the same input joins the same way");
+}
+
+/// Each clearing contour rapids down to a working clearance above the stock top before feeding
+/// through the material, so the slow plunge rate only pays for `clearance + cut_depth`.
+#[test]
+fn ncc_moves_rapid_to_working_clearance_before_feeding_through_material() {
+  let job = Job {
+    width: Length::from_mm(20.0),
+    height: Length::from_mm(20.0),
+    thickness: Length::from_mm(1.6),
+    origin: OriginCorner::BottomLeft,
+    side_up: BoardSideUp::Top,
+  };
+  let safe_z = Length::from_mm(5.0);
+  let cut_depth = 0.1;
+  let contours = vec![rect(1.0, 1.0, 2.0, 2.0), rect(5.0, 5.0, 6.0, 6.0)];
+  let moves = ncc_moves(&contours, cut_depth, safe_z, &job).expect("clearing moves");
+
+  // Two rapids (safe Z, then clearance), the plunge feed, four contour edges, one retract.
+  assert_eq!(moves.len(), 16, "{moves:?}");
+  let clearance_z = Length::from_mm(PLUNGE_CLEARANCE_MM);
+  let plunge_length = PLUNGE_CLEARANCE_MM + cut_depth;
+  let mut plunge_total = 0.0;
+  for (index, contour) in contours.iter().enumerate() {
+    let start = contour.segments()[0].start_point();
+    let xy = (start.x, start.y);
+    let at = |motion: &Move| {
+      let destination = motion.destination();
+      (destination.x.mm(), destination.y.mm(), destination.z.mm())
+    };
+    let base = index * 8;
+    assert!(matches!(moves[base], Move::Rapid { .. }), "{:?}", moves[base]);
+    assert_eq!(at(&moves[base]), (xy.0, xy.1, safe_z.mm()));
+    assert!(
+      matches!(moves[base + 1], Move::Rapid { .. }),
+      "the descent to working clearance is a rapid: {:?}",
+      moves[base + 1]
+    );
+    assert_eq!(at(&moves[base + 1]), (xy.0, xy.1, clearance_z.mm()));
+    assert!(
+      matches!(moves[base + 2], Move::Feed { .. }),
+      "only the material cut is a feed plunge: {:?}",
+      moves[base + 2]
+    );
+    assert_eq!(at(&moves[base + 2]), (xy.0, xy.1, -cut_depth));
+    plunge_total += clearance_z.mm() - (-cut_depth);
+    assert!(
+      matches!(moves[base + 7], Move::Retract { .. }),
+      "the retract still lifts to safe Z: {:?}",
+      moves[base + 7]
+    );
+    assert_eq!(at(&moves[base + 7]).2, safe_z.mm());
+  }
+  assert!(
+    close(plunge_total, 2.0 * plunge_length, 1.0),
+    "each contour feeds through {plunge_length} mm, not 5.1 mm: {plunge_total} mm"
+  );
+
+  // Time through the public MoveStream clock: 278 tiny contours at the corpus rates.
+  let tiny = vec![rect(1.0, 1.0, 1.05, 1.05); 278];
+  let mut stream = MoveStream::new(safe_z, Point2::new(0.0, 0.0));
+  stream.segments.push(MoveSegment {
+    name: "Top clear".to_owned(),
+    tool_number: 1,
+    tool: ToolShape::cylinder(Length::from_mm(0.135)),
+    feed_rate: 120.0,
+    plunge_rate: 25.0,
+    spindle_speed: 1000,
+    moves: ncc_moves(&tiny, cut_depth, safe_z, &job).expect("tiny clears"),
+  });
+  let seconds = stream.seconds_for();
+  // Before the fix the 278 x 5.1 mm plunges alone cost 3403 s; the whole programme was 5878 s.
+  let old_plunge_seconds = 278.0 * (safe_z.mm() + cut_depth) / 25.0 * 60.0;
+  assert!(
+    seconds < old_plunge_seconds,
+    "the whole programme from working clearance costs less than the old plunges alone ({old_plunge_seconds} s): {seconds} s"
+  );
 }
 
 #[test]

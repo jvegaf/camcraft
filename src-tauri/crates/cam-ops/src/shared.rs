@@ -5,6 +5,14 @@ use cam_model::Job;
 use cam_move::{Move, Point3};
 use cam_units::{Angle, Length};
 
+/// Working clearance above the stock top (`z = 0`) for a controlled plunge.
+///
+/// A descending `Feed` is timed at the slow plunge rate, while a `Rapid` is timed at the feed rate.
+/// Dropping from the document's `safe_z` at the plunge rate for every tiny contour made the B4 top
+/// clear simulate at 5878 s: 278 x 5.1 mm at 25 mm/min. 0.5 mm clears the stock surface so the
+/// rapid never travels in material, and leaves only `clearance + cut_depth` at the plunge rate.
+pub const PLUNGE_CLEARANCE_MM: f64 = 0.5;
+
 /// The subset of tool data a toolpath strategy needs.
 ///
 /// `diameter` is what the offset strategies and the cylinder footprint need; `included_angle` is what a

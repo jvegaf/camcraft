@@ -960,8 +960,9 @@ begin FOOTER
     }
   }
 
-  /// S1 (G-JOB-04): the document's `safe_z` is the clearance every rapid and retract of the emitted
-  /// program sits at, and the emitter never invents its own height.
+  /// S1 (G-JOB-04): the document's `safe_z` is the clearance the XY approach rapids and the retracts
+  /// of the emitted program sit at; the one Z rapid down to the working clearance (0.5 mm above the
+  /// stock top) is the only rapid below it, and the emitter never invents its own safe height.
   #[test]
   fn a_document_safe_z_of_2mm_reaches_every_rapid_and_retract() {
     let directory = scratch("setup-safe-z");
@@ -984,8 +985,25 @@ begin FOOTER
       program.text
     );
     assert!(
-      rapids.iter().all(|line| line.contains("Z2.000")),
-      "every rapid and retract sits at the document's 2 mm safe Z:\n{}",
+      rapids
+        .iter()
+        .all(|line| line.contains("Z2.000") || line.contains("Z0.500")),
+      "every rapid is at the document's 2 mm safe Z or the working clearance:\n{}",
+      program.text
+    );
+    assert!(
+      rapids.iter().any(|line| line.contains("Z2.000") && line.contains('X')),
+      "the approach rapid sits at the document's 2 mm safe Z:\n{}",
+      program.text
+    );
+    assert!(
+      program.text.contains("G0Z2.000"),
+      "the retract sits at the document's 2 mm safe Z:\n{}",
+      program.text
+    );
+    assert!(
+      program.text.contains("G0Z0.500\nG1Z-0.100F30.0"),
+      "the feed plunge starts at the working clearance:\n{}",
       program.text
     );
     assert!(

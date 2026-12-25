@@ -1,9 +1,6 @@
-//! Regression tests for `cam-cli ncc`: the command now calls the derivation `cam-app` owns, so
-//! what it prints and emits must be what it printed and emitted before the derivation moved.
-//!
-//! The two goldens below were captured from `cam-cli ncc` on this fixture *before* the move, which
-//! is the point: they are the CLI's previous behaviour, not a snapshot of the new code. They run the
-//! real binary, so they assert the observable contract: exit code, exact stdout, exact program text.
+//! Regression tests for `cam-cli ncc`: the command calls the derivation `cam-app` owns, so what it
+//! prints and emits must match that derivation. The two goldens below are pinned from the real
+//! binary on this fixture: exit code, exact stdout, and exact program text.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -19,39 +16,44 @@ use cam_units::Length;
 const POST: &str = include_str!("../../cam-post/tests/fixtures/post_mm.pp");
 
 /// What `cam-cli ncc` reported for the fixture, without a post-processor.
-const REPORT: &str = "ncc Non-copper clear: 1 contour(s), 21 move(s)\nncc: 1 toolpath(s), 21 move(s)\n";
+const REPORT: &str = "ncc Non-copper clear: 1 contour(s), 22 move(s)\nncc: 1 toolpath(s), 22 move(s)\n";
 
 /// What `cam-cli ncc` wrote for the fixture, through the millimetre post.
+///
+/// This fixture post's rapid block omits `[Z]`, so the extra rapid to working clearance has no Z
+/// word here; the GRBL test below checks the clearance Z reaches G-code through a post that writes
+/// Z on rapid blocks.
 const PROGRAM: &str = "( Non-copper clear )\r\n\
 ( CamPilot fixture Mach3 Arcs (mm) (*.nc) )\r\n\
 N0G00G17G90G21\r\n\
 N10T1M06\r\n\
 N20S18000M03\r\n\
 N30G00X1.0000Y1.0000\r\n\
-N40G01Z-0.1000F30.0\r\n\
-N50G01X2.3000F100.0\r\n\
-N60G01Y1.8000\r\n\
-N70G01X1.8000\r\n\
-N80G01Y4.2000\r\n\
-N90G01X2.3000\r\n\
-N100G01Y4.7000\r\n\
-N110G01X5.7000\r\n\
-N120G01Y4.2000\r\n\
-N130G01X6.2000\r\n\
-N140G01Y1.8000\r\n\
-N150G01X5.7000\r\n\
-N160G01Y1.3000\r\n\
-N170G01X2.3000\r\n\
-N180G01Y1.0000\r\n\
-N190G01X7.0000\r\n\
-N200G01Y5.0000\r\n\
-N210G01X1.0000\r\n\
-N220G01Y1.0000\r\n\
-N230G00Z5.0000\r\n\
+N40G00\r\n\
+N50G01Z-0.1000F30.0\r\n\
+N60G01X2.3000F100.0\r\n\
+N70G01Y1.8000\r\n\
+N80G01X1.8000\r\n\
+N90G01Y4.2000\r\n\
+N100G01X2.3000\r\n\
+N110G01Y4.7000\r\n\
+N120G01X5.7000\r\n\
+N130G01Y4.2000\r\n\
+N140G01X6.2000\r\n\
+N150G01Y1.8000\r\n\
+N160G01X5.7000\r\n\
+N170G01Y1.3000\r\n\
+N180G01X2.3000\r\n\
+N190G01Y1.0000\r\n\
+N200G01X7.0000\r\n\
+N210G01Y5.0000\r\n\
+N220G01X1.0000\r\n\
+N230G01Y1.0000\r\n\
 N240G00Z5.0000\r\n\
-N250G00X0.0000Y0.0000\r\n\
-N260M05\r\n\
-N270M30\r\n";
+N250G00Z5.0000\r\n\
+N260G00X0.0000Y0.0000\r\n\
+N270M05\r\n\
+N280M30\r\n";
 
 fn binary() -> &'static str {
   env!("CARGO_BIN_EXE_cam-cli")
@@ -230,6 +232,51 @@ fn ncc_still_emits_the_program_it_emitted_before_the_derivation_moved() {
 
   let emitted = std::fs::read_to_string(&out).expect("the program is on disk");
   assert_eq!(emitted, PROGRAM, "the emitted program is unchanged");
+}
+
+/// The clearance rapid is real G-code, not just a move in the stream: through a post whose rapid
+/// block writes Z, the tool drops to 0.5 mm above the stock at G0 before feeding the 0.6 mm plunge.
+#[test]
+fn ncc_emits_a_working_clearance_rapid_before_the_plunge() {
+  use cam_post::GRBL_POST;
+
+  let directory = scratch("clearance");
+  let document = write_document(&directory);
+  let post = directory.join("grbl.pp");
+  std::fs::write(&post, GRBL_POST).expect("post writes");
+  let out = directory.join("board.nc");
+  let output = run(&[
+    "ncc",
+    &document.to_string_lossy(),
+    "--post",
+    &post.to_string_lossy(),
+    "--out",
+    &out.to_string_lossy(),
+    "--diameter",
+    "1.0",
+    "--tool",
+    "1",
+    "--feed",
+    "100",
+    "--plunge",
+    "30",
+  ]);
+  assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+  let program = std::fs::read_to_string(&out).expect("the program is on disk");
+  let clearance = program
+    .lines()
+    .position(|line| line == "G0Z0.500")
+    .unwrap_or_else(|| panic!("the rapid to working clearance is in the program:\n{program}"));
+  assert_eq!(
+    program.lines().nth(clearance - 1),
+    Some("G0X1.000Y1.000Z5.000"),
+    "the approach still rapids to safe Z first:\n{program}"
+  );
+  assert_eq!(
+    program.lines().nth(clearance + 1),
+    Some("G1Z-0.100F30.0"),
+    "the feed plunge starts at working clearance:\n{program}"
+  );
 }
 
 #[test]

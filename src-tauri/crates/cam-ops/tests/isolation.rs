@@ -5,6 +5,7 @@ use cam_geom::{Contour, Point2, TolerancePolicy};
 use cam_model::{Board, BoardSideUp, IsolationKind, MillingDirection, OriginCorner};
 use cam_move::Move;
 use cam_ops::penetration::PENETRATION_THRESHOLD;
+use cam_ops::shared::PLUNGE_CLEARANCE_MM;
 use cam_ops::{
   check_isolation_anti_gouge, isolation_moves, isolation_passes, isolation_passes_with_kind,
   pass_distance, unite_copper, vbit_isolation_depth_mm,
@@ -679,6 +680,72 @@ fn cutting_feeds(moves: &[Move]) -> Vec<&Move> {
     previous_z = motion.destination().z;
   }
   cutting
+}
+
+/// Each isolation contour rapids down to a working clearance above the stock top before feeding
+/// through the material, for both single and stepped passes.
+#[test]
+fn isolation_moves_rapid_to_working_clearance_before_feeding_through_material() {
+  let copper = unite_copper(&[rect(20.0, 20.0, 40.0, 35.0)], TOLERANCE).unwrap();
+  let job = board();
+  let safe_z = Length::from_mm(5.0);
+  let moves = isolation_moves(
+    &copper,
+    2.0,
+    1,
+    0.0,
+    MillingDirection::Climb,
+    IsolationKind::Full,
+    false,
+    0.6,
+    0.2,
+    TOLERANCE,
+    safe_z,
+    &job,
+    &copper,
+  )
+  .expect("stepped isolation cuts");
+
+  let clearance_z = Length::from_mm(PLUNGE_CLEARANCE_MM);
+  let mut previous_z = safe_z.mm();
+  let mut plunge_lengths = Vec::new();
+  for motion in &moves {
+    match motion {
+      Move::Rapid { to } => {
+        assert!(
+          (to.z.mm() - safe_z.mm()).abs() < 1.0e-12
+            || (to.z.mm() - clearance_z.mm()).abs() < 1.0e-12,
+          "every rapid sits at safe Z or working clearance, got {}",
+          to.z.mm()
+        );
+        if to.z.mm() < previous_z - 1.0e-12 {
+          assert!(
+            (to.z.mm() - clearance_z.mm()).abs() < 1.0e-12,
+            "the descending rapid stops at working clearance, got {}",
+            to.z.mm()
+          );
+        }
+      }
+      Move::Feed { to } if to.z.mm() < previous_z - 1.0e-12 => {
+        plunge_lengths.push(previous_z - to.z.mm());
+      }
+      _ => {}
+    }
+    previous_z = motion.destination().z.mm();
+  }
+  assert_eq!(plunge_lengths.len(), 3, "one plunge per pass: {moves:?}");
+  // Each pass retracts to safe Z and re-approaches, so each plunge feeds through clearance + depth.
+  let expected = [
+    PLUNGE_CLEARANCE_MM + 0.2,
+    PLUNGE_CLEARANCE_MM + 0.4,
+    PLUNGE_CLEARANCE_MM + 0.6,
+  ];
+  for (actual, expected) in plunge_lengths.iter().zip(expected) {
+    assert!(
+      (actual - expected).abs() < 1.0e-9,
+      "each plunge feeds through clearance + pass depth only: {plunge_lengths:?}"
+    );
+  }
 }
 
 /// O19, S10: a `pass_depth` below the cut depth steps each contour down in equal passes, one

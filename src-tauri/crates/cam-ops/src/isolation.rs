@@ -762,6 +762,16 @@ pub fn isolation_moves(
             z: safe_z,
           },
         });
+        // Rapid down to working clearance above the stock top, then feed only through the material
+        // at the slow plunge rate; never climb above the document's clearance.
+        let clearance_z = Length::from_mm(crate::shared::PLUNGE_CLEARANCE_MM.min(safe_z.mm()));
+        moves.push(Move::Rapid {
+          to: Point3 {
+            x: Length::from_mm(start_m.x),
+            y: Length::from_mm(start_m.y),
+            z: clearance_z,
+          },
+        });
         moves.push(Move::Feed {
           to: Point3 {
             x: Length::from_mm(start_m.x),
