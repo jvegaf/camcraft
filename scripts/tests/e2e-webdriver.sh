@@ -377,6 +377,37 @@ if grep -Eq -- '--max-time' "$HARNESS"; then
 else
   fail "hay llamadas curl del arnés sin --max-time"
 fi
+# El join de NCC sobre el binario debug tarda más que el techo anterior de 180 s en `Generate plan`,
+# así que el default tiene que dar margen sin quitarle al llamador la opción de bajarlo.
+if (
+  unset WD_CURL_MAX_TIME
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  [[ "$WD_CURL_MAX_TIME" == 600 ]]
+) >"$WORK/out" 2>"$WORK/err"; then
+  pass "WD_CURL_MAX_TIME por defecto es 600 s"
+else
+  fail "WD_CURL_MAX_TIME por defecto no es 600 s"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+if (
+  WD_CURL_MAX_TIME=120
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  [[ "$WD_CURL_MAX_TIME" == 120 ]]
+) >"$WORK/out" 2>"$WORK/err"; then
+  pass "el llamador puede bajar WD_CURL_MAX_TIME"
+else
+  fail "el arnés no respeta WD_CURL_MAX_TIME del llamador"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+bash "$HARNESS" >"$WORK/out" 2>"$WORK/err"
+if grep -Fq 'WD_CURL_MAX_TIME                techo por llamada WebDriver (600 s por defecto)' "$WORK/out"; then
+  pass "la ayuda documenta el techo de 600 s por defecto"
+else
+  fail "la ayuda no documenta el techo de 600 s por defecto"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
 if grep -Eq '^WD_KEY_TAB=' "$HARNESS" && grep -Fq '$WD_KEY_TAB' "$HARNESS"; then
   pass "wd_actions_tab usa la constante nombrada WD_KEY_TAB"
 else

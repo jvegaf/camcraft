@@ -38,10 +38,10 @@ NATIVE_DRIVER=${NATIVE_DRIVER:-/usr/bin/WebKitWebDriver}
 APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
 
 # Techo de tiempo de cada llamada WebDriver en segundos: sin él, un driver colgado dejaba al flujo
-# esperando para siempre. Es por llamada (screenshot incluida), no por corrida. Una generación real
-# de plan/programa/simulación sobre este tablero bloquea el hilo de la UI ~60 s, así que el techo
-# por defecto deja margen (el llamador puede bajarlo con WD_CURL_MAX_TIME).
-WD_CURL_MAX_TIME=${WD_CURL_MAX_TIME:-180}
+# esperando para siempre. Es por llamada (screenshot incluida), no por corrida. Con el join de NCC
+# (`540304d`), `Generate plan` sobre el binario debug de este tablero supera los 180 s, así que el
+# techo por defecto deja margen a 600 s (el llamador puede bajarlo con WD_CURL_MAX_TIME).
+WD_CURL_MAX_TIME=${WD_CURL_MAX_TIME:-600}
 # La creación de sesión lanza la app, que siembra CAMCRAFT_E2E_BOARD al abrir: eso tarda más que
 # una llamada de flujo (medido: el siembado del tablero kicad-2l-simple pasa de los 30 s), así que
 # lleva su propio techo.
@@ -77,7 +77,7 @@ variables:
   CAMCRAFT_E2E_SCRIPT             script sembrado al abrir (sólo debug)
   CAMCRAFT_DATA_DIR               datos de la app (por defecto $TMP_ROOT/data; si lo fija el llamador, se respeta)
   CAMCRAFT_E2E_DATA_DIR           el mismo directorio, exportado al flujo para sembrar tools.sqlite
-  WD_CURL_MAX_TIME                techo por llamada WebDriver (180 s por defecto)
+  WD_CURL_MAX_TIME                techo por llamada WebDriver (600 s por defecto)
   W, H                            tamaño de la salida headless (1440x900)
 TXT
 }

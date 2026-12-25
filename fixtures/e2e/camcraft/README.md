@@ -175,9 +175,9 @@ XDG_RUNTIME_DIR=$(mktemp -d) \
 The harness sets `CAMCRAFT_DATA_DIR` to `$TMP_ROOT/data` and exports it as
 `CAMCRAFT_E2E_DATA_DIR` unless the caller already set `CAMCRAFT_DATA_DIR` (in which case that path is
 respected; seeding happens only when its `tools.sqlite` lacks `e2e-cutout-135`).
-`WD_CURL_MAX_TIME` defaults to 180 s because generation on this board can block the UI thread; it
-can be overridden by the caller. With `540304d` the joined clear takes longer than 180 s on the debug
-binary, so the recorded run above used `WD_CURL_MAX_TIME=600` on the same command.
+`WD_CURL_MAX_TIME` defaults to 600 s because generation on this board can block the UI thread; with
+`540304d` the joined NCC clear takes longer than 180 s on the debug binary, so the command above
+needs no override (the caller can still lower `WD_CURL_MAX_TIME`).
 
 Every capture is 1440x900 and all 17 PNGs in the directory (16 regenerated plus `board-loaded.png`)
 have distinct md5 within the recorded run. The live perf HUD can shift a few pixels between runs, so

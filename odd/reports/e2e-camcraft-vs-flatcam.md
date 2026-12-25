@@ -5,7 +5,9 @@ Fecha: 2026-12-25 (capturas B4 regeneradas tras `540304d`). Referencia:
 [`fixtures/e2e/camcraft/`](../../fixtures/e2e/camcraft/) generadas por
 [`scripts/e2e-flows/board-flow.sh`](../../scripts/e2e-flows/board-flow.sh) mediante
 [`scripts/e2e-webdriver.sh`](../../scripts/e2e-webdriver.sh) `run`, sobre la ventana Tauri real
-(headless sway, 1440x900) con `CAMCRAFT_E2E_BOARD=$PWD/fixtures/corpus/kicad-2l-simple`.
+(headless sway, 1440x900) con `CAMCRAFT_E2E_BOARD=$PWD/fixtures/corpus/kicad-2l-simple`. El arnés
+fija `WD_CURL_MAX_TIME` en 600 s por defecto para el join de NCC sobre el binario debug (`540304d`),
+así que el comando documentado no necesita override (el llamador puede bajarlo).
 
 El recorrido termina con exit 0 y produce 16 PNG nuevos, todos de 1440x900 y con md5 distintos entre
 sí (detalle y tabla de md5 de la corrida registrada, que coinciden con
