@@ -1200,6 +1200,38 @@ fn join_clear_paths_is_deterministic() {
   assert_eq!(first, second, "the same input joins the same way");
 }
 
+#[test]
+fn join_clear_paths_merges_trees_missed_by_the_first_pass() {
+  // C (index 2) is closest to A, so it joins A in pass 1. B (index 1) is too far from A and
+  // arrives before C is in the index, so it starts its own tree. A further pass lets B join C's
+  // tree without reordering the input.
+  let a = rect(0.0, 0.0, 10.0, 10.0);
+  let b = rect(11.5, 0.0, 21.5, 10.0);
+  let c = rect(10.2, 0.0, 10.7, 10.0);
+  let limit = region_from_contours(vec![rect(-5.0, -5.0, 25.0, 15.0)]);
+  let keep_out = Region::new(Vec::new()).expect("empty keep-out");
+
+  let joined = join_clear_paths(
+    &[a.clone(), b.clone(), c.clone()],
+    &keep_out,
+    &limit,
+    1.0,
+    TOLERANCE,
+  )
+  .expect("join");
+
+  assert_eq!(joined.len(), 1, "the refinement pass merges the two trees");
+  assert!(
+    close(
+      total_length(&joined),
+      a.perimeter() + b.perimeter() + c.perimeter() + 2.0,
+      100.0
+    ),
+    "the two bridges are the only new cut: {}",
+    total_length(&joined)
+  );
+}
+
 /// Each clearing contour rapids down to a working clearance above the stock top before feeding
 /// through the material, so the slow plunge rate only pays for `clearance + cut_depth`.
 #[test]

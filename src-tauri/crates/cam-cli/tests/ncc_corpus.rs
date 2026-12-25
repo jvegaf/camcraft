@@ -145,6 +145,29 @@ fn the_corpus_top_clear_completes_without_refusing() {
     !line.contains("chained closed"),
     "the arrangement no longer refuses the corpus clip: {line}"
   );
+  // The fixed-point join and the four-diameter bridge cut the 278 paths / 13229 moves of a
+  // single pass down to 156 paths / 12887 moves, with the coverage test still pinning the area.
+  let (_, counts) = line
+    .split_once(": ")
+    .unwrap_or_else(|| panic!("the report carries contour and move counts: {line:?}"));
+  let (contours, moves) = counts
+    .split_once(" contour(s), ")
+    .unwrap_or_else(|| panic!("the report carries contour and move counts: {line:?}"));
+  let contours: usize = contours.parse().expect("contour count");
+  let moves: usize = moves
+    .split_once(" move(s)")
+    .expect("move count")
+    .0
+    .parse()
+    .expect("move count");
+  assert!(
+    contours <= 160,
+    "the joined clear stays below 161 paths, not the 278 of a single pass: {contours}"
+  );
+  assert!(
+    moves <= 13000,
+    "the joined clear has fewer moves than the 13229 baseline: {moves}"
+  );
   if let Some((_, reason)) = line.split_once(" degraded: ") {
     assert!(
       reason.starts_with("an offset retry could not resolve a pinch:"),

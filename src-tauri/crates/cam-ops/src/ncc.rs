@@ -850,11 +850,14 @@ fn find_seed_point(envelope: &Region, tolerance: TolerancePolicy) -> Option<Poin
 ///
 /// This function builds that walk. Fragments are visited in input order, and each one attaches to
 /// the nearest point of an earlier fragment when that point is within `max_gap` and the straight
-/// bridge stays inside `limit` and outside `keep_out`. The attachment is a splice, not an endpoint
-/// merge: the tool bridges out, cuts the whole fragment in the fragment's own orientation, and
-/// bridges back, so every fragment is still cut exactly as it was and only the bridges are new.
-/// Because a fragment can be entered at any of its points, one path absorbs every fragment that
-/// reaches it, which is what turns a lattice of cells into a handful of continuous cuts.
+/// bridge stays inside `limit` and outside `keep_out`. Further bounded passes let a surviving root
+/// attach its whole tree to a fragment of another tree, so a pair whose order hid its closest
+/// bridge in the first pass still merges without creating a cycle. The attachment is a splice, not
+/// an endpoint merge: the tool bridges out, cuts the whole fragment in the fragment's own
+/// orientation, and bridges back, so every fragment is still cut exactly as it was and only the
+/// bridges are new. Because a fragment can be entered at any of its points, one path absorbs every
+/// fragment that reaches it, which is what turns a lattice of cells into a handful of continuous
+/// cuts.
 ///
 /// The result is one closed contour per group of fragments. It is deterministic: candidates are
 /// ordered by distance, then fragment, then segment index, never by hash order.
@@ -894,79 +897,58 @@ pub fn join_clear_paths(
   // The attachment of every fragment to an earlier one, or `None` when it starts a path.
   let mut parents: Vec<Option<JoinEdge>> = vec![None; loops.len()];
   for (loop_index, segments) in loops.iter().enumerate() {
-    let mut best: Option<(f64, JoinEdge)> = None;
-    for (vertex_index, segment) in segments.iter().enumerate() {
-      let vertex = segment.start_point();
-      let mut candidates: BTreeMap<(usize, usize), (f64, Point2)> = BTreeMap::new();
-      let (cx, cy) = grid_cell(vertex, cell);
-      for gx in cx - reach..=cx + reach {
-        for gy in cy - reach..=cy + reach {
-          for &(other, other_segment) in index.get(&(gx, gy)).map(Vec::as_slice).unwrap_or(&[]) {
-            let candidate = loops[other][other_segment];
-            if !candidate
-              .bounds()
-              .expand(max_gap)
-              .contains(vertex, tolerance)
-            {
-              continue;
-            }
-            let nearest = candidate.nearest_point(vertex);
-            if nearest.distance > max_gap {
-              continue;
-            }
-            let slot = candidates
-              .entry((other, other_segment))
-              .or_insert((f64::INFINITY, nearest.point));
-            if nearest.distance < slot.0 {
-              *slot = (nearest.distance, nearest.point);
-            }
-          }
-        }
-      }
-      let mut ordered: Vec<(f64, usize, usize, Point2)> = candidates
-        .into_iter()
-        .map(|((other, other_segment), (distance, point))| (distance, other, other_segment, point))
-        .collect();
-      ordered.sort_by(|a, b| {
-        a.0
-          .partial_cmp(&b.0)
-          .unwrap_or(std::cmp::Ordering::Equal)
-          .then(a.1.cmp(&b.1))
-          .then(a.2.cmp(&b.2))
-      });
-      for (distance, other, other_segment, point) in ordered {
-        if best.as_ref().is_some_and(|(bound, _)| distance >= *bound) {
-          break;
-        }
-        if !bridge_clears(vertex, point, keep_out, limit, tolerance) {
-          continue;
-        }
-        best = Some((
-          distance,
-          JoinEdge {
-            child: loop_index,
-            child_vertex: vertex_index,
-            parent: other,
-            parent_segment: other_segment,
-            parent_point: point,
-          },
-        ));
-        break;
-      }
-    }
-    parents[loop_index] = best.map(|(_, edge)| edge);
+    parents[loop_index] = find_best_attachment(
+      loop_index,
+      segments,
+      &index,
+      &loops,
+      keep_out,
+      limit,
+      max_gap,
+      cell,
+      reach,
+      tolerance,
+      |_| true,
+    );
     // A fragment joins the index only after it has looked at the earlier ones: an attachment is
     // a tree edge to a fragment already in the walk, never a cycle between two new ones.
-    for (segment_index, segment) in segments.iter().enumerate() {
-      let bounds = segment.bounds();
-      for gx in (bounds.min.x / cell).floor() as i64..=(bounds.max.x / cell).floor() as i64 {
-        for gy in (bounds.min.y / cell).floor() as i64..=(bounds.max.y / cell).floor() as i64 {
-          index
-            .entry((gx, gy))
-            .or_default()
-            .push((loop_index, segment_index));
-        }
+    index_fragments(loop_index, segments, cell, &mut index);
+  }
+
+  // Pass 1 only sees earlier fragments, so two neighbours that arrive in the wrong order miss
+  // their closest bridge. Each further pass lets a surviving root attach its whole tree to a
+  // fragment of a different tree, merging two paths without ever creating a cycle. Bounded at
+  // five passes, and a pass that joins nothing ends the loop.
+  let mut full_index: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
+  for (loop_index, segments) in loops.iter().enumerate() {
+    index_fragments(loop_index, segments, cell, &mut full_index);
+  }
+  for _ in 1..5 {
+    let mut joined = 0usize;
+    for root in 0..loops.len() {
+      if parents[root].is_some() {
+        continue;
       }
+      let Some(edge) = find_best_attachment(
+        root,
+        &loops[root],
+        &full_index,
+        &loops,
+        keep_out,
+        limit,
+        max_gap,
+        cell,
+        reach,
+        tolerance,
+        |other| component_root(other, &parents) != root,
+      ) else {
+        continue;
+      };
+      parents[root] = Some(edge);
+      joined += 1;
+    }
+    if joined == 0 {
+      break;
     }
   }
 
@@ -984,6 +966,118 @@ pub fn join_clear_paths(
     joined.push(Contour::from_segments(&walk, true)?);
   }
   Ok(joined)
+}
+
+/// The nearest eligible fragment to attach `loop_index` to, checking bridges in distance order.
+#[allow(clippy::too_many_arguments)]
+fn find_best_attachment(
+  loop_index: usize,
+  segments: &[Segment],
+  index: &BTreeMap<(i64, i64), Vec<(usize, usize)>>,
+  loops: &[Vec<Segment>],
+  keep_out: &Region,
+  limit: &Region,
+  max_gap: f64,
+  cell: f64,
+  reach: i64,
+  tolerance: TolerancePolicy,
+  eligible: impl Fn(usize) -> bool,
+) -> Option<JoinEdge> {
+  let mut best: Option<(f64, JoinEdge)> = None;
+  for (vertex_index, segment) in segments.iter().enumerate() {
+    let vertex = segment.start_point();
+    let mut candidates: BTreeMap<(usize, usize), (f64, Point2)> = BTreeMap::new();
+    let (cx, cy) = grid_cell(vertex, cell);
+    for gx in cx - reach..=cx + reach {
+      for gy in cy - reach..=cy + reach {
+        for &(other, other_segment) in index.get(&(gx, gy)).map(Vec::as_slice).unwrap_or(&[]) {
+          if other == loop_index || !eligible(other) {
+            continue;
+          }
+          let candidate = loops[other][other_segment];
+          if !candidate
+            .bounds()
+            .expand(max_gap)
+            .contains(vertex, tolerance)
+          {
+            continue;
+          }
+          let nearest = candidate.nearest_point(vertex);
+          if nearest.distance > max_gap {
+            continue;
+          }
+          let slot = candidates
+            .entry((other, other_segment))
+            .or_insert((f64::INFINITY, nearest.point));
+          if nearest.distance < slot.0 {
+            *slot = (nearest.distance, nearest.point);
+          }
+        }
+      }
+    }
+    let mut ordered: Vec<(f64, usize, usize, Point2)> = candidates
+      .into_iter()
+      .map(|((other, other_segment), (distance, point))| (distance, other, other_segment, point))
+      .collect();
+    ordered.sort_by(|a, b| {
+      a.0
+        .partial_cmp(&b.0)
+        .unwrap_or(std::cmp::Ordering::Equal)
+        .then(a.1.cmp(&b.1))
+        .then(a.2.cmp(&b.2))
+    });
+    for (distance, other, other_segment, point) in ordered {
+      if best.as_ref().is_some_and(|(bound, _)| distance >= *bound) {
+        break;
+      }
+      if !bridge_clears(vertex, point, keep_out, limit, tolerance) {
+        continue;
+      }
+      best = Some((
+        distance,
+        JoinEdge {
+          child: loop_index,
+          child_vertex: vertex_index,
+          parent: other,
+          parent_segment: other_segment,
+          parent_point: point,
+        },
+      ));
+      break;
+    }
+  }
+  best.map(|(_, edge)| edge)
+}
+
+/// Put every segment of `loop_index` in the grid cells its bounds touch.
+fn index_fragments(
+  loop_index: usize,
+  segments: &[Segment],
+  cell: f64,
+  index: &mut BTreeMap<(i64, i64), Vec<(usize, usize)>>,
+) {
+  for (segment_index, segment) in segments.iter().enumerate() {
+    let bounds = segment.bounds();
+    for gx in (bounds.min.x / cell).floor() as i64..=(bounds.max.x / cell).floor() as i64 {
+      for gy in (bounds.min.y / cell).floor() as i64..=(bounds.max.y / cell).floor() as i64 {
+        index
+          .entry((gx, gy))
+          .or_default()
+          .push((loop_index, segment_index));
+      }
+    }
+  }
+}
+
+/// The root of the tree `fragment` currently belongs to in `parents`.
+fn component_root(mut fragment: usize, parents: &[Option<JoinEdge>]) -> usize {
+  for _ in 0..=parents.len() {
+    match parents[fragment] {
+      Some(ref edge) => fragment = edge.parent,
+      None => return fragment,
+    }
+  }
+  fragment
 }
 
 /// One fragment attached to an earlier one at a pair of nearest points.
