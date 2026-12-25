@@ -414,6 +414,49 @@ fn a_non_copper_clear_authored_by_layer_cites_the_outline_too() {
   );
 }
 
+/// An empty copper layer addressed for non-copper clearing is still an empty selection: the outline
+/// is cited only alongside geometry the layer actually holds, never on its own, so an empty layer
+/// cannot become an outline-only clearing of the whole board interior.
+#[test]
+fn a_non_copper_clear_authored_by_an_empty_layer_is_refused_as_an_empty_selection() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, Vec::new()),
+    layer("O1", LayerRole::Outline, Side::Both, vec![square("E5")]),
+  ]);
+  let error = refusal(&mut app, |app| {
+    add_toolpath(app, layer_request("TP1", "L3", clearing()))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+  assert!(app.document().toolpaths.is_empty());
+}
+
+/// Re-pointing a clearing toolpath at an empty layer is refused by the same rule as authoring.
+#[test]
+fn repointing_a_non_copper_clear_by_an_empty_layer_is_refused() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, Vec::new()),
+    layer("O1", LayerRole::Outline, Side::Both, vec![square("E5")]),
+  ]);
+  add_toolpath(&mut app, request("TP1", &["E1"], clearing()))
+    .expect("the toolpath is added");
+
+  let error = refusal(&mut app, |app| {
+    set_toolpath_selection(app, "TP1", None, Some("L3"))
+  });
+  assert_eq!(
+    error.to_string(),
+    "toolpath \"TP1\" was given nothing to cut: the selection is empty"
+  );
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E1".to_owned()],
+    "the refused re-point left the selection untouched"
+  );
+}
+
 /// Re-pointing a clearing toolpath resolves by the same rule as authoring, including the outline and
 /// deduplicating ids when the outline itself is the addressed layer.
 #[test]

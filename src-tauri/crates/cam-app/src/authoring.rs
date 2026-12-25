@@ -231,9 +231,11 @@ pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(
 /// entities the caller named. An empty layer resolves to an empty selection, which the guard
 /// already refuses in its own words.
 ///
-/// A layer-addressed non-copper clearing also cites the document's [`LayerRole::Outline`] contours
-/// alongside that layer, in document order and deduplicated by id, via
-/// [`append_outline_for_clearing`]. An explicit `entity_ids` selection stays exactly what the
+/// A layer-addressed non-copper clearing whose layer contributed entities also cites the
+/// document's [`LayerRole::Outline`] contours alongside that layer, in document order and
+/// deduplicated by id, via [`append_outline_for_clearing`]. An empty layer stays an empty selection
+/// without the outline, so the guard's empty-selection refusal fires rather than turning a cleared
+/// layer into an outline-only clearing. An explicit `entity_ids` selection stays exactly what the
 /// caller named.
 fn resolve_selection(
   document: &Document,
@@ -261,7 +263,7 @@ fn resolve_selection(
         })?;
       let mut selection: Vec<String> =
         layer.entities.iter().map(|entity| entity.id.clone()).collect();
-      if matches!(operation, Operation::NonCopperClear(_)) {
+      if !selection.is_empty() && matches!(operation, Operation::NonCopperClear(_)) {
         append_outline_for_clearing(document, &mut selection);
       }
       Ok(selection)
