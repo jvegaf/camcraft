@@ -1232,6 +1232,30 @@ fn join_clear_paths_merges_trees_missed_by_the_first_pass() {
   );
 }
 
+#[test]
+fn join_clear_paths_routes_around_a_small_keep_out_island() {
+  // Two 1 mm squares face each other across a 0.5 mm gap, with a small copper island in the gap.
+  // Every straight bridge between them crosses the island, so only a bounded perpendicular detour
+  // can join the fragments into one path.
+  let left = rect(9.0, 4.5, 10.0, 5.5);
+  let right = rect(10.5, 4.5, 11.5, 5.5).reverse();
+  let island = region_from_contours(vec![rect(10.1, 4.0, 10.4, 6.0)]);
+  let limit = region_from_contours(vec![rect(8.0, 3.0, 13.0, 8.0)]);
+
+  let joined = join_clear_paths(&[left, right], &island, &limit, 2.0, TOLERANCE).expect("join");
+
+  assert_eq!(joined.len(), 1, "a detour around the island joins both fragments");
+  // The accepted detour is midpoint (10.25, 4.5) offset by 1.5 mm, cut out and back:
+  // 2 x 2 x sqrt(0.25^2 + 1.5^2), on top of the two 1 mm squares.
+  let detour = 4.0 * (0.25_f64.powi(2) + 1.5_f64.powi(2)).sqrt();
+  assert!(
+    close(total_length(&joined), 8.0 + detour, 0.01),
+    "the routed bridge is present and bounded: {} vs {}",
+    total_length(&joined),
+    8.0 + detour
+  );
+}
+
 /// Each clearing contour rapids down to a working clearance above the stock top before feeding
 /// through the material, so the slow plunge rate only pays for `clearance + cut_depth`.
 #[test]

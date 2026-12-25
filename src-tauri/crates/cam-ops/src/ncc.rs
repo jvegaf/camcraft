@@ -15,7 +15,8 @@ use std::f64::consts::TAU;
 use cam_geom::boolean::{combine, BooleanOp, Combined};
 use cam_geom::intersect::{intersect, Intersections};
 use cam_geom::region::Region;
-use cam_geom::{Arc, Bounds, Contour, GeomError, LineSeg, Point2, Segment, TolerancePolicy};
+use cam_geom::winding::{Membership, classify_with_distance};
+use cam_geom::{Arc, Bounds, Contour, GeomError, LineSeg, Point2, Segment, TolerancePolicy, Vec2};
 use cam_model::Job;
 use cam_move::{Move, Point3};
 use cam_units::Length;
@@ -852,12 +853,13 @@ fn find_seed_point(envelope: &Region, tolerance: TolerancePolicy) -> Option<Poin
 /// the nearest point of an earlier fragment when that point is within `max_gap` and the straight
 /// bridge stays inside `limit` and outside `keep_out`. Further bounded passes let a surviving root
 /// attach its whole tree to a fragment of another tree, so a pair whose order hid its closest
-/// bridge in the first pass still merges without creating a cycle. The attachment is a splice, not
-/// an endpoint merge: the tool bridges out, cuts the whole fragment in the fragment's own
-/// orientation, and bridges back, so every fragment is still cut exactly as it was and only the
-/// bridges are new. Because a fragment can be entered at any of its points, one path absorbs every
-/// fragment that reaches it, which is what turns a lattice of cells into a handful of continuous
-/// cuts.
+/// bridge in the first pass still merges without creating a cycle. A final pass over the surviving
+/// roots tries a bounded two-segment detour around a small keep-out island when no straight bridge
+/// clears. The attachment is a splice, not an endpoint merge: the tool bridges out, cuts the whole
+/// fragment in the fragment's own orientation, and bridges back, so every fragment is still cut
+/// exactly as it was and only the bridges are new. Because a fragment can be entered at any of its
+/// points, one path absorbs every fragment that reaches it, which is what turns a lattice of cells
+/// into a handful of continuous cuts.
 ///
 /// The result is one closed contour per group of fragments. It is deterministic: candidates are
 /// ordered by distance, then fragment, then segment index, never by hash order.
@@ -881,6 +883,7 @@ pub fn join_clear_paths(
   if contours.len() < 2 {
     return Ok(contours.to_vec());
   }
+  let bridge_index = BridgeIndex::new(keep_out, limit);
   let loops: Vec<Vec<Segment>> = contours.iter().map(Contour::segments).collect();
   if loops.iter().any(|segments| segments.is_empty()) {
     // A fragment with no segment has nothing to cut and nothing to attach to; joining the rest
@@ -902,13 +905,13 @@ pub fn join_clear_paths(
       segments,
       &index,
       &loops,
-      keep_out,
-      limit,
       max_gap,
       cell,
       reach,
       tolerance,
+      &bridge_index,
       |_| true,
+      false,
     );
     // A fragment joins the index only after it has looked at the earlier ones: an attachment is
     // a tree edge to a fragment already in the walk, never a cycle between two new ones.
@@ -934,13 +937,13 @@ pub fn join_clear_paths(
         &loops[root],
         &full_index,
         &loops,
-        keep_out,
-        limit,
         max_gap,
         cell,
         reach,
         tolerance,
+        &bridge_index,
         |other| component_root(other, &parents) != root,
+        false,
       ) else {
         continue;
       };
@@ -949,6 +952,30 @@ pub fn join_clear_paths(
     }
     if joined == 0 {
       break;
+    }
+  }
+
+  // Only the surviving roots need the more expensive routed detour around a small keep-out island.
+  // The full index is already in place, so one pass over the roots merges every tree a detour
+  // reaches without ever creating a cycle.
+  for root in 0..loops.len() {
+    if parents[root].is_some() {
+      continue;
+    }
+    if let Some(edge) = find_best_attachment(
+      root,
+      &loops[root],
+      &full_index,
+      &loops,
+      max_gap,
+      cell,
+      reach,
+      tolerance,
+      &bridge_index,
+      |other| component_root(other, &parents) != root,
+      true,
+    ) {
+      parents[root] = Some(edge);
     }
   }
 
@@ -975,13 +1002,13 @@ fn find_best_attachment(
   segments: &[Segment],
   index: &BTreeMap<(i64, i64), Vec<(usize, usize)>>,
   loops: &[Vec<Segment>],
-  keep_out: &Region,
-  limit: &Region,
   max_gap: f64,
   cell: f64,
   reach: i64,
   tolerance: TolerancePolicy,
+  bridge_index: &BridgeIndex<'_>,
   eligible: impl Fn(usize) -> bool,
+  try_routed: bool,
 ) -> Option<JoinEdge> {
   let mut best: Option<(f64, JoinEdge)> = None;
   for (vertex_index, segment) in segments.iter().enumerate() {
@@ -1030,9 +1057,16 @@ fn find_best_attachment(
       if best.as_ref().is_some_and(|(bound, _)| distance >= *bound) {
         break;
       }
-      if !bridge_clears(vertex, point, keep_out, limit, tolerance) {
+      let waypoint = if try_routed {
+        bridge_waypoint(vertex, point, bridge_index, max_gap, tolerance)
+      } else if bridge_clears(vertex, point, bridge_index, tolerance) {
+        Some(None)
+      } else {
+        None
+      };
+      let Some(waypoint) = waypoint else {
         continue;
-      }
+      };
       best = Some((
         distance,
         JoinEdge {
@@ -1041,6 +1075,7 @@ fn find_best_attachment(
           parent: other,
           parent_segment: other_segment,
           parent_point: point,
+          waypoint,
         },
       ));
       break;
@@ -1093,6 +1128,8 @@ struct JoinEdge {
   parent_segment: usize,
   /// The attachment point on that segment.
   parent_point: Point2,
+  /// A clear waypoint when the straight bridge was blocked by a small keep-out island.
+  waypoint: Option<Point2>,
 }
 
 /// One fragment being walked, with the attachment points that fall on it.
@@ -1107,8 +1144,9 @@ struct WalkFrame {
   /// Attachment points consumed so far, counted from `start`.
   current: usize,
   /// The bridge back to the parent point, once this frame is finished, when it was entered as a
-  /// child: the walk cuts the fragment and returns to where it left the parent.
-  return_bridge: Option<(Point2, Point2)>,
+  /// child: the walk cuts the fragment and returns to where it left the parent. The optional
+  /// point is the waypoint of a routed bridge.
+  return_bridge: Option<(Point2, Option<Point2>, Point2)>,
 }
 
 /// Walk a fragment and every fragment attached below it into one closed segment list.
@@ -1125,10 +1163,8 @@ fn assemble_joined_path(
     let count = stack[top].points.len();
     if stack[top].current == count {
       let frame = stack.pop().expect("the frame is on top");
-      if let Some((from, to)) = frame.return_bridge {
-        if !from.is_near(to, tolerance) {
-          out.push(Segment::Line(LineSeg::new(from, to)));
-        }
+      if let Some((from, waypoint, to)) = frame.return_bridge {
+        push_bridge(&mut out, from, waypoint, to, tolerance);
       }
       continue;
     }
@@ -1144,14 +1180,12 @@ fn assemble_joined_path(
       let edge = children[loop_index][child_index].clone();
       let parent_point = edge.parent_point;
       let child_point = loops[edge.child][edge.child_vertex].start_point();
-      if !parent_point.is_near(child_point, tolerance) {
-        out.push(Segment::Line(LineSeg::new(parent_point, child_point)));
-      }
+      push_bridge(&mut out, parent_point, edge.waypoint, child_point, tolerance);
       let entry = edge.child_vertex as f64;
       stack.push(walk_frame(
         edge.child,
         entry,
-        Some((child_point, parent_point)),
+        Some((child_point, edge.waypoint, parent_point)),
         loops,
         children,
       ));
@@ -1185,7 +1219,7 @@ fn assemble_joined_path(
 fn walk_frame(
   loop_index: usize,
   entry: f64,
-  return_bridge: Option<(Point2, Point2)>,
+  return_bridge: Option<(Point2, Option<Point2>, Point2)>,
   loops: &[Vec<Segment>],
   children: &[Vec<JoinEdge>],
 ) -> WalkFrame {
@@ -1287,6 +1321,103 @@ fn grid_cell(point: Point2, cell: f64) -> (i64, i64) {
   )
 }
 
+/// Push a straight or two-segment routed bridge from `from` to `to` into `out`.
+fn push_bridge(
+  out: &mut Vec<Segment>,
+  from: Point2,
+  waypoint: Option<Point2>,
+  to: Point2,
+  tolerance: TolerancePolicy,
+) {
+  if from.is_near(to, tolerance) {
+    return;
+  }
+  match waypoint {
+    Some(w) => {
+      out.push(Segment::Line(LineSeg::new(from, w)));
+      out.push(Segment::Line(LineSeg::new(w, to)));
+    }
+    None => out.push(Segment::Line(LineSeg::new(from, to))),
+  }
+}
+
+/// A clear bridge from `from` to `to`: `None` when rejected, `Some(None)` for a straight bridge,
+/// `Some(Some(waypoint))` for a two-segment detour around a small keep-out island.
+///
+/// The straight bridge wins whenever it clears. Otherwise a waypoint offset perpendicular to the
+/// bridge at its midpoint is tried on both sides, in increasing offset steps of a quarter of
+/// `max_gap` (one tool diameter at the app's four-diameter gap), with the total routed length
+/// capped at twice `max_gap`. Both halves must clear the limit and the keep-out.
+fn bridge_waypoint(
+  from: Point2,
+  to: Point2,
+  index: &BridgeIndex<'_>,
+  max_gap: f64,
+  tolerance: TolerancePolicy,
+) -> Option<Option<Point2>> {
+  if bridge_clears(from, to, index, tolerance) {
+    return Some(None);
+  }
+  let span = to - from;
+  let length = span.length();
+  if length <= tolerance.epsilon {
+    return None;
+  }
+  let midpoint = from.lerp(to, 0.5);
+  let normal = Vec2::new(-span.y / length, span.x / length);
+  let step = max_gap / 4.0;
+  let bound = 2.0 * max_gap;
+  for k in 1..=4 {
+    let offset = (k as f64) * step;
+    for side in [1.0, -1.0] {
+      let waypoint = midpoint + normal * (side * offset);
+      let routed = (waypoint - from).length() + (to - waypoint).length();
+      if routed > bound {
+        continue;
+      }
+      if bridge_clears(from, waypoint, index, tolerance)
+        && bridge_clears(waypoint, to, index, tolerance)
+      {
+        return Some(Some(waypoint));
+      }
+    }
+  }
+  None
+}
+
+/// Cached bounding boxes for the keep-out and limit boundaries and their walls.
+struct BridgeIndex<'a> {
+  keep_out: Vec<(Bounds, &'a Contour)>,
+  limit: Vec<(Bounds, &'a Contour)>,
+  walls: Vec<(Segment, Bounds)>,
+}
+
+impl<'a> BridgeIndex<'a> {
+  fn new(keep_out: &'a Region, limit: &'a Region) -> Self {
+    let mut keep_out_bounds = Vec::new();
+    let mut limit_bounds = Vec::new();
+    let mut walls = Vec::new();
+    for (boundaries, is_limit) in [(&keep_out.boundaries, false), (&limit.boundaries, true)] {
+      for boundary in boundaries {
+        let bounds = boundary.bounds();
+        if is_limit {
+          limit_bounds.push((bounds, boundary));
+        } else {
+          keep_out_bounds.push((bounds, boundary));
+        }
+        for wall in boundary.segments() {
+          walls.push((wall, wall.bounds()));
+        }
+      }
+    }
+    Self {
+      keep_out: keep_out_bounds,
+      limit: limit_bounds,
+      walls,
+    }
+  }
+}
+
 /// Whether the straight bridge from `from` to `to` may be cut.
 ///
 /// A bridge of no length adds nothing, so it is always allowed. Otherwise it must stay inside
@@ -1296,8 +1427,7 @@ fn grid_cell(point: Point2, cell: f64) -> (i64, i64) {
 fn bridge_clears(
   from: Point2,
   to: Point2,
-  keep_out: &Region,
-  limit: &Region,
+  index: &BridgeIndex<'_>,
   tolerance: TolerancePolicy,
 ) -> bool {
   if from.is_near(to, tolerance) {
@@ -1305,36 +1435,62 @@ fn bridge_clears(
   }
   let bridge = Segment::Line(LineSeg::new(from, to));
   let middle = from.lerp(to, 0.5);
-  if !limit.contains(middle, tolerance) || keep_out.contains(middle, tolerance) {
+  if !region_contains_local(&index.limit, middle, tolerance)
+    || region_contains_local(&index.keep_out, middle, tolerance)
+  {
     return false;
   }
   let bounds = bridge.bounds().expand(tolerance.epsilon);
-  for boundary in keep_out.boundaries.iter().chain(limit.boundaries.iter()) {
-    for wall in boundary.segments() {
-      let wall_bounds = wall.bounds();
-      if bounds.min.x > wall_bounds.max.x
-        || wall_bounds.min.x > bounds.max.x
-        || bounds.min.y > wall_bounds.max.y
-        || wall_bounds.min.y > bounds.max.y
-      {
-        continue;
-      }
-      match intersect(bridge, wall, tolerance) {
-        Intersections::None => {}
-        Intersections::Coincident => return false,
-        other => {
-          if other
-            .points()
-            .into_iter()
-            .any(|point| !point.is_near(from, tolerance) && !point.is_near(to, tolerance))
-          {
-            return false;
-          }
+  for (wall, wall_bounds) in &index.walls {
+    if bounds.min.x > wall_bounds.max.x
+      || wall_bounds.min.x > bounds.max.x
+      || bounds.min.y > wall_bounds.max.y
+      || wall_bounds.min.y > bounds.max.y
+    {
+      continue;
+    }
+    match intersect(bridge, *wall, tolerance) {
+      Intersections::None => {}
+      Intersections::Coincident => return false,
+      other => {
+        if other
+          .points()
+          .into_iter()
+          .any(|point| !point.is_near(from, tolerance) && !point.is_near(to, tolerance))
+        {
+          return false;
         }
       }
     }
   }
   true
+}
+
+/// Even-odd membership with the exact distance-to-boundary rule of `Region::contains`, skipping
+/// boundaries whose bounding box is farther than `tolerance.epsilon` from `point`.
+fn region_contains_local(
+  boundaries: &[(Bounds, &Contour)],
+  point: Point2,
+  tolerance: TolerancePolicy,
+) -> bool {
+  let margin = tolerance.epsilon;
+  let mut on_boundary = false;
+  let mut enclosed = 0usize;
+  for (bounds, boundary) in boundaries {
+    if point.x < bounds.min.x - margin
+      || point.x > bounds.max.x + margin
+      || point.y < bounds.min.y - margin
+      || point.y > bounds.max.y + margin
+    {
+      continue;
+    }
+    match classify_with_distance(boundary, point, tolerance) {
+      (Membership::OnBoundary, _) => on_boundary = true,
+      (Membership::Inside, _) => enclosed += 1,
+      (Membership::Outside, _) => {}
+    }
+  }
+  !on_boundary && enclosed % 2 == 1
 }
 
 /// How far along its segment a point sits, as a fraction in `[0, 1]`.

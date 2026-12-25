@@ -240,10 +240,11 @@ pub fn clear_non_copper(
   let mut boundaries = clipped_region.boundaries;
   // The difference against the keep-out cuts every ring where it meets copper, so the fill comes
   // back as thousands of tiny cells. Rejoin them: a bridge up to four tool diameters crosses only
-  // verified clear air inside the clearing limit and outside the copper keep-out, and one joined
+  // verified clear air inside the clearing limit and outside the copper keep-out, and a surviving
+  // root can also take a bounded two-segment detour around a small keep-out island. One joined
   // path plunges once instead of once per cell. On the corpus top clear, four diameters cuts the
-  // paths from 278 to 156 at +2.2% cut length (two diameters gives 208, eight gives 119 at +4.4%
-  // cut length and 4x the derivation time). The join runs before the direction is applied, so
+  // paths from 278 to 156, and the routed detours take it to 87 at 2903 mm cut length (2859 mm
+  // without detours, 12887 moves in both cases). The join runs before the direction is applied, so
   // Conventional still reverses the whole path and the two senses stay exact mirrors of each other.
   let mut paths = cam_ops::ncc::join_clear_paths(
     &boundaries,

@@ -145,8 +145,9 @@ fn the_corpus_top_clear_completes_without_refusing() {
     !line.contains("chained closed"),
     "the arrangement no longer refuses the corpus clip: {line}"
   );
-  // The fixed-point join and the four-diameter bridge cut the 278 paths / 13229 moves of a
-  // single pass down to 156 paths / 12887 moves, with the coverage test still pinning the area.
+  // The fixed-point join, the four-diameter bridge and the bounded detour around small keep-out
+  // islands cut the 278 paths / 13229 moves of a single pass down to 87 paths / 12887 moves,
+  // with the coverage test still pinning the area.
   let (_, counts) = line
     .split_once(": ")
     .unwrap_or_else(|| panic!("the report carries contour and move counts: {line:?}"));
@@ -161,12 +162,12 @@ fn the_corpus_top_clear_completes_without_refusing() {
     .parse()
     .expect("move count");
   assert!(
-    contours <= 160,
-    "the joined clear stays below 161 paths, not the 278 of a single pass: {contours}"
+    contours <= 100,
+    "the joined clear stays below 101 paths, not the 278 of a single pass: {contours}"
   );
   assert!(
-    moves <= 13000,
-    "the joined clear has fewer moves than the 13229 baseline: {moves}"
+    moves <= 12900,
+    "the joined clear stays near the 12887 moves of the straight-bridge join: {moves}"
   );
   if let Some((_, reason)) = line.split_once(" degraded: ") {
     assert!(
