@@ -1,6 +1,9 @@
 //! Profile (follow) machining: cut along a contour with side offset, leads and tabs.
 
-use cam_geom::{Contour, LineSeg, Point2, Segment};
+use cam_geom::{
+  winding::{classify, Membership},
+  Contour, LineSeg, Point2, Segment, TolerancePolicy,
+};
 use cam_model::{CutoutParams, Job, MAX_MOUSE_BITE_HOLES_PER_TAB, Tab, TabKind};
 
 use crate::params::{ProfileParams, ProfileSide};
@@ -46,9 +49,11 @@ pub struct CutoutRequest<'a> {
 
 /// Compute the moves for a board cutout.
 ///
-/// Each contour is cut as an outside profile, offset by `params.margin`, in passes down to
-/// `params.cut_depth`. Tabs hold the part in place on passes that would otherwise cut them free.
-/// A `pass_depth` of zero cuts in a single pass.
+/// Outermost contours are cut as outside profiles, offset by `params.margin`, in passes down to
+/// `params.cut_depth`. Contours inside another cited contour are interior: when
+/// `params.cut_interiors` is set they are cut as inside profiles so the tool stays inside the hole,
+/// and otherwise they are skipped. Tabs hold the part in place on passes that would otherwise cut
+/// them free. A `pass_depth` of zero cuts in a single pass.
 ///
 /// Mouse-bite tabs cut the profile through at full depth and hold the board by drilled perforation
 /// bridges along the tab span; the perforation drills themselves are returned by
@@ -74,7 +79,7 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
   } else {
     params.tabs.clone()
   };
-  let profile_params = ProfileParams {
+  let mut profile_params = ProfileParams {
     side: ProfileSide::Outside,
     allowance: params.margin,
     pass_depth,
@@ -86,7 +91,8 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
     tabs: routing_tabs,
   };
   let mut moves = Vec::new();
-  for contour in request.contours {
+  for (contour, side) in cutout_passes(request.contours, params.cut_interiors) {
+    profile_params.side = side;
     let mut contour_moves = profile(&ProfileRequest {
       contour,
       params: &profile_params,
@@ -97,6 +103,60 @@ pub fn cutout(request: &CutoutRequest<'_>) -> Result<Vec<Move>, ToolpathError> {
     moves.append(&mut contour_moves);
   }
   Ok(moves)
+}
+
+/// Whether `inner` is enclosed by `outer`.
+///
+/// Uses the same winding membership as [`cam_geom::Region::contains`] (on a single boundary): a
+/// nested contour has every vertex inside or touching the outer boundary, with at least one strictly
+/// inside. Touching vertices are allowed so a hole sharing an edge with the outline still counts as
+/// interior.
+fn contour_inside(inner: &Contour, outer: &Contour) -> bool {
+  let tolerance = TolerancePolicy::standard();
+  let mut inside = false;
+  for vertex in inner.vertices() {
+    match classify(outer, vertex.point, tolerance) {
+      Membership::Inside => inside = true,
+      Membership::Outside => return false,
+      Membership::OnBoundary => {}
+    }
+  }
+  inside
+}
+
+/// Containment depth of each cited contour: 0 for the outermost contours, 1 for contours inside
+/// one of them, and so on. Counting the enclosing contours makes the depth independent of their
+/// order in the request.
+fn containment_depths(contours: &[Contour]) -> Vec<usize> {
+  (0..contours.len())
+    .map(|index| {
+      (0..contours.len())
+        .filter(|&other| other != index && contour_inside(&contours[index], &contours[other]))
+        .count()
+    })
+    .collect()
+}
+
+/// The contours a cutout cuts, paired with the side each one is offset to.
+///
+/// Outermost contours are cut on the outside; interior contours are cut on the inside so the tool
+/// stays inside the hole, and are left out unless `cut_interiors` asks for them.
+fn cutout_passes(contours: &[Contour], cut_interiors: bool) -> Vec<(&Contour, ProfileSide)> {
+  containment_depths(contours)
+    .into_iter()
+    .zip(contours)
+    .filter(|(depth, _)| *depth == 0 || cut_interiors)
+    .map(|(depth, contour)| {
+      (
+        contour,
+        if depth == 0 {
+          ProfileSide::Outside
+        } else {
+          ProfileSide::Inside
+        },
+      )
+    })
+    .collect()
 }
 
 /// Compute the drilling moves for mouse-bite tab perforations.
@@ -122,12 +182,11 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
   if !diameter.is_finite() || diameter <= 0.0 || !pitch.is_finite() || pitch <= 0.0 {
     return Err(ToolpathError::InvalidMouseBite { diameter, pitch });
   }
-  let lateral = lateral_offset_profile(ProfileSide::Outside, params.margin, request.tool);
   // The document's clearance: the perforation rapids and retracts sit here.
   let safe_z = request.safe_z;
   let mut moves = Vec::new();
-  for contour in request.contours {
-    let cut = offset_cut(contour, lateral)?;
+  for (contour, side) in cutout_passes(request.contours, params.cut_interiors) {
+    let cut = offset_cut(contour, side, params.margin, request.tool)?;
     let centres = mouse_bite_centres(&cut, &params.tabs, diameter, pitch)?;
     for centre in centres {
       let at = machine_point(request.job, centre);
@@ -158,7 +217,13 @@ pub fn mouse_bite_drills(request: &CutoutRequest<'_>) -> Result<Vec<Move>, Toolp
 }
 
 /// The offset cut contour for a profile/cutout side and allowance.
-fn offset_cut(contour: &Contour, lateral: Length) -> Result<Contour, ToolpathError> {
+fn offset_cut(
+  contour: &Contour,
+  side: ProfileSide,
+  allowance: Length,
+  tool: &ToolSpec,
+) -> Result<Contour, ToolpathError> {
+  let lateral = lateral_offset_profile(side, allowance, tool);
   if lateral.mm() == 0.0 {
     return Ok(contour.clone());
   }
@@ -168,9 +233,7 @@ fn offset_cut(contour: &Contour, lateral: Length) -> Result<Contour, ToolpathErr
       lateral.mm(),
       &cam_geom::offset::OffsetOptions::standard(),
     )
-    .map_err(|error| ToolpathError::OffsetCollapsed {
-      reason: error.to_string(),
-    })?
+    .map_err(|error| offset_collapsed(error, allowance, tool))?
     .contour,
   )
 }
@@ -181,6 +244,22 @@ fn lateral_offset_profile(side: ProfileSide, allowance: Length, tool: &ToolSpec)
     ProfileSide::On => Length::ZERO,
     ProfileSide::Outside => Length::from_mm(radius + allowance.mm()),
     ProfileSide::Inside => Length::from_mm(-(radius + allowance.mm())),
+  }
+}
+
+/// Name the tool radius and margin behind a collapsed offset, so a refusal points at the margin
+/// that starved the feature rather than blaming the tool alone.
+fn offset_collapsed(
+  error: impl std::fmt::Display,
+  allowance: Length,
+  tool: &ToolSpec,
+) -> ToolpathError {
+  ToolpathError::OffsetCollapsed {
+    reason: format!(
+      "{error} (offset by tool radius + margin: margin {} mm, tool Ø{} mm)",
+      allowance.mm(),
+      tool.diameter.mm()
+    ),
   }
 }
 
@@ -284,7 +363,7 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
     }
   }
 
-  let lateral = lateral_offset(params, request.tool);
+  let lateral = lateral_offset_profile(params.side, params.allowance, request.tool);
   let cut = if lateral.mm() == 0.0 {
     request.contour.clone()
   } else {
@@ -293,9 +372,7 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
       lateral.mm(),
       &cam_geom::offset::OffsetOptions::standard(),
     )
-    .map_err(|error| ToolpathError::OffsetCollapsed {
-      reason: error.to_string(),
-    })?
+    .map_err(|error| offset_collapsed(error, params.allowance, request.tool))?
     .contour
   };
 
@@ -399,17 +476,6 @@ pub fn profile(request: &ProfileRequest<'_>) -> Result<Vec<Move>, ToolpathError>
   }
 
   Ok(moves)
-}
-
-/// The lateral distance between the vector and the tool centre.
-fn lateral_offset(params: &ProfileParams, tool: &ToolSpec) -> Length {
-  let radius = tool.diameter.mm() / 2.0;
-  match params.side {
-    ProfileSide::On => Length::ZERO,
-    ProfileSide::Outside => Length::from_mm(radius + params.allowance.mm()),
-    // Growing the region is a positive offset, so cutting inside shrinks it.
-    ProfileSide::Inside => Length::from_mm(-(radius + params.allowance.mm())),
-  }
 }
 
 /// A point `lead` millimetres behind `start` along the contour's direction of travel.

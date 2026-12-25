@@ -51,6 +51,9 @@ pub enum ToolpathError {
     start_depth: f64,
   },
   /// The side offset collapsed the contour, usually because the tool is bigger than the feature.
+  ///
+  /// Profile and cutout refusals append the margin and tool diameter that set their lateral offset,
+  /// so the message names both inputs instead of blaming the tool alone.
   #[error("the tool does not fit: {reason}")]
   OffsetCollapsed {
     /// What collapsed.

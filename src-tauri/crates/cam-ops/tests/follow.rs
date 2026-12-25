@@ -20,6 +20,35 @@ fn rectangle(width: f64, height: f64) -> Contour {
   .expect("rectangle")
 }
 
+fn shifted_rectangle(x: f64, y: f64, width: f64, height: f64) -> Contour {
+  Contour::from_points(
+    &[
+      Point2::new(x, y),
+      Point2::new(x + width, y),
+      Point2::new(x + width, y + height),
+      Point2::new(x, y + height),
+    ],
+    true,
+  )
+  .expect("rectangle")
+}
+
+/// A CCW contour with a CW semicircular notch of `radius` cut into its right edge.
+fn notched_contour(radius: f64) -> Contour {
+  Contour::new(
+    vec![
+      cam_geom::Vertex::corner(Point2::new(0.0, 0.0)),
+      cam_geom::Vertex::corner(Point2::new(10.0, 0.0)),
+      cam_geom::Vertex::corner(Point2::new(10.0, 4.0)),
+      cam_geom::Vertex::new(Point2::new(10.0, 4.0 + 2.0 * radius), -1.0),
+      cam_geom::Vertex::corner(Point2::new(10.0, 8.0 + 2.0 * radius)),
+      cam_geom::Vertex::corner(Point2::new(0.0, 8.0 + 2.0 * radius)),
+    ],
+    true,
+  )
+  .expect("notched contour")
+}
+
 fn circle(radius: f64) -> Contour {
   Contour::new(
     vec![
@@ -803,11 +832,67 @@ fn cutout_mouse_bite_tabs_cut_through_and_drill_perforations() {
   }
 }
 
+/// Slice a single-pass-per-contour move list at every approach rapid.
+fn contour_passes(moves: &[Move]) -> Vec<&[Move]> {
+  let mut passes = Vec::new();
+  let mut start = None;
+  for (index, movement) in moves.iter().enumerate() {
+    if matches!(movement, Move::Rapid { .. }) {
+      if let Some(from) = start {
+        passes.push(&moves[from..index]);
+      }
+      start = Some(index);
+    }
+  }
+  if let Some(from) = start {
+    passes.push(&moves[from..]);
+  }
+  passes
+}
+
 #[test]
-fn cutout_cuts_multiple_contours_in_sequence() {
+fn cutout_cuts_multiple_disjoint_contours_in_sequence() {
+  let job = Job::default_sheet();
+  let first = rectangle(100.0, 50.0);
+  let second = shifted_rectangle(120.0, 0.0, 20.0, 10.0);
+  let params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
+  let moves = cutout(&CutoutRequest {
+    contours: &[first, second],
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("cutout computes");
+  // Each contour produces its own pass cycle (one plunge at -2 mm).
+  assert_eq!(plunge_depths(&moves), vec![-2.0, -2.0]);
+}
+
+#[test]
+fn cutout_offset_collapse_names_the_tool_radius_and_margin() {
+  let job = Job::default_sheet();
+  let contour = notched_contour(2.0);
+  let params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
+  let error = cutout(&CutoutRequest {
+    contours: &[contour],
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect_err("a 2 mm concave notch cannot take a 3 mm tool radius");
+  assert_eq!(
+    error.to_string(),
+    "the tool does not fit: offset collapsed the contour: an arc radius would collapse \
+     (offset by tool radius + margin: margin 0 mm, tool Ø6 mm)"
+  );
+}
+
+#[test]
+fn cutout_skips_interior_contours_when_cut_interiors_is_false() {
   let job = Job::default_sheet();
   let outer = rectangle(100.0, 50.0);
-  let inner = rectangle(20.0, 10.0);
+  let inner = shifted_rectangle(40.0, 20.0, 20.0, 10.0);
   let params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
   let moves = cutout(&CutoutRequest {
     contours: &[outer, inner],
@@ -817,8 +902,126 @@ fn cutout_cuts_multiple_contours_in_sequence() {
     safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
   })
   .expect("cutout computes");
-  // Each contour produces its own pass cycle (one plunge at -2 mm).
+  assert_eq!(plunge_depths(&moves), vec![-2.0]);
+  // Only the outside offset of the board outline is cut.
+  let (min_x, min_y, max_x, max_y) = bounds_of(&cutting_points(&moves, -2.0));
+  assert!((min_x + 3.0).abs() < 1.0e-6, "min_x {min_x}");
+  assert!((min_y + 3.0).abs() < 1.0e-6, "min_y {min_y}");
+  assert!((max_x - 103.0).abs() < 1.0e-6, "max_x {max_x}");
+  assert!((max_y - 53.0).abs() < 1.0e-6, "max_y {max_y}");
+}
+
+#[test]
+fn cutout_cuts_interior_contours_to_the_inside_when_cut_interiors_is_true() {
+  let job = Job::default_sheet();
+  let outer = rectangle(100.0, 50.0);
+  let inner = shifted_rectangle(40.0, 20.0, 20.0, 10.0);
+  let mut params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
+  params.cut_interiors = true;
+  let moves = cutout(&CutoutRequest {
+    contours: &[outer, inner],
+    params: &params,
+    tool: &tool(),
+    job: &job,
+    safe_z: cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM),
+  })
+  .expect("cutout computes");
   assert_eq!(plunge_depths(&moves), vec![-2.0, -2.0]);
+  let passes = contour_passes(&moves);
+  assert_eq!(passes.len(), 2, "one pass cycle per contour");
+  // The board outline is still cut outside by the tool radius.
+  let (min_x, min_y, max_x, max_y) = bounds_of(&cutting_points(passes[0], -2.0));
+  assert!((min_x + 3.0).abs() < 1.0e-6, "outer min_x {min_x}");
+  assert!((min_y + 3.0).abs() < 1.0e-6, "outer min_y {min_y}");
+  assert!((max_x - 103.0).abs() < 1.0e-6, "outer max_x {max_x}");
+  assert!((max_y - 53.0).abs() < 1.0e-6, "outer max_y {max_y}");
+  // The interior hole is offset to the INSIDE: the tool centre stays 3 mm inside its edges.
+  let (min_x, min_y, max_x, max_y) = bounds_of(&cutting_points(passes[1], -2.0));
+  assert!((min_x - 43.0).abs() < 1.0e-6, "inner min_x {min_x}");
+  assert!((min_y - 23.0).abs() < 1.0e-6, "inner min_y {min_y}");
+  assert!((max_x - 57.0).abs() < 1.0e-6, "inner max_x {max_x}");
+  assert!((max_y - 27.0).abs() < 1.0e-6, "inner max_y {max_y}");
+}
+
+#[test]
+fn a_single_contour_cutout_is_unaffected_by_cut_interiors() {
+  let job = small_board();
+  let outline = job.outline();
+  let mut params = cutout_params(0.0, 2.0, 2.0, Vec::new(), TabKind::Straight);
+  let contours = [outline];
+  let cutting_tool = tool();
+  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  let plain = cutout(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &cutting_tool,
+    job: &job,
+    safe_z,
+  })
+  .expect("cutout computes");
+  params.cut_interiors = true;
+  let with_interiors = cutout(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &cutting_tool,
+    job: &job,
+    safe_z,
+  })
+  .expect("cutout computes");
+  assert_eq!(with_interiors, plain);
+}
+
+#[test]
+fn mouse_bite_drills_follow_cut_interiors() {
+  let job = small_board();
+  let outer = rectangle(100.0, 50.0);
+  let inner = shifted_rectangle(40.0, 20.0, 20.0, 10.0);
+  let contours = [outer, inner];
+  let cutting_tool = tool();
+  let safe_z = cam_units::Length::from_mm(cam_model::DEFAULT_SAFE_Z_MM);
+  let mut params = cutout_params(
+    0.0,
+    job.thickness.mm(),
+    0.8,
+    vec![Tab {
+      position: 0.25,
+      width: Length::from_mm(8.0),
+      height: Length::from_mm(0.6),
+    }],
+    TabKind::MouseBites,
+  );
+  let holes = |moves: &[Move]| {
+    moves
+      .iter()
+      .filter(|movement| {
+        matches!(movement, Move::Feed { to } if (to.z.mm() + job.thickness.mm()).abs() < 1.0e-9)
+      })
+      .count()
+  };
+  let plain = cam_ops::mouse_bite_drills(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &cutting_tool,
+    job: &job,
+    safe_z,
+  })
+  .expect("drills compute");
+  let plain_holes = holes(&plain);
+  assert_eq!(plain_holes, 5, "only the outline's tab span is perforated");
+  params.cut_interiors = true;
+  let with_interiors = cam_ops::mouse_bite_drills(&CutoutRequest {
+    contours: &contours,
+    params: &params,
+    tool: &cutting_tool,
+    job: &job,
+    safe_z,
+  })
+  .expect("drills compute");
+  assert_eq!(
+    holes(&with_interiors),
+    2 * plain_holes,
+    "the interior contour's tab span is perforated too"
+  );
 }
 
 #[test]
