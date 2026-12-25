@@ -23,8 +23,8 @@ mkdir -p "$CAPTURES"
 # Única herramienta sembrada: la fresa de Ø0,135 mm (diámetro del golden de FlatCAM y del test
 # `cam-cli ncc` del corpus) con la que B4 limpia el cobre superior (`non_copper_clear` sobre
 # `copper_top`).
-CUTOUT_TOOL_ID=e2e-cutout-135
-CUTOUT_DIAMETER=0.135
+CLEAR_TOOL_ID=e2e-cutout-135
+CLEAR_DIAMETER=0.135
 TOOL_LIBRARY="$CAMCRAFT_E2E_DATA_DIR/tools.sqlite"
 
 cam_cli() { # args…
@@ -40,7 +40,7 @@ cam_cli() { # args…
 # vez en onMount, así que un refresh de WebDriver vuelve a consultar la biblioteca recién sembrada.
 # Sembrado idempotente por presencia del id, no por existencia del archivo: una segunda corrida
 # contra el mismo CAMCRAFT_DATA_DIR o una biblioteca con herramientas propias del llamador debe
-# conservar sus tools y, aun así, recibir $CUTOUT_TOOL_ID si falta. `cam-cli tools list` imprime el
+# conservar sus tools y, aun así, recibir $CLEAR_TOOL_ID si falta. `cam-cli tools list` imprime el
 # nombre renderizado (no el id), así que se consulta el id exacto en las filas enlazadas de la
 # biblioteca; una biblioteca inexistente o ilegible cuenta como «sin sembrar».
 tool_seeded() {
@@ -48,18 +48,18 @@ tool_seeded() {
   [[ -f "$TOOL_LIBRARY" ]] || return 1
   found=$(sqlite3 "$TOOL_LIBRARY" \
     "SELECT 1 FROM tool_entity e JOIN tool_geometry g ON g.id = e.tool_geometry_id
-     WHERE g.id = '$CUTOUT_TOOL_ID' LIMIT 1;" 2>/dev/null) || return 1
+     WHERE g.id = '$CLEAR_TOOL_ID' LIMIT 1;" 2>/dev/null) || return 1
   [[ -n "$found" ]]
 }
 
 if ! tool_seeded; then
   cam_cli tools add "$TOOL_LIBRARY" \
-    --id "$CUTOUT_TOOL_ID" --diameter "$CUTOUT_DIAMETER" --number 1 --kind flat-end-mill \
+    --id "$CLEAR_TOOL_ID" --diameter "$CLEAR_DIAMETER" --number 1 --kind flat-end-mill \
     --feed 120 --plunge 25 --spindle 1000
-  echo "board-flow: added $CUTOUT_TOOL_ID to $TOOL_LIBRARY" >&2
+  echo "board-flow: added $CLEAR_TOOL_ID to $TOOL_LIBRARY" >&2
   wd_call POST "/session/$WD_SESSION_ID/refresh" '{}' >/dev/null
 else
-  echo "board-flow: skipped seeding; $TOOL_LIBRARY ya contiene $CUTOUT_TOOL_ID" >&2
+  echo "board-flow: skipped seeding; $TOOL_LIBRARY ya contiene $CLEAR_TOOL_ID" >&2
 fi
 
 # Techo de espera de estado observable: POLLS × INTERVAL segundos, definido una sola vez.
@@ -448,8 +448,8 @@ wait_for css '[role="tabpanel"][aria-label="Home commands"]'
 
 # --- B4: crear un toolpath, generar el plan y capturar overlay, G-code y simulación 3D ---------
 # `validate` en el paso 17 ya refrescó `document_status` a 0 toolpaths. Sobre `copper_top` (35
-# entidades) se crea un `non_copper_clear` con la fresa sembrada `$CUTOUT_TOOL_ID`
-# (Ø$CUTOUT_DIAMETER mm, feed 120 / plunge 25 / spindle 1000), overlap 0.6, margin 0, method
+# entidades) se crea un `non_copper_clear` con la fresa sembrada `$CLEAR_TOOL_ID`
+# (Ø$CLEAR_DIAMETER mm, feed 120 / plunge 25 / spindle 1000), overlap 0.6, margin 0, method
 # standard, connect false, contour false, direction climb, cut_depth 0.1 y rest false: la limpieza
 # de cobre superior de los goldens 03–07. Con el arreglo de `authoring.rs`, el backend cita además
 # los contornos de `outline` (37 entidades en total), igual que `cam-cli ncc` del corpus.
@@ -459,7 +459,7 @@ click_xpath '//button[@data-layer-visibility="copper_top"]/following-sibling::bu
 wait_for css 'form[data-layer-form="copper_top"]'
 wait_for css '#new-toolpath-operation option'
 select_css '#new-toolpath-operation' 'non_copper_clear'
-select_css '#new-toolpath-tool' "$CUTOUT_TOOL_ID"
+select_css '#new-toolpath-tool' "$CLEAR_TOOL_ID"
 type_keys '#new-toolpath-name' 'top_clear'
 type_keys '#param-overlap' '0.6'
 type_keys '#param-margin' '0'
@@ -483,7 +483,7 @@ if [[ "$plan_status" == Error:* || "$plan_status" == *toolpath_generate_failed* 
 fi
 {
   echo "status: $plan_status"
-  echo "generated: non_copper_clear (top_clear, $CUTOUT_TOOL_ID, Ø$CUTOUT_DIAMETER mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb, cut_depth 0.1, rest false)"
+  echo "generated: non_copper_clear (top_clear, $CLEAR_TOOL_ID, Ø$CLEAR_DIAMETER mm, overlap 0.6, margin 0, method standard, connect false, contour false, direction climb, cut_depth 0.1, rest false)"
 } >"$CAPTURES/18_plan_overlay_reason.txt"
 
 # 18_plan_overlay.png — cinta Home y pestaña Sources limpias, con el estado del plan en el

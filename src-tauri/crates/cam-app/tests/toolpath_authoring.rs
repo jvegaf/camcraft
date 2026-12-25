@@ -437,6 +437,58 @@ fn repointing_a_non_copper_clear_by_layer_cites_the_outline_without_duplicates()
   );
 }
 
+/// An explicit selection is the caller's exact choice: adding a clearing toolpath over named
+/// contours must not silently widen it with the document's outline.
+#[test]
+fn a_non_copper_clear_with_explicit_entities_cites_only_those_entities() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, vec![square("E4")]),
+    layer(
+      "O1",
+      LayerRole::Outline,
+      Side::Both,
+      vec![square("E5"), square("E6")],
+    ),
+  ]);
+
+  add_toolpath(&mut app, request("TP1", &["E4"], clearing()))
+    .expect("a clearing toolpath over named contours is authorable");
+
+  app
+    .document()
+    .validate()
+    .expect("the document with the new toolpath validates");
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E4".to_owned()],
+    "an explicit selection stays exactly what the caller named"
+  );
+}
+
+/// Repointing resolves by the same rule as authoring, so explicit ids stay explicit here too.
+#[test]
+fn repointing_a_non_copper_clear_with_explicit_entities_cites_only_those_entities() {
+  let mut app = state_with(vec![
+    layer("L3", LayerRole::CopperTop, Side::Top, vec![square("E4")]),
+    layer(
+      "O1",
+      LayerRole::Outline,
+      Side::Both,
+      vec![square("E5"), square("E6")],
+    ),
+  ]);
+  add_toolpath(&mut app, layer_request("TP1", "L3", clearing()))
+    .expect("the toolpath is added");
+
+  set_toolpath_selection(&mut app, "TP1", Some(&["E4".to_owned()]), None)
+    .expect("named contours are a legal clearing selection");
+  assert_eq!(
+    app.document().toolpaths[0].entity_ids,
+    vec!["E4"],
+    "an explicit re-point stays exactly what the caller named"
+  );
+}
+
 #[test]
 fn editing_an_operation_takes_effect_and_undoes() {
   let mut app = state();

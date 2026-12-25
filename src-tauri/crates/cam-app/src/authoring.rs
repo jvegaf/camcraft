@@ -231,11 +231,10 @@ pub fn add_toolpath(app: &mut AppState, request: AddToolpathRequest) -> Result<(
 /// entities the caller named. An empty layer resolves to an empty selection, which the guard
 /// already refuses in its own words.
 ///
-/// Non-copper clearing also cites the document's [`LayerRole::Outline`] contours alongside the
-/// addressed geometry, in document order and deduplicated by id. [`crate::ncc`] separates cited
-/// contours by layer role to derive the board interior from the outline; without one it falls back
-/// to the plain board rectangle, which cannot be chained closed on stroke-derived boards. This is
-/// the same selection `cam-cli ncc` cites (`copper_top` + `outline`).
+/// A layer-addressed non-copper clearing also cites the document's [`LayerRole::Outline`] contours
+/// alongside that layer, in document order and deduplicated by id, via
+/// [`append_outline_for_clearing`]. An explicit `entity_ids` selection stays exactly what the
+/// caller named.
 fn resolve_selection(
   document: &Document,
   toolpath_id: &str,
@@ -243,14 +242,14 @@ fn resolve_selection(
   layer_id: Option<&str>,
   operation: &Operation,
 ) -> Result<Vec<String>, AuthoringError> {
-  let mut selection = match (entity_ids, layer_id) {
-    (Some(_), Some(_)) => return Err(AuthoringError::AmbiguousSelection {
+  match (entity_ids, layer_id) {
+    (Some(_), Some(_)) => Err(AuthoringError::AmbiguousSelection {
       toolpath_id: toolpath_id.to_owned(),
     }),
-    (None, None) => return Err(AuthoringError::MissingSelection {
+    (None, None) => Err(AuthoringError::MissingSelection {
       toolpath_id: toolpath_id.to_owned(),
     }),
-    (Some(entity_ids), None) => entity_ids.to_vec(),
+    (Some(entity_ids), None) => Ok(entity_ids.to_vec()),
     (None, Some(layer_id)) => {
       let layer = document
         .layers
@@ -260,23 +259,34 @@ fn resolve_selection(
           toolpath_id: toolpath_id.to_owned(),
           layer_id: layer_id.to_owned(),
         })?;
-      layer.entities.iter().map(|entity| entity.id.clone()).collect()
+      let mut selection: Vec<String> =
+        layer.entities.iter().map(|entity| entity.id.clone()).collect();
+      if matches!(operation, Operation::NonCopperClear(_)) {
+        append_outline_for_clearing(document, &mut selection);
+      }
+      Ok(selection)
     }
-  };
-  if matches!(operation, Operation::NonCopperClear(_)) {
-    for layer in document
-      .layers
-      .iter()
-      .filter(|layer| layer.role == LayerRole::Outline)
-    {
-      for entity in &layer.entities {
-        if !selection.contains(&entity.id) {
-          selection.push(entity.id.clone());
-        }
+  }
+}
+
+/// Cite the document's [`LayerRole::Outline`] contours alongside a layer-addressed non-copper clear.
+///
+/// [`crate::ncc`] separates cited contours by layer role to derive the board interior from the
+/// outline; without one it falls back to the plain board rectangle, which cannot be chained closed
+/// on stroke-derived boards. This is the same selection `cam-cli ncc` cites (`copper_top` +
+/// `outline`). Deduplicating by id keeps the outline itself a legal layer selection.
+fn append_outline_for_clearing(document: &Document, selection: &mut Vec<String>) {
+  for layer in document
+    .layers
+    .iter()
+    .filter(|layer| layer.role == LayerRole::Outline)
+  {
+    for entity in &layer.entities {
+      if !selection.contains(&entity.id) {
+        selection.push(entity.id.clone());
       }
     }
   }
-  Ok(selection)
 }
 
 /// Re-point an existing toolpath at a different selection, keeping everything else it carries.

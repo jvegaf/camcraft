@@ -57,8 +57,10 @@ interfaz (CNC Job Object / Tools Table / TCL Shell) frente a los goldens 03–07
    biblioteca real del usuario; el flujo siembra una sola fresa con `cam-cli tools add` y datos de
    corte explícitos (`--diameter 0.135 --number 1 --kind flat-end-mill --feed 120 --plunge 25
    --spindle 1000`): `e2e-cutout-135` (Ø0,135 mm, T1), visible en `#new-toolpath-tool`. El sembrado
-   está guardado por la presencia del id `e2e-cutout-135` en `tools.sqlite`: una segunda corrida
-   contra el mismo `CAMCRAFT_DATA_DIR` lo omite y deja intactas las herramientas del llamador.
+   está guardado por la presencia del id `e2e-cutout-135` en `tools.sqlite`: el flujo comprueba si ese
+   id existe en la biblioteca y ejecuta `cam-cli tools add` solo cuando falta, de modo que una
+   biblioteca existente sin ese id recibe la herramienta y un id existente se omite (una segunda
+   corrida contra el mismo `CAMCRAFT_DATA_DIR` lo omite y deja intactas las herramientas del llamador).
    `OperationInspector` lee `tool_library_tree` una sola vez en `onMount`, por lo que el flujo
    refresca la página cuando siembra.
 
@@ -182,7 +184,8 @@ movimientos reales**: la captura del flujo `14_layers_dialog.png`, `15_origin_di
 ejecución real de `validate` en la consola (`valid: 8 layer(s), 983 entity(ies), 0 toolpath(s)`). El
 arnés aísla `CAMCRAFT_DATA_DIR` en `$TMP_ROOT/data` y el flujo siembra una sola fresa
 `e2e-cutout-135` (Ø0,135 mm, T1, `flat-end-mill`) con datos de corte (`feed 120`, `plunge 25`,
-`spindle 1000`) mediante `cam-cli tools add`, solo si `tools.sqlite` no existe aún, de modo que la
+`spindle 1000`) mediante `cam-cli tools add`, solo si el id `e2e-cutout-135` falta en la biblioteca
+(una biblioteca existente sin ese id recibe la herramienta; un id existente se omite), de modo que la
 negativa `toolpath_generate_failed: tool "tool-2" has no feed rate in the tool library …` ya no
 aparece.
 El arreglo de `authoring.rs` permite que `non_copper_clear` desde el formulario cite también los
