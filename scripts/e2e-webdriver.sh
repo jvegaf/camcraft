@@ -38,10 +38,11 @@ NATIVE_DRIVER=${NATIVE_DRIVER:-/usr/bin/WebKitWebDriver}
 APP=${CAMCRAFT_E2E_APP:-$ROOT/target/debug/camcraft}
 
 # Techo de tiempo de cada llamada WebDriver en segundos: sin él, un driver colgado dejaba al flujo
-# esperando para siempre. Es por llamada (screenshot incluida), no por corrida. Con el join de NCC
-# (`540304d`), `Generate plan` sobre el binario debug de este tablero supera los 180 s, así que el
-# techo por defecto deja margen a 600 s (el llamador puede bajarlo con WD_CURL_MAX_TIME).
-WD_CURL_MAX_TIME=${WD_CURL_MAX_TIME:-600}
+# esperando para siempre. Es por llamada (screenshot incluida), no por corrida: 180 s basta para
+# fallar rápido ante un driver o una app colgados (el llamador puede ajustarlo con WD_CURL_MAX_TIME).
+# Un flujo puede elevar el techo para una sola llamada con WD_CALL_MAX_TIME=<seg> delante del helper;
+# con el join de NCC (`540304d`), el click de `Generate plan` sobre el binario debug supera 180 s.
+WD_CURL_MAX_TIME=${WD_CURL_MAX_TIME:-180}
 # La creación de sesión lanza la app, que siembra CAMCRAFT_E2E_BOARD al abrir: eso tarda más que
 # una llamada de flujo (medido: el siembado del tablero kicad-2l-simple pasa de los 30 s), así que
 # lleva su propio techo.
@@ -77,7 +78,8 @@ variables:
   CAMCRAFT_E2E_SCRIPT             script sembrado al abrir (sólo debug)
   CAMCRAFT_DATA_DIR               datos de la app (por defecto $TMP_ROOT/data; si lo fija el llamador, se respeta)
   CAMCRAFT_E2E_DATA_DIR           el mismo directorio, exportado al flujo para sembrar tools.sqlite
-  WD_CURL_MAX_TIME                techo por llamada WebDriver (600 s por defecto)
+  WD_CURL_MAX_TIME                techo por llamada WebDriver (180 s por defecto)
+  WD_CALL_MAX_TIME                override del techo para una sola llamada (ej. WD_CALL_MAX_TIME=600 wd_click <id>)
   W, H                            tamaño de la salida headless (1440x900)
 TXT
 }
@@ -85,15 +87,15 @@ TXT
 # --- llamadas WebDriver ---------------------------------------------------
 # `wd_call <método> <ruta> [json]` imprime la respuesta cruda y falla en cuanto algo salió mal, para
 # que un helper que descarta su salida no siga el flujo como si hubiera funcionado:
-#   - curl mismo cortó (sin respuesta, con techo WD_CURL_MAX_TIME),
+#   - curl mismo cortó (sin respuesta, con techo WD_CALL_MAX_TIME o WD_CURL_MAX_TIME),
 #   - el status HTTP no es 2xx (un gateway contesta su error sin WebDriver de por medio),
 #   - el cuerpo no es JSON (el error del gateway arriba llega en HTML),
 #   - o `.value.error` viene en la respuesta.
 # Sin el chequeo de status y de cuerpo, un HTTP 500 no-WebDriver pasaba por éxito y `wd_click`
 # seguía el flujo como si el click hubiera caído.
 wd_call() {
-  local method=$1 path=$2 body=${3:-} resp http_code max_time=$WD_CURL_MAX_TIME
-  # Crear sesión lanza la app: lleva el techo más largo (WD_SESSION_MAX_TIME).
+  local method=$1 path=$2 body=${3:-} resp http_code max_time=${WD_CALL_MAX_TIME:-$WD_CURL_MAX_TIME}
+  # Crear sesión lanza la app: lleva su propio techo (WD_SESSION_MAX_TIME).
   [[ "$method $path" == "POST /session" ]] && max_time=$WD_SESSION_MAX_TIME
   local args=(-sS -X "$method" -H 'Content-Type: application/json' --max-time "$max_time")
   [[ -n "$body" ]] && args+=(--data "$body")
@@ -172,7 +174,7 @@ wd_delete() {
 # que leen (las constantes de tiempo y la tecla Tab incluidas: un hijo con `set -u` fallaba con
 # «unbound variable» antes de llegar al WebDriver). La sesión vive en este proceso; `wd_delete` en
 # un subproceso no cambia el estado de acá.
-export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE WD_CURL_MAX_TIME WD_SESSION_MAX_TIME WD_KEY_TAB
+export WD_BASE_URL WD_SESSION_ID WD_SESSION_ACTIVE WD_CURL_MAX_TIME WD_CALL_MAX_TIME WD_SESSION_MAX_TIME WD_KEY_TAB
 export -f wd_call wd_url wd_find wd_click wd_type wd_actions_tab wd_source wd_screenshot wd_delete
 
 # El directorio de datos de la corrida se define al nivel del archivo para que los tests puedan

@@ -6,8 +6,9 @@ Fecha: 2026-12-25 (capturas B4 regeneradas tras `540304d`). Referencia:
 [`scripts/e2e-flows/board-flow.sh`](../../scripts/e2e-flows/board-flow.sh) mediante
 [`scripts/e2e-webdriver.sh`](../../scripts/e2e-webdriver.sh) `run`, sobre la ventana Tauri real
 (headless sway, 1440x900) con `CAMCRAFT_E2E_BOARD=$PWD/fixtures/corpus/kicad-2l-simple`. El arnés
-fija `WD_CURL_MAX_TIME` en 600 s por defecto para el join de NCC sobre el binario debug (`540304d`),
-así que el comando documentado no necesita override (el llamador puede bajarlo).
+fija `WD_CURL_MAX_TIME` en 180 s por defecto para fallar rápido ante un driver o una app colgados;
+con el join de NCC (`540304d`), `board-flow.sh` eleva `WD_CALL_MAX_TIME=600` sólo para el click de
+`Generate plan`, que supera los 180 s sobre el binario debug (el llamador puede ajustar el default).
 
 El recorrido termina con exit 0 y produce 16 PNG nuevos, todos de 1440x900 y con md5 distintos entre
 sí (detalle y tabla de md5 de la corrida registrada, que coinciden con

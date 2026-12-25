@@ -252,7 +252,10 @@ generate_plan_and_wait() {
   local before=$1 title cur stable=0 i
   title=$(title_or_enabled 'Generate plan') || return 1
   [[ "$title" == "enabled" ]] || { echo "board-flow: Generate plan no habilitado: $title" >&2; return 1; }
-  click_css 'button[aria-label="Generate plan"]'
+  # Con el join de NCC (`540304d`) este click bloquea el hilo de la UI más de 180 s sobre el
+  # binario debug; sólo esta llamada levanta el techo a 600 s. El sondeo de estado posterior
+  # queda en el default de 180 s por llamada.
+  WD_CALL_MAX_TIME=600 click_css 'button[aria-label="Generate plan"]'
   for ((i = 1; i <= POLLS; i++)); do
     cur=$(inspector_status)
     if [[ "$cur" == Error:* ]]; then

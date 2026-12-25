@@ -377,17 +377,17 @@ if grep -Eq -- '--max-time' "$HARNESS"; then
 else
   fail "hay llamadas curl del arnés sin --max-time"
 fi
-# El join de NCC sobre el binario debug tarda más que el techo anterior de 180 s en `Generate plan`,
-# así que el default tiene que dar margen sin quitarle al llamador la opción de bajarlo.
+# El techo global sigue en 180 s para que un driver o una app colgados fallen rápido en cualquier
+# llamada (screenshots y pasos ordinarios incluidos); el llamador puede ajustarlo.
 if (
-  unset WD_CURL_MAX_TIME
+  unset WD_CURL_MAX_TIME WD_CALL_MAX_TIME
   # shellcheck source=scripts/e2e-webdriver.sh
   source "$HARNESS" >/dev/null 2>&1
-  [[ "$WD_CURL_MAX_TIME" == 600 ]]
+  [[ "$WD_CURL_MAX_TIME" == 180 ]]
 ) >"$WORK/out" 2>"$WORK/err"; then
-  pass "WD_CURL_MAX_TIME por defecto es 600 s"
+  pass "WD_CURL_MAX_TIME por defecto es 180 s"
 else
-  fail "WD_CURL_MAX_TIME por defecto no es 600 s"
+  fail "WD_CURL_MAX_TIME por defecto no es 180 s"
   sed 's/^/      /' "$WORK/err" >&2
 fi
 if (
@@ -396,17 +396,66 @@ if (
   source "$HARNESS" >/dev/null 2>&1
   [[ "$WD_CURL_MAX_TIME" == 120 ]]
 ) >"$WORK/out" 2>"$WORK/err"; then
-  pass "el llamador puede bajar WD_CURL_MAX_TIME"
+  pass "el llamador puede fijar WD_CURL_MAX_TIME"
 else
   fail "el arnés no respeta WD_CURL_MAX_TIME del llamador"
   sed 's/^/      /' "$WORK/err" >&2
 fi
 bash "$HARNESS" >"$WORK/out" 2>"$WORK/err"
-if grep -Fq 'WD_CURL_MAX_TIME                techo por llamada WebDriver (600 s por defecto)' "$WORK/out"; then
-  pass "la ayuda documenta el techo de 600 s por defecto"
+if grep -Fq 'WD_CURL_MAX_TIME                techo por llamada WebDriver (180 s por defecto)' "$WORK/out"; then
+  pass "la ayuda documenta el techo de 180 s por defecto"
 else
-  fail "la ayuda no documenta el techo de 600 s por defecto"
+  fail "la ayuda no documenta el techo de 180 s por defecto"
   sed 's/^/      /' "$WORK/out" >&2
+fi
+if grep -Fq 'WD_CALL_MAX_TIME' "$WORK/out"; then
+  pass "la ayuda documenta WD_CALL_MAX_TIME para elevar una sola llamada"
+else
+  fail "la ayuda no documenta WD_CALL_MAX_TIME"
+  sed 's/^/      /' "$WORK/out" >&2
+fi
+# Comprobación funcional del override por llamada: un curl de mentira registra --max-time sin
+# hablar con ningún driver. WD_CALL_MAX_TIME eleva sólo esa llamada; la creación de sesión conserva
+# su propio techo (WD_SESSION_MAX_TIME) aunque el flujo haya fijado el override.
+mkdir -p "$WORK/max-time-bin"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$CURL_ARGS_LOG"\nprintf "{\\"value\\":null}\\n200\\n"\n' >"$WORK/max-time-bin/curl"
+chmod +x "$WORK/max-time-bin/curl"
+: >"$WORK/curl-args.log"
+if (
+  export PATH="$WORK/max-time-bin:$PATH" CURL_ARGS_LOG="$WORK/curl-args.log"
+  unset WD_CURL_MAX_TIME WD_CALL_MAX_TIME
+  # shellcheck source=scripts/e2e-webdriver.sh
+  source "$HARNESS" >/dev/null 2>&1
+  WD_BASE_URL="http://127.0.0.1:1"
+  wd_call GET "/session/S/url" >/dev/null
+  WD_CALL_MAX_TIME=600 wd_call GET "/session/S/url" >/dev/null
+  WD_CALL_MAX_TIME=600 wd_call POST /session '{}' >/dev/null
+) >"$WORK/out" 2>"$WORK/err"; then
+  pass "wd_call aplica el override por llamada sin tocar el default ni el techo de sesión"
+else
+  fail "wd_call no aplica WD_CALL_MAX_TIME por llamada (exit $?)"
+  sed 's/^/      /' "$WORK/err" >&2
+fi
+max_times=$(grep -o -- '--max-time [0-9]*' "$WORK/curl-args.log" | tr '\n' ' ' || true)
+if [[ "$max_times" == '--max-time 180 --max-time 600 --max-time 180 ' ]]; then
+  pass "los techos son 180 (default), 600 (override) y 180 (POST /session)"
+else
+  fail "los techos de curl fueron: ${max_times:-ninguno}"
+  sed 's/^/      /' "$WORK/curl-args.log" >&2
+fi
+
+echo "== el flujo eleva el techo sólo en el click de Generate plan =="
+FLOW="$REPO_ROOT/scripts/e2e-flows/board-flow.sh"
+if grep -Fq "WD_CALL_MAX_TIME=600 click_css 'button[aria-label=\"Generate plan\"]'" "$FLOW"; then
+  pass "board-flow fija WD_CALL_MAX_TIME=600 en el click de Generate plan"
+else
+  fail "board-flow no fija WD_CALL_MAX_TIME=600 en el click de Generate plan"
+fi
+overrides=$(grep -Ec '^[[:space:]]*WD_CALL_MAX_TIME=' "$FLOW" || true)
+if [[ "$overrides" == 1 ]]; then
+  pass "board-flow no fija el override en ninguna otra llamada"
+else
+  fail "board-flow fija WD_CALL_MAX_TIME $overrides veces (se esperaba 1)"
 fi
 if grep -Eq '^WD_KEY_TAB=' "$HARNESS" && grep -Fq '$WD_KEY_TAB' "$HARNESS"; then
   pass "wd_actions_tab usa la constante nombrada WD_KEY_TAB"
